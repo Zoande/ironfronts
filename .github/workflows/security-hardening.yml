@@ -43,3 +43,8 @@ jobs:
       - run: npm ci --ignore-scripts
       - name: Audit production dependencies
         run: npm audit --omit=dev --audit-level=moderate
+      - name: Show safe lockfile remediation when the audit fails
+        if: failure()
+        run: |
+          npm audit fix --package-lock-only --omit=dev --ignore-scripts || true
+          git diff -- package-lock.json
