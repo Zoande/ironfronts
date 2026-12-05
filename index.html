@@ -168,13 +168,13 @@
             </header>
             <div class="ifm__body">
               <div class="ifm__list">
-                <label class="ifm__row" style="cursor:default"><span><b>UI scale</b><small>Scale command panels and text.</small></span><input type="range" min="80" max="125" value="100"></label>
-                <label class="ifm__row" style="cursor:default"><span><b>Map labels</b><small>Show country and province names.</small></span><input type="checkbox" checked></label>
+                <label class="ifm__row" style="cursor:default"><span><b>UI scale</b><small>Not available in this build.</small></span><input type="range" min="80" max="125" value="100" disabled aria-label="UI scale (unavailable)"></label>
+                <label class="ifm__row" style="cursor:default"><span><b>Map labels</b><small>Not available in this build.</small></span><input type="checkbox" checked disabled aria-label="Map labels (unavailable)"></label>
               </div>
               <div class="ifm__list">
                 <label class="ifm__row" style="cursor:default" for="ifm-master-volume"><span><b>Master volume</b><small>Overall audio output.</small></span><input id="ifm-master-volume" type="range" min="0" max="100" value="74"></label>
                 <label class="ifm__row" style="cursor:default" for="ifm-music-volume"><span><b>Music volume</b><small>Strategic soundtrack level.</small></span><input id="ifm-music-volume" type="range" min="0" max="100" value="42"></label>
-                <label class="ifm__row" style="cursor:default"><span><b>Render scale</b><small>World renderer resolution.</small></span><input type="range" min="70" max="100" value="100"></label>
+                <label class="ifm__row" style="cursor:default"><span><b>Render scale</b><small>Set using Graphics quality below.</small></span><input type="range" min="70" max="100" value="100" disabled aria-label="Render scale (controlled by graphics quality)"></label>
                 <div class="ifm__row ifm__row--stack">
                   <span><b>Graphics quality</b><small id="ifm-graphics-blurb">High-quality strategic map</small></span>
                   <div class="ifm__seg" id="ifm-graphics-quality" role="group" aria-label="Graphics quality">
@@ -184,7 +184,7 @@
                     <button type="button" data-graphics-quality="ultra">Ultra</button>
                   </div>
                 </div>
-                <button class="ifm__primary" id="ifm-apply-settings">Apply Preferences <span>&rarr;</span></button>
+                <button class="ifm__primary" id="ifm-apply-settings">Done <span>&rarr;</span></button>
               </div>
             </div>
             <footer class="ifm__doc-footer"><span>Command Prefs IF-03</span><span>Local Configuration</span></footer>
