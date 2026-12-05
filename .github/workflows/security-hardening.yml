@@ -67,9 +67,9 @@ jobs:
           npm audit fix --package-lock-only --ignore-scripts || true
           git diff -- package-lock.json
 
-  vitest-upgrade-probe:
+  full-project-check:
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -77,16 +77,9 @@ jobs:
           node-version: "22"
           cache: npm
       - run: npm ci
-      - name: Probe patched major version in an isolated CI checkout
-        run: npm install --save-dev "vitest@^5.1.2" --no-audit --no-fund
-      - name: Apply compatible security fixes in temporary checkout
-        run: npm audit fix --no-fund
-      - name: Validate TypeScript compatibility
-        run: npx tsc --noEmit
-      - name: Run representative application and security tests
-        run: npx vitest run tests/server/debug-authorization.test.ts tests/server/ticket-protocol.test.ts tests/server/gateway-backpressure.test.ts tests/game/authoritative-order-queue.test.ts tests/integration/menu-interaction-stability.test.ts --reporter=dot
-      - name: Verify all known high-severity dependency issues are patched
-        run: npm audit --audit-level=high
-      - name: Print reviewed package upgrade diff for adoption
-        if: always()
-        run: git diff -- package.json package-lock.json
+      - name: Build both campaign test worlds
+        run: |
+          npm run build:world
+          npm run build:europe
+      - name: Run typecheck, lint, architecture tests and complete Vitest suite
+        run: npm run check
