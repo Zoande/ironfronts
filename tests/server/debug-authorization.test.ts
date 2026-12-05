@@ -3,7 +3,7 @@ import { createServer } from 'node:http';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { WebSocket } from 'ws';
 import { GAME_ID, PROTOCOL_VERSION } from '../../packages/protocol/src/index';
-import { signGameTicket } from '../../packages/protocol/src/ticket';
+import { campaignTickets } from '../../apps/server/game-auth';
 import { GameplayGateway } from '../../apps/game-server/src/gameplay-gateway';
 import { isDebugEntitledUsername } from '../../apps/auth-server/src/debug-entitlement';
 import { NORMAL_GAME_SPEED } from '../../src/game/pacing';
@@ -41,8 +41,10 @@ function setup(deploymentEnabled = true, diagnosticsEnabled = true) {
     setWeatherMode: vi.fn(), cheatBuild: vi.fn(() => ({ ok: true, message: 'built' })),
     cheatSpawnUnit: vi.fn(() => ({ ok: true, message: 'spawned' })),
     cheatGiveResource: vi.fn(() => ({ ok: true, message: 'granted' })) };
+  const tickets = campaignTickets(GAME_ID, secret);
   const gateway = new GameplayGateway({ server, runtime: runtime as never,
-    clientOrigin: 'http://client', ticketSecret: secret,
+    clientOrigin: 'http://client', tickets,
+    ticketAuthority: { replay: { consume: () => true }, isSessionActive: () => true },
     world: { version: '1', hash: 'a'.repeat(64), assetBaseUrl: 'http://world', artifactHashes: {} },
     clock: { snapshot: () => ({ gameStartedAtEpochMs: 0, gameEpochMs: 0, serverEpochMs: 0, speed: 1, generation: 0, utcOffsetMinutes: 0 }),
       setEpoch: vi.fn(), linkTimezone: vi.fn() } as never,
@@ -53,13 +55,13 @@ function setup(deploymentEnabled = true, diagnosticsEnabled = true) {
       lastPumpSteps: 1, lastPumpMilliseconds: 0, overloaded: false }) }, log: vi.fn(),
     clientLog: diagnosticsEnabled ? clientLog : undefined });
   openGateways.push({ gateway, server });
-  const connect = (nonce: string, debugEntitled = false) => {
+  const connect = async (nonce: string, debugEntitled = false) => {
     const socket = new FakeSocket();
     (gateway as unknown as { handleConnection(socket: WebSocket): void }).handleConnection(socket as unknown as WebSocket);
     socket.message({ type: 'authenticate', protocolVersion: PROTOCOL_VERSION,
-      ticket: signGameTicket({ accountId: `account-${nonce}`, debugEntitled, gameId: GAME_ID, countryId: 7,
-        audience: 'game-server', protocolVersion: PROTOCOL_VERSION,
-        expiresAt: Date.now() + 30_000, nonce }, secret) });
+      ticket: tickets.issue({ accountId: `account-${nonce}`, sessionId: `session-${nonce}`, accountVersion: 1 },
+        { countryId: 7, debugEntitled }) });
+    await vi.waitFor(() => expect(socket.sent.some((message) => message.type === 'hello')).toBe(true));
     return socket;
   };
   return { gateway, runtime, setSpeed, clientLog, connect, beforeDebugChange, publishNow, saveGameInBackground };
@@ -68,30 +70,31 @@ function setup(deploymentEnabled = true, diagnosticsEnabled = true) {
 afterEach(() => { for (const { gateway, server } of openGateways.splice(0)) { gateway.closeAll(); server.close(); } });
 
 describe('account + password gated debug authorization', () => {
-  it('advertises browser diagnostic uploads only when a sink is configured', () => {
-    const enabled = setup(false, true).connect('diagnostics-enabled');
-    const disabled = setup(false, false).connect('diagnostics-disabled');
+  it('advertises browser diagnostic uploads only when a sink is configured', async () => {
+    const enabled = await setup(false, true).connect('diagnostics-enabled');
+    const disabled = await setup(false, false).connect('diagnostics-disabled');
     expect(enabled.sent.find((message) => message.type === 'hello')?.capabilities).toContain('client-diagnostics');
     expect(disabled.sent.find((message) => message.type === 'hello')?.capabilities).not.toContain('client-diagnostics');
     enabled.close(); disabled.close();
   });
 
-  it('entitles only admin, case-insensitively', () => {
+  it('preserves both reserved identities case-insensitively', () => {
     expect(isDebugEntitledUsername('admin')).toBe(true);
     expect(isDebugEntitledUsername('AdMiN')).toBe(true);
+    expect(isDebugEntitledUsername(' PABLO ')).toBe(true);
     expect(isDebugEntitledUsername('ordinary')).toBe(false);
   });
 
-  it('disables debug when the deployment gate is off even for an entitled account', () => {
-    const socket = setup(false).connect('disabled', true);
+  it('disables debug when the deployment gate is off even for an entitled account', async () => {
+    const socket = await setup(false).connect('disabled', true);
     expect(socket.sent.find((message) => message.type === 'hello')).toMatchObject({
       debugEnabled: false, debugUnlockAvailable: false,
     });
     socket.close();
   });
 
-  it('does not expose an unlock path to an ordinary authenticated account', () => {
-    const socket = setup(true).connect('ordinary', false);
+  it('does not expose an unlock path to an ordinary authenticated account', async () => {
+    const socket = await setup(true).connect('ordinary', false);
     expect(socket.sent.find((message) => message.type === 'hello')).toMatchObject({
       debugEnabled: false, debugUnlockAvailable: false,
     });
@@ -100,10 +103,10 @@ describe('account + password gated debug authorization', () => {
     socket.close();
   });
 
-  it('lets the admin switch the shared campaign between 1x and the default without changing real-time systems', () => {
+  it('lets the admin switch the shared campaign between 1x and the default without changing real-time systems', async () => {
     const { connect, setSpeed, beforeDebugChange, publishNow, saveGameInBackground, runtime } = setup(true);
-    const socket = connect('admin', true);
-    const player = connect('player');
+    const socket = await connect('admin', true);
+    const player = await connect('player');
     expect(socket.sent.find((message) => message.type === 'hello')).toMatchObject({ debugEnabled: true });
     for (const multiplier of [1, NORMAL_GAME_SPEED]) {
       socket.sent.length = 0;
@@ -139,8 +142,8 @@ describe('account + password gated debug authorization', () => {
     socket.close();
   });
 
-  it('rejects debug operations when the deployment gate is off', () => {
-    const { connect, setSpeed } = setup(false); const socket = connect('forged');
+  it('rejects debug operations when the deployment gate is off', async () => {
+    const { connect, setSpeed } = setup(false); const socket = await connect('forged');
     for (const request of [
       { type: 'devSetSimSpeed', multiplier: 4 },
       { type: 'devSetClock', epochMs: 0 },
@@ -153,8 +156,8 @@ describe('account + password gated debug authorization', () => {
     expect(setSpeed).not.toHaveBeenCalled(); socket.close();
   });
 
-  it('records authenticated browser diagnostics with connection identity', () => {
-    const { connect, clientLog } = setup(false); const socket = connect('diagnostics');
+  it('records authenticated browser diagnostics with connection identity', async () => {
+    const { connect, clientLog } = setup(false); const socket = await connect('diagnostics');
     socket.message({ type: 'clientDiagnostic', level: 'warn', event: 'connection_declared_stale',
       clientEpochMs: 100, fields: { revision: 12 } });
     expect(clientLog).toHaveBeenCalledWith('warn', 'connection_declared_stale', expect.objectContaining({

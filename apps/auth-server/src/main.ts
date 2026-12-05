@@ -1,19 +1,25 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
-import { randomUUID } from 'node:crypto';
+import { RegistrationError } from '@elitedevs-org/auth';
+import type { Principal } from '@elitedevs-org/auth';
+import { createRateLimiter, readSessionCookie } from '@elitedevs-org/auth/http';
+import { createGameSessionEndpoint } from '@elitedevs-org/auth/game-ticket';
 import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { z } from 'zod';
 import { credentialsSchema, GAME_ID, joinGameSchema, PROTOCOL_VERSION, type GameLobby, type SessionResponse } from '@ironfronts/protocol';
-import { signGameTicket } from '@ironfronts/protocol/ticket';
+import { campaignTickets, ticketApplication } from '../../server/game-auth';
 import { config } from './config';
-import { AuthStore, type Account } from './auth-store';
-import { RateLimiter } from './rate-limit';
+import { AuthStore } from './auth-store';
 import { isDebugEntitledUsername } from './debug-entitlement';
 
 await mkdir(path.dirname(config.authDatabasePath), { recursive: true });
-const store = new AuthStore(config.authDatabasePath);
+const store = new AuthStore(config.authDatabasePath, config.sessionTtlMs);
 if (process.env.IRONFRONTS_ADMIN_PASSWORD) await store.ensureAdminAccount(process.env.IRONFRONTS_ADMIN_PASSWORD);
-const limiter = new RateLimiter();
+const limiter = createRateLimiter({ limit: 20, windowMs: 15 * 60_000 });
+const checkGameSession = createGameSessionEndpoint({
+  application: ticketApplication, secret: config.internalSecret,
+  isSessionActive: store.auth.isGameSessionActive,
+});
 const SESSION_COOKIE = 'ironfronts_session';
 
 function log(level: 'info' | 'warn' | 'error', event: string, fields: Record<string, unknown> = {}): void {
@@ -45,13 +51,6 @@ async function body(request: IncomingMessage): Promise<Record<string, unknown>> 
   return JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}') as Record<string, unknown>;
 }
 
-function cookies(request: IncomingMessage): Record<string, string> {
-  return Object.fromEntries((request.headers.cookie ?? '').split(';').flatMap((part) => {
-    const index = part.indexOf('=');
-    return index < 0 ? [] : [[part.slice(0, index).trim(), decodeURIComponent(part.slice(index + 1))]];
-  }));
-}
-
 function cookie(token: string, maxAgeSeconds: number): string {
   return `${SESSION_COOKIE}=${encodeURIComponent(token)}; HttpOnly; Path=/; SameSite=Lax; Max-Age=${maxAgeSeconds}${config.production ? '; Secure' : ''}`;
 }
@@ -80,6 +79,7 @@ function remoteKey(request: IncomingMessage): string {
 }
 
 const EUROPE_GAME_ID = 'europe-at-war-1';
+const issuer = new Map([GAME_ID, EUROPE_GAME_ID].map((id) => [id, campaignTickets(id, config.ticketSecret)]));
 function gameService(gameId: string) {
   if (gameId === GAME_ID) return { internalUrl: config.gameInternalUrl, websocketUrl: config.gamePublicWsUrl };
   if (gameId === EUROPE_GAME_ID) return { internalUrl: config.europeInternalUrl, websocketUrl: config.europePublicWsUrl };
@@ -107,7 +107,7 @@ async function assignment(
   );
   if (lobby.assignedCountryId === null) return null;
   if (backfillUsernames && lobby.missingUsernameAccountIds?.length) {
-    const usernames = store.accountUsernames(lobby.missingUsernameAccountIds);
+    const usernames = await store.accountUsernames(lobby.missingUsernameAccountIds);
     if (usernames.length) {
       await gameRequest(gameId, '/internal/v2/seat-usernames', {
         method: 'POST', body: JSON.stringify({ usernames }),
@@ -117,7 +117,7 @@ async function assignment(
   return { gameId: lobby.gameId, countryId: lobby.assignedCountryId };
 }
 
-async function sessionResponse(account: Account | null): Promise<SessionResponse> {
+async function sessionResponse(account: Principal | null): Promise<SessionResponse> {
   if (!account) return { authenticated: false };
   const assignments = await Promise.all([GAME_ID, EUROPE_GAME_ID]
     .map((gameId) => assignment(account.id, gameId).catch(() => null)));
@@ -131,6 +131,7 @@ async function sessionResponse(account: Account | null): Promise<SessionResponse
 
 const server = createServer(async (request, response) => {
   try {
+    if (await checkGameSession(request, response)) return;
     if (request.method === 'OPTIONS') {
       if (request.headers.origin !== config.clientOrigin) { sendJson(response, 403, { error: 'Origin not allowed.' }); return; }
       response.writeHead(204, { ...corsHeaders(), 'access-control-allow-methods': 'GET, POST, OPTIONS', 'access-control-allow-headers': 'content-type' });
@@ -140,28 +141,32 @@ const server = createServer(async (request, response) => {
     if (!requireOrigin(request)) { sendJson(response, 403, { error: 'Origin not allowed.' }); return; }
     const url = new URL(request.url ?? '/', `http://${request.headers.host ?? 'localhost'}`);
     if (url.pathname === '/health') { sendJson(response, 200, { ok: true, service: 'auth-server' }); return; }
-    const sessionToken = cookies(request)[SESSION_COOKIE];
-    const account = store.sessionAccount(sessionToken);
+    const sessionToken = readSessionCookie(request.headers.cookie, SESSION_COOKIE);
+    const current = sessionToken ? await store.auth.session(sessionToken) : null;
+    const account = current?.account ?? null;
 
     if (request.method === 'POST' && (url.pathname === '/v1/auth/register' || url.pathname === '/v1/auth/login')) {
-      if (!limiter.consume(`${remoteKey(request)}:${url.pathname}`)) { sendJson(response, 429, { error: 'Too many attempts. Try again later.' }); return; }
-      const input = credentialsSchema.parse(await body(request));
-      let authenticated: Account | null;
-      if (url.pathname.endsWith('/register')) {
-        if (isDebugEntitledUsername(input.username)) throw new Error('This account is reserved for the administrator.');
-        authenticated = await store.register(input.username, input.password);
+      const retry = limiter(`${remoteKey(request)}:${url.pathname}`, Date.now());
+      if (retry) {
+        sendJson(response, 429, { error: 'Too many attempts. Try again later.' }, { 'retry-after': String(retry) });
+        return;
       }
-      else authenticated = await store.authenticate(input.username, input.password);
+      const input = credentialsSchema.parse(await body(request));
+      const registering = url.pathname.endsWith('/register');
+      if (registering && isDebugEntitledUsername(input.username)) {
+        sendJson(response, 400, { error: 'This account is reserved for the administrator.' });
+        return;
+      }
+      const authenticated = registering ? await store.auth.register(input) : await store.auth.login(input);
       if (!authenticated) { sendJson(response, 401, { error: 'Invalid username or password.' }); return; }
-      const created = store.createSession(authenticated.id, config.sessionTtlMs);
-      sendJson(response, url.pathname.endsWith('/register') ? 201 : 200, await sessionResponse(authenticated), {
-        'set-cookie': cookie(created.token, Math.floor(config.sessionTtlMs / 1_000)),
+      sendJson(response, registering ? 201 : 200, await sessionResponse(authenticated.account), {
+        'set-cookie': cookie(authenticated.token, Math.floor(config.sessionTtlMs / 1_000)),
       });
-      log('info', url.pathname.endsWith('/register') ? 'registered' : 'logged_in', { accountId: authenticated.id });
+      log('info', registering ? 'registered' : 'logged_in', { accountId: authenticated.account.id });
       return;
     }
     if (request.method === 'POST' && url.pathname === '/v1/auth/logout') {
-      store.revoke(sessionToken);
+      if (sessionToken) await store.auth.logout(sessionToken);
       sendJson(response, 200, { ok: true }, { 'set-cookie': cookie('', 0) });
       return;
     }
@@ -192,17 +197,23 @@ const server = createServer(async (request, response) => {
       const gameId = url.searchParams.get('gameId') ?? GAME_ID;
       const assigned = await assignment(account.id, gameId, true);
       if (!assigned) { sendJson(response, 409, { error: 'Choose a country before connecting.' }); return; }
-      const ticket = signGameTicket({
-        accountId: account.id, debugEntitled: isDebugEntitledUsername(account.username),
-        gameId: assigned.gameId, countryId: assigned.countryId,
-        audience: 'game-server', protocolVersion: PROTOCOL_VERSION,
-        expiresAt: Date.now() + 30_000, nonce: randomUUID(),
-      }, config.ticketSecret);
+      const tickets = issuer.get(assigned.gameId);
+      if (!tickets || !current) { sendJson(response, 409, { error: 'Campaign not available.' }); return; }
+      const ticket = tickets.issue(current.authority, {
+        countryId: assigned.countryId, debugEntitled: isDebugEntitledUsername(account.username),
+      });
       sendJson(response, 200, { ticket, websocketUrl: gameService(gameId).websocketUrl, protocolVersion: PROTOCOL_VERSION });
       return;
     }
     sendJson(response, 404, { error: 'Not found.' });
   } catch (error) {
+    if (error instanceof RegistrationError) {
+      const message = error.code === 'username_taken' ? 'Username is already registered.'
+        : error.code === 'invalid_username' ? 'Username must be 3–32 characters.'
+        : 'Please check your username and password and try again.';
+      sendJson(response, error.code === 'username_taken' ? 409 : 400, { error: message });
+      return;
+    }
     if (error instanceof z.ZodError) {
       const message = credentialsValidationMessage(error);
       sendJson(response, 400, { error: message });
@@ -216,7 +227,10 @@ const server = createServer(async (request, response) => {
   }
 });
 
-const cleanupTimer = setInterval(() => { store.cleanup(); limiter.cleanup(); }, 60_000);
+const cleanupTimer = setInterval(async () => {
+  try { await store.auth.cleanup(); }
+  catch { log('warn', 'session_cleanup_failed'); }
+}, 60_000);
 server.listen(config.port, '127.0.0.1', () => log('info', 'listening', { port: config.port }));
 
 function shutdown(signal: string): void {

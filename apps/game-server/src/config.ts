@@ -38,6 +38,7 @@ export const config = {
   ),
   /** JSONL diagnostics are opt-in. Unset or blank means no diagnostic file. */
   diagnosticsPath: diagnosticsPath ? path.resolve(process.cwd(), diagnosticsPath) : undefined,
+  authInternalOrigin: process.env.AUTH_INTERNAL_ORIGIN ?? `http://127.0.0.1:${process.env.AUTH_PORT ?? '3001'}`,
   ticketSecret: secret('TICKET_SECRET', 'ironfronts-local-ticket-secret-change-me'),
   internalSecret: secret('INTERNAL_SERVICE_SECRET', 'ironfronts-local-service-secret-change-me'),
   /** Explicit deployment gate layered on top of the signed account claim. */
