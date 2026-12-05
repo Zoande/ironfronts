@@ -521,7 +521,11 @@ export function mountMenu(handlers: MenuHandlers): { show(): void } {
     await deploy(countryId);
   }
 
-  document.getElementById('ifm-apply-settings')?.addEventListener('click', () => playCue('confirm'));
+  // The working settings save as they change. The bottom action must return
+  // the player to the menu instead of playing a sound and appearing inert.
+  document.getElementById('ifm-apply-settings')?.addEventListener('click', () => {
+    void closeDossier();
+  });
   return { show };
 }
 

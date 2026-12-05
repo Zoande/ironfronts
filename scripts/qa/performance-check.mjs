@@ -37,6 +37,7 @@ const system = await page.evaluate(() => {
   const canvas = document.querySelector('#world');
   return {
     userAgent: navigator.userAgent,
+    backend: window.__ironfrontsRenderer?.backend ?? 'unknown',
     hardwareConcurrency: navigator.hardwareConcurrency ?? null,
     deviceMemoryGB: navigator.deviceMemory ?? null,
     devicePixelRatio: window.devicePixelRatio,
@@ -293,6 +294,8 @@ function renderMarkdown(report) {
     `Generated: ${report.generatedAt}`,
     '',
     `Viewport: ${report.system.viewport?.join('x')} CSS pixels; render target: ${report.system.renderResolution?.join('x')}.`,
+    '',
+    `Renderer backend: ${report.system.backend}. This run uses the CI/browser GPU; power measurements are not available.`,
     '',
     '## Most demanding scenarios',
     '',

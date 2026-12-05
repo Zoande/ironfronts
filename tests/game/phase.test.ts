@@ -78,7 +78,7 @@ describe('buildOptions phase gating', () => {
     for (const id of ['barracks', 'tankPlant', 'ordnance'] as const) {
       expect(options.find((option) => option.id === id)?.reason).not.toMatch(/phase/i);
     }
-    expect(options.find((option) => option.id === 'missileSite')?.reason).toMatch(/hybrid technology level 8/i);
+    expect(options.find((option) => option.id === 'missileSite')?.reason).toMatch(/Mobile Support Level 8/i);
   });
 
   it('BUILDING_REQUIRED_PHASE matches the intended tiering', () => {

@@ -6,6 +6,10 @@ const COLLECTIONS = [
 ] as const;
 
 function same(a: unknown, b: unknown): boolean {
+  // 3,303+ province owners and many other projection fields are primitives.
+  // Avoid two JSON serializations for each unchanged id on every server tick
+  // and for every connected player. Fall back to deep equality for objects.
+  if (a === b) return true;
   return JSON.stringify(a) === JSON.stringify(b);
 }
 

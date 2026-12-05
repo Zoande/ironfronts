@@ -295,6 +295,74 @@ describe('single authoritative game runtime', () => {
     expect(runtime.cheatBuild(999, 'industry', 5)).toMatchObject({ ok: false });
   });
 
+  it('keeps two claimed player campaigns isolated through diplomacy, trade, conflict, and save/reconnect', async () => {
+    const directory = await mkdtemp(path.join(tmpdir(), 'ironfronts-multiplayer-smoke-'));
+    const persistence = new GamePersistence(path.join(directory, 'game.json'));
+    try {
+      const runtime = new GameRuntime(tinyWorld());
+      expect(runtime.join('player-alice', 1, 'Alice')).toMatchObject({ ok: true });
+      expect(runtime.join('player-bob', 2, 'Bob')).toMatchObject({ ok: true });
+      expect(runtime.join('player-charlie', 1)).toMatchObject({ ok: false });
+      expect(runtime.join('player-alice', 2)).toMatchObject({ ok: false });
+      expect(runtime.join('player-alice', 1)).toMatchObject({ ok: true });
+
+      const aliceArmy = Object.values(runtime.session.state.armies).find((a) => a.ownerCountryId === 1)!;
+      const bobArmy = Object.values(runtime.session.state.armies).find((a) => a.ownerCountryId === 2)!;
+      expect(runtime.command(1, { type: 'stopArmy', armyId: bobArmy.id })).toMatchObject({ ok: false, reason: 'Not your army.' });
+      expect(runtime.command(2, { type: 'stopArmy', armyId: aliceArmy.id })).toMatchObject({ ok: false, reason: 'Not your army.' });
+      expect(runtime.command(1, { type: 'build', provinceId: 5, buildingId: 'barracks' })).toMatchObject({ ok: false, reason: 'Not your province.' });
+
+      const viewAlice = runtime.projection(1);
+      const viewBob = runtime.projection(2);
+      expect(viewAlice.ownCountry?.id).toBe(1);
+      expect(viewBob.ownCountry?.id).toBe(2);
+      expect(viewAlice.countries[1].username).toBe('Alice');
+      expect(viewBob.countries[2].username).toBe('Bob');
+      expect(Object.keys(viewAlice.provinceBuildings).every((p) => runtime.session.state.provinceOwners[Number(p)] === 1)).toBe(true);
+      expect(Object.keys(viewBob.provinceBuildings).every((p) => runtime.session.state.provinceOwners[Number(p)] === 2)).toBe(true);
+
+      expect(runtime.command(1, { type: 'proposeDiplomacy', targetCountryId: 2, proposal: 'alliance' }).ok).toBe(true);
+      const proposalId = Object.values(runtime.session.state.diplomacyProposals ?? {}).find((p) => p.status === 'pending')!.id;
+      expect(runtime.command(1, { type: 'respondDiplomacy', proposalId, accept: true }).ok).toBe(false);
+      expect(runtime.command(2, { type: 'respondDiplomacy', proposalId, accept: true }).ok).toBe(true);
+
+      const alice = runtime.session.state.countries[1];
+      const bob = runtime.session.state.countries[2];
+      Object.assign(alice.stockpile, { metal: 300, oil: 300 });
+      Object.assign(bob.stockpile, { metal: 300, oil: 300 });
+      delete alice.stockpileCap; delete bob.stockpileCap;
+      expect(runtime.command(1, { type: 'proposeResourceTrade', targetCountryId: 2,
+        offer: { resource: 'metal', amount: 40 }, request: { resource: 'oil', amount: 10 } }).ok).toBe(true);
+      const tradeId = Object.values(runtime.session.state.resourceTradeProposals ?? {}).find((p) => p.status === 'pending')!.id;
+      expect(runtime.command(1, { type: 'respondResourceTrade', proposalId: tradeId, accept: true }).ok).toBe(false);
+      expect(runtime.command(2, { type: 'respondResourceTrade', proposalId: tradeId, accept: true }).ok).toBe(true);
+      expect(runtime.command(2, { type: 'respondResourceTrade', proposalId: tradeId, accept: true }).ok).toBe(false);
+      expect(alice.stockpile).toMatchObject({ metal: 260, oil: 310 });
+      expect(bob.stockpile).toMatchObject({ metal: 340, oil: 290 });
+
+      expect(runtime.command(1, { type: 'declareWar', targetCountryId: 2 }).ok).toBe(true);
+      for (let step = 0; step < 20; step++) runtime.tick(1 / 3600);
+      const tickBeforeSave = runtime.session.state.simulationTick;
+
+      await persistence.save({ formatVersion: 2, gameId: 'world-at-war-2', gameVersion: 'world-at-war@4',
+        worldHash: 'qa-world', savedAtEpochMs: Date.now(), gameStartedAtEpochMs: Date.UTC(1939, 8, 1),
+        runtime: runtime.snapshot() });
+      const saved = await persistence.load();
+      const resumed = new GameRuntime(tinyWorld(), saved!.runtime);
+      expect(resumed.seat('player-alice')).toBe(1);
+      expect(resumed.seat('player-bob')).toBe(2);
+      expect(resumed.seat('player-charlie')).toBeNull();
+      expect(resumed.session.state.resourceTradeProposals?.[tradeId].status).toBe('accepted');
+      expect(resumed.projection(1).ownCountry?.id).toBe(1);
+      expect(resumed.projection(2).ownCountry?.id).toBe(2);
+      expect(resumed.session.state.simulationTick).toBe(tickBeforeSave);
+      resumed.tick(1 / 3600);
+      expect(resumed.session.state.simulationTick).toBeGreaterThan(tickBeforeSave);
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
   it('round-trips authoritative state and permanent seats through game.json', async () => {
     const directory = await mkdtemp(path.join(tmpdir(), 'ironfronts-game-'));
     const persistence = new GamePersistence(path.join(directory, 'game.json'));

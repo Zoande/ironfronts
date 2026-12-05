@@ -1,0 +1,69 @@
+name: Multiplayer campaign regression tests
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/multiplayer-qa.yml"
+      - "apps/game-server/**"
+      - "packages/protocol/**"
+      - "src/game/**"
+      - "src/client/**"
+      - "src/ui/**"
+      - "tests/**"
+      - "tests/game/authoritative-order-queue.test.ts"
+      - "tests/server/game-runtime.test.ts"
+      - "tests/integration/live-multiplayer-sessions.test.ts"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  multiplayer-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci
+      # Focused tests use in-memory miniature worlds, not generated world assets.
+      - name: Run campaign and multiplayer tests
+        run: npx vitest run tests/game/authoritative-order-queue.test.ts tests/server/game-runtime.test.ts tests/server/publisher-delivery.test.ts tests/integration/campaign-launcher.test.ts tests/integration/live-multiplayer-sessions.test.ts --reporter=verbose
+
+  full-gameplay-suite:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci
+      # Real world geography is required by many gameplay and rendering tests.
+      - name: Generate both world campaign fixtures
+        run: |
+          npm run build:world
+          npm run build:europe
+      - name: Typecheck, lint, architecture tests and full Vitest suite
+        run: npm run check
+
+  ui-regression-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci
+      - name: Verify command UI refactor regression checks
+        run: npx vitest run tests/client/ui/army-panel-layout.test.ts tests/client/ui/army-order-queue.test.ts tests/client/ui/diplomacy-panel.test.ts tests/rendering/combat-feedback.test.ts --reporter=verbose

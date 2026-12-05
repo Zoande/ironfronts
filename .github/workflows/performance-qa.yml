@@ -1,0 +1,132 @@
+name: Rendering and battery regression tests
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/performance-qa.yml"
+      - "src/rendering/**"
+      - "src/client/replica-store.ts"
+      - "src/app/province-owner-patches.ts"
+      - "tests/client/**"
+      - "tests/integration/lobby-startup.test.ts"
+      - "scripts/qa/replica-benchmark.mjs"
+      - "perf-harness.html"
+      - "tests/performance/**"
+      - "scripts/qa/browser.mjs"
+      - "scripts/qa/performance-check.mjs"
+      - "scripts/qa/visibility-browser-playtest.mjs"
+      - "src/app/session-presentation.ts"
+      - "tests/rendering/**"
+      - "tests/integration/menu-interaction-stability.test.ts"
+      - "package.json"
+      - "package-lock.json"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: performance-qa-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  focused-rendering:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci
+      - name: Check TypeScript
+        run: npx tsc --noEmit
+      - name: Check background battery use, GPU idle writes and graphics behavior
+        run: |
+          npx vitest run \
+            tests/rendering/renderer-background-tab.test.ts \
+            tests/rendering/army-overlay-idle-gpu.test.ts \
+            tests/rendering/renderer-canvas-reuse.test.ts \
+            tests/rendering/frame-pacer.test.ts \
+            tests/rendering/gpu-device.test.ts \
+            tests/client/replica-store.test.ts \
+            tests/client/province-owner-patches.test.ts \
+            tests/integration/lobby-startup.test.ts \
+            tests/rendering/graphics-quality.test.ts \
+            tests/rendering/performance-monitor.test.ts \
+            tests/integration/menu-interaction-stability.test.ts \
+            --reporter=verbose
+
+      - name: Benchmark synthetic 3303-province replica updates
+        run: node --import tsx scripts/qa/replica-benchmark.mjs
+      - name: Upload replica benchmark
+        uses: actions/upload-artifact@v4
+        with:
+          name: ironfronts-replica-benchmark
+          path: artifacts/replica-delta-benchmark.json
+
+  real-browser-playtest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci
+      - name: Generate both World and Europe assets for the Vite static server
+        run: |
+          npm run build:world
+          npm run build:europe
+      - name: Install Chromium and Linux graphics dependencies
+        run: node node_modules/playwright-core/cli.js install --with-deps chromium
+      - name: Start real Vite dev server and rendering harness
+        run: |
+          npm run dev -- --strictPort > /tmp/ironfronts-vite.log 2>&1 &
+          echo $! > /tmp/ironfronts-vite.pid
+          for i in {1..60}; do
+            if curl -fsS http://127.0.0.1:5173/perf-harness.html >/dev/null; then
+              echo "Renderer benchmark site available"
+              exit 0
+            fi
+            sleep 2
+          done
+          cat /tmp/ironfronts-vite.log
+          exit 1
+      - name: Exercise full map with Canvas 2D
+        env:
+          IRONFRONTS_BENCHMARK_MS: "850"
+          IRONFRONTS_BENCHMARK_WARMUP_MS: "200"
+          IRONFRONTS_HEADLESS: "true"
+        run: |
+          node scripts/qa/performance-check.mjs "http://127.0.0.1:5173/perf-harness.html?renderer=canvas2d"
+          cp artifacts/performance-report.json artifacts/performance-canvas2d.json
+          cp artifacts/performance-report.md artifacts/performance-canvas2d.md
+      - name: Exercise full map with WebGPU (or report a browser fallback)
+        env:
+          IRONFRONTS_BENCHMARK_MS: "850"
+          IRONFRONTS_BENCHMARK_WARMUP_MS: "200"
+          IRONFRONTS_HEADLESS: "true"
+        run: |
+          node scripts/qa/performance-check.mjs "http://127.0.0.1:5173/perf-harness.html"
+          cp artifacts/performance-report.json artifacts/performance-webgpu-attempt.json
+          cp artifacts/performance-report.md artifacts/performance-webgpu-attempt.md
+      - name: Verify five browser tab hide/resume cycles
+        env:
+          IRONFRONTS_HEADLESS: "true"
+        run: node scripts/qa/visibility-browser-playtest.mjs
+      - name: Upload measurements for review
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ironfronts-browser-playtest
+          path: |
+            artifacts/performance-*.json
+            artifacts/performance-*.md
+            artifacts/visibility-browser-playtest.json
+          if-no-files-found: warn
+      - name: Show server output if a scenario fails
+        if: failure()
+        run: tail -n 120 /tmp/ironfronts-vite.log 2>/dev/null || true

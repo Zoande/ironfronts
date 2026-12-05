@@ -101,6 +101,17 @@ describe('menu interaction stability', () => {
     expect(menu.slice(menu.indexOf('function show()'), menu.indexOf('async function launch('))).toContain('resetToMainScreen();');
   });
 
+  it('closes Settings with Done and never advertises inert configuration inputs as working', () => {
+    const html = readFileSync(path.join(root, 'index.html'), 'utf8');
+    const apply = menu.slice(menu.indexOf("getElementById('ifm-apply-settings')"));
+    expect(apply).toContain('void closeDossier();');
+    expect(html).toContain('id="ifm-apply-settings">Done');
+    expect(html).toMatch(/<b>UI scale<\/b>[^\n]*<input[^>]*disabled/);
+    expect(html).toMatch(/<b>Map labels<\/b>[^\n]*<input[^>]*disabled/);
+    expect(html).toMatch(/<b>Render scale<\/b>[^\n]*<input[^>]*disabled/);
+    expect(html).toContain('Set using Graphics quality below.');
+  });
+
   it('will not start a launch while a menu transition is animating', () => {
     const start = menu.indexOf('async function deploy(');
     const end = menu.indexOf('\n  }', start);

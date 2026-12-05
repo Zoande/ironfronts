@@ -1,7 +1,12 @@
 import { chromium } from 'playwright-core';
 
 export async function launchCheckPage(viewport = { width: 1600, height: 1000 }) {
-  const executablePath = process.env.IRONFRONTS_BROWSER ?? 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe';
+  // CI Linux uses the Playwright-managed Chromium; Windows dev machines
+  // retain the default locally installed Chrome unless overridden.
+  const executablePath = process.env.IRONFRONTS_BROWSER
+    ?? (process.platform === 'win32'
+      ? 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe'
+      : chromium.executablePath());
   const headless = process.env.IRONFRONTS_HEADLESS
     ? process.env.IRONFRONTS_HEADLESS !== 'false'
     : process.platform !== 'win32';

@@ -82,7 +82,7 @@ describe('rallyRouteForClient', () => {
     provinces: [{ id: 7, center: [0, 0], terrainId: 4, population: 1, coastal: false, urban: true }],
     provinceAt: () => 7,
   } as never;
-  const state = { provinceOwners: { 7: 1 }, relations: {} } as never;
+  const state = { provinceOwners: { 7: 1 }, relations: {}, countries: { 1: { controller: 'player' } } } as never;
 
   it('returns the road polyline from the province node to the rally node', () => {
     const route = rallyRouteForClient(world, graph, 7, { x: 395, z: 5 }, state, 1);

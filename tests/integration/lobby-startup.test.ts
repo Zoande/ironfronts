@@ -35,7 +35,9 @@ describe('lightweight lobby startup', () => {
 
   it('restores authoritative territorial ownership before the first continued frame', () => {
     const bootstrap = readFileSync(path.join(root, 'src/app/session-presentation.ts'), 'utf8');
-    expect(bootstrap).toContain('renderer.setProvinceOwners(Object.entries(session.state.provinceOwners)');
+    expect(bootstrap).toContain('const provincePatches = createProvinceOwnerPatchCollector();');
+    expect(bootstrap).toMatch(/syncProvinceOwners\(\);[\s\S]*renderer\.setPlayerCountryByName/);
+    expect(bootstrap).toContain('renderer.setProvinceOwners(changes)');
   });
 
   it('targets retreat on ordinary map ground instead of graph-exit circles', () => {

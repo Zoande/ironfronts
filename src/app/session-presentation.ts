@@ -4,6 +4,7 @@ import { RemoteGameSession } from '../client/remote-session';
 import { realSecondsForHours } from '../game/session/simulation-speeds';
 import { initialTechnologyLevels, legacyFleetResearchCovers, TECHNOLOGY_BRANCHES, TECHNOLOGY_HOURS_BY_LEVEL, TECHNOLOGY_LABELS, technologyCost } from '../game/technology';
 import { required } from './dom';
+import { createProvinceOwnerPatchCollector } from './province-owner-patches';
 import { createDiplomacyPresentation } from './diplomacy-presentation';
 import type { Selection } from './selection';
 import type { ArmyPresentation } from './army-presentation';
@@ -31,9 +32,12 @@ export function bindSessionPresentation(
   // The world package contains scenario-start ownership. A continued session
   // must apply its authoritative snapshot before the first rendered frame;
   // capture events only cover changes that happen after this connection.
-  renderer.setProvinceOwners(Object.entries(session.state.provinceOwners).map(([provinceId, countryId]) => ({
-    provinceId: Number(provinceId), countryId,
-  })));
+  const provincePatches = createProvinceOwnerPatchCollector();
+  const syncProvinceOwners = (): void => {
+    const changes = provincePatches(session.state.provinceOwners);
+    if (changes.length) renderer.setProvinceOwners(changes);
+  };
+  syncProvinceOwners();
   renderer.setPlayerCountryByName(player.name);
   renderer.setDiplomaticRelations(session.state.relations);
   const { x, z, distance } = session.state.startCamera;
@@ -59,15 +63,20 @@ export function bindSessionPresentation(
   }, attemptListener);
   let presentationGeneration = session.baselineGeneration;
   const syncDiplomaticRelations = (): void => {
+    // Replica traffic keeps updating while hidden, but don't upload world/UI
+    // presentation data to the GPU until the player returns.
+    if (document.hidden) return;
     renderer.setDiplomaticRelations(session.state.relations);
-    renderer.setProvinceOwners(Object.entries(session.state.provinceOwners).map(([provinceId, countryId]) => ({ provinceId: Number(provinceId), countryId })));
+    syncProvinceOwners();
     if (presentationGeneration !== session.baselineGeneration) {
       presentation.resetBaseline(); presentationGeneration = session.baselineGeneration;
     }
     presentation.syncArmyMarkers();
   };
   session.addEventListener('change', syncDiplomaticRelations, attemptListener);
-  const onDiplomacySessionChange = (): void => syncDiplomacyView(session);
+  const onDiplomacySessionChange = (): void => {
+    if (!document.hidden) syncDiplomacyView(session);
+  };
   session.addEventListener('change', onDiplomacySessionChange, attemptListener);
   syncDiplomacyView(session);
 
@@ -85,6 +94,7 @@ export function bindSessionPresentation(
   // drives sunlight and the analogue HUD; gameplay uses simulation elapsed time.
   renderer.setTimeMultiplier(0);
   const updateCivilClock = (): void => {
+    if (document.hidden) return;
     const clock = session.readClock();
     uiStore.patch({ clock });
     renderer.setTimeOfDay(clock.hour + clock.minute / 60 + clock.second / 3_600);
@@ -101,6 +111,7 @@ export function bindSessionPresentation(
   // Replica/HUD refresh, decoupled from the authoritative simulation.
   let knownTechnologyLevels = { ...technologyView(session).levels };
   const hudTimer = window.setInterval(() => {
+    if (document.hidden) return; // no hidden-tab marker rebuilds or HUD patches
     // Fog visibility is O(foreignArmies × visionSources); compute it once per
     // HUD tick and share it between the marker upload and the selection card.
     const nextTechnology = technologyView(session);
@@ -125,6 +136,17 @@ export function bindSessionPresentation(
     inspector.syncWeatherUi(session, renderer);
     inspector.syncServerDiagnostics(session);
   }, 400);
+  // Catch up immediately on return, rather than waiting for the next 250/400ms
+  // timer or the next network delta. The replica never stops updating.
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) return;
+    syncDiplomaticRelations();
+    syncDiplomacyView(session);
+    updateCivilClock();
+    presentation.syncCombatMarkers();
+    selection.refreshArmy();
+    selection.refreshProvince();
+  }, attemptListener);
   window.addEventListener('keydown', selection.onKey, attemptListener);
 
   attempt.onDispose(() => {

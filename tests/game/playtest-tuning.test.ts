@@ -53,14 +53,14 @@ describe('opening economy supports an early build-up', () => {
     expect(tierGap).toBeLessThan(2.2);
   });
 
-  it('funds eleven infantry from a fresh selectable stockpile', () => {
+  it('funds twelve infantry from a fresh selectable stockpile', () => {
     const count = affordableCount(SELECTABLE_START_STOCKPILE, infantry.cost);
-    expect(count).toBe(11);
+    expect(count).toBe(12);
   });
 
-  it('funds three light tanks or one medium tank up front', () => {
-    expect(affordableCount(SELECTABLE_START_STOCKPILE, lightTank.cost)).toBe(3);
-    expect(affordableCount(SELECTABLE_START_STOCKPILE, mediumTank.cost)).toBe(1);
+  it('funds four light tanks or two medium tanks up front', () => {
+    expect(affordableCount(SELECTABLE_START_STOCKPILE, lightTank.cost)).toBe(4);
+    expect(affordableCount(SELECTABLE_START_STOCKPILE, mediumTank.cost)).toBe(2);
   });
 
   it('keeps every selectable-stockpile resource real and playable (never zero)', () => {

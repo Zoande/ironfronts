@@ -20,6 +20,13 @@ const DEBUG_MESSAGE_TYPES = new Set([
 ]);
 const BACKPRESSURE_SOFT_LIMIT_BYTES = 8 * 1024 * 1024;
 const BACKPRESSURE_GRACE_MILLISECONDS = 10_000;
+/** Bounded work per socket, including unauthenticated JSON and schema parsing. */
+const INBOUND_WINDOW_MILLISECONDS = 10_000;
+const MAX_INBOUND_MESSAGES_PER_WINDOW = 240;
+/** Resynchronizing projects the entire current world for one player. */
+const RESYNC_COOLDOWN_MILLISECONDS = 2_000;
+/** One user cannot hold an unbounded number of concurrent state streams. */
+const MAX_CONNECTIONS_PER_ACCOUNT = 6;
 
 function requestedMessageType(value: unknown): string | null {
   if (!value || typeof value !== 'object' || !('type' in value)) return null;
@@ -194,6 +201,10 @@ export class GameplayGateway {
     let receivedMessages = 0;
     let receivedBytes = 0;
     let pingCount = 0;
+    let inboundWindowStarted = Date.now();
+    let inboundWindowCount = 0;
+    let lastResyncAt = -Infinity;
+    let closedForAbuse = false;
     let diagnosticWindowStarted = Date.now();
     let diagnosticCount = 0;
     let connection: GameplayConnection | null = null;
@@ -214,7 +225,22 @@ export class GameplayGateway {
     }, 5_000);
 
     socket.on('message', (data) => {
+      if (closedForAbuse) return;
       receivedMessages++;
+      const now = Date.now();
+      if (now - inboundWindowStarted >= INBOUND_WINDOW_MILLISECONDS) {
+        inboundWindowStarted = now;
+        inboundWindowCount = 0;
+      }
+      if (++inboundWindowCount > MAX_INBOUND_MESSAGES_PER_WINDOW) {
+        closedForAbuse = true;
+        this.options.log('warn', 'inbound_message_rate_exceeded', {
+          socketId, accountId: connection?.accountId ?? null,
+          count: inboundWindowCount, windowMilliseconds: INBOUND_WINDOW_MILLISECONDS,
+        });
+        socket.close(1008, 'Message rate limit exceeded');
+        return;
+      }
       receivedBytes += Array.isArray(data)
         ? data.reduce((total, chunk) => total + chunk.byteLength, 0)
         : data.byteLength;
@@ -248,6 +274,21 @@ export class GameplayGateway {
             throw new Error('Ticket does not match the authoritative seat.');
           }
           clearTimeout(authenticationTimeout);
+          let sameAccountConnections = 0;
+          for (const active of this.connections) {
+            if (active.accountId === claims.accountId) sameAccountConnections++;
+          }
+          if (sameAccountConnections >= MAX_CONNECTIONS_PER_ACCOUNT) {
+            this.options.log('warn', 'account_connection_limit', {
+              socketId, accountId: claims.accountId, connections: sameAccountConnections,
+            });
+            this.sendSocket(socket, {
+              type: 'error', code: 'connection_limit',
+              message: 'Too many sessions are connected to this account.',
+            });
+            socket.close(1008, 'Account connection limit reached');
+            return;
+          }
           const debugEntitled = this.options.debugControlsEnabled && claims.debugEntitled === true;
           const debugEnabled = debugEntitled;
           const revision = this.options.revision();
@@ -294,6 +335,16 @@ export class GameplayGateway {
         if (message.type === 'ping') {
           pingCount++;
           this.sendSocket(socket, { type: 'pong', sentAt: message.sentAt, serverEpochMs: Date.now() }); return;
+        }
+        if (message.type === 'resync') {
+          if (now - lastResyncAt < RESYNC_COOLDOWN_MILLISECONDS) {
+            this.sendSocket(socket, {
+              type: 'error', code: 'resync_rate_limited',
+              message: 'Please wait before requesting another full resynchronization.',
+            });
+            return;
+          }
+          lastResyncAt = now;
         }
         if (message.type === 'clientDiagnostic') {
           const now = Date.now();

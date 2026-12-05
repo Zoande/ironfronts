@@ -53,11 +53,11 @@ function setup(deploymentEnabled = true, diagnosticsEnabled = true) {
       lastPumpSteps: 1, lastPumpMilliseconds: 0, overloaded: false }) }, log: vi.fn(),
     clientLog: diagnosticsEnabled ? clientLog : undefined });
   openGateways.push({ gateway, server });
-  const connect = (nonce: string, debugEntitled = false) => {
+  const connect = (nonce: string, debugEntitled = false, accountId = `account-${nonce}`) => {
     const socket = new FakeSocket();
     (gateway as unknown as { handleConnection(socket: WebSocket): void }).handleConnection(socket as unknown as WebSocket);
     socket.message({ type: 'authenticate', protocolVersion: PROTOCOL_VERSION,
-      ticket: signGameTicket({ accountId: `account-${nonce}`, debugEntitled, gameId: GAME_ID, countryId: 7,
+      ticket: signGameTicket({ accountId, debugEntitled, gameId: GAME_ID, countryId: 7,
         audience: 'game-server', protocolVersion: PROTOCOL_VERSION,
         expiresAt: Date.now() + 30_000, nonce }, secret) });
     return socket;
@@ -162,4 +162,49 @@ describe('account + password gated debug authorization', () => {
     }));
     socket.close();
   });
+  it('limits unauthenticated message bursts before expensive JSON and schema work', () => {
+    const { gateway } = setup(false);
+    const socket = new FakeSocket();
+    (gateway as unknown as { handleConnection(socket: WebSocket): void }).handleConnection(socket as unknown as WebSocket);
+    for (let i = 0; i < 240; i++) socket.message({ type: 'ping', sentAt: i });
+    expect(socket.close).not.toHaveBeenCalled();
+    socket.message({ type: 'ping', sentAt: 241 });
+    expect(socket.close).toHaveBeenCalledWith(1008, 'Message rate limit exceeded');
+    const before = socket.sent.length;
+    socket.message({ type: 'ping', sentAt: 242 });
+    expect(socket.sent).toHaveLength(before); // ignore pending messages after policy close
+  });
+
+  it('throttles repeated full-world resyncs without affecting normal ping traffic', () => {
+    const { connect, runtime } = setup(false);
+    const project = vi.spyOn(runtime, 'projection');
+    const socket = connect('resync-protection');
+    expect(project).toHaveBeenCalledTimes(1); // initial baseline
+    socket.message({ type: 'resync', afterRevision: 0 });
+    expect(project).toHaveBeenCalledTimes(2);
+    socket.message({ type: 'resync', afterRevision: 0 });
+    expect(project).toHaveBeenCalledTimes(2); // no duplicate world projection
+    expect(socket.sent.at(-1)).toMatchObject({ type: 'error', code: 'resync_rate_limited' });
+    socket.message({ type: 'ping', sentAt: 123 });
+    expect(socket.sent.at(-1)).toMatchObject({ type: 'pong', sentAt: 123 });
+    socket.close();
+  });
+
+  it('caps concurrent state-stream connections for the same account, not all players', () => {
+    const { gateway, connect } = setup(false);
+    const devices = Array.from({ length: 6 }, (_, index) =>
+      connect(`device-${index}`, false, 'one-account'));
+    expect(gateway.connections.size).toBe(6);
+    const rejected = connect('device-7', false, 'one-account');
+    expect(rejected.sent.at(-1)).toMatchObject({ type: 'error', code: 'connection_limit' });
+    expect(rejected.close).toHaveBeenCalledWith(1008, 'Account connection limit reached');
+    expect(gateway.connections.size).toBe(6);
+    const other = connect('other-device', false, 'other-account');
+    expect(other.sent.some((message) => message.type === 'baseline')).toBe(true);
+    expect(gateway.connections.size).toBe(7);
+    devices.forEach((socket) => socket.close());
+    rejected.close();
+    other.close();
+  });
+
 });

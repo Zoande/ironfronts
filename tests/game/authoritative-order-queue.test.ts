@@ -73,6 +73,37 @@ describe('authoritative army queues',()=>{
   expect(c.state.relations['1:2']).not.toBe('war');
   const error=c.state.armies.a.queuedOrderError;advanceQueuedArmyOrders(c);expect(c.state.armies.a.queuedOrderError).toBe(error);
  });
+ it('rejects attacks on friendly or allied units before adding a doomed queue entry',()=>{
+  const c=setup();
+  c.state.armies.friendly=army('friendly',1,500,100,3);
+  c.state.armies.allied=army('allied',2,500,100,3);
+  applyCommand(c,move(300));
+  const order={type:'attackArmy' as const,armyId:'a',countryId:1,enqueue:true};
+  const previousOrder=c.state.armies.a.order;
+  expect(applyCommand(c,{...order,target:{kind:'army',armyId:'friendly'}}))
+    .toMatchObject({ok:false,reason:'That is one of your own forces.'});
+  expect(applyCommand(c,{...order,target:{kind:'army',armyId:'allied'}}).ok).toBe(true);
+  // Before any alliance, another country's army is still a valid prospective target.
+  expect(c.state.armies.a.queuedOrders).toHaveLength(1);
+  c.state.armies.a.queuedOrders=[];
+  c.state.relations['1:2']='allied';
+  expect(applyCommand(c,{...order,target:{kind:'army',armyId:'allied'}}))
+    .toMatchObject({ok:false,reason:'That is an allied force.'});
+  expect(c.state.armies.a.queuedOrders).toHaveLength(0);
+  expect(c.state.armies.a.order).toBe(previousOrder);
+ });
+ it('rejects queued attacks on own territory and invalid province click coordinates immediately',()=>{
+  const c=setup();
+  applyCommand(c,move(300));
+  expect(applyCommand(c,{type:'attackArmy',armyId:'a',countryId:1,enqueue:true,
+    target:{kind:'province',provinceId:10}}))
+    .toMatchObject({ok:false,reason:expect.stringContaining('already hold')});
+  c.state.provinceOwners[11]=2;
+  expect(applyCommand(c,{type:'attackArmy',armyId:'a',countryId:1,enqueue:true,
+    target:{kind:'province',provinceId:11,x:300,z:100}}))
+    .toMatchObject({ok:false,reason:'Attack point does not belong to that province.'});
+  expect(c.state.armies.a.queuedOrders ?? []).toHaveLength(0);
+ });
  it('keeps previous projections immutable so queue-only changes publish a delta',()=>{
   const c=setup();applyCommand(c,move(300));
   const before=projectFor(c.state,c.world,c.graph,1);

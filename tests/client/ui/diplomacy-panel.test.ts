@@ -10,6 +10,7 @@ import type { DiplomacyCountryView } from '../../../src/ui/ui-state';
 const root = process.cwd();
 const panel = readFileSync(path.join(root, 'src/ui/diplomacy-panel.ts'), 'utf8');
 const gameUi = readFileSync(path.join(root, 'src/ui/shell/game-ui.ts'), 'utf8');
+const dock = readFileSync(path.join(root, 'src/ui/shell/command-dock.ts'), 'utf8');
 const main = readFileSync(path.join(root, 'src/app/diplomacy-presentation.ts'), 'utf8');
 const css = readFileSync(path.join(root, 'src/ui/styles/game-ui.css'), 'utf8');
 const viteConfig = readFileSync(path.join(root, 'vite.config.ts'), 'utf8');
@@ -58,14 +59,16 @@ describe('diplomacy side drawer', () => {
     expect(panel).toContain("const header = node('div', 'ifg-dip__header')");
     expect(panel).toContain("panel.setAttribute('aria-modal', 'false')");
     expect(panel).toContain("panel.setAttribute('aria-labelledby', 'ifg-diplomacy-heading')");
-    expect(gameUi).toContain("b.setAttribute('aria-controls'");
-    expect(gameUi).toContain("'ifg-diplomacy-panel'");
-    expect(gameUi).toContain("diplomacyDockButton.setAttribute('aria-expanded', String(diplomacyOpen))");
+    expect(dock).toContain("button.setAttribute('aria-controls', panel)");
+    expect(dock).toContain("'ifg-diplomacy-panel'");
+    expect(dock).toContain("current.setAttribute('aria-expanded', 'true')");
+    expect(dock).toContain("previous.setAttribute('aria-expanded', 'false')");
+    expect(gameUi).toContain('dock.render(state.activeSidePanel)');
     expect(gameUi).toMatch(/if \(store\.get\(\)\.activeSidePanel\) \{[\s\S]*?event\.stopImmediatePropagation\(\);/);
   });
 
   it('keeps the side layout responsive and honors reduced-motion preferences', () => {
-    expect(css).toMatch(/\.ifg-dip\s*\{[\s\S]*?left: 56px;[\s\S]*?width: min\(780px,/);
+    expect(css).toMatch(/\.ifg-dip\s*\{[\s\S]*?left: calc\(var\(--ifg-dock-width\) \+ 8px\);[\s\S]*?width: min\(780px,/);
     expect(css).toContain('@media (max-width: 680px)');
     expect(css).toContain('grid-template-columns: minmax(0, 1fr);');
     expect(css).toContain('@media (max-height: 520px) and (orientation: landscape)');
