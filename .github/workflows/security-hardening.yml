@@ -1,0 +1,45 @@
+name: Multiplayer security hardening
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/security-hardening.yml"
+      - "apps/auth-server/**"
+      - "apps/game-server/**"
+      - "packages/protocol/**"
+      - "tests/server/**"
+      - "package-lock.json"
+      - "package.json"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  security-regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci
+      - name: Validate TypeScript
+        run: npx tsc --noEmit
+      - name: Test tickets, authorization, rate controls and account storage
+        run: npx vitest run tests/server/ticket-protocol.test.ts tests/server/debug-authorization.test.ts tests/server/gateway-backpressure.test.ts tests/server/auth-store.test.ts --reporter=verbose
+
+  dependency-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - name: Audit production dependencies
+        run: npm audit --omit=dev --audit-level=moderate
