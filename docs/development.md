@@ -66,7 +66,9 @@ All are ignored by git. Removing `data/game.json` resets the world/seats; removi
 | `npm run build:campaign-map` | Generate the campaign map source asset |
 | `npm run build:land-models` | Build original land army models |
 | `npm run check:land-visuals` | Check land army asset visual budgets |
-| `npm run build` | Build world, check workspace builds, root TypeScript, then Vite production assets |
+| `npm run build` | Generate both campaign packages, type-check the public client, and build Vite production assets |
+| `npm run build:frontend` | Type-check and build the public client when both campaign packages have already been generated |
+| `npm run build:backend` | Check Node workspaces and root TypeScript with the private auth dependency installed |
 | `npm run preview` | Preview Vite production output |
 | `npm run check` | Workspace checks, root TypeScript, script lint, dead-code audit, architecture test, and full Vitest run |
 | `npm test` | Runs `pretest` (world generation), then Vitest |

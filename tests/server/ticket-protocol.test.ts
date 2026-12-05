@@ -2,22 +2,20 @@ import { describe, expect, it } from 'vitest';
 import {
   clientMessageSchema, commandPayloadSchema, GAME_ID, PROTOCOL_VERSION, serverMessageSchema,
 } from '../../packages/protocol/src/index';
-import { signGameTicket, verifyGameTicket } from '../../packages/protocol/src/ticket';
-import { TicketNonceStore } from '../../apps/game-server/src/ticket-nonces';
-
-const secret = 'a sufficiently long test secret';
-const claims = {
-  accountId: 'account-1', gameId: GAME_ID, countryId: 7,
-  audience: 'game-server' as const, protocolVersion: PROTOCOL_VERSION,
-  expiresAt: Date.now() + 30_000, nonce: 'nonce-1',
-};
+import { createGameTickets } from '@elitedevs-org/auth/game-ticket';
 
 describe('game tickets and command wire schema', () => {
-  it('verifies valid signed claims and rejects tampering, expiry, and audience mismatch', () => {
-    expect(verifyGameTicket(signGameTicket(claims, secret), secret)).toEqual(claims);
-    expect(() => verifyGameTicket(`${signGameTicket(claims, secret)}x`, secret)).toThrow(/signature/i);
-    expect(() => verifyGameTicket(signGameTicket({ ...claims, expiresAt: Date.now() - 1 }, secret), secret)).toThrow(/expired/i);
-    expect(() => verifyGameTicket(signGameTicket({ ...claims, audience: 'other' as never }, secret), secret)).toThrow(/audience/i);
+  it('keeps gameplay authenticate compatible with an opaque issued ticket', () => {
+    const tickets = createGameTickets({
+      application: 'ironfronts', audience: GAME_ID, protocolVersion: PROTOCOL_VERSION,
+      signingKeyId: 'current', keys: { current: 'synthetic-protocol-fixture-key-123456' },
+    });
+    const ticket = tickets.issue(
+      { accountId: 'account-fixture', sessionId: 'session-fixture', accountVersion: 1 },
+      { countryId: 7, debugEntitled: false },
+    );
+    expect(clientMessageSchema.parse({ type: 'authenticate', protocolVersion: PROTOCOL_VERSION, ticket }))
+      .toEqual({ type: 'authenticate', protocolVersion: PROTOCOL_VERSION, ticket });
   });
 
   it('strips forged ownership fields from network commands', () => {
@@ -103,9 +101,4 @@ describe('game tickets and command wire schema', () => {
       battleId: 'battle-1', frontId: 'front-1', x: 10, z: 20 })).success).toBe(true);
   });
 
-  it('accepts a ticket nonce once and rejects replay', () => {
-    const nonces = new TicketNonceStore();
-    expect(nonces.consume('one-time', Date.now() + 10_000)).toBe(true);
-    expect(nonces.consume('one-time', Date.now() + 10_000)).toBe(false);
-  });
 });

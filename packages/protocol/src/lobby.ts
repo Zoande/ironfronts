@@ -1,18 +1,6 @@
 import type { PROTOCOL_VERSION } from './version';
 import { z } from 'zod';
 
-export interface GameTicketClaims {
-  accountId: string;
-  /** Signed by the auth server from the authenticated username. */
-  debugEntitled?: boolean;
-  gameId: string;
-  countryId: number;
-  audience: 'game-server';
-  protocolVersion: typeof PROTOCOL_VERSION;
-  expiresAt: number;
-  nonce: string;
-}
-
 export interface LobbyCountry { id: number; name: string; color: string; startingCities: number; alive: boolean; claimed: boolean }
 export interface GameLobby {
   gameId: string;

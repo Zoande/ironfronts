@@ -1,3 +1,9 @@
+import { DatabaseSync } from 'node:sqlite';
+import { mkdirSync } from 'node:fs';
+import { dirname } from 'node:path';
+import { createGameSessionClient } from '@elitedevs-org/auth/game-ticket';
+import { createSqliteTicketReplayStore } from '@elitedevs-org/auth/sqlite';
+import { campaignTickets, ticketApplication } from '../../server/game-auth';
 import { config } from './config';
 import { loadWorld } from './world-loader';
 import { GameRuntime } from './runtime';
@@ -149,11 +155,20 @@ function pumpSimulation(): void {
   }
 }
 
+mkdirSync(dirname(config.gameDataPath), { recursive: true });
+const ticketDb = new DatabaseSync(config.gameDataPath + '.tickets.sqlite');
+ticketDb.exec('PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;');
 const gateway: GameplayGateway = new GameplayGateway({
   server,
   runtime,
   clientOrigin: config.clientOrigin,
-  ticketSecret: config.ticketSecret,
+  tickets: campaignTickets(config.gameId, config.ticketSecret),
+  ticketAuthority: {
+    replay: createSqliteTicketReplayStore(ticketDb),
+    isSessionActive: createGameSessionClient({
+      origin: config.authInternalOrigin, application: ticketApplication, secret: config.internalSecret,
+    }),
+  },
   debugControlsEnabled: config.debugControlsEnabled,
   debugPassword: config.debugPassword,
   world: { version: loaded.version, hash: loaded.hash, artifactHashes: loaded.artifactHashes, assetBaseUrl: config.worldPublicUrl },
@@ -242,6 +257,7 @@ function shutdown(signal: string): void {
   clearInterval(debugDiagnosticsTimer);
   clearInterval(healthTimer);
   gateway.closeAll();
+  ticketDb.close();
   void saveGame().then(() => gamePersistence.flush()).then(() => diagnosticLog.flush()).then(() => {
     server.close(() => process.exit(0));
   }).catch((error) => {

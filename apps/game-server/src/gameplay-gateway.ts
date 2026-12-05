@@ -6,18 +6,19 @@ import {
   PROTOCOL_VERSION, clientMessageSchema,
   type PlayerProjection, type ServerMessage, type WorldDescriptor,
 } from '@ironfronts/protocol';
-import { verifyGameTicket } from '@ironfronts/protocol/ticket';
 import type { SimulationSpeedTrack } from '@ironfronts/game-core';
+import { watchGameSession, type createGameTickets } from '@elitedevs-org/auth/game-ticket';
+import { z } from 'zod';
 import type { GameRuntime } from './runtime';
 import { createAuthenticatedDispatch } from './authenticated-dispatch';
 import { config } from './config';
 import type { AuthoritativeGameClock } from './game-clock';
-import { TicketNonceStore } from './ticket-nonces';
 
 const DEBUG_MESSAGE_TYPES = new Set([
   'devSetSimSpeed', 'devSetClock', 'devLinkClockTimezone', 'devSetWeather',
   'devCheatBuild', 'devCheatSpawnUnit', 'devCheatGiveResource',
 ]);
+const ticketData = z.strictObject({ countryId: z.number().int().nonnegative(), debugEntitled: z.boolean() });
 const BACKPRESSURE_SOFT_LIMIT_BYTES = 8 * 1024 * 1024;
 const BACKPRESSURE_GRACE_MILLISECONDS = 10_000;
 
@@ -40,7 +41,8 @@ export interface GameplayGatewayOptions {
   readonly server: HttpServer;
   readonly runtime: GameRuntime;
   readonly clientOrigin: string;
-  readonly ticketSecret: string;
+  readonly tickets: ReturnType<typeof createGameTickets>;
+  readonly ticketAuthority: Parameters<ReturnType<typeof createGameTickets>['accept']>[1];
   /** Deployment gate; a signed account entitlement and password are also required. */
   readonly debugControlsEnabled: boolean;
   readonly debugPassword?: string;
@@ -67,7 +69,6 @@ export class GameplayGateway {
   readonly connections = new Set<GameplayConnection>();
 
   private readonly sockets = new WebSocketServer({ noServer: true, maxPayload: 32_768 });
-  private readonly usedNonces = new TicketNonceStore();
   private readonly dispatch: ReturnType<typeof createAuthenticatedDispatch>;
   private readonly socketIds = new WeakMap<WebSocket, number>();
   private readonly backpressureStartedAt = new WeakMap<WebSocket, number>();
@@ -197,6 +198,8 @@ export class GameplayGateway {
     let diagnosticWindowStarted = Date.now();
     let diagnosticCount = 0;
     let connection: GameplayConnection | null = null;
+    let authenticating = false;
+    let stopWatching: (() => void) | undefined;
     this.options.log('info', 'socket_opened', {
       socketId,
       remoteAddress: request?.socket.remoteAddress ?? null,
@@ -213,7 +216,8 @@ export class GameplayGateway {
       }
     }, 5_000);
 
-    socket.on('message', (data) => {
+    socket.on('message', async (data) => {
+      if (socket.readyState !== WebSocket.OPEN || authenticating) return;
       receivedMessages++;
       receivedBytes += Array.isArray(data)
         ? data.reduce((total, chunk) => total + chunk.byteLength, 0)
@@ -239,26 +243,30 @@ export class GameplayGateway {
         const message = clientMessageSchema.parse(raw);
         if (message.type === 'authenticate') {
           if (connection) throw new Error('Connection is already authenticated.');
-          const claims = verifyGameTicket(message.ticket, this.options.ticketSecret);
-          if (claims.gameId !== config.gameId) throw new Error('Ticket is for a different game.');
-          if (!this.usedNonces.consume(claims.nonce, claims.expiresAt)) {
-            throw new Error('Game ticket has already been used.');
-          }
-          if (this.options.runtime.seat(claims.accountId) !== claims.countryId) {
+          authenticating = true;
+          const claims = await this.options.tickets.accept(message.ticket, this.options.ticketAuthority);
+          if (socket.readyState !== WebSocket.OPEN) return;
+          const data = ticketData.parse(claims.data);
+          if (this.options.runtime.seat(claims.accountId) !== data.countryId) {
             throw new Error('Ticket does not match the authoritative seat.');
           }
           clearTimeout(authenticationTimeout);
-          const debugEntitled = this.options.debugControlsEnabled && claims.debugEntitled === true;
+          const debugEntitled = this.options.debugControlsEnabled && data.debugEntitled === true;
           const debugEnabled = debugEntitled;
           const revision = this.options.revision();
           const projection = this.options.runtime.projection(
-            claims.countryId, this.options.devSimSpeed.get(), debugEnabled,
+            data.countryId, this.options.devSimSpeed.get(), debugEnabled,
           );
           connection = {
-            socket, accountId: claims.accountId, countryId: claims.countryId,
+            socket, accountId: claims.accountId, countryId: data.countryId,
             debugEntitled, debugEnabled, projection, revision,
           };
           this.connections.add(connection);
+          const active = connection;
+          stopWatching = watchGameSession(claims, this.options.ticketAuthority.isSessionActive, () => {
+            this.connections.delete(active);
+            socket.close(4401, 'Session ended');
+          });
           this.sendSocket(socket, {
             type: 'hello', gameId: config.gameId, gameVersion: config.gameVersion,
             protocolVersion: PROTOCOL_VERSION,
@@ -268,7 +276,7 @@ export class GameplayGateway {
               ...(this.options.clientLog ? ['client-diagnostics'] : []),
             ],
             world: this.options.world,
-            countryId: claims.countryId,
+            countryId: data.countryId,
             debugEnabled,
             debugUnlockAvailable: debugEntitled,
           });
@@ -278,7 +286,7 @@ export class GameplayGateway {
           });
           this.sendDebugState(connection);
           this.options.log('info', 'client_connected', {
-            socketId, accountId: claims.accountId, countryId: claims.countryId,
+            socketId, accountId: claims.accountId, countryId: data.countryId,
             revision, baselineArmies: Object.keys(projection.armies).length,
             authenticationMilliseconds: performance.now() - openedAt,
           });
@@ -324,6 +332,8 @@ export class GameplayGateway {
           type: 'error', code: 'invalid_message',
           message: error instanceof Error ? error.message : 'Invalid message.',
         });
+      } finally {
+        authenticating = false;
       }
     });
     socket.on('error', (error) => this.options.log('warn', 'socket_error', {
@@ -331,6 +341,7 @@ export class GameplayGateway {
       message: error.message, bufferedAmount: socket.bufferedAmount,
     }));
     socket.on('close', (code, reason) => {
+      stopWatching?.();
       clearTimeout(authenticationTimeout);
       if (connection) {
         this.connections.delete(connection);

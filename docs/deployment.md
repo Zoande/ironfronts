@@ -21,9 +21,14 @@ npm ci
 npm run build
 ```
 
-The root build regenerates `public/world`, checks workspace/root TypeScript, and builds the two Vite HTML entries/static copies into `dist`.
+The root build regenerates `public/world` and `public/europe`, checks client
+TypeScript, and builds the two Vite HTML entries and static assets into
+`dist`. The public build uses the public lockfile.
 
-For reproducible releases, generate once and deploy the exact same `public/world` bytes to:
+Use `npm run build:backend` for the Node and root type checks after the
+[private backend install](eliteauth-local.md#verify-locally).
+
+For reproducible releases, generate each campaign once and deploy matching world packages to:
 
 - the game server's local `WORLD_DIRECTORY`; and
 - the browser-facing `WORLD_PUBLIC_URL`.

@@ -1,0 +1,7 @@
+{
+  "name": "eliteauth-private-backend",
+  "private": true,
+  "dependencies": {
+    "@elitedevs-org/auth": "0.1.0"
+  }
+}

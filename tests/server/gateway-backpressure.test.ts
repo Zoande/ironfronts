@@ -1,6 +1,8 @@
 import { createServer } from 'node:http';
 import { describe, expect, it, vi } from 'vitest';
 import { WebSocket } from 'ws';
+import { PROTOCOL_VERSION, GAME_ID } from '@ironfronts/protocol';
+import { createGameTickets } from '@elitedevs-org/auth/game-ticket';
 import { GameplayGateway } from '../../apps/game-server/src/gameplay-gateway';
 import type { GameplayConnection } from '../../apps/game-server/src/gameplay-gateway';
 
@@ -8,7 +10,12 @@ describe('gameplay gateway backpressure', () => {
   it('allows the observed initial baseline buffer and closes only sustained overload', () => {
     const server = createServer();
     const gateway = new GameplayGateway({
-      server, runtime: {} as never, clientOrigin: 'http://client', ticketSecret: 'x'.repeat(32),
+      server, runtime: {} as never, clientOrigin: 'http://client',
+      tickets: createGameTickets({
+        application: 'ironfronts', audience: GAME_ID, protocolVersion: PROTOCOL_VERSION,
+        signingKeyId: 'current', keys: { current: 'synthetic-backpressure-key-12345678' },
+      }),
+      ticketAuthority: { replay: { consume: () => true }, isSessionActive: () => true },
       debugControlsEnabled: false,
       world: { version: '1', hash: 'a'.repeat(64), assetBaseUrl: 'http://world', artifactHashes: {} },
       clock: {} as never, revision: () => 0, publishNow: vi.fn(), beforeDebugChange: vi.fn(),

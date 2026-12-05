@@ -1,3 +1,5 @@
+import { randomBytes, scryptSync } from 'node:crypto';
+import { DatabaseSync } from 'node:sqlite';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -26,8 +28,8 @@ describe('commander progression model', () => {
 describe('AuthStore commander profile', () => {
   it('creates a genuine default profile on first access', async () => {
     const store = new AuthStore();
-    const account = await store.register('FreshRecruit', 'first-command');
-    const profile = store.commanderProfile(account.id);
+    const account = await store.auth.register({ username: 'FreshRecruit', password: 'first-command' });
+    const profile = store.commanderProfile(account.account.id);
     expect(profile).toEqual({
       level: 1, xp: 0, xpIntoLevel: 0, xpForNextLevel: 100, achievements: [],
     });
@@ -38,15 +40,15 @@ describe('AuthStore commander profile', () => {
     const databasePath = path.join(directory, 'auth.sqlite');
     try {
       const first = new AuthStore(databasePath);
-      const account = await first.register('Veteran', 'long-service');
-      first.commanderProfile(account.id); // materialise the row
-      const updated = first.grantCommanderProgress(account.id, { xp: 350, achievements: ['first-blood'] });
+      const account = await first.auth.register({ username: 'Veteran', password: 'long-service' });
+      first.commanderProfile(account.account.id); // materialise the row
+      const updated = first.grantCommanderProgress(account.account.id, { xp: 350, achievements: ['first-blood'] });
       expect(updated.level).toBe(commanderLevelForXp(350));
       expect(updated.achievements).toEqual(['first-blood']);
       first.close();
 
       const restored = new AuthStore(databasePath);
-      const reloaded = restored.commanderProfile(account.id);
+      const reloaded = restored.commanderProfile(account.account.id);
       expect(reloaded.xp).toBe(350);
       expect(reloaded.achievements).toEqual(['first-blood']);
       expect(reloaded.level).toBe(commanderLevelForXp(350));
@@ -60,14 +62,16 @@ describe('AuthStore commander profile', () => {
     const directory = await mkdtemp(path.join(tmpdir(), 'ironfronts-migrate-'));
     const databasePath = path.join(directory, 'auth.sqlite');
     try {
-      // A first store writes accounts/sessions; a second open must not choke and
-      // must serve profiles for the pre-existing account (create-if-missing).
-      const first = new AuthStore(databasePath);
-      const account = await first.register('Legacy', 'pre-profile-era');
-      first.close();
+      const database = new DatabaseSync(databasePath);
+      const salt = randomBytes(16).toString('base64url');
+      database.exec('CREATE TABLE accounts (id TEXT PRIMARY KEY, username TEXT, normalized_username TEXT, password_hash TEXT, password_salt TEXT)');
+      database.prepare('INSERT INTO accounts VALUES (?, ?, ?, ?, ?)').run(
+        'legacy-before-profiles', 'Legacy', 'legacy', scryptSync('pre-profile-era', salt, 64).toString('base64url'), salt,
+      );
+      database.close();
 
       const second = new AuthStore(databasePath);
-      const profile = second.commanderProfile(account.id);
+      const profile = second.commanderProfile('legacy-before-profiles');
       expect(profile.level).toBe(1);
       expect(profile.xp).toBe(0);
       second.close();
@@ -78,9 +82,9 @@ describe('AuthStore commander profile', () => {
 
   it('de-duplicates achievements and floors XP at zero', async () => {
     const store = new AuthStore();
-    const account = await store.register('Decorated', 'valour-x8');
-    store.grantCommanderProgress(account.id, { achievements: ['medal-a', 'medal-a'] });
-    const profile = store.grantCommanderProgress(account.id, { xp: -999, achievements: ['medal-a', 'medal-b'] });
+    const account = await store.auth.register({ username: 'Decorated', password: 'valour-x8' });
+    store.grantCommanderProgress(account.account.id, { achievements: ['medal-a', 'medal-a'] });
+    const profile = store.grantCommanderProgress(account.account.id, { xp: -999, achievements: ['medal-a', 'medal-b'] });
     expect(profile.xp).toBe(0);
     expect([...profile.achievements].sort()).toEqual(['medal-a', 'medal-b']);
   });

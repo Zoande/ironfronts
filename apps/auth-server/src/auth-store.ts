@@ -1,78 +1,79 @@
-import { randomBytes, randomUUID, scrypt as nodeScrypt, timingSafeEqual, createHash } from 'node:crypto';
+import { existsSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
-import { promisify } from 'node:util';
+import { createAuth, type Auth } from '@elitedevs-org/auth';
+import { createNodeCrypto } from '@elitedevs-org/auth/node';
+import { createSqliteAuthStore, readLegacyBase64urlAccounts } from '@elitedevs-org/auth/sqlite';
 import { type CommanderProfile, commanderProfileFromXp } from '@ironfronts/protocol';
 
-const scrypt = promisify(nodeScrypt);
-
-export interface Account {
-  id: string;
-  username: string;
-  normalizedUsername: string;
-  passwordHash: string;
-  passwordSalt: string;
-}
-
-interface AccountRow {
-  id: string;
-  username: string;
-  normalized_username: string;
-  password_hash: string;
-  password_salt: string;
-}
-
-function accountFromRow(row: AccountRow): Account {
-  return {
-    id: row.id,
-    username: row.username,
-    normalizedUsername: row.normalized_username,
-    passwordHash: row.password_hash,
-    passwordSalt: row.password_salt,
-  };
-}
-
-/** SQLite-backed account/session repository. `:memory:` remains useful for isolated tests. */
 export class AuthStore {
   private readonly database: DatabaseSync;
-  private readonly pendingRegistrations = new Set<string>();
+  private readonly storage: ReturnType<typeof createSqliteAuthStore>;
+  private readonly crypto = createNodeCrypto();
+  readonly auth: Auth;
 
-  constructor(databasePath = ':memory:') {
+  constructor(legacyPath = ':memory:', sessionTtlMs = 86_400_000, now = Date.now) {
+    const databasePath = legacyPath === ':memory:' ? legacyPath : legacyPath + '.eliteauth';
     this.database = new DatabaseSync(databasePath);
-    this.database.exec('PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;');
-    if (databasePath !== ':memory:') this.database.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL;');
-    this.database.exec(`
-      CREATE TABLE IF NOT EXISTS accounts (
-        id TEXT PRIMARY KEY,
-        username TEXT NOT NULL,
-        normalized_username TEXT NOT NULL UNIQUE,
-        password_hash TEXT NOT NULL,
-        password_salt TEXT NOT NULL,
-        created_at INTEGER NOT NULL
-      ) STRICT;
-      CREATE TABLE IF NOT EXISTS sessions (
-        token_hash TEXT PRIMARY KEY,
-        account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
-        expires_at INTEGER NOT NULL,
-        created_at INTEGER NOT NULL
-      ) STRICT;
-      CREATE INDEX IF NOT EXISTS sessions_account_id ON sessions(account_id);
-      CREATE INDEX IF NOT EXISTS sessions_expires_at ON sessions(expires_at);
-      CREATE TABLE IF NOT EXISTS commander_profiles (
-        account_id TEXT PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,
-        xp INTEGER NOT NULL DEFAULT 0,
-        achievements TEXT NOT NULL DEFAULT '[]',
-        created_at INTEGER NOT NULL,
-        updated_at INTEGER NOT NULL
-      ) STRICT;
-    `);
+    try {
+      this.database.exec('PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;');
+      if (databasePath !== ':memory:') this.database.exec('PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;');
+      this.storage = createSqliteAuthStore(this.database, { applicationId: 'ironfronts', initialize: true });
+      this.database.exec(`
+        CREATE TABLE IF NOT EXISTS commander_profiles (
+          account_id TEXT PRIMARY KEY REFERENCES eliteauth_accounts(id) ON DELETE CASCADE,
+          xp INTEGER NOT NULL DEFAULT 0,
+          achievements TEXT NOT NULL DEFAULT '[]',
+          created_at INTEGER NOT NULL,
+          updated_at INTEGER NOT NULL
+        ) STRICT;
+      `);
+      if (legacyPath !== ':memory:' && !this.storage.hasAccountImport('ironfronts-v1') && existsSync(legacyPath)) {
+        const source = new DatabaseSync(legacyPath, { readOnly: true });
+        try {
+          source.exec('BEGIN');
+          const accounts = readLegacyBase64urlAccounts(source);
+          const hasProfiles = source.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='commander_profiles'").get();
+          const rows = hasProfiles
+            ? source.prepare('SELECT account_id, xp, achievements, created_at, updated_at FROM commander_profiles').all() : [];
+          this.storage.importAccounts('ironfronts-v1', accounts, (db) => {
+            const copy = db.prepare('INSERT INTO commander_profiles VALUES (?, ?, ?, ?, ?)');
+            for (const { account_id, xp, achievements, created_at, updated_at } of rows) {
+              if (typeof account_id !== 'string' || typeof xp !== 'number' || typeof achievements !== 'string' ||
+                  typeof created_at !== 'number' || typeof updated_at !== 'number') {
+                throw new Error('Unsupported legacy Ironfronts commander profile');
+              }
+              copy.run(account_id, xp, achievements, created_at, updated_at);
+            }
+            return undefined;
+          });
+        } finally {
+          source.close();
+        }
+      }
+      this.auth = createAuth({
+        store: this.storage,
+        crypto: this.crypto,
+        now,
+        options: {
+          password: { numberOrSymbol: false },
+          username: {
+            normalize: (username) => username.toLocaleLowerCase('en-US'),
+            validate: (username) => /^[\p{L}\p{N}_ .-]+$/u.test(username),
+          },
+          session: {
+            mode: 'fixed', initialLifetimeMs: sessionTtlMs, absoluteLifetimeMs: sessionTtlMs,
+          },
+        },
+      });
+    } catch (error) {
+      this.database.close();
+      throw error;
+    }
   }
 
-  accountUsernames(accountIds: readonly string[]): Array<{ accountId: string; username: string }> {
-    const select = this.database.prepare('SELECT username FROM accounts WHERE id = ?');
-    return accountIds.flatMap((accountId) => {
-      const username = select.get(accountId)?.username;
-      return typeof username === 'string' ? [{ accountId, username }] : [];
-    });
+  async accountUsernames(accountIds: readonly string[]): Promise<Array<{ accountId: string; username: string }>> {
+    const accounts = await Promise.all(accountIds.map((id) => this.storage.findAccountById(id)));
+    return accounts.flatMap((account) => account ? [{ accountId: account.id, username: account.username }] : []);
   }
 
   /**
@@ -128,103 +129,23 @@ export class AuthStore {
     return commanderProfileFromXp(nextXp, [...merged]);
   }
 
-  /** Provision only from private server configuration; preserve campaign identity. */
+  /** Called only from server startup, never public registration. */
   async ensureAdminAccount(password: string): Promise<void> {
-    validatePassword(password);
-    if (await this.authenticate('admin', password)) return;
-    const row = this.database.prepare('SELECT * FROM accounts WHERE normalized_username = ?').get('admin') as AccountRow | undefined;
-    if (!row) { await this.register('admin', password); return; }
-    const salt = randomBytes(16).toString('base64url');
-    const hash = (await scrypt(password, salt, 64) as Buffer).toString('base64url');
-    this.database.prepare('UPDATE accounts SET password_hash = ?, password_salt = ? WHERE id = ?').run(hash, salt, row.id);
-    this.database.prepare('DELETE FROM sessions WHERE account_id = ?').run(row.id);
-  }
-
-  async register(username: string, password: string): Promise<Account> {
-    const normalizedUsername = normalizeUsername(username);
-    validatePassword(password);
-    const existing = this.database.prepare('SELECT 1 FROM accounts WHERE normalized_username = ?').get(normalizedUsername);
-    if (existing || this.pendingRegistrations.has(normalizedUsername)) throw new Error('Username is already registered.');
-    this.pendingRegistrations.add(normalizedUsername);
-    try {
-      const salt = randomBytes(16).toString('base64url');
-      const passwordHash = (await scrypt(password, salt, 64) as Buffer).toString('base64url');
-      const account = { id: randomUUID(), username: username.trim(), normalizedUsername, passwordHash, passwordSalt: salt };
-      try {
-        this.database.prepare(`
-          INSERT INTO accounts (id, username, normalized_username, password_hash, password_salt, created_at)
-          VALUES (?, ?, ?, ?, ?, ?)
-        `).run(account.id, account.username, account.normalizedUsername, account.passwordHash, account.passwordSalt, Date.now());
-      } catch (error) {
-        if (/unique|constraint/i.test(error instanceof Error ? error.message : String(error))) {
-          throw new Error('Username is already registered.');
-        }
-        throw error;
-      }
-      return account;
-    } finally {
-      this.pendingRegistrations.delete(normalizedUsername);
+    if (password.length < 8 || password.length > 256) {
+      throw new Error('Admin password must be 8–256 characters.');
     }
-  }
-
-  async authenticate(username: string, password: string): Promise<Account | null> {
-    const normalized = username.trim().toLocaleLowerCase('en-US');
-    const row = this.database.prepare(`
-      SELECT id, username, normalized_username, password_hash, password_salt
-      FROM accounts WHERE normalized_username = ?
-    `).get(normalized) as unknown as AccountRow | undefined;
-    if (!row) {
-      await scrypt(password, 'invalid-account-timing-salt', 64);
-      return null;
+    const observed = await this.storage.findAccount('admin');
+    if (!observed) {
+      const created = await this.auth.register({ username: 'admin', password });
+      await this.auth.logout(created.token);
+      return;
     }
-    const account = accountFromRow(row);
-    const supplied = await scrypt(password, account.passwordSalt, 64) as Buffer;
-    const expected = Buffer.from(account.passwordHash, 'base64url');
-    return supplied.length === expected.length && timingSafeEqual(supplied, expected) ? account : null;
-  }
-
-  createSession(accountId: string, ttlMs: number): { token: string; expiresAt: number } {
-    const token = randomBytes(32).toString('base64url');
-    const expiresAt = Date.now() + ttlMs;
-    this.database.prepare(`
-      INSERT INTO sessions (token_hash, account_id, expires_at, created_at) VALUES (?, ?, ?, ?)
-    `).run(hashToken(token), accountId, expiresAt, Date.now());
-    return { token, expiresAt };
-  }
-
-  sessionAccount(token: string | undefined): Account | null {
-    if (!token) return null;
-    const tokenHash = hashToken(token);
-    const row = this.database.prepare(`
-      SELECT a.id, a.username, a.normalized_username, a.password_hash, a.password_salt, s.expires_at
-      FROM sessions s JOIN accounts a ON a.id = s.account_id
-      WHERE s.token_hash = ?
-    `).get(tokenHash) as unknown as (AccountRow & { expires_at: number }) | undefined;
-    if (!row) return null;
-    if (row.expires_at <= Date.now()) {
-      this.database.prepare('DELETE FROM sessions WHERE token_hash = ?').run(tokenHash);
-      return null;
+    if (await this.crypto.verifyPassword(password, observed.credential)) return;
+    const replacement = await this.crypto.hashPassword(password);
+    if (await this.storage.changeCredential(observed, replacement, Date.now) !== true) {
+      throw new Error('Admin account changed during startup');
     }
-    return accountFromRow(row);
-  }
-
-  revoke(token: string | undefined): void {
-    if (token) this.database.prepare('DELETE FROM sessions WHERE token_hash = ?').run(hashToken(token));
-  }
-
-  cleanup(): void {
-    this.database.prepare('DELETE FROM sessions WHERE expires_at <= ?').run(Date.now());
   }
 
   close(): void { this.database.close(); }
-}
-
-function hashToken(token: string): string { return createHash('sha256').update(token).digest('base64url'); }
-function normalizeUsername(username: string): string {
-  const trimmed = username.trim();
-  if (!/^[\p{L}\p{N}_ .-]{3,32}$/u.test(trimmed)) throw new Error('Username must be 3–32 characters.');
-  return trimmed.toLocaleLowerCase('en-US');
-}
-function validatePassword(password: string): void {
-  if (password.length < 8 || password.length > 256) throw new Error('Password must be 8–256 characters.');
 }

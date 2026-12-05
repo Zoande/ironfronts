@@ -21,7 +21,9 @@
     "build:campaign-map": "node scripts/build/generate-campaign-map.mjs",
     "build:infantry-model": "node scripts/build/build-infantry-model.mjs",
     "build:tank-model": "node scripts/build/build-tank-model.mjs",
-    "build": "npm run build:world && npm run build:europe && npm run build --workspaces --if-present && tsc --noEmit && vite build",
+    "build": "npm run build:world && npm run build:europe && npm run build:frontend",
+    "build:frontend": "tsc -p tsconfig.frontend.json && vite build",
+    "build:backend": "npm run build --workspaces --if-present && tsc --noEmit",
     "check": "npm run check --workspaces --if-present && tsc --noEmit && npm run lint:scripts && npm run check:dead-code && npm run test:architecture && vitest run",
     "check:dead-code": "node scripts/qa/dead-code-check.mjs",
     "lint:scripts": "eslint \"scripts/**/*.mjs\"",
@@ -33,7 +35,8 @@
     "performance-check": "node scripts/qa/performance-check.mjs",
     "import:music": "node scripts/assets/import-music.mjs",
     "build:land-models": "node scripts/build/build-land-models.mjs",
-    "check:land-visuals": "node scripts/qa/land-armies-check.mjs"
+    "check:land-visuals": "node scripts/qa/land-armies-check.mjs",
+    "qa:eliteauth": "node --import tsx scripts/qa/eliteauth.mjs"
   },
   "dependencies": {
     "@fontsource/bitter": "^5.3.0",
