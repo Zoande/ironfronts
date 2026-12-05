@@ -1,0 +1,27 @@
+name: Menu settings regression tests
+
+on:
+  pull_request:
+    paths:
+      - "index.html"
+      - "src/menu/menu.ts"
+      - "src/menu/menu.css"
+      - "tests/integration/menu-interaction-stability.test.ts"
+      - ".github/workflows/menu-settings-qa.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  menu-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci
+      - run: npx vitest run tests/integration/menu-interaction-stability.test.ts --reporter=verbose
