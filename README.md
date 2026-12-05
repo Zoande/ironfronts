@@ -101,7 +101,9 @@ Deleting the game save resets the world and country assignments. Deleting auth S
 | `npm run auth:dev` | Watch auth server |
 | `npm run reset:data` | Confirm, then erase all local accounts and game runtime data |
 | `npm run build:world` | Generate `public/world` |
-| `npm run build` | Generate world, check workspaces/root TypeScript, build production client |
+| `npm run build` | Generate World and Europe packages and build the public client |
+| `npm run build:frontend` | Type-check and bundle the public client using generated maps |
+| `npm run build:backend` | Check the Node workspaces and root types in a private backend install |
 | `npm run check` | Workspace/root checks, script lint, architecture test, full Vitest suite |
 | `npm test` | Generate world and run Vitest |
 | `npm run visual-check` | Playwright renderer captures/report |

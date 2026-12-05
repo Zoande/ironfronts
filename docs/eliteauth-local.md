@@ -31,16 +31,16 @@ process shutdown are outside that measured bound.
 
 ## Verify locally
 
-Run `npm ci` for the public workspace. Build the maps with
-`npm run build:world` and `npm run build:europe` or use locally generated
-assets from the same source. The standalone `npm run build:frontend` command
-only depends on the public install and the generated world assets.
+Run `npm ci && npm run build` for a public build that generates both
+campaign packages. Run `npm run build:frontend` when both maps have already
+been generated from the same source.
 
 This migration checkpoint was verified with a privately supplied test archive
 for the proposed `@elitedevs-org/auth@0.1.0`. That version has not been
-published. A clean public install builds the frontend. Backend builds and
-auth smoke checks require the verified archive in an isolated private
-install. The final registry pin and integrity will be added after release.
+published. A clean public install builds the frontend. Run
+`npm run build:backend` and `npm run qa:eliteauth` only after the verified
+archive is available in an isolated private install. The final registry pin
+and integrity will be added after release.
 
 ## Cutover and rollback
 
