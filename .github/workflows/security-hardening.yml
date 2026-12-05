@@ -79,6 +79,8 @@ jobs:
       - run: npm ci
       - name: Probe patched major version in an isolated CI checkout
         run: npm install --save-dev "vitest@^5.1.2" --no-audit --no-fund
+      - name: Apply compatible security fixes in temporary checkout
+        run: npm audit fix --no-fund
       - name: Validate TypeScript compatibility
         run: npx tsc --noEmit
       - name: Run representative application and security tests
