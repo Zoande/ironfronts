@@ -36,11 +36,13 @@ campaign packages. Run `npm run build:frontend` when both maps have already
 been generated from the same source.
 
 This migration checkpoint was verified with a privately supplied test archive
-for the proposed `@elitedevs-org/auth@0.1.0`. That version has not been
-published. A clean public install builds the frontend. Run
+for the proposed `@elitedevs-org/auth@0.1.0`. Registry read-back is pending. A clean public install builds the frontend. Run
 `npm run build:backend` and `npm run qa:eliteauth` only after the verified
 archive is available in an isolated private install. The final registry pin
 and integrity will be added after release.
+
+Follow the [private backend install guide](private-backend-install.md)
+for the separate npm lock, install, and runtime link.
 
 ## Cutover and rollback
 
