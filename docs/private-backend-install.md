@@ -1,6 +1,6 @@
 # Private backend dependency install
 
-Use the root lockfile for the public frontend. Its install never needs
+Use the root lockfile for the public frontend. Its install does not need
 GitHub Packages access.
 
 ```sh
@@ -8,59 +8,40 @@ npm ci
 npm run build:frontend
 ```
 
-For Ironfronts, generate both campaign asset sets before the frontend-only
-command, or use its documented default public build to generate them.
 Follow the [game integration guide](eliteauth-local.md) for the backend
 build and startup commands.
 
-## Prepare the private backend lock
+## Install the locked backend dependency
 
-`backend-auth/package.json` pins only the proposed private auth dependency.
-The root package and any workspaces continue to use their existing public
-lockfile. Generate the backend lock after registry publication, access and
-the version's integrity have been verified. Use a new private install
-directory outside the checkout and an authorized npm configuration stored
-outside the repository. That configuration maps `@elitedevs-org` to
-GitHub Packages.
+`backend-auth/package.json` and `backend-auth/package-lock.json` pin
+`@elitedevs-org/auth@0.1.0` from GitHub Packages. The lock records the
+registry URL and published integrity. Keep the root lockfile for the
+existing public dependency graph and workspaces.
+
+Start from a fresh checkout after the public `npm ci`. Use a new private
+install directory outside the checkout. The authorized npm configuration,
+also kept outside the checkout, maps `@elitedevs-org` to GitHub Packages.
+Set `APPROVED_AUTH_SRI` from the approved private release receipt.
 
 ```sh
 mkdir -p "$BACKEND_ROOT"
-cp backend-auth/package.json "$BACKEND_ROOT/package.json"
-NPM_CONFIG_USERCONFIG="$PRIVATE_NPM_CONFIG" \
-  npm install --prefix "$BACKEND_ROOT" --package-lock-only --ignore-scripts --no-audit --no-fund
-ELITEAUTH_INTEGRITY="$APPROVED_AUTH_SRI" node scripts/backend-auth.mjs check "$BACKEND_ROOT"
-```
-
-Keep the generated manifest and lock together in the authorized private
-install context. The integrity comes from the approved private release
-receipt. The public repository carries the manifest and validator.
-The final registry lock and clean authorized install are pending.
-
-## Install from the verified private lock
-
-Start from a fresh game checkout after its public `npm ci`. Restore the
-verified backend manifest and lock into the same outside directory.
-
-```sh
+cp backend-auth/package.json backend-auth/package-lock.json "$BACKEND_ROOT/"
 export ELITEAUTH_INTEGRITY="$APPROVED_AUTH_SRI"
 node scripts/backend-auth.mjs check "$BACKEND_ROOT"
-NPM_CONFIG_USERCONFIG="$PRIVATE_NPM_CONFIG" \
-  npm ci --prefix "$BACKEND_ROOT" --ignore-scripts --no-audit --no-fund
+NPM_CONFIG_USERCONFIG="$PRIVATE_NPM_CONFIG"   npm ci --prefix "$BACKEND_ROOT" --ignore-scripts --no-audit --no-fund
 node scripts/backend-auth.mjs attach "$BACKEND_ROOT"
 ```
 
-The attach command verifies the private lock and links the installed auth
-package into the game's ignored root `node_modules`. The install root must
-stay available while the Node process runs. A subsequent public `npm ci`
-recreates `node_modules` and requires repeating the attach step. Use a
-separate private backend checkout when running both builds.
+Keep the install root available to the Node process. The attach command
+checks the lock and links the installed package into the game's ignored
+root `node_modules`. A subsequent public `npm ci` recreates that directory,
+so repeat the attach step afterward. Use separate checkouts when the two
+builds write replacement output to the same directory.
 
-## Local archive rehearsal
-
-An authorized synthetic test may install the verified archive into a fresh
-private directory using the tracked manifest. Run the private `npm ci`
-offline against the lock produced by that local install. Use
-`node scripts/backend-auth.mjs attach-staged "$BACKEND_ROOT"` with the
-approved SRI to exercise runtime resolution. Keep this lock in the
-disposable test directory. The registry check requires a registry-resolved
-package.
+For an isolated rehearsal, a fresh npm cache seeded from the exact
+approved archive can satisfy this same lock with `npm ci --offline` and
+the ordinary `attach` command. Verify the archive against the approved
+digests before seeding the cache. This checks the pinned bytes and install
+layout. Authorized online registry access is verified separately. Keep
+private package bytes, npm caches and registry configuration off public
+CI, previews and Git.
