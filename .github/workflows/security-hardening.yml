@@ -48,3 +48,21 @@ jobs:
         run: |
           npm audit fix --package-lock-only --omit=dev --ignore-scripts || true
           git diff -- package-lock.json
+
+  full-dependency-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - name: Audit development and build dependencies
+        run: npm audit --audit-level=high
+      - name: Show safe dependency remediations for review
+        if: failure()
+        run: |
+          npm audit fix --package-lock-only --ignore-scripts || true
+          git diff -- package-lock.json
