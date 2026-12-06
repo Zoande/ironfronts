@@ -2,7 +2,7 @@
 
 The generated package compiles through the normal world compiler into `.mapmaker/worlds/<map-id>`. The packaged map owns its province and tactical graph, resource-potential sidecar, and country-picker raster. Rendering uses the authored river centerlines as visual terrain overlays while preserving the land movement graph. The existing production package names and files remain available.
 
-The source presets, map previews and evaluation are in the [Mapmaker review](https://github.com/Zoande/mapmaker/blob/main/docs/europe-at-war-review.md).
+The source presets, map previews and evaluation are in the [Mapmaker review](https://github.com/Zoande/mapmaker/blob/main/docs/europe-at-war-refinement.md).
 
 ## Compile and verify
 
