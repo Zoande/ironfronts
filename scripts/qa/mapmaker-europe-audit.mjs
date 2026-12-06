@@ -180,37 +180,52 @@ function expansion(packageData, powers) {
 function waterwayTransit(packageData, waterways) {
   const { graph } = new GameRuntime(packageData.world).session;
   const combined = combinedGraph(graph);
-  const nearestSeaNode = ([x, z]) => {
-    let node = -1, distance = Infinity;
-    for (let i = 0; i < graph.nodeCount; i++) {
-      if (!graph.seaAdjacency[i].length || packageData.world.provinceAt(graph.nodeX[i], graph.nodeZ[i]) >= 0) continue;
-      const gap = Math.hypot(graph.nodeX[i] - x, graph.nodeZ[i] - z);
-      if (gap < distance) { node = i; distance = gap; }
-    }
-    return { node, distance };
+  const pointAt = node => [graph.nodeX[node], graph.nodeZ[node]];
+  const gap = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+  const closestPoint = ([x, z], [ax, az], [bx, bz]) => {
+    const dx = bx - ax, dz = bz - az, lengthSquared = dx * dx + dz * dz;
+    const fraction = lengthSquared ? Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / lengthSquared)) : 0;
+    return [ax + dx * fraction, az + dz * fraction];
   };
-  const pointGap = ([x, z], u, v) => {
-    const ax = graph.nodeX[u], az = graph.nodeZ[u];
-    const dx = graph.nodeX[v] - ax, dz = graph.nodeZ[v] - az;
-    const f = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz)));
-    return Math.hypot(x - ax - dx * f, z - az - dz * f);
+  const seaEdges = graph.seaAdjacency.flatMap((neighbors, u) => neighbors.filter(v => v > u).map(v => [u, v]));
+  const nearestSeaEdge = endpoint => {
+    let best;
+    for (const [u, v] of seaEdges) {
+      const point = closestPoint(endpoint, pointAt(u), pointAt(v));
+      const distance = gap(endpoint, point);
+      if ((!best || distance < best.distance) && packageData.world.provinceAt(...point) < 0) best = { u, v, point, distance };
+    }
+    return best;
+  };
+  const seaTrace = (start, finish) => {
+    if (!start || !finish) return [];
+    if (start.u === finish.u && start.v === finish.v) return [start.point, finish.point];
+    let best = Infinity, route = [];
+    for (const from of [start.u, start.v]) {
+      const { distance, parent } = shortestPaths(combined, from, (u, v) => isSeaEdge(graph, u, v));
+      for (const to of [finish.u, finish.v]) {
+        const length = gap(start.point, pointAt(from)) + distance[to] + gap(pointAt(to), finish.point);
+        if (length >= best) continue;
+        const trace = [finish.point];
+        for (let node = to; node >= 0; node = parent[node]) trace.push(pointAt(node));
+        trace.push(start.point);
+        best = length;
+        route = trace;
+      }
+    }
+    return route;
   };
   return waterways.filter(waterway => waterway.protected && waterway.kind === 'strait').map(waterway => {
-    // Take endpoint candidates from the two ends of the corridor. A long
-    // simplified segment may span an inlet without placing a node on it.
-    const start = nearestSeaNode(waterway.points[0]), finish = nearestSeaNode(waterway.points.at(-1));
-    const { distance, parent } = shortestPaths(combined, start.node, (from, to) => isSeaEdge(graph, from, to));
-    const trace = [];
-    for (let node = finish.node; node >= 0; node = parent[node]) trace.push(node);
-    const naturalDistance = waterway.points.slice(1).reduce((sum, p, i) =>
-      sum + Math.hypot(p[0] - waterway.points[i][0], p[1] - waterway.points[i][1]), 0);
+    // A simplified sea segment can span a narrow corridor without a node inside it.
+    const trace = seaTrace(nearestSeaEdge(waterway.points[0]), nearestSeaEdge(waterway.points.at(-1)));
+    const naturalDistance = waterway.points.slice(1).reduce((sum, p, i) => sum + gap(p, waterway.points[i]), 0);
     const corridorGap = Math.max(...waterway.points.map(point =>
-      Math.min(...trace.slice(1).map((u, i) => pointGap(point, u, trace[i])))));
-    const routeLength = distance[finish.node];
+      Math.min(...trace.slice(1).map((p, i) => gap(point, closestPoint(point, p, trace[i]))))));
+    const routeLength = trace.slice(1).reduce((sum, p, i) => sum + gap(p, trace[i]), 0);
     const maxGap = Math.max(11, naturalDistance * 0.26);
-    return { id: waterway.id, naturalDistance, routeLength: Number.isFinite(routeLength) ? routeLength : null,
+    return { id: waterway.id, naturalDistance, routeLength: trace.length > 1 ? routeLength : null,
       corridorGap: Number.isFinite(corridorGap) ? corridorGap : null,
-      verified: trace.length >= 2 && trace.at(-1) === start.node && corridorGap <= maxGap };
+      verified: routeLength > 0 && corridorGap <= maxGap };
   });
 }
 
