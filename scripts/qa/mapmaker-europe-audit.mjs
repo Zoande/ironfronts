@@ -1,0 +1,159 @@
+/** Compare a local generated package with the locally compiled Europe baseline. */
+import assert from 'node:assert/strict';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+
+const [candidate, baseline = 'public/europe', outputDirectory] = process.argv.slice(2);
+if (!candidate || !outputDirectory) throw new Error('Provide the candidate package, reference package and output directory');
+process.env.MAP_KIND = 'europe';
+const { GameRuntime } = await import('../../apps/game-server/src/runtime.ts');
+const { loadWorld } = await import('../../apps/game-server/src/world-loader.ts');
+const { computeUpkeep, UPKEEP_RESOURCES } = await import('../../src/game/economy/shortages.ts');
+const { buildOptions } = await import('../../src/game/construction.ts');
+const { nearestNode } = await import('../../src/game/movement/graph.ts');
+const { isSeaEdge, combinedGraph } = await import('../../src/game/movement/naval.ts');
+const { shortestPaths } = await import('../../src/game/movement/pathfind.ts');
+const { movementEdgeTravelCost, remainingOrderTravelHours } = await import('../../src/game/movement/speed.ts');
+
+function stats(values) {
+  const sorted = [...values].sort((a, b) => a - b);
+  const at = p => {
+    const index = (sorted.length - 1) * p;
+    const i = Math.floor(index);
+    return sorted.length ? sorted[i] + (sorted[Math.ceil(index)] - sorted[i]) * (index - i) : null;
+  };
+  return { count: values.length, p10: at(.1), p50: at(.5), p90: at(.9) };
+}
+
+function inspect(packageData) {
+  const { world } = packageData;
+  const runtime = new GameRuntime(world);
+  const { state, graph } = runtime.session;
+  const upkeep = computeUpkeep(state);
+  const provinceNodes = new Map(world.provinces.map(p => [p.id, nearestNode(graph, ...p.center, 30)]));
+  const eligible = runtime.lobby().countries.filter(c => runtime.session.diagnostics.eligibleCountryIds.includes(c.id));
+  const compiledGraph = combinedGraph(graph);
+  const badSpawns = Object.values(state.armies).filter(a => world.provinceOwner(world.provinceAt(a.x, a.z)) !== a.ownerCountryId);
+  const capitals = new Map(world.countries.map(country => [country.id, provinceNodes.get(country.capitalProvinceId)]));
+  const powers = eligible.map(country => {
+    const provinces = world.provinces.filter(p => world.provinceOwner(p.id) === country.id);
+    const center = capitals.get(country.id);
+    const travel = shortestPaths(compiledGraph, center ?? -1).distance;
+    const foreign = world.provinces.filter(p => world.provinceOwner(p.id) !== country.id && p.urban);
+    const finite = foreign.flatMap(p => {
+      const time = travel[provinceNodes.get(p.id)];
+      return Number.isFinite(time) ? [time] : [];
+    }).sort((a, b) => a - b);
+    const ownedMilitary = Object.values(state.armies).filter(a => a.ownerCountryId === country.id);
+    const hours = ownedMilitary[0] && shortestPaths(compiledGraph, center ?? -1, undefined,
+      movementEdgeTravelCost(runtime.session, ownedMilitary[0], compiledGraph)).distance;
+    const foreignHours = hours ? foreign.map(p => hours[provinceNodes.get(p.id)]).filter(Number.isFinite).sort((a, b) => a - b) : [];
+    return {
+      country: country.name,
+      provinces: provinces.length,
+      cities: provinces.filter(p => p.urban).length,
+      population: provinces.reduce((sum, p) => sum + p.population, 0),
+      grossIncome: state.countries[country.id].income,
+      openingArmies: ownedMilitary.length,
+      nearestForeignCityDistance: finite[0] ?? null,
+      fifthForeignCityDistance: finite[4] ?? null,
+      nearestForeignCityPlannerHours: foreignHours[0] ?? null,
+      fifthForeignCityPlannerHours: foreignHours[4] ?? null,
+      ownedProvincesLandReachable: center === undefined ? 0
+        : provinces.filter(p => graph.component[provinceNodes.get(p.id)] === graph.component[center]).length,
+    };
+  });
+  const cities = world.provinces.filter(p => p.urban);
+  const deficient = runtime.lobby().countries.flatMap(country => UPKEEP_RESOURCES.filter(resource =>
+    (upkeep.get(country.id)?.[resource] ?? 0) > state.countries[country.id].income[resource])
+    .map(resource => ({ country: country.name, resource })));
+  const industryFailures = cities.filter(p => !buildOptions(runtime.session, p.id, world.provinceOwner(p.id))
+    .find(item => item.id === 'industry')?.affordable);
+  return {
+    hash: packageData.hash, anchorFailures: world.provinces.filter(p => world.provinceAt(...p.center) !== p.id).length,
+    majorPowers: eligible.length, countries: world.countries.length, provinces: world.provinces.length, urban: cities.length,
+    badSpawns: badSpawns.length, industryFailures: industryFailures.length, deficient,
+    canonicalRoadDistance: stats(world.roadNetwork?.edges.map(item => item.length) ?? []),
+    nearestForeignCityDistance: stats(powers.flatMap(p => p.nearestForeignCityDistance ?? [])),
+    fifthForeignCityDistance: stats(powers.flatMap(p => p.fifthForeignCityDistance ?? [])),
+    nearestForeignCityPlannerHours: stats(powers.flatMap(p => p.nearestForeignCityPlannerHours ?? [])),
+    fifthForeignCityPlannerHours: stats(powers.flatMap(p => p.fifthForeignCityPlannerHours ?? [])),
+    majorPopulation: stats(powers.map(p => p.population)),
+    income: Object.fromEntries(Object.keys(powers[0]?.grossIncome ?? {})
+      .map(resource => [resource, stats(powers.map(power => power.grossIncome[resource]))])),
+    powers,
+  };
+}
+
+function landing(packageData) {
+  const { world } = packageData;
+  const runtime = new GameRuntime(world);
+  const { graph, state } = runtime.session;
+  const country = world.countries.find(item => item.name === 'United Kingdom');
+  assert.ok(country && runtime.join('mapmaker-europe-audit', country.id).ok);
+  const army = Object.values(state.armies).find(item => item.ownerCountryId === country.id);
+  assert.ok(army);
+  const component = graph.component[army.graphNodeId];
+  const options = world.provinces.filter(p => world.provinceOwner(p.id) === country.id &&
+    graph.component[nearestNode(graph, ...p.center, 0.5)] !== component);
+  const target = options.sort((a, b) => Math.hypot(a.center[0] - army.x, a.center[1] - army.z)
+    - Math.hypot(b.center[0] - army.x, b.center[1] - army.z))[0];
+  if (!target) return { status: 'no-owned-offshore-target' };
+  const command = runtime.command(country.id, { type: 'moveArmy', armyId: army.id, x: target.center[0], z: target.center[1] });
+  const usesSea = army.order?.path.some((node, i, route) => isSeaEdge(graph, i ? route[i - 1] : army.graphNodeId, node));
+  if (!command.ok || !usesSea) return { status: 'unroutable-offshore-target', target: target.name, command };
+  const estimatedHours = remainingOrderTravelHours(runtime.session, army);
+  const states = new Set([army.status]);
+  let elapsedHours = 0;
+  for (; elapsedHours < 240 && army.order; elapsedHours += 0.25) {
+    runtime.tick(0.25);
+    states.add(army.status);
+  }
+  const arrived = army.status === 'idle' && world.provinceAt(army.x, army.z) === target.id;
+  return { status: arrived ? 'arrived' : 'incomplete', target: target.name, estimatedHours, elapsedHours, states: [...states] };
+}
+
+function expansion(packageData, powers) {
+  const { world } = packageData;
+  return powers.map(power => {
+    const runtime = new GameRuntime(world);
+    const country = world.countries.find(item => item.name === power.country);
+    assert.ok(country && runtime.join('review-' + country.id, country.id).ok);
+    const army = Object.values(runtime.session.state.armies).find(item => item.ownerCountryId === country.id);
+    assert.ok(army);
+    const graph = combinedGraph(runtime.session.graph);
+    const distances = shortestPaths(graph, army.graphNodeId).distance;
+    const cities = world.provinces.filter(p => p.urban && world.provinceOwner(p.id) !== country.id)
+      .map(province => ({ province, distance: distances[nearestNode(graph, ...province.center, 1)] }))
+      .filter(site => Number.isFinite(site.distance)).sort((a, b) => a.distance - b.distance);
+    for (const { province } of cities.slice(0, 5)) {
+      const command = { type: 'moveArmy', armyId: army.id, x: province.center[0], z: province.center[1] };
+      const plan = runtime.command(country.id, command);
+      const confirmedWarCountryIds = plan.requiredWarCountryIds ?? [];
+      const result = confirmedWarCountryIds.length
+        ? runtime.command(country.id, { ...command, confirmedWarCountryIds }) : plan;
+      if (result.ok && army.order) return { country: country.name, target: province.name,
+        routeNodes: army.order.path.length, confirmedWars: confirmedWarCountryIds.length };
+    }
+    return { country: country.name, target: null, routeNodes: 0 };
+  });
+}
+
+const [compiled, legacy] = await Promise.all([loadWorld(candidate), loadWorld(baseline)]);
+const checkedCandidate = inspect(compiled);
+const result = { candidate: checkedCandidate, reference: inspect(legacy), britishLanding: landing(compiled),
+  expansion: expansion(compiled, checkedCandidate.powers) };
+await mkdir(outputDirectory, { recursive: true });
+await writeFile(join(outputDirectory, 'ironfronts-campaign-audit.json'), JSON.stringify(result, null, 2) + '\n');
+console.log(JSON.stringify({ counts: [result.candidate.provinces, result.candidate.countries, result.candidate.majorPowers, result.candidate.urban],
+  candidateTravel: result.candidate.nearestForeignCityDistance, referenceTravel: result.reference.nearestForeignCityDistance,
+  landing: result.britishLanding, badSpawns: result.candidate.badSpawns, upkeepFailures: result.candidate.deficient,
+  expansionPasses: result.expansion.filter(power => power.routeNodes > 0).length }));
+assert.deepEqual([result.candidate.provinces, result.candidate.countries, result.candidate.majorPowers, result.candidate.urban], [634, 53, 22, 140]);
+assert.equal(result.candidate.anchorFailures, 0);
+assert.equal(result.candidate.badSpawns, 0);
+assert.equal(result.candidate.industryFailures, 0);
+assert.deepEqual(result.candidate.deficient, []);
+assert.ok(result.candidate.powers.every(power => power.openingArmies === 4 && power.nearestForeignCityDistance !== null));
+assert.ok(result.expansion.every(power => power.routeNodes > 0), 'Some major powers cannot issue an opening expansion order');
+assert.equal(result.britishLanding.status, 'arrived');

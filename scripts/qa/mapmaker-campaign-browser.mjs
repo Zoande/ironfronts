@@ -58,6 +58,7 @@ try {
   const { page, errors } = launched;
   const assetResponses = new Map();
   const warnings = [];
+  const rendererNotes = [];
   const unavailableAudio = new Set();
   await page.route(url => url.host === 'raw.githubusercontent.com' && /^\/0ad\/0ad\/.+\/audio\/music\//.test(url.pathname),
     route => {
@@ -70,6 +71,9 @@ try {
     if (response.url().startsWith(assetBase + '/')) assetResponses.set(response.url().slice(assetBase.length + 1), response.status());
   });
   page.on('console', message => { if (message.type() === 'warn') warnings.push(message.text()); });
+  page.on('console', message => {
+    if (message.type() === 'info' && message.text().includes('starting Canvas 2D')) rendererNotes.push(message.text());
+  });
   await page.addInitScript(() => localStorage.setItem('ironfronts:graphics-quality', 'low'));
 
   await page.route(url => url.origin === origin && /^\/v[12]\//.test(url.pathname), async route => {
@@ -110,7 +114,7 @@ try {
         assert.equal(message.ticket, 'mapmaker-local-fixture');
         assert.equal(runtime.seat('m3-browser-test'), selected.id);
         send({ type: 'hello', gameId: lobby.gameId, gameVersion: lobby.gameVersion, protocolVersion: PROTOCOL_VERSION,
-          capabilities: ['authoritative-order-queues'], world: descriptor, countryId: selected.id, debugEnabled: false });
+          capabilities: ['authoritative-order-queues'], world: descriptor, countryId: selected.id, debugEnabled: true });
         baseline();
       } else if (message.type === 'ping') {
         send({ type: 'pong', sentAt: message.sentAt, serverEpochMs: Date.now() });
@@ -170,15 +174,22 @@ try {
   const errorsInUi = await page.locator('#loading-error').isVisible();
   assert.ok(!errorsInUi, await page.locator('#loading-error-message').textContent() ?? 'Battlefield did not start');
   await page.locator('#world').waitFor({ state: 'visible' });
+  await page.waitForFunction(() => window.__ironfrontsRenderer?.getPerformanceSnapshot().workload.labels > 0);
+  const renderer = await page.locator('#world').getAttribute('data-renderer');
   await page.screenshot({ path: join(out, 'ironfronts-europe-battlefield.png') });
-  await page.mouse.move(900, 410);
-  await page.mouse.wheel(0, -400);
-  const mapMode = page.locator('input[name="map-mode"]').last();
-  if (await mapMode.count()) await mapMode.evaluate(element => element.click());
+  const provinceHit = await page.evaluate(({ id, center }) => {
+    const active = window.__ironfrontsRenderer;
+    active.focus(...center, 630, 0, 1.15);
+    active.setTimeOfDay(12);
+    return active.provinceIdAtWorld(...center) === id && Boolean(active.provinceCenter(id));
+  }, { id: capital.id, center: capital.center });
+  assert.ok(provinceHit, 'The rendered field cannot pick the generated capital');
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   await page.screenshot({ path: join(out, 'ironfronts-europe-inspection.png') });
   const summary = { hash: descriptor.hash, country: selected.name, selectableCountries: expectedCountries,
-    lobbyRasterVerified, provinces: loaded.world.provinces.length, revisions,
-    assets: Object.fromEntries([...assetResponses.entries()].sort()), errors, warnings, excludedExternalAudio: [...unavailableAudio].sort() };
+    lobbyRasterVerified, provinceHit, renderer, provinces: loaded.world.provinces.length, revisions,
+    assets: Object.fromEntries([...assetResponses.entries()].sort()), errors, warnings, rendererNotes,
+    excludedExternalAudio: [...unavailableAudio].sort() };
   await writeFile(join(out, 'client-audit.json'), JSON.stringify(summary, null, 2) + '\n');
   assert.ok(summary.revisions > 0 && assetResponses.get('province-ids.u16') === 200 && assetResponses.get('province-adjacency.u32') === 200);
   assert.deepEqual(errors, []);

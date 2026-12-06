@@ -141,9 +141,8 @@ function neighborMaskValue(expansionWorld, stepWorld) {
   return clamp(VISUAL_RIVER_THRESHOLD / Math.max(0.0001, 2 - desired), 0, 1);
 }
 
-function paintAuthoredRivers(rivers, field, provinceIds, exclusion, width, height, worldWidth, worldHeight, wrapX) {
+function paintAuthoredRivers(rivers, field, provinceIds, exclusion, width, height, worldWidth, worldHeight, wrapX, radius) {
   const dx = worldWidth / width, dy = worldHeight / height;
-  const radius = MINIMUM_VISUAL_RIVER_WIDTH / 2;
   const cols = Math.ceil(radius / dx), rows = Math.ceil(radius / dy);
   let painted = 0;
   for (const river of rivers) {
@@ -221,8 +220,9 @@ export function buildVisualRiverField({
   const components = pruneSmallComponents(candidate, expansion, width, height);
   const mask = new Uint8Array(provinceIds.length);
   const clearance = new Uint8Array(provinceIds.length);
+  const authoredWidth = Math.max(3.2, Math.min(pixelWidth, pixelHeight) * 1.5);
   const authoredRiverPixels = paintAuthoredRivers(authoredRivers, mask, provinceIds, exclusion,
-    width, height, worldWidth, worldHeight, wrapX);
+    width, height, worldWidth, worldHeight, wrapX, authoredWidth / 2);
   if (authoredRiverPixels) clearance.set(mask);
   let centerPixels = 0;
   let widenedLandPixels = 0;
@@ -262,7 +262,7 @@ export function buildVisualRiverField({
       source: inferChannels ? 'province-zero narrow-channel topology (no movement semantics)' : 'authored map water topology',
       method: inferChannels ? 'opposing-bank minimum-width expansion' : 'authored river corridors',
       authoredRiverPixels,
-      minimumRenderedWidth: MINIMUM_VISUAL_RIVER_WIDTH,
+      minimumRenderedWidth: inferChannels ? MINIMUM_VISUAL_RIVER_WIDTH : authoredWidth,
       shaderThreshold: VISUAL_RIVER_THRESHOLD,
       texelSize: averageTexelSize,
       minimumComponentPixels: MINIMUM_COMPONENT_PIXELS,
