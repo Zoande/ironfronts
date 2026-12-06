@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile, mkdir, writeFile } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
 import { createServer } from 'vite';
+import { PNG } from 'pngjs';
 import { launchCheckPage } from './browser.mjs';
 import { PROTOCOL_VERSION, clientMessageSchema, serverMessageSchema } from '@ironfronts/protocol';
 
@@ -15,6 +16,26 @@ const assetBase = origin + '/__mapmaker-review/world';
 const expectedRenderer = process.env.IRONFRONTS_EXPECT_RENDERER;
 assert.ok(expectedRenderer === undefined || ['webgpu', 'canvas2d'].includes(expectedRenderer),
   'IRONFRONTS_EXPECT_RENDERER must be webgpu or canvas2d');
+
+function battlefieldPixels(screenshot) {
+  const { width, height, data } = PNG.sync.read(screenshot);
+  const colors = new Set();
+  let visible = 0;
+  let samples = 0;
+  // Sample the central map below the notifications and away from the HUD controls.
+  for (let y = Math.floor(height * 0.45); y < height * 0.8; y += 8) {
+    for (let x = Math.floor(width * 0.24); x < width * 0.76; x += 8) {
+      const offset = (y * width + x) * 4;
+      const r = data[offset];
+      const g = data[offset + 1];
+      const b = data[offset + 2];
+      colors.add(((r >> 4) << 8) | ((g >> 4) << 4) | (b >> 4));
+      if (Math.max(r, g, b) > 12) visible++;
+      samples++;
+    }
+  }
+  return { colorBuckets: colors.size, visibleSamples: visible, samples };
+}
 const manifest = JSON.parse(await readFile(join(root, 'world.json'), 'utf8'));
 const theater = manifest.world.wrapX ? 'world' : 'europe';
 const otherLobby = theater === 'world' ? { gameId: 'europe-at-war-1', name: 'Europe at War' }
@@ -196,8 +217,17 @@ try {
       && (!wrap || active.provinceIdAtWorld(x - width, z) === id && active.provinceIdAtWorld(x + width, z) === id);
   }, { id: capital.id, center: capital.center, width: manifest.world.width, wrap: manifest.world.wrapX });
   assert.ok(provinceHit, 'The rendered field cannot pick the generated capital');
-  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-  await page.screenshot({ path: join(out, `ironfronts-${theater}-inspection.png`) });
+  let inspection;
+  let pixels;
+  for (let attempt = 0; attempt < 8; attempt++) {
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    inspection = await page.screenshot();
+    pixels = battlefieldPixels(inspection);
+    if (pixels.colorBuckets >= 3 && pixels.visibleSamples > pixels.samples / 2) break;
+  }
+  await writeFile(join(out, `ironfronts-${theater}-inspection.png`), inspection);
+  assert.ok(pixels.colorBuckets >= 3 && pixels.visibleSamples > pixels.samples / 2,
+    `The battlefield screenshot has no visible rendered map (${JSON.stringify(pixels)})`);
 
   const world = loaded.world;
   const playable = Object.values(runtime.session.state.armies).flatMap(army => {
@@ -228,7 +258,7 @@ try {
 
   const renderer = await page.locator('#world').getAttribute('data-renderer');
   const summary = { hash: descriptor.hash, country: selected.name, selectableCountries: expectedCountries,
-    lobbyRasterVerified, provinceHit, movement, initialRenderer, renderer, provinces: loaded.world.provinces.length, revisions,
+    lobbyRasterVerified, provinceHit, movement, pixels, initialRenderer, renderer, provinces: loaded.world.provinces.length, revisions,
     assets: Object.fromEntries([...assetResponses.entries()].sort()), errors, warnings, rendererNotes,
     excludedExternalAudio: [...unavailableAudio].sort() };
   await writeFile(join(out, 'client-audit.json'), JSON.stringify(summary, null, 2) + '\n');
