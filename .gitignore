@@ -20,3 +20,5 @@ dev-assets/
 # Production and local environment secrets.
 .env.production
 .env.*.local
+
+.mapmaker/

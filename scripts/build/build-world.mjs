@@ -1,9 +1,9 @@
-import { access, mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { access, mkdir, readFile, realpath, rename, rm, rmdir, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildInfrastructure } from './build-infrastructure.mjs';
 import { auditLandConnections } from '../infrastructure/segment-audit.mjs';
-import { FIELD_HEIGHT, FIELD_WIDTH, ID_HEIGHT, ID_WIDTH, SEED, WORLD_HEIGHT, WORLD_WIDTH } from '../world/config.mjs';
+import { FIELD_HEIGHT, FIELD_WIDTH, GENERATED_MAP, ID_HEIGHT, ID_WIDTH, SEED, WORLD_HEIGHT, WORLD_WIDTH } from '../world/config.mjs';
 import { blurField, clamp, distanceToValue } from '../world/raster.mjs';
 import { writeTypedArtifact } from '../world/artifact-writer.mjs';
 import { buildBorders, buildConnections, chunkInstanceRecords, chunkLineRecords } from '../world/chunk-packing.mjs';
@@ -17,19 +17,21 @@ import { buildVisualRiverField } from '../world/visual-rivers.mjs';
 import { alignBordersToRivers } from '../world/border-river-alignment.mjs';
 import { carveRiverTerrain, buildTerrainTopology, promoteRiverChannelsToTerrain } from '../world/river-overlay-terrain.mjs';
 import { buildBakedTerrainAlbedo, buildNavigationField, buildTerrainNormals } from '../world/terrain-precompute.mjs';
-import { fillProvincePolygon, readMaterialJson } from '../world/source-data.mjs';
+import { fillGeneratedPolygon, fillProvincePolygon, readMaterialJson } from '../world/source-data.mjs';
 import { buildPoliticalPalette } from '../world/political-palette.mjs';
 import { generateCampaignMap } from './generate-campaign-map.mjs';
+import { readGeneratedMaterial } from '../world/mapmaker-source.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const EUROPE = process.env.MAP_KIND === 'europe';
-const MATERIAL = path.join(ROOT, 'material', ...(EUROPE ? ['europe'] : []));
-const PUBLIC = path.join(ROOT, 'public');
-const PACKAGE_NAME = EUROPE ? 'europe' : 'world';
+const MATERIAL = GENERATED_MAP?.root ?? path.join(ROOT, 'material', ...(EUROPE ? ['europe'] : []));
+const PUBLIC = path.join(ROOT, ...(GENERATED_MAP ? ['.mapmaker', 'worlds'] : ['public']));
+const PACKAGE_NAME = GENERATED_MAP?.manifest.mapId ?? (EUROPE ? 'europe' : 'world');
 const FINAL_OUTPUT = path.join(PUBLIC, PACKAGE_NAME);
 const OUTPUT = path.join(PUBLIC, `.${PACKAGE_NAME}-staging-${process.pid}`);
 const BACKUP_OUTPUT = path.join(PUBLIC, `.${PACKAGE_NAME}-previous`);
 const TEXTURES = path.join(ROOT, 'public', 'textures');
+let stageCreated = false;
 
 function assertManagedOutput(target) {
   const relative = path.relative(PUBLIC, path.resolve(target));
@@ -63,11 +65,21 @@ async function validateStagedWorld() {
     if (!info.isFile() || info.size === 0) throw new Error(`Generated world asset is empty: ${name}`);
   }
   const manifest = JSON.parse(await readFile(path.join(OUTPUT, 'world.json'), 'utf8'));
-  if (manifest.counts?.provinces !== (EUROPE ? 634 : 3_303)) throw new Error('Generated world manifest failed province-count validation');
+  if (manifest.counts?.provinces !== (GENERATED_MAP?.manifest.provinceCount ?? (EUROPE ? 634 : 3_303))) throw new Error('Generated world manifest failed province-count validation');
 }
 
 async function promoteStagedWorld() {
   await validateStagedWorld();
+  if (GENERATED_MAP) {
+    await mkdir(FINAL_OUTPUT);
+    try {
+      await rename(OUTPUT, FINAL_OUTPUT);
+    } catch (error) {
+      await rmdir(FINAL_OUTPUT).catch(() => undefined);
+      throw error;
+    }
+    return;
+  }
   await rm(BACKUP_OUTPUT, { recursive: true, force: true });
   const hadPreviousWorld = await exists(FINAL_OUTPUT);
   if (hadPreviousWorld) await rename(FINAL_OUTPUT, BACKUP_OUTPUT);
@@ -104,26 +116,44 @@ const visualCodes = new Map([
 
 async function main() {
   for (const target of [FINAL_OUTPUT, OUTPUT, BACKUP_OUTPUT]) assertManagedOutput(target);
-  await recoverInterruptedPromotion();
-  await rm(OUTPUT, { recursive: true, force: true });
-  await mkdir(OUTPUT, { recursive: true });
+  if (GENERATED_MAP) {
+    await mkdir(PUBLIC, { recursive: true });
+    if (await realpath(PUBLIC) !== PUBLIC) throw new Error('Generated world output must resolve within the isolated build root');
+    if (await exists(FINAL_OUTPUT)) throw new Error('Generated package already exists: ' + FINAL_OUTPUT);
+    await mkdir(OUTPUT);
+  } else {
+    await recoverInterruptedPromotion();
+    await rm(OUTPUT, { recursive: true, force: true });
+    await mkdir(OUTPUT, { recursive: true });
+  }
+  stageCreated = true;
 
+  const generated = GENERATED_MAP ? await readGeneratedMaterial(GENERATED_MAP) : null;
+  const material = name => generated ? generated.get(name) : readMaterialJson(MATERIAL, name);
+  const authoredRoutes = generated?.get('movement/authored-routes.json');
+  const resourcePotential = generated?.get('metadata/resource-potential.json');
   const [geometry, metadata, markers, borderData, connectionData, networkData, mapMetadata,
     countryData, ownershipData, provinceAdjacencyData] = await Promise.all([
-    readMaterialJson(MATERIAL, 'geometry/province_polygons_decoded.json'),
-    readMaterialJson(MATERIAL, 'metadata/provinces.json'),
-    readMaterialJson(MATERIAL, 'geometry/terrain_marker_positions.json'),
-    readMaterialJson(MATERIAL, 'topology/logical_border_segments.json'),
-    readMaterialJson(MATERIAL, 'movement/connection_segments.json'),
-    readMaterialJson(MATERIAL, 'movement/network_nodes.json'),
-    readMaterialJson(MATERIAL, 'metadata/map_metadata.json'),
-    readMaterialJson(MATERIAL, 'metadata/countries.json'),
-    readMaterialJson(MATERIAL, 'metadata/initial_ownership.json'),
-    readMaterialJson(MATERIAL, 'topology/province_adjacency.json'),
+    material('geometry/province_polygons_decoded.json'),
+    material('metadata/provinces.json'),
+    material('geometry/terrain_marker_positions.json'),
+    material('topology/logical_border_segments.json'),
+    material('movement/connection_segments.json'),
+    material('movement/network_nodes.json'),
+    material('metadata/map_metadata.json'),
+    material('metadata/countries.json'),
+    material('metadata/initial_ownership.json'),
+    material('topology/province_adjacency.json'),
   ]);
 
   if (geometry.provinces.length !== mapMetadata.province_count || metadata.provinces.length !== mapMetadata.province_count) {
     throw new Error('Province count differs from map metadata');
+  }
+
+  if (GENERATED_MAP && (mapMetadata.map_id !== PACKAGE_NAME || mapMetadata.width !== WORLD_WIDTH
+      || mapMetadata.height !== WORLD_HEIGHT || mapMetadata.province_count !== GENERATED_MAP.manifest.provinceCount
+      || authoredRoutes?.version !== 1 || resourcePotential?.version !== 1)) {
+    throw new Error('Generated material does not match the compiled package configuration');
   }
 
   console.log(`Rasterizing ${geometry.provinces.length} provinces at ${ID_WIDTH}x${ID_HEIGHT}…`);
@@ -131,7 +161,11 @@ async function main() {
   const geometryById = new Map();
   for (const province of geometry.provinces) {
     geometryById.set(province.province_id, province);
-    for (const component of province.components) fillProvincePolygon(provinceIds, component, province.province_id + 1);
+    if (GENERATED_MAP) {
+      for (const polygon of province.polygons) fillGeneratedPolygon(provinceIds, polygon, province.province_id + 1);
+    } else {
+      for (const component of province.components) fillProvincePolygon(provinceIds, component, province.province_id + 1);
+    }
   }
   const metadataById = new Map(metadata.provinces.map((province) => [province.province_id, province]));
   const maximumProvinceId = Math.max(...metadata.provinces.map((province) => province.province_id));
@@ -208,7 +242,7 @@ async function main() {
     worldWidth: WORLD_WIDTH, worldHeight: WORLD_HEIGHT,
   });
   console.log(`Legacy connection audit: ${suppressedLandConnections.size} land segments cross water; their canonical dotted roads remain traversable.`);
-  const connections = buildConnections(connectionData, suppressedLandConnections);
+  const connections = buildConnections(connectionData, suppressedLandConnections, Boolean(GENERATED_MAP));
 
   // The first pass supplies the exclusion mask used to distinguish authored
   // movement rivers from visual-only topology channels.
@@ -220,6 +254,7 @@ async function main() {
   console.log('Expanding narrow visual-only river channels...');
   const visualRivers = buildVisualRiverField({
     provinceIds, movementMask: preliminaryWaterways.mask, networkData, connectionData, width: ID_WIDTH, height: ID_HEIGHT,
+    inferChannels: !GENERATED_MAP,
     worldWidth: WORLD_WIDTH, worldHeight: WORLD_HEIGHT,
   });
   console.log('Restoring river channels as intact overlay terrain...');
@@ -302,7 +337,7 @@ async function main() {
 
   console.log('Compiling direct province-center roads and city placement...');
   const infrastructure = buildInfrastructure({
-    borderData, connectionData, networkData, provinces: metadata.provinces, heights, landField,
+    borderData, connectionData, networkData, provinces: metadata.provinces, heights, landField, authoredRoutes,
     fieldWidth: FIELD_WIDTH, fieldHeight: FIELD_HEIGHT, roadFieldWidth: ID_WIDTH, roadFieldHeight: ID_HEIGHT,
     worldWidth: WORLD_WIDTH, worldHeight: WORLD_HEIGHT,
   });
@@ -376,9 +411,11 @@ async function main() {
 
   const manifest = {
     version: 13,
-    source: { mapId: mapMetadata.map_id, mapVersion: mapMetadata.map_version },
+    source: { mapId: mapMetadata.map_id, mapVersion: mapMetadata.map_version,
+      ...(GENERATED_MAP ? { mapmaker: GENERATED_MAP.manifest.sourceHash } : {}),
+    },
     generatedSeed: SEED,
-    world: { width: WORLD_WIDTH, height: WORLD_HEIGHT, overlapX: mapMetadata.overlap_x, wrapX: !EUROPE },
+    world: { width: WORLD_WIDTH, height: WORLD_HEIGHT, overlapX: mapMetadata.overlap_x, wrapX: GENERATED_MAP ? GENERATED_MAP.manifest.wrapX : !EUROPE },
     fields: {
       height: { url: 'height.f32', width: FIELD_WIDTH, height: FIELD_HEIGHT, format: 'r32float' },
       surface: { url: 'surface.rgba8', width: FIELD_WIDTH, height: FIELD_HEIGHT, format: 'rgba8uint' },
@@ -424,6 +461,10 @@ async function main() {
     sidecars: {
       provinceDetails: { url: 'province-details.json', version: provinceDetails.version },
       roadNetwork: { url: 'road-network.json', version: infrastructure.roadNetwork.version },
+      ...(generated ? {
+        resourcePotential: { url: 'resource-potential.json', version: 1 },
+        authoredRoutes: { url: 'authored-routes.json', version: 1 },
+      } : {}),
     },
     politics: {
       owners: { url: 'province-owners.u32', count: provinceOwners.length, stride: 1 },
@@ -482,16 +523,24 @@ async function main() {
     writeFile(path.join(OUTPUT, 'world-generation-report.json'), `${JSON.stringify(worldGenerationReport, null, 2)}\n`),
     writeFile(path.join(OUTPUT, 'province-details.json'), `${JSON.stringify(provinceDetails)}\n`),
     writeFile(path.join(OUTPUT, 'road-network.json'), `${JSON.stringify(infrastructure.roadNetwork)}\n`),
+    ...(generated ? [
+      writeFile(path.join(OUTPUT, 'resource-potential.json'), JSON.stringify(resourcePotential) + '\n'),
+      writeFile(path.join(OUTPUT, 'authored-routes.json'), JSON.stringify(authoredRoutes) + '\n'),
+    ] : []),
     writeFile(path.join(OUTPUT, 'world.json'), `${JSON.stringify(manifest)}\n`),
   ]);
   await promoteStagedWorld();
-  await generateCampaignMap(FINAL_OUTPUT, path.join(PUBLIC, 'menu', `campaign-${PACKAGE_NAME}-ids.u16`));
-  if (!EUROPE) await generateCampaignMap();
+  if (!GENERATED_MAP) {
+    await generateCampaignMap(FINAL_OUTPUT, path.join(PUBLIC, 'menu', `campaign-${PACKAGE_NAME}-ids.u16`));
+    if (!EUROPE) await generateCampaignMap();
+  } else {
+    console.log('Isolated package: ' + FINAL_OUTPUT);
+  }
   console.log(`World assets ready: ${provinceRecords.length} provinces, ${waterways.stats.riverSystems} river systems, ${waterways.stats.canalSystems} canals, ${infrastructure.stats.logicalRoads} logical roads (${infrastructure.stats.emittedRoads} visible, ${infrastructure.stats.hiddenRoads} hidden), ${trees.length / 8} trees, ${buildings.length / 8} buildings.`);
 }
 
 main().catch(async (error) => {
-  await rm(OUTPUT, { recursive: true, force: true }).catch(() => undefined);
+  if (stageCreated) await rm(OUTPUT, { recursive: true, force: true }).catch(() => undefined);
   console.error(error);
   process.exitCode = 1;
 });

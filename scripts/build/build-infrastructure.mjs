@@ -72,11 +72,25 @@ function suppressIllegalCrossings(routes, worldWidth) {
 
 export function buildInfrastructure({
   borderData, connectionData, networkData, provinces, heights, landField,
-  fieldWidth, fieldHeight, roadFieldWidth, roadFieldHeight, worldWidth, worldHeight,
+  fieldWidth, fieldHeight, roadFieldWidth, roadFieldHeight, worldWidth, worldHeight, authoredRoutes,
 }) {
   const assembled = assembleProvinceRoutes(borderData, connectionData, networkData, provinces, worldWidth);
   const context = { heights, landField, fieldWidth, fieldHeight, worldWidth, worldHeight };
-  adaptRoutesWithCache(assembled.routes, context);
+  if (authoredRoutes) {
+    const roads = new Map(authoredRoutes.roads.map(road => [`${Math.min(road.a, road.b)}:${Math.max(road.a, road.b)}`, road]));
+    if (roads.size !== assembled.routes.length) throw new Error('Authored roads must cover each declared adjacency exactly once');
+    for (const route of assembled.routes) {
+      const [a, b] = route.provinceIds;
+      const other = roads.get(`${a}:${b}`);
+      if (!other || other.points.length < 2) throw new Error('Missing authored road for adjacency ' + a + ':' + b);
+      const points = other.a === a ? other.points : [...other.points].reverse();
+      const left = assembled.nodes.get(route.start), right = assembled.nodes.get(route.end);
+      if (points[0][0] !== left.x || points[0][1] !== left.y || points.at(-1)[0] !== right.x || points.at(-1)[1] !== right.y) {
+        throw new Error('Authored road endpoints differ from province centers');
+      }
+      route.points = points.map(([x, z]) => ({ x, z }));
+    }
+  } else adaptRoutesWithCache(assembled.routes, context);
   const cityPlans = buildCityPlans(assembled.routes, assembled.nodes, provinces, worldWidth);
   const hiddenRoads = [];
   const gradeWarnings = [];
@@ -111,7 +125,7 @@ export function buildInfrastructure({
   const furniture = buildFurniture(assembled.routes, cityPlans, worldWidth);
   const hiddenByReason = hiddenRoads.reduce((counts, road) => ({ ...counts, [road.reason]: (counts[road.reason] ?? 0) + 1 }), {});
   const largestCity = [...provinces].filter((province) => province.terrain_type_id === 14)
-    .sort((a, b) => (b.population ?? 0) - (a.population ?? 0))[0];
+    .sort((a, b) => (b.population ?? 0) - (a.population ?? 0))[0] ?? provinces[0];
   const visibleRoads = assembled.routes.filter((route) => !route.suppressed);
   const mountainRoad = [...visibleRoads].sort((a, b) => Math.max(...b.profile) - Math.max(...a.profile))[0];
   const steepRoad = [...visibleRoads].sort((a, b) => b.maximumGrade - a.maximumGrade)[0];

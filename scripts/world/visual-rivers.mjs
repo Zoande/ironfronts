@@ -142,7 +142,7 @@ function neighborMaskValue(expansionWorld, stepWorld) {
 }
 
 export function buildVisualRiverField({
-  provinceIds, movementMask, networkData, connectionData, width, height, worldWidth, worldHeight,
+  provinceIds, movementMask, networkData, connectionData, width, height, worldWidth, worldHeight, inferChannels = true,
 }) {
   const started = performance.now();
   const pixelWidth = worldWidth / width;
@@ -156,7 +156,7 @@ export function buildVisualRiverField({
   let rawCandidatePixels = 0;
   let minimumDetectedWidth = Infinity;
   let maximumDetectedWidth = 0;
-  for (let y = 0; y < height; y += 1) {
+  for (let y = 0; inferChannels && y < height; y += 1) {
     for (let x = 0; x < width; x += 1) {
       const index = y * width + x;
       if (provinceIds[index] !== 0 || exclusion[index]) continue;
@@ -218,7 +218,7 @@ export function buildVisualRiverField({
     mask,
     clearance,
     report: {
-      source: 'province-zero narrow-channel topology (no movement semantics)',
+      source: inferChannels ? 'province-zero narrow-channel topology (no movement semantics)' : 'authored map water topology',
       method: 'opposing-bank minimum-width expansion',
       minimumRenderedWidth: MINIMUM_VISUAL_RIVER_WIDTH,
       shaderThreshold: VISUAL_RIVER_THRESHOLD,
