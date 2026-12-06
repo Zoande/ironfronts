@@ -1,6 +1,6 @@
 /** Compare a local generated package with the locally compiled Europe baseline. */
 import assert from 'node:assert/strict';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 const [candidate, baseline = 'public/europe', outputDirectory] = process.argv.slice(2);
@@ -23,6 +23,44 @@ function stats(values) {
     return sorted.length ? sorted[i] + (sorted[Math.ceil(index)] - sorted[i]) * (index - i) : null;
   };
   return { count: values.length, p10: at(.1), p50: at(.5), p90: at(.9) };
+}
+
+function roster(world) {
+  const totals = new Map(world.countries.map(country => [country.id, { country: country.name, provinces: 0, cities: 0 }]));
+  for (const province of world.provinces) {
+    const row = totals.get(world.provinceOwner(province.id));
+    if (!row) continue;
+    row.provinces++;
+    row.cities += Number(province.urban);
+  }
+  return [...totals.values()].sort((a, b) => a.country.localeCompare(b.country, 'en'));
+}
+
+function territoryComparison(candidateWorld, referenceWorld) {
+  const names = new Map(referenceWorld.countries.map((country, i) => [country.name, i + 1]));
+  const ids = world => new Map(world.countries.map(country => [country.id, names.get(country.name) ?? -1]));
+  assert.deepEqual([candidateWorld.width, candidateWorld.height], [referenceWorld.width, referenceWorld.height]);
+  const candidateNames = ids(candidateWorld), referenceNames = ids(referenceWorld);
+  const totals = Array.from({ length: names.size + 1 }, () => ({ candidate: 0, reference: 0, common: 0 }));
+  let landUnion = 0, landIntersection = 0, matchingOwnership = 0;
+  for (let z = 2.5; z < referenceWorld.height; z += 5) for (let x = 2.5; x < referenceWorld.width; x += 5) {
+    const a = candidateNames.get(candidateWorld.provinceOwner(candidateWorld.provinceAt(x, z))) ?? 0;
+    const b = referenceNames.get(referenceWorld.provinceOwner(referenceWorld.provinceAt(x, z))) ?? 0;
+    if (a > 0) totals[a].candidate++;
+    if (b > 0) totals[b].reference++;
+    landUnion += Number(Boolean(a || b));
+    landIntersection += Number(Boolean(a && b));
+    if (a > 0 && a === b) {
+      totals[a].common++;
+      matchingOwnership++;
+    }
+  }
+  return { cellSize: 5, landIntersectionOverUnion: landIntersection / landUnion,
+    matchingOwnershipShareOfLand: matchingOwnership / landUnion,
+    countryAreas: [...names].map(([country, offset]) => {
+      const { candidate, reference, common } = totals[offset];
+      return { country, areaRatio: candidate / reference, overlap: common / (candidate + reference - common) };
+    }) };
 }
 
 function inspect(packageData) {
@@ -139,10 +177,50 @@ function expansion(packageData, powers) {
   });
 }
 
+function waterwayTransit(packageData, waterways) {
+  const { graph } = new GameRuntime(packageData.world).session;
+  const combined = combinedGraph(graph);
+  const nearestSeaNode = ([x, z]) => {
+    let node = -1, distance = Infinity;
+    for (let i = 0; i < graph.nodeCount; i++) {
+      if (!graph.seaAdjacency[i].length || packageData.world.provinceAt(graph.nodeX[i], graph.nodeZ[i]) >= 0) continue;
+      const gap = Math.hypot(graph.nodeX[i] - x, graph.nodeZ[i] - z);
+      if (gap < distance) { node = i; distance = gap; }
+    }
+    return { node, distance };
+  };
+  const pointGap = ([x, z], u, v) => {
+    const ax = graph.nodeX[u], az = graph.nodeZ[u];
+    const dx = graph.nodeX[v] - ax, dz = graph.nodeZ[v] - az;
+    const f = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz)));
+    return Math.hypot(x - ax - dx * f, z - az - dz * f);
+  };
+  return waterways.filter(waterway => waterway.protected && waterway.kind === 'strait').map(waterway => {
+    // Take endpoint candidates from the two ends of the corridor. A long
+    // simplified segment may span an inlet without placing a node on it.
+    const start = nearestSeaNode(waterway.points[0]), finish = nearestSeaNode(waterway.points.at(-1));
+    const { distance, parent } = shortestPaths(combined, start.node, (from, to) => isSeaEdge(graph, from, to));
+    const trace = [];
+    for (let node = finish.node; node >= 0; node = parent[node]) trace.push(node);
+    const naturalDistance = waterway.points.slice(1).reduce((sum, p, i) =>
+      sum + Math.hypot(p[0] - waterway.points[i][0], p[1] - waterway.points[i][1]), 0);
+    const corridorGap = Math.max(...waterway.points.map(point =>
+      Math.min(...trace.slice(1).map((u, i) => pointGap(point, u, trace[i])))));
+    const routeLength = distance[finish.node];
+    const maxGap = Math.max(11, naturalDistance * 0.26);
+    return { id: waterway.id, naturalDistance, routeLength: Number.isFinite(routeLength) ? routeLength : null,
+      corridorGap: Number.isFinite(corridorGap) ? corridorGap : null,
+      verified: trace.length >= 2 && trace.at(-1) === start.node && corridorGap <= maxGap };
+  });
+}
+
 const [compiled, legacy] = await Promise.all([loadWorld(candidate), loadWorld(baseline)]);
+const routes = JSON.parse(await readFile(join(candidate, 'authored-routes.json'), 'utf8'));
 const checkedCandidate = inspect(compiled);
 const result = { candidate: checkedCandidate, reference: inspect(legacy), britishLanding: landing(compiled),
-  expansion: expansion(compiled, checkedCandidate.powers) };
+  expansion: expansion(compiled, checkedCandidate.powers),
+  roster: roster(compiled.world), referenceRoster: roster(legacy.world),
+  territories: territoryComparison(compiled.world, legacy.world), waterwayTransit: waterwayTransit(compiled, routes.waterways) };
 await mkdir(outputDirectory, { recursive: true });
 await writeFile(join(outputDirectory, 'ironfronts-campaign-audit.json'), JSON.stringify(result, null, 2) + '\n');
 console.log(JSON.stringify({ counts: [result.candidate.provinces, result.candidate.countries, result.candidate.majorPowers, result.candidate.urban],
@@ -150,6 +228,11 @@ console.log(JSON.stringify({ counts: [result.candidate.provinces, result.candida
   landing: result.britishLanding, badSpawns: result.candidate.badSpawns, upkeepFailures: result.candidate.deficient,
   expansionPasses: result.expansion.filter(power => power.routeNodes > 0).length }));
 assert.deepEqual([result.candidate.provinces, result.candidate.countries, result.candidate.majorPowers, result.candidate.urban], [634, 53, 22, 140]);
+assert.deepEqual(result.roster, result.referenceRoster, 'Every original faction requires its reference province and city counts');
+for (const name of ['bosphorus', 'dardanelles']) {
+  assert.ok(result.waterwayTransit.some(waterway => waterway.id === name && waterway.verified),
+    'No compiled sea route follows the required strait ' + name);
+}
 assert.equal(result.candidate.anchorFailures, 0);
 assert.equal(result.candidate.badSpawns, 0);
 assert.equal(result.candidate.industryFailures, 0);
