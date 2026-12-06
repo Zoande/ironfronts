@@ -18,6 +18,7 @@ export default defineConfig({
     { src: 'public/audio', dest: '.' },
     { src: 'public/menu', dest: '.' },
     { src: 'public/models', dest: '.' },
+    { src: 'WIP/assets/naval/*/*.glb', dest: 'models/naval' },
     { src: 'public/textures', dest: '.' },
     { src: 'public/ui', dest: '.' },
     { src: 'public/world', dest: '.' },

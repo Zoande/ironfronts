@@ -21,8 +21,21 @@ struct ShadowOut {
   let corner=corners[vertex];
   let ship=kind==5u||kind>=9u;
   let family=select(select(kind,0u,kind==6u||kind==7u),2u,kind==8u);
-  let local=select(corner*radii[min(family,3u)]*${TROOP_MODEL_SCALE},vec2f(corner.x*6.5,corner.y*12.0+9.0),ship);
-  let heading=select(unit.b.w,unit.c.w,(u32(unit.b.z)&8u)!=0u&&kind>0u);
+  var local=select(corner*radii[min(family,3u)]*${TROOP_MODEL_SCALE},vec2f(corner.x*6.5,corner.y*12.0+9.0),ship);
+  // The new silhouettes have different beam and length at the authored map scale.
+  let paintedShip = ship && uniforms.weather.y > .5;
+  let hulls = array<vec2f,4>(vec2f(2.10,9.1),vec2f(3.20,15.6),vec2f(1.46,12.1),vec2f(1.08,10.4));
+  let hull = hulls[select(0u,clamp(kind,9u,11u)-8u,kind>=9u)];
+  if (paintedShip) {
+    local = vec2f(corner.x * hull.x * 4.0, mix(-hull.y,hull.y*3.1,corner.y*.5+.5));
+  }
+  var heading=select(unit.b.w,unit.c.w,(u32(unit.b.z)&8u)!=0u&&kind>0u);
+  if (paintedShip) {
+    let turn = unit.b.w-unit.c.w;
+    heading = unit.c.w + (turn-round(turn/6.2831853)*6.2831853)
+      * smoothstep(0.0,1.0,(uniforms.sunTime.w-unit.d.w)/.42);
+    if ((u32(unit.b.z)&8u)!=0u && kind>=9u && kind!=11u) { heading=unit.c.w; }
+  }
   let offset=vec2f(local.x*cos(heading)-local.y*sin(heading),local.x*sin(heading)+local.y*cos(heading));
   let travel=select(0.0,clamp((uniforms.sunTime.w-unit.d.w)/max(.0001,unit.d.z),0.0,1.0),unit.d.z>0.0);
   let center=mix(unit.a.xy,unit.d.xy,travel)+vec2f(f32(i32(instance/params.count)-1)*uniforms.map.x,0);
@@ -30,15 +43,31 @@ struct ShadowOut {
   var output:ShadowOut;
   let seaSurface=.50+oceanWaveHeight(xz,1.0-bankAt(xz/uniforms.map.xy));
   output.position=uniforms.viewProjection*vec4f(xz.x,select(heightAt(xz/uniforms.map.xy)+.035,seaSurface,ship),xz.y,1);
-  output.uv=corner;
+  output.uv=select(corner,local/hull,paintedShip);
   output.alpha=select(.32,0.0,ship)*(1.0-smoothstep(1500.0,1900.0,uniforms.interaction.y))
     *(1.0-mapFog(xz));
-  output.ship=select(0.0,1.0,ship);
+  output.ship=select(select(0.0,1.0,ship),2.0,paintedShip);
   if(ship){output.alpha=select(0.0,.42,(u32(unit.b.z)&2u)!=0u)*(1.0-smoothstep(1500.0,1900.0,uniforms.interaction.y))*(1.0-mapFog(xz));}
   if((u32(unit.b.z)&16u)!=0u){output.alpha*=1.0-smoothstep(3.0,5.0,uniforms.sunTime.w-unit.c.y);}
   return output;
 }
 @fragment fn landShadowFragment(input:ShadowOut)->@location(0) vec4f {
+  if (input.ship>1.5) {
+    let aft=input.uv.y;
+    let across=abs(input.uv.x);
+    let wavefront=smoothstep(-1.0,-.55,aft);
+    let spread=wavefront*.82+max(0.0,aft+.86)*.62;
+    let age=max(0.0,aft-1.0);
+    let washWidth=.18+age*.48;
+    let t=uniforms.sunTime.w;
+    let eddy=valueNoise(input.uv*vec2f(7,22)-vec2f(0,t*2.7));
+    let rim=1.0-smoothstep(.04,.24+age*.10,abs(across-spread+.09*(eddy-.5)));
+    let crest=.60+.40*sin(22.0*(aft-across*.4)-2.5*t);
+    let wash=(1.0-smoothstep(.02,washWidth,across))*smoothstep(.72,1.14,aft);
+    let fade=smoothstep(-1.0,-.83,aft)*(1.0-smoothstep(.65,3.10,aft));
+    let alpha=(rim*(.52+.48*crest)+wash*(.40+.60*eddy))*fade*(.52+.48*eddy);
+    return vec4f(.74,.87,.88,alpha*input.alpha);
+  }
   if(input.ship>.5){
     let along=input.uv.y*.5+.5;
     let spread=.13+along*.78;

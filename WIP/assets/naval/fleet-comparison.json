@@ -1,0 +1,67 @@
+{
+  "renderer": "Chromium WebGPU / SwiftShader",
+  "preset": "High",
+  "viewport": [
+    800,
+    450
+  ],
+  "cameraDistance": 168,
+  "results": [
+    {
+      "label": "legacy",
+      "samples": 80,
+      "frameP95Ms": 583.2999999999993,
+      "gpuP95Ms": 575.609768,
+      "gpuSamples": 13,
+      "drawCalls": 37,
+      "triangles": 389600,
+      "visible": [
+        [
+          "transport",
+          6
+        ],
+        [
+          "battleship",
+          6
+        ],
+        [
+          "destroyer",
+          6
+        ],
+        [
+          "submarine",
+          6
+        ]
+      ],
+      "meshBytes": 3921276
+    },
+    {
+      "label": "overhaul",
+      "samples": 80,
+      "frameP95Ms": 516.5999999999985,
+      "gpuP95Ms": 486.909769,
+      "gpuSamples": 13,
+      "drawCalls": 37,
+      "triangles": 308084,
+      "visible": [
+        [
+          "transport",
+          6
+        ],
+        [
+          "battleship",
+          6
+        ],
+        [
+          "destroyer",
+          6
+        ],
+        [
+          "submarine",
+          6
+        ]
+      ],
+      "meshBytes": 3088608
+    }
+  ]
+}

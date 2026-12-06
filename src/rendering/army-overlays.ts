@@ -1,3 +1,4 @@
+import type { QualityLevel } from '../graphics/quality';
 import { ArmyPicker } from '../client/army-picker';
 import type { ArmyPickEntry } from './army-motion';
 import type { StrategyCamera } from './camera';
@@ -12,6 +13,7 @@ import { sphereIntersectsFrustum, worldCopies } from './visibility';
 import { ARTILLERY_TARGET_VERTEX_COUNT } from '../shaders/artillery-targets';
 
 export const COMBAT_EFFECT_MAX_DISTANCE = 5_000;
+const overhaulFamilies = new Set(['transport', 'destroyer', 'battleship', 'submarine']);
 const emptyModels = new Float32Array();
 
 type DrawCopies = (pass: GPURenderPassEncoder, count: number, instances: number, category: RenderCategory, copyMask?: number) => void;
@@ -73,13 +75,49 @@ export class ArmyOverlays {
     private readonly lineLayout: GPUBindGroupLayout,
     private readonly camera: StrategyCamera,
     private readonly world: WorldManifest['world'],
+    private quality: QualityLevel,
   ) {}
 
+  private loadRevision = 0;
+  private landLayout?: GPUBindGroupLayout;
+
+  private async loadFamily(unit: (typeof this.landUnits)[number], revision: number): Promise<void> {
+    if (!this.landLayout) return;
+    const overhaul = overhaulFamilies.has(unit.family);
+    const directory = overhaul && this.quality !== 'low' ? '/models/naval' : '/models/land';
+    try {
+      const next = await loadLandModel(this.device, this.landLayout, unit.family, directory);
+      if (overhaul && revision !== this.loadRevision) {
+        next.dispose();
+        return;
+      }
+      unit.model?.dispose();
+      unit.model = next;
+      // A family can recover after startup while the army records are stationary.
+      const bit = 1 << unit.kind;
+      if (!(this.armyModelMode & bit)) {
+        this.armyModelMode |= bit;
+        this.visibleArmyModelState.sourceRevision = -1;
+      }
+      unit.state.sourceRevision = -1;
+    } catch (error) {
+      console.warn('Could not load ' + unit.family + ' from ' + directory, error);
+    }
+  }
+
+  setQuality(quality: QualityLevel): void {
+    const switchArt = (quality === 'low') !== (this.quality === 'low');
+    this.quality = quality;
+    if (!switchArt || !this.landLayout) return;
+    const revision = ++this.loadRevision;
+    for (const unit of this.landUnits) {
+      if (overhaulFamilies.has(unit.family)) void this.loadFamily(unit, revision);
+    }
+  }
+
   async warmModels(landModelLayout: GPUBindGroupLayout, combatMaterialLayout: GPUBindGroupLayout): Promise<void> {
-    await Promise.all(this.landUnits.map(async (unit) => {
-      try { unit.model = await loadLandModel(this.device, landModelLayout, unit.family); }
-      catch (error) { console.warn('Could not load ' + unit.family + '; using procedural fallback.', error); }
-    }));
+    this.landLayout = landModelLayout;
+    await Promise.all(this.landUnits.map(unit => this.loadFamily(unit, this.loadRevision)));
     this.combatMaterial = await loadLandEffects(this.device, combatMaterialLayout);
   }
 
@@ -224,8 +262,7 @@ export class ArmyOverlays {
       for(const phase of this.landTransitions.keys())if(!activePhases.has(phase))this.landTransitions.delete(phase);
       // mode is a bitmask of which kinds have a loaded skinned overlay, so the
       // procedural fallback only hides for the kinds that are actually covered.
-      const modelMode = this.landUnits.reduce((mask,unit) => mask | (unit.model ? 1 << unit.kind : 0),0);
-      this.armyModelMode = modelMode;
+      const modelMode = this.armyModelMode;
       this.device.queue.writeBuffer(
         this.armyModels.params, 0, new Uint32Array([Math.max(1, cappedModels), modelMode, 1, 0]),
       );
@@ -354,7 +391,9 @@ export class ArmyOverlays {
     }
     for (const unit of this.landUnits) {
       if (!unit.model || !unit.layer?.count || this.camera.distance >= drawDistance) continue;
-      let lod = this.camera.distance < 180 ? 0 : this.camera.distance < 600 ? 1 : 2;
+      const distance = this.quality === 'medium' && overhaulFamilies.has(unit.family)
+        ? this.camera.distance / 0.8 : this.camera.distance;
+      let lod = distance < 180 ? 0 : distance < 600 ? 1 : 2;
       while(lod<2 && unit.layer.count*unit.model.lods[lod].indexCount/3>300000)lod++;
       const mesh = unit.model.lods[lod];
       pass.setPipeline(pipelines.landModelPipeline);

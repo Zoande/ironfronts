@@ -1,6 +1,6 @@
 # Ironfronts 3D overhaul
 
-The assets directory contains the militia and infantry art review packages and a separate motion package with rigged Blender sources and animated GLBs. These are development assets. The game still uses its existing asset paths.
+The assets directory contains the militia and infantry art review packages and a separate motion package with rigged Blender sources and animated GLBs. The land-unit packages are development assets. The naval models below are integrated into the game.
 
 The source directory contains the Blender generators, texture and revision scripts, comparison renderers, and review page scripts used for these figures. The current militia generator is centered.py. The current infantry generator is make.py with refine.py. Each character uses a packed preview texture.
 
@@ -56,3 +56,38 @@ python3 WIP/source/armored-car/verify.py
 ```
 
 The preview bundles Three.js locally. Run `npm install` and `npm run build` in `WIP/source/armored-car` to rebuild it. With the local preview running, `review_ui.py` exercises the controls and `video.py` records the exported GLBs using Chromium, Playwright, Pillow and FFmpeg.
+
+## Naval models
+
+Watch [the transport underway](assets/naval/transport/underway.mp4) for a close inspection of its cargo wells and waterline. The [fleet reel](assets/naval/fleet.mp4) includes all four ships and ends at map zoom. Both use the game's WebGPU world renderer, campaign ocean, army formation records, production shaders and LOD selection. The capture script supplies a repeatable sea lane and a tracking camera. Individual close-ups use a lower camera altitude than ordinary play.
+
+| Family | Near triangles | Mid | Far | Identifying feature |
+| --- | ---: | ---: | ---: | --- |
+| Naval transport | 3,594 | 1,062 | 160 | Two open cargo holds, paired derricks and an aft bridge |
+| Destroyer | 4,238 | 1,230 | 246 | Slender bow, raised forecastle and spaced funnels |
+| Battleship | 7,602 | 2,186 | 442 | Broad hull, terraced director tower and four major turret masses |
+| Submarine | 2,888 | 796 | 150 | Low spindle hull, perforated casing and one sail |
+
+The editable Blender 4.3 masters and three animated GLBs for each ship live in `assets/naval/<family>/`. The masters pack a preview of the shared base-color atlas. Each game export has one skinned primitive with atlas UVs. The game supplies its existing base color, normal and packed material maps. Forward travel is in place. The map provides translation, heading, wave height, roll and pitch. The rig adds working propeller cycles, running trim, sinking motion and, on the surface ships, ensign motion.
+
+Low uses the legacy meshes and wake. Medium, High and Ultra load the new meshes. Medium changes detail at 144 and 480 camera units, High and Ultra at 180 and 600. The family triangle guard still applies. Vite copies only the naval GLBs into the production asset tree. Masters, capture tools and videos stay in WIP.
+
+Rebuild and verify from the repository root:
+
+```sh
+blender -b --python-exit-code 1 -P WIP/source/naval/build.py -- transport destroyer battleship submarine
+python3 WIP/source/naval/verify.py
+```
+
+With the generated campaign maps and Vite running on port 5173, record the transport with Chromium, Playwright and FFmpeg:
+
+```sh
+node WIP/source/naval/capture.mjs transport /tmp/transport-frames 216
+ffmpeg -framerate 24 -i /tmp/transport-frames/%04d.jpg -c:v libx264 -crf 17 -pix_fmt yuv420p -movflags +faststart /tmp/transport.mp4
+```
+
+The capture script also accepts `destroyer`, `battleship`, `submarine` and `fleet`. For a matched fleet run, serve the unmodified d2e679c checkout and this branch on separate ports, then run `node WIP/source/naval/compare.mjs http://127.0.0.1:5174 http://127.0.0.1:5173 /tmp/fleet-comparison`. The script uses the repository performance harness, checks the visible instance count and verifies all four live Low/High asset swaps.
+
+To regenerate both review videos, run `python3 WIP/source/naval/reel.py /tmp/naval-frames` with Vite running. Add `--use-frames` to re-encode a completed capture.
+
+The [matched fleet report](assets/naval/fleet-comparison.json) covers 24 visible ships at High, using the same near camera and 800 × 450 viewport. The full scene submitted 389,600 triangles with the legacy ships and 308,084 with these ships, with 37 draw calls in each run. The twelve naval mesh downloads totaled 3,921,276 and 3,088,608 bytes respectively. Chromium used SwiftShader for these measurements. The target frame time still needs a hardware GPU run.

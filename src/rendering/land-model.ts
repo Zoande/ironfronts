@@ -40,6 +40,7 @@ interface Track {
 interface Clip { name: string; start: number; duration: number; tracks: Track[]; }
 
 export interface LandModel {
+  dispose(): void;
   readonly lods: readonly LandMesh[];
   readonly hullRadius?: number;
   readonly resources: GPUBindGroup;
@@ -305,11 +306,11 @@ async function sharedAtlas(device: GPUDevice): Promise<GPUTexture[]> {
 }
 
 export async function loadLandModel(
-  device: GPUDevice, layout: GPUBindGroupLayout, family: string,
+  device: GPUDevice, layout: GPUBindGroupLayout, family: string, meshDirectory = '/models/land',
 ): Promise<LandModel> {
   const [glbs, textures, authoredMetadata] = await Promise.all([
     Promise.all([0, 1, 2].map(async (lod) => {
-      const response = await fetch(`/models/land/${family}-lod${lod}.glb`);
+      const response = await fetch(`${meshDirectory}/${family}-lod${lod}.glb`);
       if (!response.ok) throw new Error(`Land ${family} LOD ${lod}: ${response.status}`);
       return parseGlb(await response.arrayBuffer());
     })),
@@ -327,9 +328,11 @@ export async function loadLandModel(
   const joints=glbs[0].json.skins[0].joints.map(index=>glbs[0].json.nodes[index].name);
   new Float32Array(params).set([metadata.scale,metadata.stride,joints.indexOf('Turret'),joints.indexOf('Gun')],36);
   new Float32Array(params).set([...palettes.turretPivot,0],40);
+  const animation = uploadBuffer(device, family + ' animation', palettes.matrices, GPUBufferUsage.STORAGE);
+  const parameters = uploadBuffer(device, family + ' parameters', new Uint8Array(params), GPUBufferUsage.UNIFORM);
   const resources = device.createBindGroup({ label: `${family} shared resources`, layout, entries: [
-    { binding: 0, resource: { buffer: uploadBuffer(device, `${family} animation`, palettes.matrices, GPUBufferUsage.STORAGE) } },
-    { binding: 1, resource: { buffer: uploadBuffer(device, `${family} parameters`, new Uint8Array(params), GPUBufferUsage.UNIFORM) } },
+    { binding: 0, resource: { buffer: animation } },
+    { binding: 1, resource: { buffer: parameters } },
     { binding: 2, resource: textures[0].createView({ dimension: '2d-array' }) },
     { binding: 3, resource: device.createSampler({ magFilter: 'linear', minFilter: 'linear', mipmapFilter: 'linear', maxAnisotropy: 4 }) },
   ] });
@@ -357,7 +360,14 @@ export async function loadLandModel(
   });
   // Allow for turret movement and the slight roll and pitch at sea.
   const hullRadius = naval ? Math.sqrt(hullRadiusSquared) * metadata.scale + 1 : undefined;
-  return { lods, resources, metadata, hullRadius, fireMuzzle: palettes.fireMuzzle, turretPivot: palettes.turretPivot };
+  const dispose = () => {
+    for (const mesh of lods) {
+      for (const buffer of [mesh.positions, mesh.normals, mesh.texcoords, mesh.joints, mesh.weights, mesh.indices]) buffer.destroy();
+    }
+    animation.destroy();
+    parameters.destroy();
+  };
+  return { dispose, lods, resources, metadata, hullRadius, fireMuzzle: palettes.fireMuzzle, turretPivot: palettes.turretPivot };
 }
 
 export async function loadLandEffects(device: GPUDevice, layout: GPUBindGroupLayout): Promise<GPUBindGroup> {
