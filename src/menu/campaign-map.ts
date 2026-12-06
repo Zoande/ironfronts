@@ -52,10 +52,10 @@ const clamp = (value: number, min: number, max: number): number =>
  * window; omitted, it resolves against the whole map (zoom 1).
  */
 export function campaignMapCoordinates(
-  clientX: number, clientY: number, rect: MapRect, view: MapView = FULL_VIEW,
+  clientX: number, clientY: number, rect: MapRect, view: MapView = FULL_VIEW, height = CAMPAIGN_MAP_HEIGHT,
 ): readonly [number, number] | null {
   if (rect.width <= 0 || rect.height <= 0) return null;
-  const mapAspect = CAMPAIGN_MAP_WIDTH / CAMPAIGN_MAP_HEIGHT;
+  const mapAspect = CAMPAIGN_MAP_WIDTH / height;
   const rectAspect = rect.width / rect.height;
   const displayWidth = rectAspect > mapAspect ? rect.height * mapAspect : rect.width;
   const displayHeight = rectAspect > mapAspect ? rect.height : rect.width / mapAspect;
@@ -64,12 +64,12 @@ export function campaignMapCoordinates(
   if (clientX < displayLeft || clientX >= displayLeft + displayWidth
     || clientY < displayTop || clientY >= displayTop + displayHeight) return null;
   const windowWidth = CAMPAIGN_MAP_WIDTH / view.zoom;
-  const windowHeight = CAMPAIGN_MAP_HEIGHT / view.zoom;
+  const windowHeight = height / view.zoom;
   const fractionX = (clientX - displayLeft) / displayWidth;
   const fractionY = (clientY - displayTop) / displayHeight;
   return [
     clamp(Math.floor(view.originX + fractionX * windowWidth), 0, CAMPAIGN_MAP_WIDTH - 1),
-    clamp(Math.floor(view.originY + fractionY * windowHeight), 0, CAMPAIGN_MAP_HEIGHT - 1),
+    clamp(Math.floor(view.originY + fractionY * windowHeight), 0, height - 1),
   ];
 }
 
@@ -86,10 +86,12 @@ export function mountCampaignMap(
   onStatus: (status: CampaignMapStatus) => void,
 ): CampaignMapController {
   const europe = lobby.gameId === 'europe-at-war-1';
-  CAMPAIGN_MAP_HEIGHT = europe ? 682 : 529;
-  const mapUrl = europe ? '/menu/campaign-europe-ids.u16' : '/menu/campaign-country-ids.u16';
+  const map = lobby.campaignMap;
+  const height = map?.height ?? (europe ? 682 : 529);
+  if (!map) CAMPAIGN_MAP_HEIGHT = height;
+  const mapUrl = map?.url ?? (europe ? '/menu/campaign-europe-ids.u16' : '/menu/campaign-country-ids.u16');
   canvas.width = CAMPAIGN_MAP_WIDTH;
-  canvas.height = CAMPAIGN_MAP_HEIGHT;
+  canvas.height = height;
   const context = canvas.getContext('2d', { alpha: false });
   if (!context) throw new Error('Campaign map canvas is unavailable.');
   const listeners = new AbortController();
@@ -104,18 +106,18 @@ export function mountCampaignMap(
   // `campaignMapCoordinates(..., view)`.
   const view = { zoom: 1, originX: 0, originY: 0 };
   const windowSize = (): readonly [number, number] =>
-    [CAMPAIGN_MAP_WIDTH / view.zoom, CAMPAIGN_MAP_HEIGHT / view.zoom];
+    [CAMPAIGN_MAP_WIDTH / view.zoom, height / view.zoom];
   const clampOrigin = (): void => {
     const [winW, winH] = windowSize();
     view.originX = clamp(view.originX, 0, CAMPAIGN_MAP_WIDTH - winW);
-    view.originY = clamp(view.originY, 0, CAMPAIGN_MAP_HEIGHT - winH);
+    view.originY = clamp(view.originY, 0, height - winH);
   };
   const displayBox = (rect: MapRect): MapRect => {
-    const mapAspect = CAMPAIGN_MAP_WIDTH / CAMPAIGN_MAP_HEIGHT;
+    const mapAspect = CAMPAIGN_MAP_WIDTH / height;
     const rectAspect = rect.width / rect.height;
     const width = rectAspect > mapAspect ? rect.height * mapAspect : rect.width;
-    const height = rectAspect > mapAspect ? rect.height : rect.width / mapAspect;
-    return { left: rect.left + (rect.width - width) / 2, top: rect.top + (rect.height - height) / 2, width, height };
+    const displayHeight = rectAspect > mapAspect ? rect.height : rect.width / mapAspect;
+    return { left: rect.left + (rect.width - width) / 2, top: rect.top + (rect.height - displayHeight) / 2, width, height: displayHeight };
   };
 
   // Colour for one raster pixel: ocean, an anti-aliasable boundary (any of the
@@ -127,7 +129,7 @@ export function mountCampaignMap(
     const boundary = (rx > 0 && ids![index - 1] !== id)
       || (rx < CAMPAIGN_MAP_WIDTH - 1 && ids![index + 1] !== id)
       || (ry > 0 && ids![index - CAMPAIGN_MAP_WIDTH] !== id)
-      || (ry < CAMPAIGN_MAP_HEIGHT - 1 && ids![index + CAMPAIGN_MAP_WIDTH] !== id);
+      || (ry < height - 1 && ids![index + CAMPAIGN_MAP_WIDTH] !== id);
     if (boundary) return COLORS.border;
     return id === selectedCountryId
       ? COLORS.selected
@@ -136,7 +138,7 @@ export function mountCampaignMap(
 
   const draw = (): void => {
     if (!ids) return;
-    const image = context.createImageData(CAMPAIGN_MAP_WIDTH, CAMPAIGN_MAP_HEIGHT);
+    const image = context.createImageData(CAMPAIGN_MAP_WIDTH, height);
     const [winW, winH] = windowSize();
     // Nearest-neighbour sampling stair-steps borders once zoomed in. Above 1x,
     // average an NxN grid of sub-samples per pixel so coastlines and country
@@ -144,15 +146,15 @@ export function mountCampaignMap(
     const grid = view.zoom > 1.05 ? 3 : 1;
     const inv = 1 / grid;
     const n = grid * grid;
-    for (let cy = 0; cy < CAMPAIGN_MAP_HEIGHT; cy += 1) {
+    for (let cy = 0; cy < height; cy += 1) {
       for (let cx = 0; cx < CAMPAIGN_MAP_WIDTH; cx += 1) {
         let r = 0;
         let g = 0;
         let b = 0;
         let a = 0;
         for (let sy = 0; sy < grid; sy += 1) {
-          const fy = (cy + (sy + 0.5) * inv) / CAMPAIGN_MAP_HEIGHT;
-          const ry = Math.min(CAMPAIGN_MAP_HEIGHT - 1, Math.floor(view.originY + fy * winH));
+          const fy = (cy + (sy + 0.5) * inv) / height;
+          const ry = Math.min(height - 1, Math.floor(view.originY + fy * winH));
           for (let sx = 0; sx < grid; sx += 1) {
             const fx = (cx + (sx + 0.5) * inv) / CAMPAIGN_MAP_WIDTH;
             const rx = Math.min(CAMPAIGN_MAP_WIDTH - 1, Math.floor(view.originX + fx * winW));
@@ -184,7 +186,7 @@ export function mountCampaignMap(
 
   const countryAt = (event: PointerEvent | MouseEvent): LobbyCountry | null => {
     if (!ids) return null;
-    const point = campaignMapCoordinates(event.clientX, event.clientY, innerRect(), view);
+    const point = campaignMapCoordinates(event.clientX, event.clientY, innerRect(), view, height);
     if (!point) return null;
     const [x, y] = point;
     return countriesById.get(ids[y * CAMPAIGN_MAP_WIDTH + x]) ?? null;
@@ -282,8 +284,14 @@ export function mountCampaignMap(
       if (!response.ok) throw new Error(`Campaign map failed to load (${response.status}).`);
       return response.arrayBuffer();
     })
-    .then((buffer) => {
-      if (buffer.byteLength !== CAMPAIGN_MAP_WIDTH * CAMPAIGN_MAP_HEIGHT * Uint16Array.BYTES_PER_ELEMENT) {
+    .then(async (buffer) => {
+      if (map) {
+        const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', buffer));
+        if ([...hash].map(byte => byte.toString(16).padStart(2, '0')).join('') !== map.sha256) {
+          throw new Error('Campaign map differs from the server package.');
+        }
+      }
+      if (buffer.byteLength !== CAMPAIGN_MAP_WIDTH * height * Uint16Array.BYTES_PER_ELEMENT) {
         throw new Error('Campaign map data has an unexpected size.');
       }
       if (!listeners.signal.aborted) { ids = new Uint16Array(buffer); draw(); }

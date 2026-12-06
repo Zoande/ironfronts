@@ -19,7 +19,7 @@ import { carveRiverTerrain, buildTerrainTopology, promoteRiverChannelsToTerrain 
 import { buildBakedTerrainAlbedo, buildNavigationField, buildTerrainNormals } from '../world/terrain-precompute.mjs';
 import { fillGeneratedPolygon, fillProvincePolygon, readMaterialJson } from '../world/source-data.mjs';
 import { buildPoliticalPalette } from '../world/political-palette.mjs';
-import { generateCampaignMap } from './generate-campaign-map.mjs';
+import { CAMPAIGN_MAP_WIDTH, generateCampaignMap } from './generate-campaign-map.mjs';
 import { readGeneratedMaterial } from '../world/mapmaker-source.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
@@ -464,6 +464,8 @@ async function main() {
       ...(generated ? {
         resourcePotential: { url: 'resource-potential.json', version: 1 },
         authoredRoutes: { url: 'authored-routes.json', version: 1 },
+        campaignMap: { url: 'campaign-country-ids.u16', width: CAMPAIGN_MAP_WIDTH,
+          height: Math.round(CAMPAIGN_MAP_WIDTH * ID_HEIGHT / ID_WIDTH), version: 1 },
       } : {}),
     },
     politics: {
@@ -529,6 +531,7 @@ async function main() {
     ] : []),
     writeFile(path.join(OUTPUT, 'world.json'), `${JSON.stringify(manifest)}\n`),
   ]);
+  if (GENERATED_MAP) await generateCampaignMap(OUTPUT, path.join(OUTPUT, 'campaign-country-ids.u16'));
   await promoteStagedWorld();
   if (!GENERATED_MAP) {
     await generateCampaignMap(FINAL_OUTPUT, path.join(PUBLIC, 'menu', `campaign-${PACKAGE_NAME}-ids.u16`));

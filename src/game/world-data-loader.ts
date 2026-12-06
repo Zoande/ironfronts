@@ -22,6 +22,7 @@ export interface WorldDataInputs {
   readonly worldHeight: number;
   readonly wrapX?: boolean;
   readonly authoredMovement?: boolean;
+  readonly campaignMap?: WorldData['campaignMap'];
   readonly resourcePotential?: WorldData['resourcePotential'];
   /** province-details.json `provinces` array. */
   readonly provinceDetails: ReadonlyArray<{
@@ -119,6 +120,7 @@ export function buildWorldData(input: WorldDataInputs): WorldData {
     height,
     ...(input.wrapX === undefined ? {} : { wrapX: input.wrapX }),
     ...(input.authoredMovement ? { authoredMovement: true } : {}),
+    ...(input.campaignMap ? { campaignMap: input.campaignMap } : {}),
     ...(input.resourcePotential ? { resourcePotential: input.resourcePotential } : {}),
     provinces,
     countries,

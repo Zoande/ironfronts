@@ -8,6 +8,7 @@ export interface GameLobby {
   gameVersion: string;
   protocolVersion: typeof PROTOCOL_VERSION;
   assignedCountryId: number | null;
+  campaignMap?: { url: string; width: number; height: number; sha256: string };
   countries: LobbyCountry[];
 }
 

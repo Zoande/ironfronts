@@ -72,6 +72,7 @@ export interface WorldData {
   readonly height: number;
   readonly wrapX?: boolean;
   readonly authoredMovement?: boolean;
+  readonly campaignMap?: { file: string; width: number; height: number; sha256: string };
   readonly resourcePotential?: Record<number, ResourcePotential>;
   readonly provinces: readonly WorldProvince[];
   readonly countries: readonly WorldCountry[];

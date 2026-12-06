@@ -41,6 +41,12 @@ export async function loadWorld(directory: string): Promise<{ world: WorldData; 
   const roadCenterlinesName = assetName(manifest.buffers?.roadCenterlines?.url);
   const provinceAdjacencyName = assetName(manifest.politics?.adjacency?.url);
   const authored = typeof manifest.source?.mapmaker === 'string';
+  const mapField = manifest.sidecars?.campaignMap;
+  const mapFile = authored && mapField ? assetName(mapField.url) : undefined;
+  if (authored && mapField && (!mapFile || mapField.version !== 1 || mapField.width !== 1024
+      || !Number.isInteger(mapField.height) || mapField.height < 1 || mapField.height > 4096)) {
+    throw new Error('Invalid generated campaign map descriptor.');
+  }
   const resourcesName = assetName(manifest.sidecars?.resourcePotential?.url);
   const routesName = assetName(manifest.sidecars?.authoredRoutes?.url);
   if (authored && (!resourcesName || !routesName || !provinceAdjacencyName || !roadNetworkName || !roadCenterlinesName
@@ -84,6 +90,7 @@ export async function loadWorld(directory: string): Promise<{ world: WorldData; 
     ...(roadNetworkName ? [roadNetworkName] : []),
     ...(roadCenterlinesName ? [roadCenterlinesName] : []),
     ...(authored ? [provinceAdjacencyName!, routesName!, resourcesName!] : []),
+    ...(mapFile ? [mapFile] : []),
   ].sort();
   const artifactHashes = Object.fromEntries(await Promise.all(artifactNames.map(async (name) => [
     name,
@@ -94,6 +101,7 @@ export async function loadWorld(directory: string): Promise<{ world: WorldData; 
       worldWidth: manifest.world.width,
       worldHeight: manifest.world.height,
       ...(authored ? { wrapX: manifest.world.wrapX, authoredMovement: true, resourcePotential } : {}),
+      ...(mapFile ? { campaignMap: { file: mapFile, width: mapField.width, height: mapField.height, sha256: artifactHashes[mapFile] } } : {}),
       provinceDetails: details.map(province => ({ ...province, name: provinceNames.get(province.id) ?? province.name })),
       countries: manifest.politics.countries,
       provinceOwners: new Uint32Array(owners),
