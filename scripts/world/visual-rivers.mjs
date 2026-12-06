@@ -141,8 +141,46 @@ function neighborMaskValue(expansionWorld, stepWorld) {
   return clamp(VISUAL_RIVER_THRESHOLD / Math.max(0.0001, 2 - desired), 0, 1);
 }
 
+function paintAuthoredRivers(rivers, field, provinceIds, exclusion, width, height, worldWidth, worldHeight, wrapX) {
+  const dx = worldWidth / width, dy = worldHeight / height;
+  const radius = MINIMUM_VISUAL_RIVER_WIDTH / 2;
+  const cols = Math.ceil(radius / dx), rows = Math.ceil(radius / dy);
+  let painted = 0;
+  for (const river of rivers) {
+    if (river.kind !== 'river') continue;
+    if (!Array.isArray(river.points) || river.points.length < 2 || river.points.some(point =>
+      !Array.isArray(point) || point.length !== 2 || !point.every(Number.isFinite)
+        || point[0] < 0 || point[1] < 0 || point[0] > worldWidth || point[1] > worldHeight)) {
+      throw new Error('Invalid authored visual river ' + river.id);
+    }
+    for (let leg = 1; leg < river.points.length; leg++) {
+      const [ax, ay] = river.points[leg - 1], [bx, by] = river.points[leg];
+      let horizontal = bx - ax;
+      if (wrapX && Math.abs(horizontal) > worldWidth / 2) horizontal -= Math.sign(horizontal) * worldWidth;
+      const vertical = by - ay;
+      const steps = Math.max(1, Math.ceil(Math.hypot(horizontal, vertical) / (Math.min(dx, dy) * 0.4)));
+      for (let step = 0; step <= steps; step++) {
+        const x = ax + horizontal * step / steps, y = ay + vertical * step / steps;
+        const centerX = Math.floor(x / dx), centerY = Math.floor(y / dy);
+        for (let row = Math.max(0, centerY - rows); row <= Math.min(height - 1, centerY + rows); row++) {
+          for (let col = centerX - cols; col <= centerX + cols; col++) {
+            if (!wrapX && (col < 0 || col >= width)) continue;
+            const cell = row * width + wrap(col, width);
+            if (!provinceIds[cell] || exclusion[cell] || field[cell] === 255) continue;
+            if (Math.hypot((col + 0.5) * dx - x, (row + 0.5) * dy - y) > radius) continue;
+            field[cell] = 255;
+            painted++;
+          }
+        }
+      }
+    }
+  }
+  return painted;
+}
+
 export function buildVisualRiverField({
   provinceIds, movementMask, networkData, connectionData, width, height, worldWidth, worldHeight, inferChannels = true,
+  authoredRivers = [], wrapX = true,
 }) {
   const started = performance.now();
   const pixelWidth = worldWidth / width;
@@ -183,6 +221,9 @@ export function buildVisualRiverField({
   const components = pruneSmallComponents(candidate, expansion, width, height);
   const mask = new Uint8Array(provinceIds.length);
   const clearance = new Uint8Array(provinceIds.length);
+  const authoredRiverPixels = paintAuthoredRivers(authoredRivers, mask, provinceIds, exclusion,
+    width, height, worldWidth, worldHeight, wrapX);
+  if (authoredRiverPixels) clearance.set(mask);
   let centerPixels = 0;
   let widenedLandPixels = 0;
   let maximumExpansion = 0;
@@ -219,7 +260,8 @@ export function buildVisualRiverField({
     clearance,
     report: {
       source: inferChannels ? 'province-zero narrow-channel topology (no movement semantics)' : 'authored map water topology',
-      method: 'opposing-bank minimum-width expansion',
+      method: inferChannels ? 'opposing-bank minimum-width expansion' : 'authored river corridors',
+      authoredRiverPixels,
       minimumRenderedWidth: MINIMUM_VISUAL_RIVER_WIDTH,
       shaderThreshold: VISUAL_RIVER_THRESHOLD,
       texelSize: averageTexelSize,

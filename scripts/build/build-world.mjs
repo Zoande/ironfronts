@@ -255,6 +255,8 @@ async function main() {
   const visualRivers = buildVisualRiverField({
     provinceIds, movementMask: preliminaryWaterways.mask, networkData, connectionData, width: ID_WIDTH, height: ID_HEIGHT,
     inferChannels: !GENERATED_MAP,
+    authoredRivers: authoredRoutes?.waterways,
+    wrapX: GENERATED_MAP?.manifest.wrapX ?? true,
     worldWidth: WORLD_WIDTH, worldHeight: WORLD_HEIGHT,
   });
   console.log('Restoring river channels as intact overlay terrain...');

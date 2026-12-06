@@ -19,7 +19,7 @@ export function readGeneratedMapConfig(directory) {
   const root = realpathSync(directory);
   const manifest = JSON.parse(readFileSync(path.join(root, 'mapmaker-manifest.json'), 'utf8'));
   const dimensions = ['width', 'height'].every(key => boundedNumber(manifest[key], 20, 50_000));
-  const field = [256, 512, 1024, 2048].includes(manifest.fieldWidth);
+  const field = Number.isInteger(manifest.fieldWidth) && boundedNumber(manifest.fieldWidth, 256, 2048);
   const depth = Math.round(manifest.idWidth * manifest.height / manifest.width);
   if (manifest.version !== 1 || typeof manifest.mapId !== 'string'
       || !/^mapmaker-[a-z][a-z0-9-]{0,80}-[a-f0-9]{12}$/.test(manifest.mapId)
