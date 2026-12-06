@@ -70,6 +70,7 @@ try {
     });
   let revisions = 0;
   let lobbyRasterVerified = false;
+  let acceptedMove = null;
   page.on('response', response => {
     if (response.url().startsWith(assetBase + '/')) assetResponses.set(response.url().slice(assetBase.length + 1), response.status());
   });
@@ -123,6 +124,7 @@ try {
         send({ type: 'pong', sentAt: message.sentAt, serverEpochMs: Date.now() });
       } else if (message.type === 'command') {
         const result = runtime.command(selected.id, message.command);
+        if (result.ok && message.command.type === 'moveArmy') acceptedMove = message.command;
         send({ type: 'commandAck', commandId: message.commandId, ok: result.ok,
           ...(result.ok ? { appliedRevision: revisions + 1 } : { reason: result.reason }) });
         baseline();
@@ -190,16 +192,44 @@ try {
   assert.ok(provinceHit, 'The rendered field cannot pick the generated capital');
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   await page.screenshot({ path: join(out, 'ironfronts-europe-inspection.png') });
+
+  const world = loaded.world;
+  const playable = Object.values(runtime.session.state.armies).flatMap(army => {
+    if (army.ownerCountryId !== selected.id) return [];
+    const originId = world.provinceAt(army.x, army.z);
+    const targetId = world.landNeighbors?.get(originId)?.find(id => world.provinceOwner(id) === selected.id);
+    const target = world.provinces.find(province => province.id === targetId);
+    return target ? [{ army, target }] : [];
+  });
+  assert.ok(playable.length, 'No opening army with a friendly adjacent province');
+  const { army, target } = playable[0];
+  const viewport = page.viewportSize();
+  assert.ok(viewport);
+  const screen = { x: viewport.width / 2, y: viewport.height / 2 };
+  await page.evaluate(({ x, z }) => window.__ironfrontsRenderer.focus(x, z, 630, 0, 1.15), { x: army.x, z: army.z });
+  await page.waitForFunction(({ x, y, id }) => window.__ironfrontsRenderer.pickArmiesAt(x, y)[0] === id,
+    { ...screen, id: army.id });
+  await page.mouse.click(screen.x, screen.y);
+  await page.locator('.ifg-army-panel').getByRole('button', { name: 'Move', exact: true }).click();
+  await page.evaluate(center => window.__ironfrontsRenderer.focus(...center, 630, 0, 1.15), target.center);
+  await page.waitForFunction(({ x, y, id }) => window.__ironfrontsRenderer.provinceIdAt(x, y) === id,
+    { ...screen, id: target.id });
+  await page.mouse.click(screen.x, screen.y);
+  await page.waitForFunction(id => window.__ironfrontsSession.state.armies[id]?.status === 'moving', army.id);
+  assert.ok(acceptedMove?.armyId === army.id && army.order?.path.length, 'The server did not accept the client order');
+  assert.equal(world.provinceAt(acceptedMove.x, acceptedMove.z), target.id);
+  const movement = { target: target.name, routeNodes: army.order.path.length };
+
   const renderer = await page.locator('#world').getAttribute('data-renderer');
   const summary = { hash: descriptor.hash, country: selected.name, selectableCountries: expectedCountries,
-    lobbyRasterVerified, provinceHit, initialRenderer, renderer, provinces: loaded.world.provinces.length, revisions,
+    lobbyRasterVerified, provinceHit, movement, initialRenderer, renderer, provinces: loaded.world.provinces.length, revisions,
     assets: Object.fromEntries([...assetResponses.entries()].sort()), errors, warnings, rendererNotes,
     excludedExternalAudio: [...unavailableAudio].sort() };
   await writeFile(join(out, 'client-audit.json'), JSON.stringify(summary, null, 2) + '\n');
   assert.ok(summary.revisions > 0 && assetResponses.get('province-ids.u16') === 200 && assetResponses.get('province-adjacency.u32') === 200);
   assert.deepEqual(errors, []);
   if (expectedRenderer) assert.equal(renderer, expectedRenderer, rendererNotes.join('\n') || 'Unexpected renderer');
-  console.log(JSON.stringify({ hash: descriptor.hash, selectableCountries: expectedCountries, renderer,
+  console.log(JSON.stringify({ hash: descriptor.hash, selectableCountries: expectedCountries, renderer, movement,
     provinces: summary.provinces, assets: assetResponses.size }));
 } finally {
   await browser?.close();
