@@ -20,6 +20,9 @@ export interface FieldDescriptor {
 export interface WorldDataInputs {
   readonly worldWidth: number;
   readonly worldHeight: number;
+  readonly wrapX?: boolean;
+  readonly authoredMovement?: boolean;
+  readonly resourcePotential?: WorldData['resourcePotential'];
   /** province-details.json `provinces` array. */
   readonly provinceDetails: ReadonlyArray<{
     id: number;
@@ -55,9 +58,10 @@ export function buildWorldData(input: WorldDataInputs): WorldData {
   } = input;
 
   const sampleTexel = (field: FieldDescriptor, x: number, z: number): number => {
+    if (input.wrapX === false && (x < 0 || x > width || z < 0 || z > height)) return -1;
     const px = Math.min(
       field.width - 1,
-      Math.floor(wrapX(x, width) / width * field.width),
+      Math.floor((input.wrapX === false ? x : wrapX(x, width)) / width * field.width),
     );
     const pz = Math.min(
       field.height - 1,
@@ -72,7 +76,9 @@ export function buildWorldData(input: WorldDataInputs): WorldData {
   };
 
   const terrainClassAt = (x: number, z: number): TerrainClass => {
-    const base = sampleTexel(surfaceField, x, z) * 4;
+    const index = sampleTexel(surfaceField, x, z);
+    if (index < 0) return TERRAIN_CLASS.water;
+    const base = index * 4;
     if ((surface[base + 3] ?? 0) === 0) return TERRAIN_CLASS.water;
     return (surface[base] ?? 0) as TerrainClass;
   };
@@ -111,6 +117,9 @@ export function buildWorldData(input: WorldDataInputs): WorldData {
   return {
     width,
     height,
+    ...(input.wrapX === undefined ? {} : { wrapX: input.wrapX }),
+    ...(input.authoredMovement ? { authoredMovement: true } : {}),
+    ...(input.resourcePotential ? { resourcePotential: input.resourcePotential } : {}),
     provinces,
     countries,
     provinceOwner: (provinceId: number) => provinceOwners[provinceId + 1] ?? 0,

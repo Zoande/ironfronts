@@ -29,6 +29,7 @@ export function gaussianHubContribution(amount: number, distance: number, spread
 }
 
 export function generateResourcePotential(world: WorldData, seed: number): Record<number, ResourcePotential> {
+  if (world.resourcePotential) return world.resourcePotential;
   const centers = new Map(world.provinces.map((province) => [province.id, province.center]));
   const out: Record<number, ResourcePotential> = {};
   for (const province of world.provinces) {

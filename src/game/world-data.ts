@@ -1,3 +1,5 @@
+import type { ResourcePotential } from './game-state';
+
 /**
  * The read-only world facts `GameSession` needs, as a plain interface.
  *
@@ -68,6 +70,9 @@ export type TerrainClass = (typeof TERRAIN_CLASS)[keyof typeof TERRAIN_CLASS];
 export interface WorldData {
   readonly width: number;
   readonly height: number;
+  readonly wrapX?: boolean;
+  readonly authoredMovement?: boolean;
+  readonly resourcePotential?: Record<number, ResourcePotential>;
   readonly provinces: readonly WorldProvince[];
   readonly countries: readonly WorldCountry[];
   /**
