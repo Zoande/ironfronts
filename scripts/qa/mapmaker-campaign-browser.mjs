@@ -12,6 +12,9 @@ const root = resolve(worldPath);
 const out = resolve(outPath);
 const origin = 'http://127.0.0.1:3018';
 const assetBase = origin + '/__mapmaker-review/world';
+const expectedRenderer = process.env.IRONFRONTS_EXPECT_RENDERER;
+assert.ok(expectedRenderer === undefined || ['webgpu', 'canvas2d'].includes(expectedRenderer),
+  'IRONFRONTS_EXPECT_RENDERER must be webgpu or canvas2d');
 process.env.MAP_KIND = 'europe';
 process.env.VITE_AUTH_URL = origin;
 process.env.WORLD_PUBLIC_URL = assetBase;
@@ -53,7 +56,7 @@ const vite = await createServer({
 let browser;
 try {
   await vite.listen();
-  const launched = await launchCheckPage({ width: 1440, height: 900 });
+  const launched = await launchCheckPage({ width: 1280, height: 800 });
   browser = launched.browser;
   const { page, errors } = launched;
   const assetResponses = new Map();
@@ -72,7 +75,7 @@ try {
   });
   page.on('console', message => { if (message.type() === 'warn') warnings.push(message.text()); });
   page.on('console', message => {
-    if (message.type() === 'info' && message.text().includes('starting Canvas 2D')) rendererNotes.push(message.text());
+    if (message.type() === 'info' && /(?:starting|switching to) Canvas 2D/.test(message.text())) rendererNotes.push(message.text());
   });
   await page.addInitScript(() => localStorage.setItem('ironfronts:graphics-quality', 'low'));
 
@@ -126,7 +129,8 @@ try {
       }
     });
   });
-  await page.goto(origin, { waitUntil: 'domcontentloaded' });
+  const entry = expectedRenderer === 'canvas2d' ? `${origin}/?renderer=canvas2d` : origin;
+  await page.goto(entry, { waitUntil: 'domcontentloaded' });
   await page.locator('#ifm-new-campaign').click();
   await page.locator('#ifm-choose-europe').click();
   const raster = page.waitForResponse(response => response.url() === lobby.campaignMap.url && response.ok());
@@ -175,7 +179,7 @@ try {
   assert.ok(!errorsInUi, await page.locator('#loading-error-message').textContent() ?? 'Battlefield did not start');
   await page.locator('#world').waitFor({ state: 'visible' });
   await page.waitForFunction(() => window.__ironfrontsRenderer?.getPerformanceSnapshot().workload.labels > 0);
-  const renderer = await page.locator('#world').getAttribute('data-renderer');
+  const initialRenderer = await page.locator('#world').getAttribute('data-renderer');
   await page.screenshot({ path: join(out, 'ironfronts-europe-battlefield.png') });
   const provinceHit = await page.evaluate(({ id, center }) => {
     const active = window.__ironfrontsRenderer;
@@ -186,14 +190,17 @@ try {
   assert.ok(provinceHit, 'The rendered field cannot pick the generated capital');
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   await page.screenshot({ path: join(out, 'ironfronts-europe-inspection.png') });
+  const renderer = await page.locator('#world').getAttribute('data-renderer');
   const summary = { hash: descriptor.hash, country: selected.name, selectableCountries: expectedCountries,
-    lobbyRasterVerified, provinceHit, renderer, provinces: loaded.world.provinces.length, revisions,
+    lobbyRasterVerified, provinceHit, initialRenderer, renderer, provinces: loaded.world.provinces.length, revisions,
     assets: Object.fromEntries([...assetResponses.entries()].sort()), errors, warnings, rendererNotes,
     excludedExternalAudio: [...unavailableAudio].sort() };
   await writeFile(join(out, 'client-audit.json'), JSON.stringify(summary, null, 2) + '\n');
   assert.ok(summary.revisions > 0 && assetResponses.get('province-ids.u16') === 200 && assetResponses.get('province-adjacency.u32') === 200);
   assert.deepEqual(errors, []);
-  console.log(JSON.stringify({ hash: descriptor.hash, selectableCountries: expectedCountries, provinces: summary.provinces, assets: assetResponses.size }));
+  if (expectedRenderer) assert.equal(renderer, expectedRenderer, rendererNotes.join('\n') || 'Unexpected renderer');
+  console.log(JSON.stringify({ hash: descriptor.hash, selectableCountries: expectedCountries, renderer,
+    provinces: summary.provinces, assets: assetResponses.size }));
 } finally {
   await browser?.close();
   await vite.close();
