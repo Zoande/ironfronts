@@ -147,7 +147,7 @@ function landing(packageData, countryName) {
   const states = new Set([army.status]);
   let elapsedHours = 0;
   for (; elapsedHours < 240 && army.order; elapsedHours += 0.25) {
-    runtime.tick(0.25);
+    runtime.session.tick(0.25, { planAi: false });
     states.add(army.status);
   }
   const arrived = army.status === 'idle' && world.provinceAt(army.x, army.z) === target.id;
@@ -156,16 +156,24 @@ function landing(packageData, countryName) {
 
 function expansion(packageData, powers) {
   const { world } = packageData;
+  const runtime = new GameRuntime(world);
+  const initialState = runtime.session.snapshot();
+  const graph = combinedGraph(runtime.session.graph);
+  const cityNodes = new Map(world.provinces.filter(province => province.urban)
+    .map(province => [province, nearestNode(graph, ...province.center, 1)]));
   return powers.map(power => {
-    const runtime = new GameRuntime(world);
+    // No simulation time advances here. Restore the opening state and seat
+    // assignments between commands while reusing the immutable movement graph.
+    Object.assign(runtime.session.state, structuredClone(initialState));
+    runtime.seatsByAccount.clear();
+    runtime.accountsByCountry.clear();
     const country = world.countries.find(item => item.name === power.country);
     assert.ok(country && runtime.join('review-' + country.id, country.id).ok);
     const army = Object.values(runtime.session.state.armies).find(item => item.ownerCountryId === country.id);
     assert.ok(army);
-    const graph = combinedGraph(runtime.session.graph);
     const distances = shortestPaths(graph, army.graphNodeId).distance;
-    const cities = world.provinces.filter(p => p.urban && world.provinceOwner(p.id) !== country.id)
-      .map(province => ({ province, distance: distances[nearestNode(graph, ...province.center, 1)] }))
+    const cities = [...cityNodes].filter(([province]) => world.provinceOwner(province.id) !== country.id)
+      .map(([province, node]) => ({ province, distance: distances[node] }))
       .filter(site => Number.isFinite(site.distance)).sort((a, b) => a.distance - b.distance);
     for (const { province } of cities.slice(0, 5)) {
       const command = { type: 'moveArmy', armyId: army.id, x: province.center[0], z: province.center[1] };
@@ -235,15 +243,40 @@ function waterwayTransit(packageData, waterways) {
 
 function seam(packageData) {
   const { world } = packageData;
-  if (!world.wrapX) return null;
+  if (!worldCampaign || world.wrapX === false) return null;
   const { graph } = new GameRuntime(world).session;
   const seamEdges = adjacency => adjacency.reduce((count, neighbors, from) => count + neighbors
     .filter(to => to > from && Math.abs(graph.nodeX[from] - graph.nodeX[to]) > world.width / 2).length, 0);
-  return { land: seamEdges(graph.adjacency), sea: seamEdges(graph.seaAdjacency),
+  let landRows = 0;
+  for (let z = 2.5; z < world.height; z += 5) {
+    landRows += Number(world.provinceAt(0.1, z) >= 0 && world.provinceAt(world.width - 0.1, z) >= 0);
+  }
+  return { land: seamEdges(graph.adjacency), sea: seamEdges(graph.seaAdjacency), landRows,
     wrappedAnchors: world.provinces.filter(province => {
       const [x, z] = province.center;
       return world.provinceAt(x - world.width, z) === province.id && world.provinceAt(x + world.width, z) === province.id;
     }).length };
+}
+
+function pacificOrder(packageData) {
+  const { world } = packageData;
+  if (!world.wrapX) return null;
+  const runtime = new GameRuntime(world);
+  const japan = world.countries.find(country => country.name === 'Japan');
+  const hawaii = world.countries.find(country => country.name === 'Hawaii');
+  const target = world.provinces.find(province => province.id === hawaii?.capitalProvinceId);
+  assert.ok(japan && target && runtime.join('review-pacific-seam', japan.id).ok);
+  const army = Object.values(runtime.session.state.armies).find(stack => stack.ownerCountryId === japan.id);
+  assert.ok(army);
+  const command = { type: 'moveArmy', armyId: army.id, x: target.center[0], z: target.center[1] };
+  const plan = runtime.command(japan.id, command);
+  const required = plan.requiredWarCountryIds ?? [];
+  const result = required.length ? runtime.command(japan.id, { ...command, confirmedWarCountryIds: required }) : plan;
+  const graph = runtime.session.graph;
+  const route = [army.graphNodeId, ...(army.order?.path ?? [])];
+  const seamLegs = route.slice(1).filter((node, i) => isSeaEdge(graph, route[i], node)
+    && Math.abs(graph.nodeX[route[i]] - graph.nodeX[node]) > world.width / 2).length;
+  return { from: japan.name, target: target.name, accepted: result.ok, routeNodes: route.length - 1, seamLegs };
 }
 
 const [compiled, legacy, referenceManifest] = await Promise.all([
@@ -257,7 +290,7 @@ const result = { candidate: checkedCandidate, reference: inspect(legacy), offsho
   landingCountry, expansion: expansion(compiled, checkedCandidate.powers),
   roster: roster(compiled.world), referenceRoster: roster(legacy.world, rawUrban), referenceRuntimeRoster: roster(legacy.world),
   territories: territoryComparison(compiled.world, legacy.world), waterwayTransit: waterwayTransit(compiled, routes.waterways),
-  seam: seam(compiled), referenceSeam: seam(legacy) };
+  seam: seam(compiled), referenceSeam: seam(legacy), pacificOrder: pacificOrder(compiled) };
 if (!worldCampaign) result.britishLanding = result.offshoreLanding;
 await mkdir(outputDirectory, { recursive: true });
 await writeFile(join(outputDirectory, 'ironfronts-campaign-audit.json'), JSON.stringify(result, null, 2) + '\n');
@@ -268,13 +301,15 @@ console.log(JSON.stringify({ counts: [result.candidate.provinces, result.candida
 assert.deepEqual([result.candidate.provinces, result.candidate.countries, result.candidate.majorPowers, result.candidate.urban],
   worldCampaign ? [3303, 200, 102, 595] : [634, 53, 22, 140]);
 assert.deepEqual(result.roster, result.referenceRoster, 'Every original faction requires its declared province and city counts');
-for (const name of ['bosphorus', 'dardanelles']) {
+const requiredStraits = ['bosphorus', 'dardanelles', ...(worldCampaign ? ['bering', 'malacca', 'messina-strait'] : [])];
+for (const name of requiredStraits) {
   assert.ok(result.waterwayTransit.some(waterway => waterway.id === name && waterway.verified),
     'No compiled sea route follows the required strait ' + name);
 }
 if (worldCampaign) {
-  assert.ok(result.seam.land > 0 && result.seam.sea > 0, 'World needs wrapped land and sea routes');
+  assert.ok(result.seam.landRows > 0 && result.seam.sea > 0, 'World needs wrapped land coverage and sea routes');
   assert.equal(result.seam.wrappedAnchors, result.candidate.provinces);
+  assert.ok(result.pacificOrder.accepted && result.pacificOrder.seamLegs > 0, 'The Japan to Hawaii order needs to cross the sea seam');
 }
 assert.equal(result.candidate.anchorFailures, 0);
 assert.equal(result.candidate.badSpawns, 0);

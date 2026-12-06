@@ -1,0 +1,20 @@
+# World at War Mapmaker review
+
+Export the selected World at War seed from Mapmaker with its resource profile and surface width 2048. The Mapmaker manifest declares a periodic horizontal axis. The compiler builds the package in the isolated `.mapmaker/worlds` directory.
+
+```sh
+MAP_KIND=world MAPMAKER_MATERIAL=/absolute/path/to/world-19482-material node scripts/build/build-world.mjs
+
+node --import tsx scripts/qa/mapmaker-campaign-audit.mjs \
+  .mapmaker/worlds/<map-id> public/world artifacts/mapmaker-world-runtime
+
+IRONFRONTS_BROWSER=/usr/bin/chromium IRONFRONTS_EXPECT_RENDERER=canvas2d \
+  node --import tsx scripts/qa/mapmaker-campaign-browser.mjs \
+  .mapmaker/worlds/<map-id> artifacts/mapmaker-world-client Japan
+```
+
+The campaign audit checks the original faction, province and source city quotas, compiled eligibility, production, road distances and legal movement orders. It tests the five specified sea passages, wrapped province lookups, an offshore landing, and the game planner's route from Japan to Hawaii across the map cut. The opening orders start from a restored common initial state. The offshore landing advances the normal movement simulation with AI planning disabled to keep the result reproducible.
+
+The browser audit opens the real World at War lobby and battlefield with a local account and WebSocket fixture. It selects a country in the compiled picker raster, inspects the renderer's world lookup across both copies of the map, and issues a movement order from the army panel. Screenshots and asset assertions are saved in the selected output directory.
+
+The [Mapmaker World at War review](https://github.com/Zoande/mapmaker/blob/main/docs/world-at-war-review.md) records independent inputs, generated previews, measurements, and remaining gaps.
