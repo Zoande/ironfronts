@@ -13,7 +13,7 @@ IRONFRONTS_BROWSER=/usr/bin/chromium IRONFRONTS_EXPECT_RENDERER=canvas2d \
   .mapmaker/worlds/<map-id> artifacts/mapmaker-world-client Japan
 ```
 
-The campaign audit checks the original faction, province and source city quotas, compiled eligibility, production, road distances and legal movement orders. It tests the five specified sea passages, wrapped province lookups, an offshore landing, and the game planner's route from Japan to Hawaii across the map cut. The opening orders start from a restored common initial state. The offshore landing advances the normal movement simulation with AI planning disabled to keep the result reproducible.
+The campaign audit checks the original faction, province and source city quotas, compiled eligibility, production, road distances and legal movement orders. It tests the five specified sea passages, wrapped province lookups, an offshore landing, and the game planner's route from Japan to Hawaii across the map cut. Generated worlds place the four starting armies of eligible powers at their own city anchors, including cities on separate land components. The opening orders start from a restored common initial state. The offshore landing advances the normal movement simulation with AI planning disabled to keep the result reproducible.
 
 The browser audit opens the real World at War lobby and battlefield with a local account and WebSocket fixture. It selects a country in the compiled picker raster, inspects the renderer's world lookup across both copies of the map, and issues a movement order from the army panel. Screenshots and asset assertions are saved in the selected output directory.
 

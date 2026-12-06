@@ -133,13 +133,17 @@ function assignStartingBuildings(
 
 function spawnArmy(
   id: string, ownerCountryId: number, name: string, province: WorldProvince,
-  graph: LandGraph, component: number,
+  world: WorldData, graph: LandGraph, component: number,
   composition: Array<{ typeId: string; count: number }>,
 ): ArmyStack | null {
+  // Authored maps supply a local urban anchor even when the city is on a separate island.
+  const authored = world.authoredMovement === true;
   const nodeId = nearestNode(
-    graph, province.center[0], province.center[1], 400, component,
+    graph, province.center[0], province.center[1], authored ? 0.5 : 400,
+    authored ? undefined : component,
   );
   if (nodeId < 0) return null;
+  if (authored && world.provinceAt(graph.nodeX[nodeId], graph.nodeZ[nodeId]) !== province.id) return null;
   const units: UnitGroup[] = composition.map((entry) => makeGroup(entry.typeId, entry.count));
   return {
     id,
@@ -251,7 +255,7 @@ export function initGameState(
     composition: Array<{ typeId: string; count: number }>,
   ): void => {
     const army = spawnArmy(
-      `army-${nextArmyId}`, ownerId, name, province, graph, component, composition,
+      `army-${nextArmyId}`, ownerId, name, province, world, graph, component, composition,
     );
     if (!army) return;
     armies[army.id] = army;
