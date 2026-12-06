@@ -5,7 +5,7 @@ The compiler accepts a local Mapmaker material directory through `MAPMAKER_MATER
 ```sh
 MAPMAKER_MATERIAL=/absolute/path/to/eld-material node scripts/build/build-world.mjs
 MAPMAKER_TEST_PACKAGE=.mapmaker/worlds/<map-id> ./node_modules/.bin/vitest run \
-  tests/game/mapmaker-raster.test.ts tests/game/mapmaker-campaign.test.ts
+  tests/game/mapmaker-raster.test.mjs tests/game/mapmaker-campaign.test.ts
 ```
 
 The generated package uses the authored extent, seed, resolution, positive-length topology and explicit outer/inner rings. The canonical road builder consumes authored centerlines. Generated movement records retain source node IDs so short shoreline links survive graph assembly. A land approach links the province anchor to its shore, an explicit transition crosses to water, and sea lanes continue from there. Generated bounded raster lookup, road geometry and naval transit use bounded coordinates. Server package identity includes adjacency, authored routes and resource potential. Legacy worlds continue to use their existing paths and artifact identities.
