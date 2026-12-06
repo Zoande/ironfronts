@@ -15,7 +15,11 @@ const assetBase = origin + '/__mapmaker-review/world';
 const expectedRenderer = process.env.IRONFRONTS_EXPECT_RENDERER;
 assert.ok(expectedRenderer === undefined || ['webgpu', 'canvas2d'].includes(expectedRenderer),
   'IRONFRONTS_EXPECT_RENDERER must be webgpu or canvas2d');
-process.env.MAP_KIND = 'europe';
+const manifest = JSON.parse(await readFile(join(root, 'world.json'), 'utf8'));
+const theater = manifest.world.wrapX ? 'world' : 'europe';
+const otherLobby = theater === 'world' ? { gameId: 'europe-at-war-1', name: 'Europe at War' }
+  : { gameId: 'world-at-war-2', name: 'World at War' };
+process.env.MAP_KIND = theater;
 process.env.VITE_AUTH_URL = origin;
 process.env.WORLD_PUBLIC_URL = assetBase;
 const { GameRuntime } = await import('../../apps/game-server/src/runtime.ts');
@@ -96,7 +100,7 @@ try {
     if (url.pathname === '/v2/game') {
       const gameId = url.searchParams.get('gameId');
       return route.fulfill({ json: gameId === lobby.gameId ? runtime.lobby(account.id)
-        : { ...lobby, gameId: 'world-at-war-2', name: 'World at War', campaignMap: undefined, countries: [] } });
+        : { ...lobby, ...otherLobby, campaignMap: undefined, countries: [] } });
     }
     await route.abort();
   });
@@ -134,7 +138,7 @@ try {
   const entry = expectedRenderer === 'canvas2d' ? `${origin}/?renderer=canvas2d` : origin;
   await page.goto(entry, { waitUntil: 'domcontentloaded' });
   await page.locator('#ifm-new-campaign').click();
-  await page.locator('#ifm-choose-europe').click();
+  await page.locator(`#ifm-choose-${theater}`).click();
   const raster = page.waitForResponse(response => response.url() === lobby.campaignMap.url && response.ok());
   await page.locator('#ifm-begin-operation').click();
   await raster;
@@ -169,7 +173,7 @@ try {
   await page.mouse.click(pixel.x, pixel.y);
   await page.locator(`#ifm-country-list button[data-country-id="${selected.id}"][aria-selected="true"]`).waitFor();
   lobbyRasterVerified = true;
-  await page.screenshot({ path: join(out, 'ironfronts-europe-lobby.png') });
+  await page.screenshot({ path: join(out, `ironfronts-${theater}-lobby.png`) });
   await page.locator('#ifm-confirm-nation').click();
   await page.waitForFunction(() => {
     const loading = document.getElementById('loading');
@@ -182,16 +186,18 @@ try {
   await page.locator('#world').waitFor({ state: 'visible' });
   await page.waitForFunction(() => window.__ironfrontsRenderer?.getPerformanceSnapshot().workload.labels > 0);
   const initialRenderer = await page.locator('#world').getAttribute('data-renderer');
-  await page.screenshot({ path: join(out, 'ironfronts-europe-battlefield.png') });
-  const provinceHit = await page.evaluate(({ id, center }) => {
+  await page.screenshot({ path: join(out, `ironfronts-${theater}-battlefield.png`) });
+  const provinceHit = await page.evaluate(({ id, center, width, wrap }) => {
     const active = window.__ironfrontsRenderer;
     active.focus(...center, 630, 0, 1.15);
     active.setTimeOfDay(12);
-    return active.provinceIdAtWorld(...center) === id && Boolean(active.provinceCenter(id));
-  }, { id: capital.id, center: capital.center });
+    const [x, z] = center;
+    return active.provinceIdAtWorld(x, z) === id && Boolean(active.provinceCenter(id))
+      && (!wrap || active.provinceIdAtWorld(x - width, z) === id && active.provinceIdAtWorld(x + width, z) === id);
+  }, { id: capital.id, center: capital.center, width: manifest.world.width, wrap: manifest.world.wrapX });
   assert.ok(provinceHit, 'The rendered field cannot pick the generated capital');
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-  await page.screenshot({ path: join(out, 'ironfronts-europe-inspection.png') });
+  await page.screenshot({ path: join(out, `ironfronts-${theater}-inspection.png`) });
 
   const world = loaded.world;
   const playable = Object.values(runtime.session.state.armies).flatMap(army => {

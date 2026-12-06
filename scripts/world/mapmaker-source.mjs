@@ -24,7 +24,7 @@ export function readGeneratedMapConfig(directory) {
   if (manifest.version !== 1 || typeof manifest.mapId !== 'string'
       || !/^mapmaker-[a-z][a-z0-9-]{0,80}-[a-f0-9]{12}$/.test(manifest.mapId)
       || !isSha(manifest.sourceHash) || !manifest.mapId.endsWith(manifest.sourceHash.slice(0, 12))
-      || manifest.wrapX !== false || !dimensions || !field || manifest.idWidth !== manifest.fieldWidth * 2
+      || typeof manifest.wrapX !== 'boolean' || !dimensions || !field || manifest.idWidth !== manifest.fieldWidth * 2
       || depth < 8 || manifest.idWidth * depth > 16_000_000
       || !Number.isInteger(manifest.seed) || !boundedNumber(manifest.seed, 0, 0xffffffff)
       || !Number.isInteger(manifest.provinceCount) || !boundedNumber(manifest.provinceCount, 1, 4096)
