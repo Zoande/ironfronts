@@ -24,8 +24,8 @@ npm run build
 
 The root build compiles the pinned Mapmaker campaigns into `.mapmaker/campaigns/world` and
 `.mapmaker/campaigns/europe`, checks client TypeScript, and publishes them to `dist/world` and
-`dist/europe` with the other Vite assets. The public build uses the public lockfile. The first map build
-uses Git and downloads public geographic sources. [Map packages and reproducibility](world-generator/mapmaker-packages.md)
+`dist/europe` with the other Vite assets. The public build uses the public lockfile. Local, CI and Cloudflare Pages builds compile the checked-in exports offline after dependency installation.
+Use `npm run regenerate:maps` to reproduce the exports from upstream sources. [Map packages and reproducibility](world-generator/mapmaker-packages.md)
 
 Use `npm run build:backend` for the Node and root type checks after the
 [private backend install](private-backend-install.md).

@@ -1,0 +1,156 @@
+{
+  "fieldWidth": 2048,
+  "files": {
+    "geometry/province_polygons_decoded.json": "6ad71b75de094fecd21f1c7392f4e04d909f3c8f9f5e2ba5ee8c8bc64828e900",
+    "geometry/terrain_marker_positions.json": "52becd44b4eea846e2655f22fc0507d4fde71be1aa495875c498aa111cf8b73e",
+    "metadata/countries.json": "758e9f5d1cbce34b4a14288dad266617a530acf2bcbca79b522d98879b46b214",
+    "metadata/initial_ownership.json": "5d709259545c4739aa65dd3fbbd260bf1f3c0942a9703faf315c7e10f6010cc6",
+    "metadata/map_metadata.json": "dab47fd30eddf19dacb293ee96a51fbe0bd5c3031fcb22079becdce4b7e19863",
+    "metadata/provinces.json": "b06dcf42059f5b339fa4da0ac963c1c7f38fc2d03dd06f3de8bda501ba650e34",
+    "metadata/resource-potential.json": "37dea7ca7399457bb211c9d1e0b84eae8483c835e172acbad2068e5e2027cf6e",
+    "movement/authored-routes.json": "9c108d8e34fb56c88aeeef2ab41ba326fe6fb530881487e1a239c9a76f50b0c3",
+    "movement/connection_segments.json": "0b7f1d6b8eb05b0256cbf1f529adb701b2557b4c827d4a9f08326423504e6c34",
+    "movement/network_nodes.json": "aaf4c3a1462768dea74aadbd54415b99eccf559e4992baf3930c8780af60e3ae",
+    "topology/logical_border_segments.json": "192631834ded9298cba82b046b8f047df78d6479ff9074cc769c985b63f095e1",
+    "topology/province_adjacency.json": "d51adf5c28aca197ae3ebdee4674f66c607e0c237ee68bebff1b4788d8d368f1"
+  },
+  "height": 7000,
+  "idWidth": 4096,
+  "mapId": "mapmaker-world-at-war-review-re07a91bb-2489d1368746",
+  "provinceCount": 3303,
+  "seed": 19482,
+  "sourceHash": "2489d13687466d62020ecde8adfc093f43b7bc09a3209ff023bb124dd23da1c2",
+  "sources": [
+    {
+      "attribution": "Made with Natural Earth",
+      "id": "natural-earth-land",
+      "rights": "Public Domain (Natural Earth terms of use)",
+      "sha256": "1ac90796408bc6ad6911d69448485d3c4dbf2190370080368a09976e1c9f7416",
+      "uri": "https://raw.githubusercontent.com/nvkelso/natural-earth-vector/v5.1.2/geojson/ne_10m_land.geojson",
+      "version": "5.1.2"
+    },
+    {
+      "attribution": "Made with Natural Earth",
+      "id": "natural-earth-coastline",
+      "rights": "Public Domain (Natural Earth terms of use)",
+      "sha256": "6f75ae0e0de157b14946e2255eb1f5486d9a13819032e26d4610852d296788f6",
+      "uri": "https://raw.githubusercontent.com/nvkelso/natural-earth-vector/v5.1.2/geojson/ne_10m_coastline.geojson",
+      "version": "5.1.2"
+    },
+    {
+      "attribution": "Made with Natural Earth",
+      "id": "natural-earth-lakes",
+      "rights": "Public Domain (Natural Earth terms of use)",
+      "sha256": "2d036f53dedec578001c5c30c2959ee7d4eebc1306900fa4367c49929ec8f2d9",
+      "uri": "https://raw.githubusercontent.com/nvkelso/natural-earth-vector/v5.1.2/geojson/ne_10m_lakes.geojson",
+      "version": "5.1.2"
+    },
+    {
+      "attribution": "Made with Natural Earth",
+      "id": "natural-earth-rivers",
+      "rights": "Public Domain (Natural Earth terms of use)",
+      "sha256": "bb854a900ecbd3b408df46d5e16e3e0f974ba55993f9d8b5c26e855273c0905a",
+      "uri": "https://raw.githubusercontent.com/nvkelso/natural-earth-vector/v5.1.2/geojson/ne_10m_rivers_lake_centerlines.geojson",
+      "version": "5.1.2"
+    },
+    {
+      "attribution": "Made with Natural Earth",
+      "id": "natural-earth-places",
+      "rights": "Public Domain (Natural Earth terms of use)",
+      "sha256": "9b8e3de09048ef00dfc70357dbb9fa324493f214b5e0ae4daf1aa79a8d10116b",
+      "uri": "https://raw.githubusercontent.com/nvkelso/natural-earth-vector/v5.1.2/geojson/ne_10m_populated_places.geojson",
+      "version": "5.1.2"
+    },
+    {
+      "attribution": "Made with Natural Earth",
+      "id": "natural-earth-minor-islands",
+      "rights": "Public Domain (Natural Earth terms of use)",
+      "sha256": "8c933ca7a4760256bdc46408355706e39764b0fa01c160c28888b90b4faec29f",
+      "uri": "https://raw.githubusercontent.com/nvkelso/natural-earth-vector/v5.1.2/geojson/ne_10m_minor_islands.geojson",
+      "version": "5.1.2"
+    },
+    {
+      "attribution": "NOAA National Geophysical Data Center (Amante and Eakins, 2009), via NOAA CoastWatch ERDDAP",
+      "id": "earth-relief",
+      "rights": "NOAA ERDDAP permits free use and redistribution; navigation excluded",
+      "sha256": "5de38ca2ac2c441508a4b2c5e57fd9bcf897dbf89e729189e873241c20b9fee5",
+      "uri": "https://coastwatch.pfeg.noaa.gov/erddap/griddap/etopo180.csv?altitude%5B%28-90%29%3A30%3A%2890%29%5D%5B%28-180%29%3A30%3A%28180%29%5D",
+      "version": "ETOPO1 ice surface, 30 arc-minute sample"
+    },
+    {
+      "attribution": "Paul Wessel (University of Hawaii) and Walter H. F. Smith (NOAA)",
+      "id": "gshhg-world-johnston",
+      "rights": "LGPL-3.0-or-later; see GSHHG notice",
+      "sha256": "38ea6c64105d9f8837d4d616a1fd36f06087988d72ee1c4b98fc68d197f4839a",
+      "uri": "https://www.soest.hawaii.edu/pwessel/gshhg/gshhg-shp-2.3.7.zip",
+      "version": "GSHHG 2.3.7 full resolution level 1 crop"
+    },
+    {
+      "attribution": "Paul Wessel (University of Hawaii) and Walter H. F. Smith (NOAA)",
+      "id": "gshhg-world-chuuk",
+      "rights": "LGPL-3.0-or-later; see GSHHG notice",
+      "sha256": "ffbc0d97a46c8d36da3842ee4745919130ecc9d3c30cc18cee3707ae882b7b59",
+      "uri": "https://www.soest.hawaii.edu/pwessel/gshhg/gshhg-shp-2.3.7.zip",
+      "version": "GSHHG 2.3.7 full resolution level 1 crop"
+    },
+    {
+      "attribution": "Paul Wessel (University of Hawaii) and Walter H. F. Smith (NOAA)",
+      "id": "gshhg-world-kwajalein",
+      "rights": "LGPL-3.0-or-later; see GSHHG notice",
+      "sha256": "002885c5d41c611b8833120dbaf85010126aaef66e3f0ef3ed50c06fb7e47cb0",
+      "uri": "https://www.soest.hawaii.edu/pwessel/gshhg/gshhg-shp-2.3.7.zip",
+      "version": "GSHHG 2.3.7 full resolution level 1 crop"
+    },
+    {
+      "attribution": "Paul Wessel (University of Hawaii) and Walter H. F. Smith (NOAA)",
+      "id": "gshhg-world-majuro",
+      "rights": "LGPL-3.0-or-later; see GSHHG notice",
+      "sha256": "fb756bd02d061b512e229f42385c42f09bb9f65e6f685a966ef73655fda6be84",
+      "uri": "https://www.soest.hawaii.edu/pwessel/gshhg/gshhg-shp-2.3.7.zip",
+      "version": "GSHHG 2.3.7 full resolution level 1 crop"
+    },
+    {
+      "attribution": "Paul Wessel (University of Hawaii) and Walter H. F. Smith (NOAA)",
+      "id": "gshhg-world-enewetak",
+      "rights": "LGPL-3.0-or-later; see GSHHG notice",
+      "sha256": "f091c5dbd69bbe8f6319d107a976afd452d31b93fa44bc47aae9a1a40785cb07",
+      "uri": "https://www.soest.hawaii.edu/pwessel/gshhg/gshhg-shp-2.3.7.zip",
+      "version": "GSHHG 2.3.7 full resolution level 1 crop"
+    },
+    {
+      "attribution": "Paul Wessel (University of Hawaii) and Walter H. F. Smith (NOAA)",
+      "id": "gshhg-world-american-samoa",
+      "rights": "LGPL-3.0-or-later; see GSHHG notice",
+      "sha256": "85e95c140b10e2f0f8a479769f6ec6650c980fa68863660666122c9f48c2c3e3",
+      "uri": "https://www.soest.hawaii.edu/pwessel/gshhg/gshhg-shp-2.3.7.zip",
+      "version": "GSHHG 2.3.7 full resolution level 1 crop"
+    },
+    {
+      "attribution": "Paul Wessel (University of Hawaii) and Walter H. F. Smith (NOAA)",
+      "id": "gshhg-world-marianas",
+      "rights": "LGPL-3.0-or-later; see GSHHG notice",
+      "sha256": "3fbc4d11a86b666d4afa361779efba8694efb473d4e40c9a6ef5f91905c34554",
+      "uri": "https://www.soest.hawaii.edu/pwessel/gshhg/gshhg-shp-2.3.7.zip",
+      "version": "GSHHG 2.3.7 full resolution level 1 crop"
+    },
+    {
+      "attribution": "Paul Wessel (University of Hawaii) and Walter H. F. Smith (NOAA)",
+      "id": "gshhg-world-santa-isabel",
+      "rights": "LGPL-3.0-or-later; see GSHHG notice",
+      "sha256": "6f477b1768c2dcea4b02053ce6c80c0f17d1d9bff4ef8054f4563790f0890796",
+      "uri": "https://www.soest.hawaii.edu/pwessel/gshhg/gshhg-shp-2.3.7.zip",
+      "version": "GSHHG 2.3.7 full resolution level 1 crop"
+    },
+    {
+      "attribution": "Paul Wessel (University of Hawaii) and Walter H. F. Smith (NOAA)",
+      "id": "gshhg-turkish-straits",
+      "rights": "LGPL-3.0-or-later; see GSHHG notice",
+      "sha256": "4ed5c3490287e1dae72124deaa25b84bffb8bca2ff842014c227209f672196f2",
+      "uri": "https://www.soest.hawaii.edu/pwessel/gshhg/gshhg-shp-2.3.7.zip",
+      "version": "GSHHG 2.3.7 full resolution level 1 crop"
+    }
+  ],
+  "version": 1,
+  "width": 13562,
+  "wrapX": true
+}

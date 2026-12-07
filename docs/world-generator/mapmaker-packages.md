@@ -2,11 +2,11 @@
 
 ## Active World and Europe campaigns
 
-`npm run build:maps` fetches the exact Mapmaker commit in [`campaign-maps.json`](../../campaign-maps.json), installs its locked public dependencies, downloads its pinned Earth sources, and generates both reviewed maps with seed `19482`. Each export passes strict validation and must match the pinned export manifest SHA-256. The compiler verifies every material file against that manifest. Use `npm run build:world` or `npm run build:europe` to build one campaign.
+After `npm ci`, `npm run build:maps` compiles the checked-in exports in `material/campaigns` offline. Use `npm run build:world` or `npm run build:europe` for one campaign. The build checks the map ID and manifest SHA-256 against [campaign-maps.json](../../campaign-maps.json), then verifies each decompressed file against the manifest. Missing or damaged inputs fail the build.
 
-The build caches immutable exported material under `.mapmaker/material` and installs the active unchunked packages into `.mapmaker/campaigns/world` and `.mapmaker/campaigns/europe`. Both game services load these packages by default. Local Vite serves them at `/world` and `/europe`, and the frontend build copies and chunks the same packages for static hosting. The client verifies gameplay bytes against the server's artifact descriptor.
+The compiler installs the unchunked packages into `.mapmaker/campaigns/world` and `.mapmaker/campaigns/europe`. Both game services load these packages by default. Local Vite serves them at `/world` and `/europe`, and the frontend build copies and chunks the same packages for static hosting. The client verifies gameplay bytes against the server's artifact descriptor.
 
-For builds using an approved cache of source downloads, set `MAPMAKER_EARTH_CACHE` to that directory. For an offline material build, set `MAPMAKER_EXPORTS` to a directory containing each verified Mapmaker export under its pinned `mapId`. Both paths still require the pinned manifest and file checksums.
+To reproduce the tracked exports, run `npm run regenerate:maps`. This fetches the locked Mapmaker revision, installs its locked dependencies, and prepares each campaign from checksum-validated Earth sources. It generates with the pinned seed and surface width, runs strict scenario validation, verifies the reviewed export manifest and every declared file, then writes gzip-compressed material and the original manifest. Set `MAPMAKER_EARTH_CACHE` to reuse a directory of source downloads during regeneration. For a build using separately supplied exports, set `MAPMAKER_EXPORTS` to their parent directory, with one directory per pinned map ID.
 
 ```sh
 npm run build:legacy-maps

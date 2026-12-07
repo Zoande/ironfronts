@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync, realpathSync } from 'node:fs';
 import { readFile, realpath } from 'node:fs/promises';
 import path from 'node:path';
+import { gunzipSync } from 'node:zlib';
 
 export const MAPMAKER_FILES = [
   'geometry/province_polygons_decoded.json', 'geometry/terrain_marker_positions.json',
@@ -37,9 +38,16 @@ export function readGeneratedMapConfig(directory) {
 
 export async function readGeneratedMaterial(config) {
   return new Map(await Promise.all(MAPMAKER_FILES.map(async name => {
-    const file = await realpath(path.join(config.root, name));
+    const source = path.join(config.root, name);
+    let compressed = false;
+    const file = await realpath(source).catch(error => {
+      if (error.code !== 'ENOENT') throw error;
+      compressed = true;
+      return realpath(source + '.gz');
+    });
     if (!file.startsWith(config.root + path.sep)) throw new Error('Mapmaker input resolves outside its package: ' + name);
-    const bytes = await readFile(file);
+    const stored = await readFile(file);
+    const bytes = compressed ? gunzipSync(stored) : stored;
     if (createHash('sha256').update(bytes).digest('hex') !== config.manifest.files[name]) {
       throw new Error('Mapmaker material checksum mismatch: ' + name);
     }

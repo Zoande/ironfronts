@@ -5,6 +5,9 @@ on:
     paths:
       - ".github/workflows/performance-qa.yml"
       - "campaign-maps.json"
+      - "material/campaigns/**"
+      - "scripts/build/campaign-material.mjs"
+      - "scripts/build/regenerate-campaigns.mjs"
       - "scripts/build/build-campaigns.mjs"
       - "scripts/build/build-world.mjs"
       - "scripts/world/**"
@@ -83,7 +86,7 @@ jobs:
           node-version: "24"
           cache: npm
       - run: npm ci
-      - name: Generate both World and Europe assets for the Vite static server
+      - name: Compile the checked-in World and Europe maps for Vite
         run: npm run build:maps
       - name: Install Chromium and Linux graphics dependencies
         run: node node_modules/playwright-core/cli.js install --with-deps chromium

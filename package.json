@@ -21,6 +21,7 @@
     "build:world": "node scripts/build/build-campaigns.mjs world",
     "build:europe": "node scripts/build/build-campaigns.mjs europe",
     "build:maps": "node scripts/build/build-campaigns.mjs",
+    "regenerate:maps": "node scripts/build/regenerate-campaigns.mjs",
     "build:legacy-maps": "node scripts/build/build-campaigns.mjs both --legacy",
     "build:campaign-map": "node scripts/build/generate-campaign-map.mjs",
     "build:infantry-model": "node scripts/build/build-infantry-model.mjs",
