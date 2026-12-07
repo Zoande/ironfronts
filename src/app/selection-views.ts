@@ -6,25 +6,24 @@ import { formatEta } from '../ui/shell/dom';
 import { realSecondsForHours } from '../game/session/simulation-speeds';
 import { createCatalogPresentation, type BuildingId, type WorkOrderView } from './catalog-presentation';
 
-const NAVAL_TRANSIT_STATUSES = new Set(['embarking', 'atSea', 'disembarking']);
+const PORT_TRANSIT_STATUSES = new Set(['embarking', 'disembarking']);
 
 export type TargetingMode = 'move' | 'attack' | 'retreat' | 'split' | 'strike' | null;
 
 export function armyCommandAvailability(view: ProjectedArmy, fresh: boolean, targetingMode: TargetingMode, now = Date.now()) {
   const inCloseCombat = view.status === 'engaged' && Boolean(view.battleFronts?.length);
-  const nativeFleet = view.composition?.domain === 'naval' && !view.composition.transport;
-  const inTransit = NAVAL_TRANSIT_STATUSES.has(view.status) && !nativeFleet;
-  const anchoredAtSea = view.status === 'atSea' && !view.moveOrder;
+  const embarked = view.status === 'atSea' && Boolean(view.composition?.transport);
+  const inPortTransit = PORT_TRANSIT_STATUSES.has(view.status);
   const ready = fresh && view.own && !view.upgrade;
-  const canAct = ready && view.status !== 'engaged' && view.status !== 'retreating' && !inTransit;
+  const canAct = ready && view.status !== 'engaged' && view.status !== 'retreating' && !inPortTransit;
   const delayActive = (view.movementDelay?.wait?.resumeAtEpochMs ?? 0) > now;
   const delayDisabledReason = !fresh ? 'Waiting for an update from the game server.'
     : !view.own ? 'Only your armies can receive orders.'
       : view.movementDelay?.unavailable ?? (view.movementDelay?.orderSerial === undefined
         ? 'Issue a movement order first.' : undefined);
   return {
-    canMove: ready && !inCloseCombat && view.status !== 'retreating' && (!inTransit || anchoredAtSea),
-    canAttack: canAct, canSplit: canAct && !delayActive,
+    canMove: ready && !inCloseCombat && view.status !== 'retreating' && !inPortTransit,
+    canAttack: canAct, canSplit: canAct && !embarked && !delayActive,
     canDelay: !delayDisabledReason,
     delayDisabledReason,
     delayActive,
@@ -127,16 +126,14 @@ export function createSelectionViews(session: RemoteGameSession) {
         ? battle.estimatedRealSeconds / Math.max(0.0001, 1 - (combatProgress ?? 0))
         : view.motion && movementRemainingMs > 0
           ? movementRemainingMs / 1_000 / Math.max(0.0001, 1 - (movementProgress ?? 0)) : undefined;
-    const nativeFleet = comp?.domain === 'naval' && !comp.transport;
-    const anchoredAtSea = view.status === 'atSea' && !view.moveOrder;
     const moveDisabledReason = !session.fresh
       ? 'Waiting for an authoritative update from the game server.'
       : inCloseCombat
         ? 'This formation is currently locked in close combat.'
         : view.status === 'retreating'
           ? 'This formation is withdrawing and cannot receive a new move order.'
-          : NAVAL_TRANSIT_STATUSES.has(view.status) && !anchoredAtSea && !nativeFleet
-            ? 'This formation is in transit and cannot receive a new move order yet.'
+          : PORT_TRANSIT_STATUSES.has(view.status)
+            ? 'This formation is embarking or disembarking.'
             : 'Movement is unavailable in the current state.';
     return {
       id: view.id,

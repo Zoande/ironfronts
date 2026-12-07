@@ -22,7 +22,7 @@ import { invasionEdgeAllowed, movementEdgeAllowed } from '../movement/policy';
 import { canAiEnterProvince, canAiTakeSeaRoute } from '../ai/invasion-policy';
 import { movementEdgeTravelCost } from '../movement/speed';
 import { combatDomain } from '../naval/transport';
-import { PROVINCE_CAPTURE_RADIUS } from '../combat/constants';
+import { NAVAL_CONTACT_RADIUS, PROVINCE_CAPTURE_RADIUS } from '../combat/constants';
 
 function reachableProvinceNode(
   ctx: SimContext, army: ArmyStack, provinceId: number, targetX: number, targetZ: number, maxDistance = Infinity,
@@ -170,13 +170,16 @@ export function issueAttack(ctx: SimContext, command: AttackCommand): CommandRes
     return result;
   }
   if (combatDomain(target) === 'naval') {
-    const range = Math.max(26, ...army.units.map(group=>unitType(group.typeId).engagementRange));
-    if (distance > range) return {ok:false,reason:'Naval target is beyond coastal combat/artillery range.'};
+    const inTransport = army.status === 'atSea' && Boolean(army.transport);
+    const range = inTransport ? NAVAL_CONTACT_RADIUS
+      : Math.max(NAVAL_CONTACT_RADIUS, ...army.units.map(group => unitType(group.typeId).engagementRange));
+    if (distance > range) return {ok:false,reason:inTransport
+      ? 'Naval target is beyond transport combat range.' : 'Naval target is beyond coastal combat/artillery range.'};
     if (required.some((id) => !command.confirmedWarCountryIds?.includes(id))) return {ok:false,reason:'War declaration required.',requiredWarCountryIds:required};
-    if (army.order || army.status !== 'idle') return {ok:false,reason:'Stop before firing at a naval target.'};
+    if (army.order || (army.status !== 'idle' && !inTransport)) return {ok:false,reason:'Stop before firing at a naval target.'};
     for (const id of required) declareTreatyWar(ctx.state, army.ownerCountryId, id, ctx.wallTimeMs);
     army.navalTargetArmyId = target.id;
-    if (army.units.some(group=>unitType(group.typeId).engagementRange > 0)) army.artillery = {targetArmyId:target.id,manualTarget:true};
+    if (!inTransport && army.units.some(group=>unitType(group.typeId).engagementRange > 0)) army.artillery = {targetArmyId:target.id,manualTarget:true};
     return {ok:true};
   }
   if (artilleryOnly) {

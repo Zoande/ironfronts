@@ -53,10 +53,6 @@ export function installOrder(
   seaDestination?: MoveOrder['seaDestination'],
   serial?: number,
 ): void {
-  if (army.status === 'atSea' && army.navalCrossing
-    && army.navalCrossing.fromNodeId === army.navalCrossing.toNodeId) {
-    army.navalCrossing.returningToAnchor = true;
-  }
   army.order = { serial, path: path.slice(1), destX, destZ, intent, target, roadDestination, seaDestination, edgeProgress: 0 };
   army.suspendedOrder = null;
   if (army.status !== 'atSea') army.status = 'moving';
@@ -84,9 +80,9 @@ export function issueMoveOrder(
   if (army.status === 'engaged') return { ok: false, reason: 'Army is in close combat.' };
   if (army.status === 'retreating') return { ok: false, reason: 'Army is retreating.' };
   if (isNativeNavy(army)) return issueFleetMove(session, army, destX, destZ, intent, target);
-  if (isNavalStatus(army.status) && !(army.status === 'atSea'
-    && army.navalCrossing?.fromNodeId === army.navalCrossing?.toNodeId && !army.order)) {
-    return { ok: false, reason: 'Army is mid sea crossing.' };
+  const crossing = army.status === 'atSea' ? army.navalCrossing : null;
+  if (isNavalStatus(army.status) && !crossing) {
+    return { ok: false, reason: 'Army is embarking or disembarking.' };
   }
 
   const provinceId = target?.kind === 'province' ? target.provinceId : session.world.provinceAt(destX, destZ);
@@ -94,6 +90,17 @@ export function issueMoveOrder(
     return { ok: false, reason: 'Invasion beyond the core border is restricted.' };
   }
   const allowSea = canAiTakeSeaRoute(session, army.ownerCountryId, provinceId, target);
+  const starts = [{ army, continuesCrossing: false }];
+  if (crossing && crossing.fromNodeId !== crossing.toNodeId) {
+    const { toNodeId } = crossing;
+    const { nodeX, nodeZ } = session.graph;
+    const forward = { ...army, graphNodeId: toNodeId, x: nodeX[toNodeId], z: nodeZ[toNodeId] };
+    const throughAnchor = (node: number): number =>
+      wrappedDistance(army.x, army.z, nodeX[node], nodeZ[node], session.world.width)
+      + wrappedDistance(nodeX[node], nodeZ[node], destX, destZ, session.world.width);
+    starts.unshift({ army: forward, continuesCrossing: true });
+    starts.sort((a, b) => throughAnchor(a.army.graphNodeId) - throughAnchor(b.army.graphNodeId));
+  }
   const merged = combinedGraph(session.graph);
   type Candidate = { graph: LandGraph; goal?: number; road?: RoadPosition; sea?: boolean };
   const nodeTarget = target?.kind === 'army';
@@ -153,7 +160,7 @@ export function issueMoveOrder(
     const opponent = session.state.armies[target.armyId];
     return opponent ? (opponent.edge?.to ?? opponent.order?.path[0] ?? goal) : goal;
   };
-  type Planned = { graph: LandGraph; goal: number; path: number[]; destX: number; destZ: number;
+  type Planned = { path: number[]; destX: number; destZ: number; continuesCrossing: boolean;
     roadDestination?: MoveOrder['roadDestination']; seaDestination?: MoveOrder['seaDestination'] };
   const plan = (
     allowed: ReturnType<typeof movementEdgeAllowed> | undefined,
@@ -161,20 +168,24 @@ export function issueMoveOrder(
   ): Planned | null => {
     for (const candidate of candidates) {
       if (candidate.sea && !allowSea) continue;
-      const cost = movementEdgeTravelCost(session, army, candidate.graph, prospectiveWars);
-      if (candidate.road) {
-        const route = routeToRoadPosition(session, army, candidate.graph, candidate.road, allowed, prospectiveWars);
-        if (route) return { graph: candidate.graph, goal: route.path[route.path.length - 1], ...route,
-          destX: candidate.road.x, destZ: candidate.road.z };
-        continue;
+      for (const { army: start, continuesCrossing } of starts) {
+        if (continuesCrossing && (!allowSea || (allowed && !allowed(army.graphNodeId, start.graphNodeId)))) continue;
+        const prefix = continuesCrossing ? [army.graphNodeId] : [];
+        if (candidate.road) {
+          const route = routeToRoadPosition(session, start, candidate.graph, candidate.road, allowed, prospectiveWars);
+          if (route) return { ...route, path: [...prefix, ...route.path], continuesCrossing,
+            destX: candidate.road.x, destZ: candidate.road.z };
+          continue;
+        }
+        const goal = adjustedGoal(candidate.goal ?? -1);
+        if (goal < 0) continue;
+        const cost = movementEdgeTravelCost(session, start, candidate.graph, prospectiveWars);
+        const path = routeFromArmy(session, start, goal, allowed, candidate.graph, cost);
+        if (path) return { path: [...prefix, ...path], continuesCrossing,
+          destX: candidate.sea ? destX : candidate.graph.nodeX[goal],
+          destZ: candidate.sea ? destZ : candidate.graph.nodeZ[goal],
+          ...(candidate.sea ? { seaDestination: { x: destX, z: destZ, anchorNodeId: goal } } : {}) };
       }
-      const goal = adjustedGoal(candidate.goal ?? -1);
-      if (goal < 0) continue;
-      const path = routeFromArmy(session, army, goal, allowed, candidate.graph, cost);
-      if (path) return { graph: candidate.graph, goal, path,
-        destX: candidate.sea ? destX : candidate.graph.nodeX[goal],
-        destZ: candidate.sea ? destZ : candidate.graph.nodeZ[goal],
-        ...(candidate.sea ? { seaDestination: { x: destX, z: destZ, anchorNodeId: goal } } : {}) };
     }
     return null;
   };
@@ -204,9 +215,7 @@ export function issueMoveOrder(
       : { ok: false, reason: 'That destination is on a separate landmass with no usable naval crossing.' };
   }
 
-  const anchoredOffshore = army.status === 'atSea'
-    && army.navalCrossing?.fromNodeId === army.navalCrossing?.toNodeId;
-  const alreadyThere = fallback.path.length < 2 && !fallback.seaDestination && !anchoredOffshore;
+  const alreadyThere = fallback.path.length < 2 && !fallback.seaDestination && !crossing;
   if (alreadyThere && intent === 'move') return { ok: false, reason: 'Already there.' };
   const required = new Set(forced);
   if (!preferred) {
@@ -226,7 +235,7 @@ export function issueMoveOrder(
   const legal = plan(
     movementEdgeAllowed(session, army.ownerCountryId, false, required, allowSea), required,
   );
-  if (!legal || (!alreadyThere && legal.path.length < 2 && !legal.seaDestination && !anchoredOffshore)) {
+  if (!legal || (!alreadyThere && legal.path.length < 2 && !legal.seaDestination && !crossing)) {
     return { ok: false, reason: 'No legal route to that location.' };
   }
   for (const countryId of required) declareTreatyWar(session.state, army.ownerCountryId, countryId, session.wallTimeMs);
@@ -237,6 +246,13 @@ export function issueMoveOrder(
     army.suspendedOrder = null;
     if (army.status === 'moving') army.status = 'idle';
     return { ok: true, nodes: 0 };
+  }
+  if (crossing) {
+    // Continue to the destination port or retrace the same sea leg to its
+    // origin. Retargeting keeps the current position and the original cargo.
+    army.navalCrossing = legal.continuesCrossing ? { ...crossing, returningToAnchor: false }
+      : { ...crossing, toNodeId: crossing.fromNodeId, returningToAnchor: true };
+    army.navalTargetArmyId = null;
   }
   installOrder(
     army, legal.path, legal.destX, legal.destZ, intent,
@@ -252,9 +268,18 @@ export function issueStop(session: SimContext, armyId: string): boolean {
   const army = session.state.armies[armyId];
   if (!army) return false;
   ensureArmyRuntimeState(army);
-  if (isNativeNavy(army) && !army.upgrade) { army.order = null; army.navalRoute = []; army.navalTargetArmyId = null; if (army.artillery) { army.artillery.targetArmyId = null; army.artillery.manualTarget = false; } return true; }
-  if (army.upgrade || army.status === 'engaged' || army.status === 'retreating' || isNavalStatus(army.status)) {
-    return false;
+  if (army.upgrade || army.status === 'engaged' || army.status === 'retreating'
+    || army.status === 'embarking' || army.status === 'disembarking') return false;
+  if (army.status === 'atSea') {
+    army.order = null;
+    army.suspendedOrder = null;
+    army.navalRoute = [];
+    army.navalTargetArmyId = null;
+    if (army.artillery) {
+      army.artillery.targetArmyId = null;
+      army.artillery.manualTarget = false;
+    }
+    return true;
   }
   army.edge = occupiedEdge(session, army);
   army.order = null;

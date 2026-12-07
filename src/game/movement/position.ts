@@ -21,7 +21,7 @@ export function armyAtNode(ctx: SimContext, army: ArmyStack, node = army.graphNo
 
 /** Physical edge persists through stop, split, combat and order replacement. */
 export function occupiedEdge(ctx: SimContext, army: ArmyStack): OccupiedRoad | null {
-  if (armyAtNode(ctx, army)) return null;
+  if (army.navalCrossing || armyAtNode(ctx, army)) return null;
   if (army.edge) {
     const edgeId = army.edge.edgeId ?? edgeIdBetween(ctx.graph, army.edge.from, army.edge.to);
     if (edgeId < 0) return null;
@@ -83,10 +83,11 @@ export function routeFromArmy(
   ctx: SimContext, army: ArmyStack, goal: number, allowed?: EdgeAllowed,
   graph: LandGraph = ctx.graph, edgeCost?: EdgeCost,
 ): number[] | null {
-  // An anchored transport first sails back to its sea-graph anchor. Its world
-  // position is off the graph, but graphNodeId remains that anchor.
-  if (army.status === 'atSea' && army.navalCrossing?.fromNodeId === army.navalCrossing?.toNodeId
-    && !army.order) return findPath(graph, army.graphNodeId, goal, allowed, edgeCost);
+  // The chosen sea-graph anchor is the start of the graph route. The order
+  // planner keeps the approach to that anchor in the active crossing.
+  if (army.status === 'atSea' && army.navalCrossing) {
+    return findPath(graph, army.graphNodeId, goal, allowed, edgeCost);
+  }
   if (armyAtNode(ctx, army)) return findPath(graph, army.graphNodeId, goal, allowed, edgeCost);
   const edge = occupiedEdge(ctx, army);
   if (!edge) return null;

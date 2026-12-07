@@ -187,6 +187,20 @@ describe('army selection and order queue', () => {
     expect(batches[2]).toContainEqual({ type: 'moveArmy', armyId: 'c', x: 300, z: 100, enqueue: false });
   });
 
+  it('issues a replacement route from the convoy command strip while underway', () => {
+    const { click, context, reproject, select, store, testSession } = setup();
+    const convoy = context.state.armies.b;
+    convoy.status = 'atSea';
+    convoy.transport = createTransportManifestation(convoy, 2);
+    convoy.order = { path: [], destX: 100, destZ: 200, edgeProgress: 10, intent: 'move' };
+    reproject();
+    click(20);
+    expect(store.get().selectedArmy).toMatchObject({ canMove: true, canStop: true, canSplit: false });
+    select.handleArmyCommand('move');
+    click(70);
+    expect(testSession.orderMove).toHaveBeenCalledWith('b', 300, 100, 'move');
+  });
+
   it('counts transport hulls alongside ships and ground troops without treating cargo as a second formation', () => {
     const { click, context, reproject, store } = setup();
     const convoy = context.state.armies.b;

@@ -327,7 +327,7 @@ export function createSelection(
         ? (() => {
           const ground = renderer.groundPointAt(clientX, clientY);
           return ground ? { kind: 'move' as const, x: ground[0], z: ground[1] }
-            : { kind: 'invalid' as const, reason: 'Choose a destination on land.' };
+            : { kind: 'invalid' as const, reason: 'Choose a destination on the map.' };
         })()
         : attackTargetAt(clientX, clientY)(selected?.composition?.groups);
       if (queued.kind === 'invalid') {

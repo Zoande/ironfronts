@@ -13,7 +13,7 @@ import { makeGroup, type ArmyStack } from '../../src/game/units/army';
 import { validateWorldState } from '../../src/game/state-invariants';
 import { orderRouteForClient } from '../../apps/game-server/src/projection';
 import { initialTechnologyLevels } from '../../src/game/technology';
-import { applyCommand } from '../../src/game/commands';
+import { advanceQueuedArmyOrders, applyCommand } from '../../src/game/commands';
 
 /** Stride-8 connection record helper: [x1,y1,x2,y2,medium,0,0,0]. */
 function seg(x1: number, y1: number, x2: number, y2: number, land: boolean): number[] {
@@ -197,18 +197,64 @@ describe('naval crossing (embark / at sea / disembark)', () => {
     expect(army.navalCrossing).toBeNull();
   });
 
-  it('cannot be moved, stopped, or re-ordered while mid-crossing', () => {
+  it('keeps convoy orders locked during embarkation and allows a stop and U-turn underway', () => {
     const army = seaArmy();
     const c = ctx(army);
     issueMoveOrder(c, 'a1', 1000, 0);
-    stepMovement(c, 1); // now embarking
-
+    stepMovement(c, 1);
     expect(issueStop(c, 'a1')).toBe(false);
     expect(issueMoveOrder(c, 'a1', 0, 0).ok).toBe(false);
 
-    stepMovement(c, NAVAL_DWELL_HOURS); // now atSea
-    expect(issueStop(c, 'a1')).toBe(false);
-    expect(issueMoveOrder(c, 'a1', 0, 0).ok).toBe(false);
+    stepMovement(c, NAVAL_DWELL_HOURS);
+    stepMovement(c, 4);
+    const originalPosition = army.x;
+    expect(originalPosition).toBeGreaterThan(0);
+    const cargo = structuredClone(army.transport);
+    expect(applyCommand(c, { type: 'stopArmy', armyId: army.id, countryId: 1 }).ok).toBe(true);
+    stepMovement(c, 1);
+    expect(army.x).toBe(originalPosition);
+    expect(army.order).toBeNull();
+
+    const loaded = { ...c, state: deserializeGameState(serializeGameState(c.state)) };
+    validateWorldState(loaded);
+    const convoy = loaded.state.armies[army.id];
+    expect(issueMoveOrder(loaded, convoy.id, 0, 0).ok).toBe(true);
+    expect(convoy.navalCrossing?.returningToAnchor).toBe(true);
+    expect(convoy.transport).toEqual(cargo);
+    validateWorldState(loaded);
+    stepMovement(loaded, 0.1);
+    expect(convoy.x).toBeLessThan(originalPosition);
+    for (let i = 0; i < 20 && convoy.order; i++) stepMovement(loaded, 1);
+    expect([convoy.x, convoy.status, convoy.transport]).toEqual([0, 'idle', null]);
+  });
+
+  it('retargets through the forward anchor and runs queued orders from an offshore stop', () => {
+    const army = seaArmy();
+    const base = ctx(army);
+    const c: SimContext = { ...base, world: { ...base.world,
+      provinceAt: (x: number) => x < 20 ? 10 : x > 992 && x < 1008 ? 20 : -1,
+      terrainClassAt: () => TERRAIN_CLASS.water,
+    } };
+    expect(issueMoveOrder(c, army.id, 1000, 0).ok).toBe(true);
+    stepMovement(c, 1);
+    stepMovement(c, NAVAL_DWELL_HOURS);
+    stepMovement(c, 5);
+    const position = army.x;
+    const transport = army.transport;
+    expect(applyCommand(c, { type: 'moveArmy', armyId: army.id, countryId: 1, x: 850, z: 100 }).ok).toBe(true);
+    expect(army.order?.path).toEqual([1]);
+    expect(army.x).toBe(position);
+    expect(army.transport).toBe(transport);
+    expect(applyCommand(c, { type: 'moveArmy', armyId: army.id, countryId: 1, x: 1000, z: 0, enqueue: true }).ok).toBe(true);
+    for (let i = 0; i < 20 && army.order; i++) stepMovement(c, 1);
+    expect([army.x, army.z, army.status]).toEqual([850, 100, 'atSea']);
+    expect(army.transport).toBe(transport);
+    advanceQueuedArmyOrders(c);
+    expect(army.order?.destX).toBe(1000);
+    expect(army.queuedOrders).toEqual([]);
+    validateWorldState(c);
+    for (let i = 0; i < 20 && army.order; i++) stepMovement(c, 1);
+    expect([army.x, army.z, army.status]).toEqual([1000, 0, 'idle']);
   });
 
   it('snapshots naval technology and moves at transport speed without a road bonus', () => {
