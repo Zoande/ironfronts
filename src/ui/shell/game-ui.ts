@@ -363,11 +363,11 @@ export function mountGameUi(store: UiStore, actions: GameUiActions): GameUiHandl
               { label: 'Reserve horizon', value: current.reserveHours == null ? 'Stable' : formatEta(current.reserveHours * 3_600) },
               { label: 'Pressure', value: `${pressure}%`, content: {
                 title: `${current.label} shortage pressure`,
-                description: pressure > 0 ? 'Unit penalties grow from catalog-defined curves.' : 'No active shortage penalty.',
+                description: 'Unpaid upkeep reduces the reserve each army can support. Existing reserves decline gradually; low reserves reduce combat, movement and vision.',
                 children: [
                   { label: 'Trend', value: percent < 100 ? 'Rising' : pressure > 0 ? 'Recovering' : 'Stable' },
-                  { label: 'Zero-supply collapse', value: formatEta(realSecondsForHours(24, actions.simulationSpeed?.('resources') ?? 1)) },
-                  { label: 'Full recovery', value: formatEta(realSecondsForHours(12, actions.simulationSpeed?.('resources') ?? 1)) },
+                  { label: 'Full reserve exhaustion at zero payment', value: formatEta(realSecondsForHours(24, actions.simulationSpeed?.('resources') ?? 1)) },
+                  { label: 'Pressure recovery at full payment', value: formatEta(realSecondsForHours(12, actions.simulationSpeed?.('resources') ?? 1)) },
                 ],
               } },
             ],

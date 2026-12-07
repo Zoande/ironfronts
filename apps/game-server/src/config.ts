@@ -2,16 +2,11 @@ import path from 'node:path';
 import { simpleAuth } from '../../server/auth-mode';
 import { DEFAULT_SIMULATION_SPEEDS, uniformSimulationSpeeds } from '@ironfronts/game-core';
 import { clampSimSpeed } from './timing';
+import { serviceSecret } from '../../server/service-secret';
 
 function numberEnv(name: string, fallback: number): number {
   const value = Number(process.env[name] ?? fallback);
   if (!Number.isFinite(value) || value <= 0) throw new Error(`${name} must be a positive number.`);
-  return value;
-}
-
-function secret(name: string, fallback: string): string {
-  const value = process.env[name] ?? fallback;
-  if (process.env.NODE_ENV === 'production' && value === fallback) throw new Error(`${name} is required in production.`);
   return value;
 }
 
@@ -27,6 +22,8 @@ export const config = {
   port: numberEnv('GAME_PORT', europe ? 3003 : 3002),
   gameId: europe ? 'europe-at-war-1' : 'world-at-war-2',
   gameVersion: europe ? 'europe-at-war@1' : 'world-at-war@4',
+  /** One-time operator opt-in after checking older, incomplete world identities. */
+  allowLegacyWorldHash: process.env.GAME_ALLOW_LEGACY_WORLD_HASH === 'true',
   gameName: europe ? 'Europe at War' : 'World at War',
   scenarioId: europe ? 'OP-EUROPE-01' : 'OP-1939-01',
   clientOrigin: process.env.CLIENT_ORIGIN ?? 'http://127.0.0.1:5173',
@@ -44,8 +41,8 @@ export const config = {
   /** JSONL diagnostics are opt-in. Unset or blank means no diagnostic file. */
   diagnosticsPath: diagnosticsPath ? path.resolve(process.cwd(), diagnosticsPath) : undefined,
   authInternalOrigin: process.env.AUTH_INTERNAL_ORIGIN ?? `http://127.0.0.1:${process.env.AUTH_PORT ?? '3001'}`,
-  ticketSecret: secret('TICKET_SECRET', 'ironfronts-local-ticket-secret-change-me'),
-  internalSecret: secret('INTERNAL_SERVICE_SECRET', 'ironfronts-local-service-secret-change-me'),
+  ticketSecret: serviceSecret('TICKET_SECRET', 'ironfronts-local-ticket-secret-change-me'),
+  internalSecret: serviceSecret('INTERNAL_SERVICE_SECRET', 'ironfronts-local-service-secret-change-me'),
   /** Explicit deployment gate layered on top of the signed account claim. */
   debugControlsEnabled,
   /** Optional compatibility secret for older inspector clients; admin access uses authenticated tickets. */

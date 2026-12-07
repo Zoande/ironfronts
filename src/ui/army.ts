@@ -15,6 +15,7 @@ import { createUnitPortrait, UNIT_ROLE_NOTE } from './unit-portraits';
 import { createRankInsignia, catalogueLevel } from './rank-insignia';
 import { createCountryFlag } from './flags';
 import { COMBAT_FRONTAGE } from '../game/combat/constants';
+import { UNSUPPORTED_RESERVE_HOURS } from '../game/combat/supply';
 import { formatEta } from './shell/dom';
 import type { ArmyActivityKind, ArmySelectionView, ArmyStackView, CombatStatus } from './ui-state';
 import { formatLocalArrival } from './army-delay-time';
@@ -89,17 +90,22 @@ const STANCE_OPTIONS: ReadonlyArray<{ command: ArmyPanelCommand; icon: IconName;
 
 export function supplyTooltip(supply: NonNullable<ArmyStackView['supply']>, speed = 1): TooltipContent {
   const percent = supply.capacity > 0 ? Math.max(0, Math.min(100, supply.current / supply.capacity * 100)) : 100;
+  const support = supply.capacity * supply.refillMultiplier;
+  const declining = supply.connected && supply.current > support;
+  const rate = !supply.connected ? -supply.depletionPerHour
+    : declining ? -supply.capacity / UNSUPPORTED_RESERVE_HOURS * (1 - supply.refillMultiplier)
+      : supply.current < support ? supply.capacity * supply.refillMultiplier : 0;
   return {
     title: `Supply ${Math.round(supply.current)} / ${Math.round(supply.capacity)} (${Math.round(percent)}%)`,
     description: supply.connected
-      ? 'Connected to a supply route. The reserve is refilling.'
+      ? declining ? 'Connected, but unpaid upkeep is gradually reducing the reserve.'
+        : 'Connected to a supply route. Paid upkeep over the supply interval supports this reserve.'
       : 'Disconnected from supply. The reserve is being consumed.',
     children: [
-      { label: supply.connected ? 'Refill' : 'Consumption', value: supply.connected
-        ? `+${Math.round(supply.capacity * supply.refillMultiplier * speed)} /h`
-        : `-${(supply.depletionPerHour * speed).toFixed(1)} /h` },
+      { label: rate >= 0 ? 'Refill' : 'Consumption', value: `${rate >= 0 ? '+' : ''}${Number((rate * speed).toFixed(1))} /h` },
+      { label: 'Supported reserve', value: `${Math.round(supply.refillMultiplier * 100)}%` },
       { label: 'Country shortfalls', value: supply.shortfalls.length
-        ? `${supply.shortfalls.join(', ')} (−${supply.shortfalls.length * 20}% refill)` : 'None' },
+        ? supply.shortfalls.join(', ') : 'None' },
       { label: 'Effectiveness', value: `${Math.round(supply.effectiveness * 100)}%`, content: {
         title: 'Low supply effects',
         description: 'Combat output, movement speed and vision use this multiplier.',

@@ -1,6 +1,6 @@
 # Air warfare
 
-Airborne formations occupy a separate combat domain. Surface weapons can fire on grounded aircraft and airplane trucks. Neither can capture territory. Dedicated anti-air guns can fire at detected hostile aircraft while stationary, including from fleets. In mixed cruiser fleets, air defense takes priority over surface fire during the same step. Cruisers require Phase II and approach detected submarines to ordinary naval contact range unless another ship in the stack can bombard them. Destroyers remain the fleet's submarine detector.
+Airborne formations occupy a separate combat domain. Surface weapons can fire on grounded aircraft and airplane trucks. Neither can capture territory. Dedicated anti-air guns can fire at detected hostile aircraft while stationary, including from fleets. In mixed cruiser fleets, air defense takes priority over surface fire during the same step. Cruisers approach detected submarines to ordinary naval contact range unless another ship in the stack can bombard them. Destroyers remain the fleet's submarine detector.
 
 | Level I | HP | Speed | Surface damage per game hour (soft/light/heavy/ship/sub) | Anti-air range | Air damage per game hour | Funds | Metal | Oil | Manpower |
 | --- | ---: | ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -11,7 +11,7 @@ Anti-Air trains at Ordnance Workshops. Cruisers build at Shipyards. Both researc
 
 ## Aircraft and bases
 
-Aircraft completing production wait grounded at their own Airbase. Airbases are available in any owned province from Phase II. Facility research caps Airbase upgrades at III. Airbases offer unrestricted parking capacity. Fighter, Medium Bomber and Naval Bomber research is available from Phase II. Heavy Bomber research begins in Phase III. Each aircraft branch reaches Level VIII.
+Aircraft completing production wait grounded at their own Airbase. Airbases are available in any owned province. Facility research caps Airbase upgrades at III. Airbases offer unrestricted parking capacity. All aircraft research advances sequentially without country-phase or elapsed-day requirements. Each aircraft branch reaches Level VIII.
 
 | Airbase level | Work hours | Funds | Stone | Metal | Training rate | Refuel time at 6× Combat |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |

@@ -67,6 +67,7 @@ export function issueSplit(ctx: SimContext, command: SplitArmyCommand): CommandR
     id,
     ownerCountryId: parent.ownerCountryId,
     name: generatedArmyName(`Detachment ${ctx.state.nextArmyId}`),
+    nameOrigin: { kind: 'generated' },
     x: parent.x,
     z: parent.z,
     graphNodeId: parent.graphNodeId,

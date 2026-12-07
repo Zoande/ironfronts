@@ -8,6 +8,7 @@ import { occupiedEdge, routeFromArmy } from './position';
 import { nearestNode, nearestRoadPosition, type LandGraph, type RoadPosition } from './graph';
 import { relationOf } from '../game-state';
 import { declareTreatyWar, warDeclarationBlock } from '../diplomacy/war';
+import { hasPassage } from '../diplomacy/treaty-effects';
 import { movementEdgeAllowed, warsRequiredForPath } from './policy';
 import { canAiEnterProvince, canAiTakeSeaRoute } from '../ai/invasion-policy';
 import { combinedGraph, isNavalStatus } from './naval';
@@ -207,6 +208,7 @@ export function issueSurfaceMoveOrder(
     countryId > 0 && countryId !== army.ownerCountryId
       && relationOf(session.state, army.ownerCountryId, countryId) !== 'war'
       && relationOf(session.state, army.ownerCountryId, countryId) !== 'allied'
+      && (intent !== 'move' || !hasPassage(session.state, army.ownerCountryId, countryId))
   )));
   // Existing wars/allies (plus a mandatory target war) get absolute routing
   // priority. A neutral shortcut is considered only when neither a land route
@@ -289,11 +291,18 @@ function issueTransportLanding(
 ): MoveOrderResult {
   const { world, graph } = ctx;
   const ports = world.provinces.filter(province => province.coastal
-    && mayLandAt(ctx, army.ownerCountryId, province.center[0], province.center[1]));
+    && canAiEnterProvince(ctx, army.ownerCountryId, province.id));
   const distance = (px: number, pz: number) => wrappedDistance(px, pz, x, z, world.width)
     + wrappedDistance(px, pz, army.x, army.z, world.width) / 2;
-  ports.sort((a, b) => distance(a.center[0], a.center[1]) - distance(b.center[0], b.center[1]));
-  for (const province of ports.slice(0, 24)) {
+  const accessible = (province: (typeof ports)[number]) => mayLandAt(ctx, army.ownerCountryId, ...province.center);
+  ports.sort((a, b) => Number(accessible(b)) - Number(accessible(a))
+    || distance(a.center[0], a.center[1]) - distance(b.center[0], b.center[1]));
+  // Disconnected friendly ports must not exhaust the entire search budget
+  // before a nearby neutral landing can request its war confirmation.
+  const candidates = [...ports.filter(accessible).slice(0, 24),
+    ...ports.filter(province => !accessible(province)).slice(0, 24)];
+  let blocked: MoveOrderResult | undefined;
+  for (const province of candidates) {
     const launch = navalLaunchPoint(world, province.id);
     if (!launch) continue;
     let node = -1;
@@ -312,9 +321,23 @@ function issueTransportLanding(
     const onShore: ArmyStack = { ...army, x: graph.nodeX[node], z: graph.nodeZ[node], graphNodeId: node,
       status: 'idle', order: null, transport: null, edge: null, navalCrossing: null, navalRoute: [],
       navalLandingNodeId: undefined, airfieldStop: undefined };
-    const result = issueSurfaceMoveOrder(ctx, onShore, x, z, intent, target, confirmed, forced, exactGoal);
+    const portOwner = ctx.state.provinceOwners[province.id] ?? 0;
+    const landingWars = [...new Set([...forced, ...(!accessible(province) && portOwner > 0 ? [portOwner] : [])])];
+    const result = issueSurfaceMoveOrder(ctx, onShore, x, z, intent, target, confirmed, landingWars, exactGoal);
     if (result.requiredWarCountryIds?.length) return result;
-    if (!result.ok && result.reason !== 'Already there.') continue;
+    if (!result.ok && result.reason !== 'Already there.') { blocked ??= result; continue; }
+    // A landing at the port itself has no road leg. Authorize its territory
+    // even when the ordinary road planner reports that it is already there.
+    if (!result.ok) {
+      const required = landingWars.filter(owner => owner > 0 && owner !== army.ownerCountryId
+        && relationOf(ctx.state, army.ownerCountryId, owner) !== 'war'
+        && (intent !== 'move' || !hasPassage(ctx.state, army.ownerCountryId, owner)));
+      const reason = required.map(owner => warDeclarationBlock(ctx.state, army.ownerCountryId, owner)).find(Boolean);
+      if (reason) { blocked ??= { ok: false, reason }; continue; }
+      const missing = required.filter(owner => !confirmed.includes(owner)).sort((a, b) => a - b);
+      if (missing.length) return { ok: false, reason: 'War declaration required.', requiredWarCountryIds: missing };
+      for (const owner of required) declareTreatyWar(ctx.state, army.ownerCountryId, owner, ctx.wallTimeMs);
+    }
     if (intent === 'move' && onShore.order && wrappedDistance(onShore.x, onShore.z,
       onShore.order.destX, onShore.order.destZ, world.width) <= 0.01) onShore.order = null;
     if (!onShore.order) {
@@ -332,5 +355,5 @@ function issueTransportLanding(
     army.airfieldStop = onShore.airfieldStop;
     return { ok: true };
   }
-  return { ok: false, reason: 'No navigable landing port connects this convoy to the destination.' };
+  return blocked ?? { ok: false, reason: 'No navigable landing port connects this convoy to the destination.' };
 }

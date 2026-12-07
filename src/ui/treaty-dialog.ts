@@ -22,6 +22,7 @@ export interface TreatyTerritoryPicker {
 export const TREATY_STATUS_LABELS: Record<TreatyStatus, string> = {
   pending: 'Awaiting approval', active: 'Active', rejected: 'Rejected', withdrawn: 'Withdrawn',
   amended: 'Counterproposal sent', cancelled: 'Cancelled', breached: 'Breached',
+  completed: 'Completed', expired: 'Offer expired',
 };
 
 const timeFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
@@ -505,6 +506,9 @@ export function openTreatyDialog(
     scoreBar.value = rating ?? 0;
     scoreValue.textContent = rating === undefined ? '—' : `${rating}%`;
     scoreNote.textContent = rating === undefined ? '' : rating >= AI_TREATY_ACCEPTANCE ? 'Likely to accept' : rating >= 35 ? 'May counter or reject' : 'Likely to reject';
+    if (rating !== undefined && [...articles.from, ...articles.to].some(isTerritorialArticle)) {
+      scoreNote.textContent += ' · Includes the public land-value quote';
+    }
     if (!controls.contains(submitButton)) controls.replaceChildren(submitButton);
     submitText.textContent = amending ? 'Send Counterproposal' : 'Send Proposal';
     submitButton.disabled = busy || !count || !duration.validity.valid || Boolean(issue);

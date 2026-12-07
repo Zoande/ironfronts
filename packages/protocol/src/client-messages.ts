@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { PROTOCOL_VERSION } from './version';
+import { MAX_DELAY_ARMIES_PER_COMMAND, MAX_DELAY_BATCH_PARTS } from './limits';
 import { SIMULATION_SPEED_TRACKS } from '../../../src/game/session/simulation-speeds';
 import { TECHNOLOGY_BRANCHES } from '../../../src/game/technology-branches';
 import { BUILDING_IDS } from '../../../src/game/building-ids';
@@ -23,8 +24,11 @@ export const commandPayloadSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('patrolArmy'), armyId: z.string(), x: z.number().finite(), z: z.number().finite(), confirmedWarCountryIds: confirmedWars }),
   z.object({
     type: z.literal('delayArmies'),
+    batch: z.object({ id: z.string().min(1).max(100), index: z.number().int().min(0).max(MAX_DELAY_BATCH_PARTS - 1),
+      total: z.number().int().min(2).max(MAX_DELAY_BATCH_PARTS) }).refine(batch => batch.index < batch.total,
+      'Delay part index must be smaller than its part count.').optional(),
     armies: z.array(z.object({ armyId: z.string().min(1).max(100), orderSerial: z.number().int().nonnegative() }))
-      .min(1).max(10_000),
+      .min(1).max(MAX_DELAY_ARMIES_PER_COMMAND),
     schedule: z.discriminatedUnion('kind', [
       z.object({ kind: z.literal('offset'), waitMs: z.number().int().min(0).max(MAX_ARMY_WAIT_MS) }),
       z.object({ kind: z.literal('arrival'), arrivalEpochMs: z.number().int().positive() }),
@@ -87,6 +91,7 @@ export const clientMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('authenticate'), protocolVersion: z.literal(PROTOCOL_VERSION), ticket: z.string().min(1) }),
   z.object({ type: z.literal('command'), commandId: z.string().min(1).max(100), command: commandPayloadSchema }),
   z.object({ type: z.literal('resync'), afterRevision: z.number().int().nonnegative().optional() }),
+  z.object({ type: z.literal('cancelArmyDelayBatch'), batchId: z.string().min(1).max(100) }),
   // Dev/test only — the server ignores this in production regardless of who
   // sends it (see gameplay-gateway.ts). Not a gameplay command: it changes
   // the whole server's simulation pace for every connected player, so it is

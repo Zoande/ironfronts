@@ -113,6 +113,10 @@ export interface ProjectedArmy {
   own: boolean;
   contact: 'contact' | 'visible';
   air?: { homeProvinceId?: number; homeName?: string; home?: { x: number; z: number }; radius: number; mission?: string;
+    pendingMission?: { kind: 'transfer' | 'return' | 'divert'; provinceId: number }
+      | { kind: 'attack'; targetArmyId: string; repeat: boolean }
+      | { kind: 'patrol'; center: { x: number; z: number } };
+    pendingGroundOrder?: { x: number; z: number };
     patrolCenter?: { x: number; z: number }; repeat?: boolean; refuelRemaining?: number; refuelTotal?: number; lastError?: string };
   /** Detection radii projected only for forces that share the viewer's vision. */
   vision?: { inner: number; outer: number };
@@ -138,8 +142,8 @@ export interface ProjectedArmy {
     airDefensePerPass?: number;
     antiAirRange?: number;
     combatProfile?: {
-      attack: { soft: number; light: number; heavy: number; ship?: number; submarine?: number };
-      defense: { soft: number; light: number; heavy: number; ship?: number; submarine?: number };
+      attack: { soft: number; light: number; heavy: number; ship?: number; submarine?: number; aircraft?: number };
+      defense: { soft: number; light: number; heavy: number; ship?: number; submarine?: number; aircraft?: number };
     };
     transport?: {
       kind: 'transport'; level: number; shipCount: number; hp: number; maxHp: number; health: number;

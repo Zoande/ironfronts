@@ -16,6 +16,7 @@ const technologyLevel = integer.min(1).max(8);
 const point = z.object({ x: finite, z: finite });
 const buildingId = z.enum(BUILDING_IDS);
 const stockpile = z.object({ funds: finite, manpower: finite, food: finite, stone: finite, metal: finite, oil: finite });
+const profile = z.object({ soft: nonnegative, light: nonnegative, heavy: nonnegative, ship: nonnegative.optional(), submarine: nonnegative.optional(), aircraft: nonnegative.optional() });
 const country = z.object({
   id: integer, name: z.string(), username: z.string().optional(), color: z.string(),
   controller: z.enum(['player', 'ai', 'neutral']), alive: z.boolean(),
@@ -46,6 +47,12 @@ const army = point.extend({ queuedOrders: z.array(z.discriminatedUnion('kind', [
   contact: z.enum(['contact', 'visible']), status: z.enum(['idle', 'moving', 'engaged', 'retreating', 'embarking', 'atSea', 'disembarking', 'unknown']),
   air: z.object({ homeProvinceId: integer.optional(), homeName: z.string().optional(), home: point.optional(), radius: nonnegative, mission: z.string().optional(),
     patrolCenter: point.optional(), repeat: z.boolean().optional(), refuelRemaining: nonnegative.optional(),
+    pendingMission: z.union([
+      z.object({ kind: z.enum(['transfer', 'return', 'divert']), provinceId: integer }),
+      z.object({ kind: z.literal('attack'), targetArmyId: z.string(), repeat: z.boolean() }),
+      z.object({ kind: z.literal('patrol'), center: point }),
+    ]).optional(),
+    pendingGroundOrder: point.optional(),
     refuelTotal: nonnegative.optional(), lastError: z.string().optional() }).optional(),
   vision: z.object({ inner: nonnegative, outer: nonnegative }).optional(),
   graphNodeId: integer.optional(),
@@ -57,7 +64,7 @@ const army = point.extend({ queuedOrders: z.array(z.discriminatedUnion('kind', [
     airMode: z.enum(['grounded', 'airborne', 'truck']).optional(),
     airDefensePerPass: nonnegative.optional(),
     antiAirRange: nonnegative.optional(),
-    combatProfile: z.object({ attack: z.object({ soft: nonnegative, light: nonnegative, heavy: nonnegative, ship: nonnegative.optional(), submarine: nonnegative.optional() }), defense: z.object({ soft: nonnegative, light: nonnegative, heavy: nonnegative, ship: nonnegative.optional(), submarine: nonnegative.optional() }) }).optional(),
+    combatProfile: z.object({ attack: profile, defense: profile }).optional(),
     transport: z.object({ kind: z.literal('transport'), level: integer.min(1).max(8), shipCount: integer,
       hp: nonnegative, maxHp: nonnegative, health: nonnegative.max(1),
       cargo: z.array(z.object({ typeId: z.string(), shipCount: integer, health: nonnegative.max(1) })) }).nullable().optional(),
@@ -146,7 +153,6 @@ const collectionSchemas = projectionSchema.pick({ countries: true, provinceOwner
 const delta = z.object({ changed: projectionSchema.pick({ simulationTick: true, timeline: true, viewerCountryId: true, visionCountryIds: true, startCamera: true, ownCountry: true, weather: true, diplomacy: true, marketSummary: true, campaignProfile: true }).partial(),
   upserts: collectionSchemas.partial(), removals: z.object(Object.fromEntries(Object.keys(collectionSchemas.shape).map((key) => [key, z.array(z.string()).optional()]))),
   redactions: z.array(z.string()) });
-const profile = z.object({ soft: nonnegative, light: nonnegative, heavy: nonnegative, ship: nonnegative.optional(), submarine: nonnegative.optional(), aircraft: nonnegative.optional() });
 const cost = stockpile.partial();
 const catalogs = z.object({ units: z.array(z.object({ id: z.string(), baseId: z.string(), level: technologyLevel, technology: z.enum(UNIT_TECHNOLOGY_BRANCHES), name: z.string(), category: z.enum(['infantry', 'recon', 'armor', 'artillery', 'naval', 'air']),
   domain: z.enum(['land','naval','air']).optional(), camouflageLevel: integer.max(8).optional(), revealLevel: integer.max(8).optional(), armorClass: z.enum(['soft', 'light', 'heavy', 'ship', 'submarine', 'aircraft']), icon: z.string(), maxHp: finite.positive(), speed: nonnegative, attack: profile, defense: profile,
@@ -184,6 +190,8 @@ export const serverMessageSchema: z.ZodType<ServerMessage> = z.discriminatedUnio
   z.object({
     type: z.literal('commandAck'), commandId: z.string(), ok: z.boolean(), appliedRevision: integer.optional(),
     armyId: z.string().optional(), reason: z.string().optional(), requiredWarCountryIds: z.array(integer).optional(),
+    armyResults: z.array(z.object({ armyId: z.string(), ok: z.boolean(), reason: z.string().optional() })).optional(),
+    delayBatch: z.object({ id: z.string(), status: z.enum(['staged', 'complete']) }).optional(),
   }),
   z.object({ type: z.literal('event'), event }),
   z.object({ type: z.literal('pong'), sentAt: finite, serverEpochMs: finite }),

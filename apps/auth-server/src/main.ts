@@ -6,6 +6,7 @@ import { z } from 'zod';
 import { credentialsSchema, GAME_ID, joinGameSchema, PROTOCOL_VERSION, type GameLobby, type SessionResponse } from '@ironfronts/protocol';
 
 import { config } from './config';
+import { clientAddress } from './client-address';
 
 import { isDebugEntitledUsername } from './debug-entitlement';
 
@@ -86,10 +87,6 @@ function credentialsValidationMessage(error: z.ZodError): string {
   return 'Please check your username and password and try again.';
 }
 
-function remoteKey(request: IncomingMessage): string {
-  return request.socket.remoteAddress ?? 'unknown';
-}
-
 const EUROPE_GAME_ID = 'europe-at-war-1';
 const issuer = new Map([GAME_ID, EUROPE_GAME_ID].map((id) => [id, campaignTickets(id, config.ticketSecret)]));
 function gameService(gameId: string) {
@@ -158,7 +155,7 @@ const server = createServer(async (request, response) => {
     const account = current?.account ?? null;
 
     if (request.method === 'POST' && (url.pathname === '/v1/auth/register' || url.pathname === '/v1/auth/login')) {
-      const retry = limiter(`${remoteKey(request)}:${url.pathname}`, Date.now());
+      const retry = limiter(`${clientAddress(request, config.trustedProxyAddresses)}:${url.pathname}`, Date.now());
       if (retry) {
         sendJson(response, 429, { error: 'Too many attempts. Try again later.' }, { 'retry-after': String(retry) });
         return;

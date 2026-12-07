@@ -458,9 +458,9 @@ describe('single authoritative game runtime', () => {
     expect(runtime.command(1, { type: 'build', provinceId: 0, buildingId: 'industry' }).ok).toBe(true);
     expect(runtime.command(1, { type: 'research', branch: 'infantry' }).ok).toBe(true);
 
-    const cap = country.stockpileCap!.funds;
+    const domesticCap = country.income.funds * 78;
     session.setSimulationSpeed('resources', 10);
-    expect(country.stockpileCap!.funds).toBeCloseTo(cap * 10);
+    expect(country.stockpileCap!.funds).toBeCloseTo(Math.max(50_000, domesticCap * 10));
     country.stockpile.funds = 1_000;
     const before = runtime.projection(1);
     const training = before.productionQueues[0][0] as { workRate: number };
@@ -626,11 +626,12 @@ describe('single authoritative game runtime', () => {
     const runtime = new GameRuntime(tinyWorld());
     const country = runtime.session.state.countries[1];
     runtime.session.setCampaignSpeed(1);
-    const cap = country.income.funds * 78;
+    const cap = Math.max(50_000, country.income.funds * 78);
     expect(runtime.projection(1).ownCountry?.stockpileCap).toMatchObject({ funds: cap });
+    country.stockpile.funds = 1_000;
     expect(runtime.cheatGiveResource(1, 'funds', cap).ok).toBe(false);
-    runtime.session.setCampaignSpeed(2);
-    expect(runtime.projection(1).ownCountry?.stockpileCap).toMatchObject({ funds: cap * 2 });
+    runtime.session.setCampaignSpeed(10);
+    expect(runtime.projection(1).ownCountry?.stockpileCap).toMatchObject({ funds: Math.max(50_000, country.income.funds * 78 * 10) });
     expect(runtime.cheatGiveResource(1, 'funds', cap).ok).toBe(true);
     runtime.session.setCampaignSpeed(1);
     expect(country.stockpile.funds).toBe(cap);

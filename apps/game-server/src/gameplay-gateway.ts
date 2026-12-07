@@ -3,7 +3,7 @@
 import type { IncomingMessage, Server as HttpServer } from 'node:http';
 import { WebSocketServer, WebSocket } from 'ws';
 import {
-  PROTOCOL_VERSION, clientMessageSchema,
+  PROTOCOL_VERSION, GAMEPLAY_MAX_PAYLOAD_BYTES, clientMessageSchema,
   type PlayerProjection, type ServerMessage, type WorldDescriptor,
 } from '@ironfronts/protocol';
 import type { SimulationSpeedTrack } from '@ironfronts/game-core';
@@ -13,6 +13,7 @@ import type { GameRuntime } from './runtime';
 import { createAuthenticatedDispatch } from './authenticated-dispatch';
 import { config } from './config';
 import type { AuthoritativeGameClock } from './game-clock';
+import { deliverBaseline } from './baseline-delivery';
 
 const DEBUG_MESSAGE_TYPES = new Set([
   'devSetSimSpeed', 'devSetClock', 'devLinkClockTimezone', 'devSetWeather',
@@ -42,6 +43,7 @@ export interface GameplayConnection {
   debugEnabled: boolean;
   projection: PlayerProjection;
   revision: number;
+  pendingBaseline?: Extract<ServerMessage, { type: 'baseline' }>;
 }
 
 export interface GameplayGatewayOptions {
@@ -76,7 +78,7 @@ export interface GameplayGatewayOptions {
 export class GameplayGateway {
   readonly connections = new Set<GameplayConnection>();
 
-  private readonly sockets = new WebSocketServer({ noServer: true, maxPayload: 32_768 });
+  private readonly sockets = new WebSocketServer({ noServer: true, maxPayload: GAMEPLAY_MAX_PAYLOAD_BYTES });
   private readonly dispatch: ReturnType<typeof createAuthenticatedDispatch>;
   private readonly socketIds = new WeakMap<WebSocket, number>();
   private readonly backpressureStartedAt = new WeakMap<WebSocket, number>();
@@ -91,20 +93,32 @@ export class GameplayGateway {
       broadcastDebugState: () => this.broadcastDebugState(),
     });
     options.server.on('upgrade', (request, socket, head) => {
-      const url = new URL(request.url ?? '/', `http://${request.headers.host ?? 'localhost'}`);
-      if (url.pathname !== '/v2/game' || request.headers.origin !== options.clientOrigin) {
-        options.log('warn', 'websocket_upgrade_rejected', {
-          path: url.pathname, origin: request.headers.origin ?? null,
+      try {
+        const target = request.url ?? '/';
+        if (!target.startsWith('/') || target.startsWith('//')) throw new Error('Invalid upgrade request target.');
+        // Routing needs only the target path. An untrusted Host must never be
+        // used as the URL parser's base or escape this per-socket boundary.
+        const url = new URL(target, 'http://localhost');
+        if (url.pathname !== '/v2/game' || request.headers.origin !== options.clientOrigin) {
+          options.log('warn', 'websocket_upgrade_rejected', {
+            path: url.pathname, origin: request.headers.origin ?? null,
+            remoteAddress: request.socket.remoteAddress ?? null,
+          });
+          socket.write('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
+          socket.destroy();
+          return;
+        }
+        this.sockets.handleUpgrade(
+          request, socket, head,
+          (webSocket) => this.sockets.emit('connection', webSocket, request),
+        );
+      } catch (error) {
+        options.log('warn', 'websocket_upgrade_failed', {
+          message: error instanceof Error ? error.message : 'Invalid WebSocket upgrade.',
           remoteAddress: request.socket.remoteAddress ?? null,
         });
-        socket.write('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
         socket.destroy();
-        return;
       }
-      this.sockets.handleUpgrade(
-        request, socket, head,
-        (webSocket) => this.sockets.emit('connection', webSocket, request),
-      );
     });
     this.sockets.on('connection', (socket, request) => this.handleConnection(socket, request));
   }
@@ -320,6 +334,7 @@ export class GameplayGateway {
             capabilities: [
               'filtered-baseline', 'change-only-deltas', 'resync', 'authoritative-order-queues',
               'pending-commands', 'authoritative-timeline',
+              'staged-army-delays',
               ...(this.options.clientLog ? ['client-diagnostics'] : []),
             ],
             world: this.options.world,
@@ -327,10 +342,10 @@ export class GameplayGateway {
             debugEnabled,
             debugUnlockAvailable: debugEntitled,
           });
-          this.sendSocket(socket, {
+          deliverBaseline(connection, {
             type: 'baseline', revision, state: projection,
             catalogs: this.options.runtime.catalogs, clock: this.options.clock.snapshot(),
-          });
+          }, (active, message) => this.send(active, message));
           this.sendDebugState(connection);
           this.options.log('info', 'client_connected', {
             socketId, accountId: claims.accountId, countryId: data.countryId,
@@ -401,6 +416,7 @@ export class GameplayGateway {
       stopWatching?.();
       clearTimeout(authenticationTimeout);
       if (connection) {
+        this.dispatch.disconnect(connection);
         this.connections.delete(connection);
         this.options.log('info', 'client_disconnected', {
           accountId: connection.accountId,

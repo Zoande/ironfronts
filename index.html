@@ -90,6 +90,10 @@
               <span class="ifm__card-foot"><i>03</i><span>Config</span></span>
             </button>
           </nav>
+          <div class="ifm__availability" data-lobby-notice hidden>
+            <p data-lobby-status role="status"></p>
+            <button type="button" class="ifm__back" data-retry-lobbies hidden>Retry unavailable campaigns</button>
+          </div>
         </main>
 
         <section class="ifm__subpage" id="ifm-theater" data-screen="theater" hidden>
@@ -101,8 +105,12 @@
               <div class="ifm__doc-code"><span>DMO File <b>IF-00</b></span></div>
             </header>
             <div class="ifm__theater-choices">
-              <button class="ifm__theater-choice" id="ifm-choose-world"><strong>World at War</strong><span>Global theater &middot; 3,303 provinces</span></button>
-              <button class="ifm__theater-choice" id="ifm-choose-europe"><strong>Europe at War</strong><span>European theater &middot; 634 provinces</span></button>
+              <button class="ifm__theater-choice" id="ifm-choose-world"><strong>World at War</strong><span>Global theater &middot; 3,303 provinces</span><small data-campaign-status hidden></small></button>
+              <button class="ifm__theater-choice" id="ifm-choose-europe"><strong>Europe at War</strong><span>European theater &middot; 634 provinces</span><small data-campaign-status hidden></small></button>
+            </div>
+            <div class="ifm__availability" data-lobby-notice hidden>
+              <p data-lobby-status role="status"></p>
+              <button type="button" class="ifm__back" data-retry-lobbies hidden>Retry unavailable campaigns</button>
             </div>
           </article>
         </section>

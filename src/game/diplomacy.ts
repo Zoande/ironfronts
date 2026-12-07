@@ -38,21 +38,24 @@ export function validatePlayerRecipient(
   return null;
 }
 
+/** Restore the shared high-water mark before legacy migration or history removal. */
+export function normalizeDiplomacySequence(state: GameState): number {
+  const ids = [
+    ...Object.keys(state.diplomacyMessages ?? {}),
+    ...Object.keys(state.diplomacyProposals ?? {}),
+    ...Object.keys(state.resourceTradeProposals ?? {}),
+    ...Object.keys(state.treaties ?? {}),
+  ];
+  state.nextDiplomacyId = ids.reduce((next, id) => {
+    const suffix = Number(id.slice(id.lastIndexOf('-') + 1));
+    return Number.isSafeInteger(suffix) ? Math.max(next, suffix + 1) : next;
+  }, Math.max(1, state.nextDiplomacyId ?? 1));
+  return state.nextDiplomacyId;
+}
+
 export function nextRecordId(state: GameState, prefix: 'message' | 'proposal' | 'trade' | 'treaty'): string {
-  if (state.nextDiplomacyId === undefined) {
-    const ids = [
-      ...Object.keys(state.diplomacyMessages ?? {}),
-      ...Object.keys(state.diplomacyProposals ?? {}),
-      ...Object.keys(state.resourceTradeProposals ?? {}),
-      ...Object.keys(state.treaties ?? {}),
-    ];
-    state.nextDiplomacyId = ids.reduce((next, id) => {
-      const suffix = Number(id.slice(id.lastIndexOf('-') + 1));
-      return Number.isSafeInteger(suffix) ? Math.max(next, suffix + 1) : next;
-    }, 1);
-  }
-  const sequence = state.nextDiplomacyId;
-  state.nextDiplomacyId += 1;
+  const sequence = state.nextDiplomacyId ?? normalizeDiplomacySequence(state);
+  state.nextDiplomacyId = sequence + 1;
   return `${prefix}-${sequence}`;
 }
 

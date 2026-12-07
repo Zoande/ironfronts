@@ -7,7 +7,7 @@
  */
 
 import type { UnitType } from './unit-types';
-import { unitType } from './unit-catalog';
+import { unitType, UNIT_TYPES } from './unit-catalog';
 import type { TransportManifestation } from '../naval/transport';
 import { AIRPLANE_TRUCK_SPEED, type AirFormation } from '../air/state';
 
@@ -19,6 +19,27 @@ export function generatedArmyName(value: string): string {
   if (name.length <= AUTO_ARMY_NAME_LENGTH) return name;
   const cut = name.slice(0, AUTO_ARMY_NAME_LENGTH + 1).lastIndexOf(' ');
   return name.slice(0, cut >= 8 ? cut : AUTO_ARMY_NAME_LENGTH).trimEnd();
+}
+
+export type ArmyNameOrigin = { kind: 'generated' }
+  | { kind: 'custom'; namedAtEpochMs: number; armyId: string; legacy?: true };
+
+const legacyGeneratedNames = new Set([
+  generatedArmyName('Aircraft Detachment'),
+  'Detachment', // Automatic labels with six-digit ids are truncated to this word.
+  ...UNIT_TYPES.map(type => generatedArmyName(`${type.name} Det.`)),
+]);
+
+/** Old snapshots did not record renames. Recognize only known automatic forms;
+ * preserve other names as custom, with unknown age ordered before new renames. */
+export function ensureArmyNameOrigin(army: ArmyStack): ArmyNameOrigin {
+  if (army.nameOrigin) return army.nameOrigin;
+  const generated = /^\d+(?:st|nd|rd|th) Army$/.test(army.name)
+    || /^\d+ Garrison$/.test(army.name) || /^Detachment \d+$/.test(army.name)
+    || legacyGeneratedNames.has(army.name)
+    || UNIT_TYPES.some(type => army.name === `${type.name} ${army.id}`);
+  return army.nameOrigin = generated ? { kind: 'generated' }
+    : { kind: 'custom', namedAtEpochMs: 0, armyId: army.id, legacy: true };
 }
 
 /**
@@ -87,6 +108,8 @@ export interface ArmyStack {
   readonly id: string;
   ownerCountryId: number;
   name: string;
+  /** Name choice survives merges and snapshots independently of the surviving stack id. */
+  nameOrigin?: ArmyNameOrigin;
   /** World-space position (world units, X wraps). */
   x: number;
   z: number;

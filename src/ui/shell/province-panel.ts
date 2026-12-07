@@ -13,7 +13,6 @@ import { bindWindowDrag } from '../window-drag';
 
 /** Mirrors game/phase.ts's PHASE_LABELS — kept local rather than imported
  *  since the UI only ever sees the projected tier number, never game-core. */
-const COUNTRY_PHASE_LABELS: Record<number, string> = { 1: 'Phase I', 2: 'Phase II', 3: 'Phase III' };
 
 const PROVINCE_FIELDS = ['Allegiance', 'Terrain'] as const;
 type ProvinceFieldKey = (typeof PROVINCE_FIELDS)[number];
@@ -268,8 +267,7 @@ export function createProvincePanel(
     const training = province.queue ?? [];
     const construction = province.construction ?? [];
     pvRally.hidden = !(isOwn && prod.some(option => option.etaSeconds !== undefined) && province.rally);
-    const phase = isOwn && state.countryPhase ? COUNTRY_PHASE_LABELS[state.countryPhase] : undefined;
-    constructionQueue.heading.textContent = phase ? `Construction · ${phase}` : 'Construction';
+    constructionQueue.heading.textContent = 'Construction';
     trainingQueue.render(training, isOwn, pending);
     constructionQueue.render(construction, isOwn, pending);
 

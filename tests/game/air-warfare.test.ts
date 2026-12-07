@@ -4,7 +4,7 @@ import { issueAttack } from '../../src/game/commands/attack';
 import { areHostile } from '../../src/game/diplomacy/treaty-effects';
 import { combatDomain } from '../../src/game/naval/transport';
 import { queueBuilding, stepConstruction } from '../../src/game/construction';
-import { queueUnit, stepProduction, unitProductionWorkRate } from '../../src/game/production';
+import { queueUnit, stepProduction, unitProductionWorkRate, producibleUnits } from '../../src/game/production';
 import { parseGameState } from '../../src/game/state-schema';
 import { issueMoveOrder } from '../../src/game/movement/orders';
 import { applyCommand } from '../../src/game/commands';
@@ -49,24 +49,30 @@ describe('air combat domains', () => {
     expect(patrol.air.mission).toEqual({ kind: 'patrol', center: { x: 100, z: 100 } });
   });
 
-  it('trains the Naval Bomber from Phase II and uses friendly detection to strike submarines', () => {
+  it('trains the Naval Bomber without a phase gate and uses friendly detection to strike submarines', () => {
     const sim = fixture();
     const ctx = { ...sim, world: { ...sim.world, provinceAt: (x: number) => x < 125 ? 10 : -1 } };
     Object.assign(ctx.state, { fogOfWar: true });
     const country = ctx.state.countries[1];
     Object.assign(country.stockpile, { funds: 12000, metal: 2200, oil: 1000, manpower: 500 });
     ctx.state.provinceBuildings[10].airbase = 1;
-    expect(queueUnit(ctx, 10, 'naval-bomber', 1).ok).toBe(false);
-    country.phase = 2;
+    country.phase = 1;
+    expect(producibleUnits(ctx, 10, 1)).toContain('naval-bomber');
     const sub = army('sub', 2, 200, 100, 0, 'submarine', 1);
     sub.status = 'atSea';
     ctx.state.armies = { sub };
     ctx.state.relations['1:2'] = 'war';
     const situation = () => assess(ctx, aiMemory(ctx.state), 1, indexArmies(ctx.state), indexProvinces(ctx));
+    // A visible surface threat justifies naval aircraft; the submerged target
+    // itself cannot inform recruitment until friendly detection reveals it.
+    const visibleFleet = army('visibleFleet', 2, 110, 100, 0, 'cruiser', 1);
+    visibleFleet.status = 'atSea';
+    ctx.state.armies.visibleFleet = visibleFleet;
     developAirForces(ctx, situation(), [sub]);
     expect(ctx.state.productionQueues[10][0].unitTypeId).toBe('naval-bomber');
     const [order] = stepProduction(ctx, 4.5);
     const wing = ctx.state.armies[order.armyId];
+    delete ctx.state.armies.visibleFleet;
     expect(wing).toMatchObject({ air: { mode: 'grounded' }, units: [{ typeId: 'naval-bomber', hp: 100 }] });
     const attack = { type: 'attackArmy', countryId: 1, armyId: wing.id, target: { kind: 'army', armyId: sub.id } } as const;
     expect(issueAttack(ctx, attack).ok).toBe(false);
@@ -397,17 +403,16 @@ describe('air combat domains', () => {
     expect(restored.state.armies.wing.air).toMatchObject({ mode: 'airborne', mission: { kind: 'transfer', provinceId: 10 } });
   });
 
-  it('builds rural airbases from Phase II and trains aircraft into a separate grounded formation', () => {
+  it('builds rural airbases immediately and trains aircraft into a separate grounded formation', () => {
     const sim = fixture();
     const ctx = { ...sim, world: { ...sim.world, provinces: sim.world.provinces.map(province => ({ ...province, urban: false })) } };
     const country = ctx.state.countries[1];
     Object.assign(country.stockpile, { funds: 25000, stone: 5000, metal: 3000, oil: 1000, manpower: 500 });
-    expect(queueBuilding(ctx, 10, 'airbase', 1).ok).toBe(false);
-    country.phase = 2;
+    country.phase = 1;
     expect(queueBuilding(ctx, 10, 'airbase', 1).ok).toBe(true);
     expect(stepConstruction(ctx, 7)).toMatchObject([{ buildingId: 'airbase' }]);
     ctx.state.armies.land = army('land', 1);
-    expect(queueUnit(ctx, 10, 'heavy-bomber', 1).ok).toBe(false);
+    expect(producibleUnits(ctx, 10, 1)).toContain('heavy-bomber');
     expect(queueUnit(ctx, 10, 'light-fighter', 1).ok).toBe(true);
     const [finished] = stepProduction(ctx, 2.5);
     expect(ctx.state.armies[finished.armyId]).toMatchObject({

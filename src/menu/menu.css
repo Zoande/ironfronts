@@ -284,6 +284,9 @@
 .ifm__theater-choice strong { font: 500 1.6em var(--ifm-serif); }
 .ifm__theater-choice span { color: var(--hud-gold); }
 .ifm__theater-choice:disabled { opacity: .45; cursor: default; }
+.ifm__availability { margin: 1em 2em; color: var(--hud-text); font-size: .9em; }
+.ifm__availability p { margin: 0 0 .7em; }
+.ifm__availability .ifm__back { padding: .6em .9em; }
 @media (prefers-reduced-motion: reduce) {
   .ifm__subpage { transition: none; }
 }

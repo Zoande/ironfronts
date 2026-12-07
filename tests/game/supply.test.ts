@@ -5,6 +5,7 @@ import { stepCombat } from '../../src/game/combat';
 import { armySupplyPlan, stepSupply, supplyEffectiveness, SUPPLY_RANGE } from '../../src/game/combat/supply';
 import { mergeStacks } from '../../src/game/units/army';
 import { applyCommand } from '../../src/game/commands';
+import { applyIncome } from '../../src/game/economy';
 
 describe('stepSupply', () => {
   it('an army standing on its own territory is in supply', () => {
@@ -60,30 +61,66 @@ describe('supply effects', () => {
     expect(supplyEffectiveness(cutOff)).toBe(0.4);
   });
 
-  it('reduces refill by 20% for each empty resource with negative flow', () => {
+  it('uses paid coverage of consumed resources and ignores unrelated shortages', () => {
     const ctx = fixture();
+    Object.assign(ctx.state, { economyEnabled: true });
     const supplied = army('supplied', 1, 100, 100, 0, 'infantry', 1);
     supplied.supply = 0;
     ctx.state.armies = { supplied };
     const country = ctx.state.countries[1];
-    country.stockpile = { ...emptyStockpile(), funds: 1, food: 1, metal: 1, oil: 1 };
-    country.netIncome = { ...emptyStockpile(), funds: -1, food: -1, metal: -1, oil: -1 };
+    country.coverage = { funds: 1, food: 1, metal: 0, oil: 0 };
     stepSupply(ctx, 0.25);
     expect(supplied.supply).toBeCloseTo(25);
     supplied.supply = 0;
-    country.stockpile.funds = 0;
+    country.coverage.funds = country.coverage.food = .5;
     stepSupply(ctx, 0.25);
-    expect(supplied.supply).toBeCloseTo(20);
+    expect(supplied.supply).toBeCloseTo(12.5);
     supplied.supply = 0;
-    country.stockpile.food = 0;
-    country.stockpile.metal = 0;
-    country.stockpile.oil = 0;
+    country.coverage.funds = country.coverage.food = 0;
     stepSupply(ctx, 0.25);
-    expect(supplied.supply).toBeCloseTo(5);
-    supplied.supply = 0;
-    country.netIncome.funds = 0;
-    stepSupply(ctx, 0.25);
-    expect(supplied.supply).toBeCloseTo(10);
+    expect(supplied.supply).toBe(0);
+  });
+
+  it('gradually depletes a fully unpaid connected force and restores funded readiness', () => {
+    const ctx = fixture();
+    Object.assign(ctx.state, { economyEnabled: true });
+    const force = army('tanks', 1, 100, 100, 0, 'medium-tank', 100);
+    const empty = army('empty', 1, 100, 100, 0, 'medium-tank', 1);
+    empty.supply = 0;
+    ctx.state.armies = { force, empty };
+    for (let hour = 0; hour < 24; hour++) {
+      applyIncome(ctx.state, 1);
+      stepSupply(ctx, 1);
+      if (hour === 0) expect(supplyEffectiveness(force)).toBe(1);
+      if (hour === 11) expect(supplyEffectiveness(force)).toBeLessThan(1);
+    }
+    expect(force.inSupply).toBe(true);
+    expect(force.supply).toBeCloseTo(0);
+    expect(supplyEffectiveness(force)).toBe(.4);
+    expect(empty.supply).toBe(0);
+    ctx.state.countries[1].stockpile = { ...emptyStockpile(), funds: 1_000_000, food: 1_000_000, metal: 1_000_000, oil: 1_000_000 };
+    applyIncome(ctx.state, 1);
+    stepSupply(ctx, 1);
+    expect(supplyEffectiveness(force)).toBe(1);
+    expect(force.supply).toBe(force.supplyCapacity);
+  });
+
+  it('supports a partial reserve without a sudden cut and uses doubled airborne oil upkeep', () => {
+    const ctx = fixture();
+    Object.assign(ctx.state, { economyEnabled: true });
+    const force = army('force', 1, 100, 100, 0, 'infantry', 1);
+    force.supply = 100;
+    ctx.state.armies = { force };
+    ctx.state.countries[1].coverage = { funds: .5, food: .5, metal: 0, oil: 0 };
+    stepSupply(ctx, 1);
+    expect(force.supply).toBeGreaterThan(95);
+    stepSupply(ctx, 48);
+    expect(force.supply).toBe(50);
+    const wing = army('wing', 1, 100, 100, 0, 'light-fighter', 1);
+    wing.air = { mode: 'grounded' };
+    const grounded = armySupplyPlan(wing).upkeepPerHour;
+    wing.air.mode = 'airborne';
+    expect(armySupplyPlan(wing).upkeepPerHour).toBeGreaterThan(grounded);
   });
 
   it('uses shared penalties at supply thresholds', () => {

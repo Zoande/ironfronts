@@ -23,4 +23,6 @@ export const treatySchema = treatyTermsSchema.extend({
   endedAtEpochMs: epoch.optional(), amendedFromId: treatyIdSchema.optional(), endedByCountryId: id.optional(),
 }).refine(value => value.kind !== undefined || value.articles !== undefined);
 export const treatyAssessmentSchema = z.object({ base: z.number().finite(), penaltyPerDay: z.number().nonnegative(), unavailable: z.string().optional() });
-export const treatyQuotesSchema = z.object({ articles: z.record(treatyKindSchema, treatyAssessmentSchema), transferScale: z.number().positive() });
+export const treatyQuotesSchema = z.object({ articles: z.record(treatyKindSchema, treatyAssessmentSchema), transferScale: z.number().positive(),
+  provinceValues: z.record(z.string(), z.number().finite().nonnegative()).optional(),
+  protectedProvinceIds: z.array(provinceId).optional(), recipientProvinceCount: z.number().int().nonnegative().optional() });

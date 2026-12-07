@@ -70,6 +70,8 @@ export interface PlayerArmyView {
     readonly home?: { x: number; z: number };
     readonly radius: number;
     readonly mission?: string;
+    readonly pendingMission?: import('./air/state').AirMission;
+    readonly pendingGroundOrder?: { readonly x: number; readonly z: number };
     readonly patrolCenter?: { x: number; z: number };
     readonly repeat?: boolean;
     readonly refuelRemaining?: number;
@@ -328,6 +330,8 @@ export function projectArmyView(
       home: home ? { x: home.center[0], z: home.center[1] } : undefined,
       radius: aircraftRadius(army),
       mission: air.mission?.kind,
+      pendingMission: own && air.queued ? structuredClone(air.queued) : undefined,
+      pendingGroundOrder: own && air.groundOrder ? { x: air.groundOrder.x, z: air.groundOrder.z } : undefined,
       patrolCenter: air.mission?.kind === 'patrol' ? air.mission.center : undefined,
       repeat: air.mission?.kind === 'attack' ? air.mission.repeat : air.queued?.kind === 'attack' ? air.queued.repeat : undefined,
       refuelRemaining: air.refuelRemaining,
@@ -341,8 +345,8 @@ export function projectArmyView(
       capacity: supplyPlan.capacity,
       current: Math.max(0, Math.min(supplyPlan.capacity, army.supply ?? supplyPlan.capacity)),
       connected: army.inSupply ?? false,
-      refillMultiplier: supplyRefillMultiplier(owner),
-      shortfalls: supplyShortfalls(owner),
+      refillMultiplier: state.economyEnabled ? supplyRefillMultiplier(owner, army) : 1,
+      shortfalls: state.economyEnabled ? supplyShortfalls(owner) : [],
       effectiveness: supplyEffectiveness(army),
       depletionPerHour: supplyPlan.upkeepPerHour,
     } : undefined,

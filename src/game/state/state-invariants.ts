@@ -133,11 +133,12 @@ export function validateWorldState(ctx: SimContext): void {
     for (const order of [army.order, army.suspendedOrder]) if (order) {
       if (order.edgeProgress < 0 || order.path.some((id) => !nodeExists(id))) throw new Error('Invalid order node.');
       if (order.roadDestination) {
+        const roadOrigin = army.navalLandingNodeId ?? army.graphNodeId;
         const destination=order.roadDestination;
         const road=graph.edges[destination.edgeId];
         const last=order.path[order.path.length-1];
         const finalEdge=order.path.length===1 && army.edge
-          ? army.edge.edgeId : edgeIdBetween(graph,order.path.length>1?order.path[order.path.length-2]:army.graphNodeId,last);
+          ? army.edge.edgeId : edgeIdBetween(graph,order.path.length>1?order.path[order.path.length-2]:roadOrigin,last);
         if (!road || destination.to!==last || finalEdge!==road.id
           || !((destination.from===road.from && destination.to===road.to)
             || (destination.from===road.to && destination.to===road.from))

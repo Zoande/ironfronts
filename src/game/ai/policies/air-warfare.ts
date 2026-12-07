@@ -1,18 +1,32 @@
 import { operationalAirbase } from '../../air/bases';
 import { aircraftRadius, withinOperationalRange } from '../../air/operations';
-import { AIR_PATROL_RADIUS, isAirborne, type AirPoint } from '../../air/state';
+import { AIR_PATROL_RADIUS, type AirPoint } from '../../air/state';
 import { applyCommand } from '../../commands';
 import { buildOptions } from '../../construction';
-import type { CountryState, Stockpile } from '../../game-state';
+import type { CountryState, GameState, Stockpile } from '../../game-state';
 import { wrappedDistance } from '../../geometry';
 import type { ArmyStack } from '../../units/army';
-import { combatDomain } from '../../naval/transport';
 import { unitType } from '../../units/unit-catalog';
-import { isSubmerged } from '../../naval/navigation';
 import { producibleUnits } from '../../production';
 import type { SimContext } from '../../sim-context';
-import { computeArmyVisibility } from '../../visibility';
 import type { Assessment } from '../assessment';
+import { observeArmies, type ObservedArmy } from '../observations';
+
+const MAX_AI_AIR_UNITS = 4;
+const MAX_AI_SUPPORT_UNITS = 4;
+const PATROL_IDLE_RECALL_MS = 10 * 60_000;
+const patrolUse = new WeakMap<GameState, Map<string, number>>();
+
+function knownEnemies(ctx: SimContext, situation: Assessment): readonly ObservedArmy[] {
+  return situation.observedEnemies ?? observeArmies(ctx.state, ctx.world, situation.countryId)
+    .filter(army => situation.enemyIds.has(army.ownerCountryId));
+}
+
+function rosterCount(ctx: SimContext, countryId: number, accepts: (id: string) => boolean): number {
+  return Object.values(ctx.state.armies).filter(army => army.ownerCountryId === countryId).reduce((sum, army) => sum
+    + army.units.reduce((count, group) => count + (accepts(group.typeId) ? group.count : 0), 0), 0)
+    + Object.values(ctx.state.productionQueues).flat().filter(order => order.ownerCountryId === countryId && accepts(order.unitTypeId)).length;
+}
 
 function canSupport(country: CountryState, unitId: string): boolean {
   const definition = unitType(unitId);
@@ -22,18 +36,19 @@ function canSupport(country: CountryState, unitId: string): boolean {
   return reserves && (oilDeficit <= 0 || country.stockpile.oil >= oilDeficit * 72);
 }
 
-export function developAirForces(ctx: SimContext, situation: Assessment, enemies: readonly ArmyStack[]): void {
+export function developAirForces(ctx: SimContext, situation: Assessment, _enemies: readonly { id: string }[]): void {
   const { countryId, provinces } = situation;
   const country = ctx.state.countries[countryId];
-  const phase = country.phase ?? 1;
-  const enemyAir = enemies.some(enemy => enemy.air);
-  const enemyFleet = enemies.some(enemy => combatDomain(enemy) === 'naval');
+  const enemies = knownEnemies(ctx, situation);
+  const enemyAir = enemies.some(enemy => enemy.units?.some(group => unitType(group.typeId).domain === 'air'));
+  const enemyFleet = enemies.some(enemy => enemy.domain === 'naval');
   // One specialized surface unit per check leaves the ordinary land budget in place.
-  for (const province of provinces) {
+  const supportCount = rosterCount(ctx, countryId, id => ['anti-air', 'cruiser'].includes(unitType(id).baseId));
+  for (const province of supportCount < MAX_AI_SUPPORT_UNITS ? provinces : []) {
     if (ctx.state.productionQueues[province.id]?.length) continue;
     const buildings = ctx.state.provinceBuildings[province.id];
     const antiAir = enemyAir && buildings?.ordnance;
-    const cruiser = phase >= 2 && (enemyFleet || enemyAir) && buildings?.shipyard;
+    const cruiser = (enemyFleet || enemyAir) && buildings?.shipyard;
     if (!antiAir && !cruiser) continue;
     const unitId = producibleUnits(ctx, province.id, countryId).find(id => {
       const family = unitType(id).baseId;
@@ -42,7 +57,7 @@ export function developAirForces(ctx: SimContext, situation: Assessment, enemies
     if (unitId && applyCommand(ctx, { type: 'produce', countryId, provinceId: province.id, unitTypeId: unitId }).ok) break;
   }
 
-  if (phase < 2) return;
+  if (rosterCount(ctx, countryId, id => unitType(id).domain === 'air') >= MAX_AI_AIR_UNITS) return;
   const airbases = provinces.filter(province => ctx.state.provinceBuildings[province.id]?.airbase);
   if (!airbases.length) {
     if (provinces.some(province => ctx.state.constructionQueues[province.id]?.some(order => order.buildingId === 'airbase'))) return;
@@ -74,15 +89,29 @@ export function developAirForces(ctx: SimContext, situation: Assessment, enemies
 }
 
 export function commandAirForces(
-  ctx: SimContext, situation: Assessment, wings: readonly ArmyStack[], enemies: readonly ArmyStack[],
+  ctx: SimContext, situation: Assessment, wings: readonly ArmyStack[], _enemies: readonly { id: string }[],
 ): void {
   const { countryId, provinces } = situation;
+  const visible = knownEnemies(ctx, situation);
+  const now = ctx.wallTimeMs ?? ctx.state.clock.gameTimeHours * 3_600_000;
+  const lastUseful = patrolUse.get(ctx.state) ?? new Map<string, number>();
+  patrolUse.set(ctx.state, lastUseful);
+  for (const id of lastUseful.keys()) if (!ctx.state.armies[id]?.air?.mission
+    || ctx.state.armies[id].air!.mission!.kind !== 'patrol') lastUseful.delete(id);
+  for (const wing of wings) {
+    const mission = wing.air?.mission;
+    if (mission?.kind !== 'patrol' || wing.air?.queued) continue;
+    const useful = visible.some(enemy => wrappedDistance(enemy.x, enemy.z, mission.center.x, mission.center.z, ctx.world.width) <= AIR_PATROL_RADIUS);
+    if (useful || !lastUseful.has(wing.id)) lastUseful.set(wing.id, now);
+    if (!useful && now - lastUseful.get(wing.id)! >= PATROL_IDLE_RECALL_MS) {
+      applyCommand(ctx, { type: 'stopArmy', countryId, armyId: wing.id });
+      lastUseful.delete(wing.id);
+    }
+  }
   const ready = wings.filter(wing => wing.air && wing.status === 'idle' && !wing.order
     && !wing.upgrade && !wing.air.mission && !wing.air.queued && !wing.air.groundOrder
     && !wing.air.refuelRemaining && !wing.air.stranded);
   if (!ready.length) return;
-  const vision = computeArmyVisibility(ctx.state, ctx.world, countryId);
-  const visible = enemies.filter(enemy => (vision.get(enemy.id) ?? 'hidden') !== 'hidden');
   const bases = provinces.filter(province => ctx.state.provinceBuildings[province.id]?.airbase);
   for (const wing of ready) {
     const air = wing.air!;
@@ -95,12 +124,14 @@ export function commandAirForces(
     }
     const fighter = wing.units.some(group => unitType(group.typeId).baseId === 'light-fighter');
     const navalBomber = wing.units.some(group => unitType(group.typeId).baseId === 'naval-bomber');
-    const eligible = visible.filter(target => !target.retreat?.protected && (fighter || !isAirborne(target))
-      && (navalBomber || !isSubmerged(target)));
-    const targets = eligible.filter(target => fighter || vision.get(target.id) !== 'visible'
-      || !target.units.some(group => (unitType(group.typeId).airRange ?? 0) > 0) || eligible.length === 1);
-    const priority = (target: ArmyStack) => fighter && isAirborne(target) ? 2
-      : navalBomber && combatDomain(target) === 'naval' ? 1 : 0;
+    const eligible = visible.filter(target => {
+      const submerged = target.units?.length && target.units.every(group => unitType(group.typeId).baseId === 'submarine');
+      return target.status !== 'retreating' && (fighter || target.domain !== 'air') && (navalBomber || !submerged);
+    });
+    const targets = eligible.filter(target => fighter || target.contact !== 'visible'
+      || !target.units?.some(group => (unitType(group.typeId).airRange ?? 0) > 0) || eligible.length === 1);
+    const priority = (target: ObservedArmy) => fighter && target.domain === 'air' ? 2
+      : navalBomber && target.domain === 'naval' ? 1 : 0;
     targets.sort((a, b) => priority(b) - priority(a) || distance(a) - distance(b));
 
     const home = operationalAirbase(ctx, countryId, air.homeProvinceId);

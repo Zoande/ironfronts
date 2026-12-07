@@ -2,7 +2,7 @@
 
 The campaign timeline follows real time by default. Movement runs at 30×, training at 2×, construction at 7×, combat at 6×, research at 1× and resources at 3×. Daylight follows the separate real-time visual clock.
 
-Phase II and III become available through military development or at the day 3 and day 7 fallbacks. Military research has two concurrent slots and a full branch takes 176 game hours.
+Military research progresses one level at a time: complete the previous level, then pay the next level's normal cost and research time. It has two concurrent slots and a full branch takes 176 game hours. Country phases, elapsed days and existing buildings do not gate research. Construction uses researched facility levels and production uses the appropriate completed facility; neither is blocked by a country phase. Legacy phase values are retained only for save compatibility.
 
 In the debug inspector, Movement also controls retreats and naval transit. Training includes refits. Construction controls building queues. Combat includes troop healing, warhead accrual, reveal and devastation timers, and AI planning. Research includes the timed phase fallbacks. Resources controls production, stockpile limits, upkeep, shortages, and army supply. The two presets apply 1× or 50× to all six systems. The visual clock continues to follow real time.
 
@@ -14,13 +14,13 @@ AI land forces can invade a player's starting provinces along a shared land bord
 
 ## Treaties
 
-Treaties have a minimum commitment of 1–30 real days from acceptance. Either party can cancel after that point. A ceasefire leaves the war in place and suspends combat and capture. A force entering the other signatory's territory breaks the ceasefire immediately. An encounter in neutral territory leaves it active.
+Ongoing treaties have a minimum commitment of 1–30 real days from acceptance. Either party can cancel after that point. Unanswered offers expire after two real days. A ceasefire leaves the war in place and suspends combat and capture. A force entering the other signatory's territory breaks the ceasefire immediately. An encounter in neutral territory leaves it active.
 
 Each named treaty can contain multiple articles. An Alliance grants mutual passage and shared intelligence. Each side can grant Right of Way or Intelligence Sharing independently. A Defensive Pact calls only the attacked country's direct guarantors into the war. A Peace Treaty ends the war and blocks new declarations between the signatories while it remains active.
 
 Capturing a starting province held by an enemy returns it to its original country when the capturing country has an active Alliance or Defensive Pact with that country.
 
-Either side can commit resources or territory as one-time transfers. Use **Province Transfer** to pick one province held by the giving party. **Country Transfer** opens the political map with starting borders and includes every core province of the selected country that the giver holds. The proposal records those provinces. If the set changes, update the proposal before signing. The game checks ownership, payments, and receiving stockpiles before applying the exchange. Transferred buildings go with their provinces, and the previous owner’s queues and rally points clear. Transfers settle once when both parties sign.
+Either side can commit resources or territory as one-time transfers. Use **Province Transfer** to pick one province held by the giving party. **Country Transfer** opens the political map with starting borders and includes every core province of the selected country that the giver holds. The proposal records those provinces. If the set changes, update the proposal before signing. The game checks ownership, payments, and storage under the final ownership before applying the exchange. A payment that will not fit is rejected without changing balances or territory. Transferred buildings go with their provinces, and the previous owner’s queues and rally points clear. Transfers settle once when both parties sign; a transfer-only agreement becomes Completed rather than an ongoing diplomatic commitment.
 
 Automated countries review incoming treaties on staggered real-time schedules. The composer shows their acceptance assessment based on relations, relative strength, threats, and the proposed commitment. Automated governments can respond, counter, or initiate their own proposals.
 
@@ -65,6 +65,8 @@ The command bar shows your country's Power and a breakdown of military, territor
 
 Opening reserves give countries room to build and trade, and local income supports their starting garrisons. The balance check covers every nation with territory on both compiled maps.
 
-Each stockpile holds up to 78 real hours of gross production at the live Resources multiplier. Market reservations count toward that capacity. For a resource with zero domestic output, storage uses the average of all countries with territory, sampled at the start of each campaign day. Storage updates immediately when the Resources multiplier changes. Surplus stock above the new limit is discarded. Hover over a resource in the HUD to see its storage limit.
+Every national stockpile resource has a minimum capacity of 50,000, including manpower. Above that floor, capacity equals domestic hourly production × 78 × the live Resources multiplier. There is no world-average fallback. Market reservations count toward capacity. Storage updates immediately when the Resources multiplier changes; surplus above a reduced limit is discarded. Hover over a resource in the HUD to see its storage limit.
+
+Connected armies can replenish only the reserve supported by their own paid upkeep. Support is weighted by the funds, food, metal and oil that formation actually consumes, including doubled oil use while airborne. Unrelated resource shortages do not reduce its support. Existing reserves above that supported level decline gradually; completely unpaid upkeep exhausts a full connected reserve over 24 resource-hours. Funding restores fast replenishment, and the existing supply effectiveness thresholds apply. Disconnected armies still consume reserves at their normal upkeep rate. See [economy, diplomacy and easy AI rules](economy-diplomacy-ai.md) for precise limits and AI information rules.
 
 Older saves retain stockpiles within the storage limits, ownership, military facilities, and military research. Existing engineers become infantry at the same level. Retired extraction construction and research orders are cleared, and base production is regenerated from the original map.

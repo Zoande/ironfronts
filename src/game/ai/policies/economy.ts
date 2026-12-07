@@ -6,7 +6,7 @@ import { baseUnitId, unitType } from '../../units/unit-catalog';
 import type { BuildingId } from '../../units/unit-types';
 import type { WorldProvince } from '../../world-data';
 import { wrappedDistance } from '../../geometry';
-import type { CountryState, Stockpile, UpkeepResource } from '../../game-state';
+import { emptyStockpile, type CountryState, type Stockpile, type UpkeepResource } from '../../game-state';
 import { INDUSTRY_BONUSES } from '../../economy/industry';
 import type { Assessment } from '../assessment';
 
@@ -64,15 +64,23 @@ export function developIndustry(session: SimContext, { countryId }: Pick<Economy
   if (best) applyCommand(session, { type: 'build', countryId, provinceId: best.provinceId, buildingId: 'industry' });
 }
 
-/** 4. One unit order per pass, at the most pressed city that can take it. */
+/** Keep the intentionally easy AI at one order per pass; spread work and budget queued upkeep. */
 export function produceUnits(session: SimContext, situation: EconomyAiSituation): void {
   const country = session.state.countries[situation.countryId];
   if (!country) return;
-  for (const city of situation.cities) {
+  const projected: CountryState = { ...country, upkeep: { ...(country.upkeep ?? emptyStockpile()) } };
+  for (const order of Object.values(session.state.productionQueues).flat()) {
+    if (order.ownerCountryId !== situation.countryId) continue;
+    const upkeep = unitType(order.unitTypeId).upkeep;
+    for (const resource of ['funds', 'food', 'metal', 'oil'] as const) projected.upkeep![resource] += upkeep[`${resource}PerHour`] ?? 0;
+  }
+  const cities = [...situation.cities].sort((a, b) => (session.state.productionQueues[a.province.id]?.length ?? 0)
+    - (session.state.productionQueues[b.province.id]?.length ?? 0));
+  for (const city of cities) {
     const provinceId = city.province.id;
     if ((session.state.productionQueues[provinceId]?.length ?? 0) >= MAX_QUEUED_UNITS) continue;
     const options = producibleUnits(session, provinceId, situation.countryId);
-    const pick = chooseUnit(country, options);
+    const pick = chooseUnit(projected, options);
     if (!pick) continue;
     const done = applyCommand(session, {
       type: 'produce', countryId: situation.countryId, provinceId, unitTypeId: pick,
@@ -103,7 +111,8 @@ function chooseUnit(
     return (['funds', 'food', 'metal', 'oil'] as UpkeepResource[]).every((resource) => {
       const projectedDemand = (country.upkeep?.[resource] ?? 0) + (upkeep[`${resource}PerHour` as keyof typeof upkeep] ?? 0);
       const deficit = projectedDemand - (country.income[resource] ?? 0);
-      return deficit <= 0 || country.stockpile[resource] / deficit >= 72;
+      const afterPurchase = country.stockpile[resource] - (unitType(unitId).buildCost[resource] ?? 0);
+      return deficit <= 0 || afterPurchase / deficit >= 72;
     });
   };
   const heavyTank = option('heavy-tank');

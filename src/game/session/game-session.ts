@@ -172,7 +172,11 @@ export class GameSession {
     this.tickWallTimeMs = wallTimeMs;
     try {
       while ((this.state.clock.pendingHours ?? 0) > 1e-12) {
-        const stepHours = Math.min(maxCampaignStep, this.state.clock.pendingHours ?? 0);
+        const supplyLeft = SUPPLY_INTERVAL - (this.state.clock.cadence?.supplyHours ?? 0);
+        const supplyStep = speeds.resources > 0 && supplyLeft > 1e-12
+          ? supplyLeft * campaignSpeed / speeds.resources : Infinity;
+        // Settle identical funding intervals regardless of caller tick partition.
+        const stepHours = Math.min(maxCampaignStep, supplyStep, this.state.clock.pendingHours ?? 0);
         const stepEnd = stepStart + stepHours * msPerHour;
         this.step(stepHours, stepHours / campaignSpeed, speeds, { startEpochMs: stepStart, endEpochMs: stepEnd });
         stepStart = stepEnd;

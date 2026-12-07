@@ -11,10 +11,18 @@ describe('selected army presentation', () => {
     expect(tooltip.title).toBe('Supply 40 / 100 (40%)');
     expect(tooltip.children).toEqual(expect.arrayContaining([
       expect.objectContaining({ label: 'Refill', value: '+600 /h' }),
-      expect.objectContaining({ label: 'Country shortfalls', value: 'food, oil (−40% refill)' }),
+      expect.objectContaining({ label: 'Country shortfalls', value: 'food, oil' }),
+      expect.objectContaining({ label: 'Supported reserve', value: '60%' }),
       expect.objectContaining({ value: '75%' }),
       expect.objectContaining({ label: 'Damage taken', value: '133%' }),
     ]));
+  });
+
+  it('explains why a connected but unsupported reserve is declining', () => {
+    const tooltip = supplyTooltip({ capacity: 100, current: 100, connected: true,
+      refillMultiplier: 0, shortfalls: ['funds', 'food'], effectiveness: 1, depletionPerHour: 1 }, 3);
+    expect(tooltip.description).toContain('unpaid upkeep');
+    expect(tooltip.children).toContainEqual(expect.objectContaining({ label: 'Consumption', value: '-12.5 /h' }));
   });
 
   it('describes authoritative activities in player-facing language', () => {

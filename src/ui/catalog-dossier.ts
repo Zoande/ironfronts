@@ -23,7 +23,7 @@ const BUILDING_DESCRIPTION: Record<BuildingId, string> = {
   barracks: 'Trains infantry and militia. Higher tiers train them faster.',
   tankPlant: 'Produces reconnaissance vehicles and tanks in cities. Higher tiers train them faster.',
   ordnance: 'Trains artillery faster at higher tiers. Ordnance research also caps Missile Site upgrades.',
-  airbase: 'Trains and refuels aircraft. Higher levels speed up both services. Can be built in any owned province from Phase II.',
+  airbase: 'Trains and refuels aircraft. Higher levels speed up both services. Can be built in any owned province.',
   shipyard: 'Builds battleships, destroyers and submarines faster at higher tiers. Requires a city with navigable sea access.',
   missileSite: 'Stores strategic warheads and enables long-range strikes.',
   industry: 'Increases local funds and resource production in cities, up to level 5.',

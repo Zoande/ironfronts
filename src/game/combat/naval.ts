@@ -12,16 +12,21 @@ import { addDamage, applyPendingDamage, calculateDamage, type PendingDamage } fr
 import type { CombatEvent } from './events';
 import { fortDefenseMultiplier } from './forts';
 import { isAirborne } from '../air/state';
+import { SpatialIndex } from '../spatial-index';
 
 export function stepNavalCombat(
   ctx: SimContext, dtHours: number, events: CombatEvent[], combatants?: Set<string>, airDefenseFired?: ReadonlySet<string>,
 ): Set<string> {
   const armies = Object.values(ctx.state.armies);
   for (const army of armies) army.navalCombatTargetArmyId = null;
+  const naval = new Set(armies.filter(army => combatDomain(army) === 'naval'));
+  if (!naval.size) return new Set();
+  const surface = new SpatialIndex(armies.filter(army => !isAirborne(army)), ctx.world.width);
+  const ships = new SpatialIndex(naval, ctx.world.width);
   const targets = new Map<ArmyStack, ArmyStack>();
   const manualBombardments = new Set<ArmyStack>();
-  const candidates = (army: ArmyStack): ArmyStack[] => armies.filter((other) => other !== army && !isAirborne(other)
-    && (combatDomain(army) === 'naval' || combatDomain(other) === 'naval')
+  const candidates = (army: ArmyStack): ArmyStack[] => (naval.has(army) ? surface : ships)
+    .query(army.x, army.z, NAVAL_CONTACT_RADIUS).filter((other) => other !== army
     && areHostile(ctx.state, army.ownerCountryId, other.ownerCountryId)
     && !other.retreat?.protected && !army.retreat?.protected
     && army.status !== 'embarking' && other.status !== 'embarking'

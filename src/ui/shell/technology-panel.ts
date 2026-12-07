@@ -28,7 +28,7 @@ const FACILITY_DESCRIPTIONS: Record<FacilityId, string> = {
   tankPlant: 'Unlocks faster Tank Plants for armored cars and tanks.',
   ordnance: 'Unlocks faster Ordnance Workshops and higher-tier Missile Sites.',
   shipyard: 'Unlocks faster Shipyards in coastal cities.',
-  airbase: 'Improves aircraft training and refuelling from Phase II.',
+  airbase: 'Improves aircraft training and refuelling.',
 };
 
 interface TechnologyLineDefinition {
@@ -67,7 +67,7 @@ const TECHNOLOGY_CATEGORIES: ReadonlyArray<{
   { id: 'navy', label: 'Navy', icon: 'unit-battleship', lines: [
     { id: 'transport-service', technology: 'navy', label: 'Naval Logistics', shortLabel: 'Transports', icon: 'unit-transport', description: 'Improves the temporary transport fleet used by embarked land armies.' },
     { id: 'battleship', technology: 'battleship', label: 'Battleships', shortLabel: 'Battleships', icon: 'unit-battleship', description: 'Develops heavy surface ships with long-range guns.' },
-    { id: 'cruiser', technology: 'cruiser', label: 'Cruisers', shortLabel: 'Cruisers', icon: 'unit-cruiser', description: 'Fleet air defense and surface bombardment from Phase II.' },
+    { id: 'cruiser', technology: 'cruiser', label: 'Cruisers', shortLabel: 'Cruisers', icon: 'unit-cruiser', description: 'Fleet air defense and surface bombardment.' },
     { id: 'destroyer', technology: 'destroyer', label: 'Destroyers', shortLabel: 'Destroyers', icon: 'unit-destroyer', description: 'Develops fast escorts that detect and counter submarines.' },
     { id: 'submarines', technology: 'navy', label: 'Submarine Service', shortLabel: 'Submarines', icon: 'unit-submarine', description: 'Concealed torpedo boats. Destroyers reveal submarines of equal or lower camouflage level.' },
   ] },
@@ -84,12 +84,12 @@ function technologyLevelUnlockText(branch: TechnologyBranch, level: number): str
   const shipyard = 'Warship production requires a Shipyard in a coastal city.';
   if (branch === 'battleship') return `Battleship Level ${level}. ${shipyard}`;
   if (branch === 'destroyer') return `Destroyer Level ${level} with reveal level ${level}. ${shipyard}`;
-  if (branch === 'cruiser') return `Cruiser Level ${level}. Requires Phase II. ${shipyard}`;
+  if (branch === 'cruiser') return `Cruiser Level ${level}. ${shipyard}`;
   if (branch === 'antiAir') return `Anti-Air Level ${level}. Requires an Ordnance Workshop.`;
   if (branch === 'navy') return `Transport and Submarine Level ${level}, with submarine camouflage ${level}. ${shipyard}`;
-  if (branch === 'airbase') return `Airbase Level ${level}. Requires Phase II.`;
+  if (branch === 'airbase') return `Airbase Level ${level}.`;
   if (branch === 'lightFighter' || branch === 'mediumBomber' || branch === 'heavyBomber' || branch === 'navalBomber') {
-    return `${TECHNOLOGY_LABELS[branch]} Level ${level}. Requires an Airbase and Phase ${branch === 'heavyBomber' ? 'III' : 'II'}.`;
+    return `${TECHNOLOGY_LABELS[branch]} Level ${level}. Training requires an Airbase.`;
   }
   if (level === 1) return 'Baseline — always available.';
   switch (branch) {

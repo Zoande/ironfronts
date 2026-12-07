@@ -15,7 +15,7 @@ async function request<T>(pathname: string, init?: RequestInit): Promise<T> {
 }
 
 export const getSession = (): Promise<SessionResponse> => request('/v1/auth/session');
-export const getGame = (gameId = 'world-at-war-2'): Promise<GameLobby> => request(`/v2/game?gameId=${encodeURIComponent(gameId)}`);
+export const getGame = (gameId = 'world-at-war-2', signal?: AbortSignal): Promise<GameLobby> => request(`/v2/game?gameId=${encodeURIComponent(gameId)}`, { signal });
 export const joinGame = (gameId: string, countryId: number): Promise<{ assignment: { gameId: string; countryId: number } }> =>
   request(`/v2/game/join?gameId=${encodeURIComponent(gameId)}`, { method: 'POST', body: JSON.stringify({ countryId }) });
 export const connectGame = (gameId = 'world-at-war-2'): Promise<ConnectResponse> => request(`/v2/game/connect?gameId=${encodeURIComponent(gameId)}`, { method: 'POST', body: '{}' });
