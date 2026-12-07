@@ -4,6 +4,7 @@ These pages describe campaign pacing and selected unit/system behavior. Authorit
 
 - [Army orders, selection, and scheduling](army-orders.md)
 - [Campaign pacing and opening economy](campaign-pacing.md)
+- [Campaign balance review and proposals](campaign-balance-review.md)
 - [Air warfare, missions, and air defense](air-warfare.md)
 - [Naval units, concealment, and refits](naval-units-and-refits.md)
 - [Unit balance table](unit-balance.csv)
