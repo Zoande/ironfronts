@@ -186,6 +186,22 @@ describe('native fleet and stealth rules', () => {
     validateWorldState(restored);
   });
 
+  it('lands troops when the coastal destination snaps back to the port node', () => {
+    const c = setup();
+    const provinces = c.world.provinces.map(province => province.id === 10
+      ? { ...province, center: [550, 100] as const } : province);
+    Object.assign(c.world, { provinces });
+    const convoy = army('convoy', 1, 715, 100, 0, 'infantry', 2);
+    convoy.status = 'atSea';
+    convoy.transport = createTransportManifestation(convoy, 1);
+    c.state.armies = { convoy };
+    expect(applyCommand(c, { type: 'moveArmy', countryId: 1, armyId: convoy.id, x: 510, z: 110 }).ok).toBe(true);
+    expect(convoy.order?.path).toEqual([]);
+    for (let step = 0; step < 15 && convoy.order; step += 1) stepMovement(c, 1);
+    expect(convoy).toMatchObject({ status: 'idle', x: 500, z: 100, order: null, transport: null });
+    expect(convoy.units[0].count).toBe(2);
+  });
+
   it('routes fleets around islands, preserves water-only paths on reload, and rejects inland destinations', () => {
     const c=setup();Object.assign(c.world,{provinceAt:(x:number,z:number)=>x>850&&x<1050&&z<250?10:-1});
     const start={x:750,z:100}, goal={x:1150,z:100};

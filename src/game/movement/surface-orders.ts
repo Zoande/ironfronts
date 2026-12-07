@@ -312,13 +312,20 @@ function issueTransportLanding(
     const onShore: ArmyStack = { ...army, x: graph.nodeX[node], z: graph.nodeZ[node], graphNodeId: node,
       status: 'idle', order: null, transport: null, edge: null, navalCrossing: null, navalRoute: [],
       navalLandingNodeId: undefined, airfieldStop: undefined };
-    const atPort = intent === 'move' && wrappedDistance(onShore.x, onShore.z, x, z, world.width) <= 0.5;
-    if (!atPort) {
-      const result = issueSurfaceMoveOrder(ctx, onShore, x, z, intent, target, confirmed, forced, exactGoal);
-      if (result.requiredWarCountryIds?.length) return result;
-      if (!result.ok || !onShore.order) continue;
+    const result = issueSurfaceMoveOrder(ctx, onShore, x, z, intent, target, confirmed, forced, exactGoal);
+    if (result.requiredWarCountryIds?.length) return result;
+    if (!result.ok && result.reason !== 'Already there.') continue;
+    if (intent === 'move' && onShore.order && wrappedDistance(onShore.x, onShore.z,
+      onShore.order.destX, onShore.order.destZ, world.width) <= 0.01) onShore.order = null;
+    if (!onShore.order) {
+      const base = operationalAirbase(ctx, army.ownerCountryId, world.provinceAt(x, z));
+      if (base && wrappedDistance(x, z, base.center[0], base.center[1], world.width) <= 0.5
+        && wrappedDistance(onShore.x, onShore.z, x, z, world.width) <= AIRBASE_ROAD_ACCESS) {
+        onShore.airfieldStop = { provinceId: base.id, x: onShore.x, z: onShore.z };
+      }
     }
-    army.order = onShore.order ?? { serial: ctx.state.nextOrderId++, path: [], destX: x, destZ: z, intent, target, edgeProgress: 0 };
+    army.order = onShore.order ?? { serial: ctx.state.nextOrderId++, path: [], destX: onShore.x, destZ: onShore.z,
+      intent, target, edgeProgress: 0 };
     army.navalRoute = route;
     army.navalLandingNodeId = node;
     army.navalTargetArmyId = null;
