@@ -1,4 +1,4 @@
-/** Compare a local generated package with the locally compiled Europe baseline. */
+/** Compare a generated campaign with its locally compiled baseline. */
 import assert from 'node:assert/strict';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -74,6 +74,14 @@ function inspect(packageData) {
   const provinceNodes = new Map(world.provinces.map(p => [p.id, nearestNode(graph, ...p.center, 30)]));
   const eligible = runtime.lobby().countries.filter(c => runtime.session.diagnostics.eligibleCountryIds.includes(c.id));
   const compiledGraph = combinedGraph(graph);
+  const landComponents = new Set([...provinceNodes.values()].filter(node => node >= 0).map(node => graph.component[node]));
+  const reachable = shortestPaths(compiledGraph, [...provinceNodes.values()].find(node => node >= 0) ?? -1).distance;
+  const movementConnectivity = {
+    landComponents: landComponents.size,
+    provincesReachableByLandOrSea: [...provinceNodes.values()].filter(node => Number.isFinite(reachable[node])).length,
+    seaEdges: graph.seaAdjacency.reduce((sum, neighbors) => sum + neighbors.length, 0) / 2,
+    majorLandReachabilityShare: null,
+  };
   const badSpawns = Object.values(state.armies).filter(a => world.provinceOwner(world.provinceAt(a.x, a.z)) !== a.ownerCountryId);
   const capitals = new Map(world.countries.map(country => [country.id, provinceNodes.get(country.capitalProvinceId)]));
   const powers = eligible.map(country => {
@@ -104,6 +112,7 @@ function inspect(packageData) {
         : provinces.filter(p => graph.component[provinceNodes.get(p.id)] === graph.component[center]).length,
     };
   });
+  movementConnectivity.majorLandReachabilityShare = stats(powers.map(power => power.ownedProvincesLandReachable / power.provinces));
   const cities = world.provinces.filter(p => p.urban);
   const deficient = runtime.lobby().countries.flatMap(country => UPKEEP_RESOURCES.filter(resource =>
     (upkeep.get(country.id)?.[resource] ?? 0) > state.countries[country.id].income[resource])
@@ -119,7 +128,7 @@ function inspect(packageData) {
     fifthForeignCityDistance: stats(powers.flatMap(p => p.fifthForeignCityDistance ?? [])),
     nearestForeignCityPlannerHours: stats(powers.flatMap(p => p.nearestForeignCityPlannerHours ?? [])),
     fifthForeignCityPlannerHours: stats(powers.flatMap(p => p.fifthForeignCityPlannerHours ?? [])),
-    majorPopulation: stats(powers.map(p => p.population)),
+    majorPopulation: stats(powers.map(p => p.population)), movementConnectivity,
     income: Object.fromEntries(Object.keys(powers[0]?.grossIncome ?? {})
       .map(resource => [resource, stats(powers.map(power => power.grossIncome[resource]))])),
     powers,
@@ -276,7 +285,28 @@ function pacificOrder(packageData) {
   const route = [army.graphNodeId, ...(army.order?.path ?? [])];
   const seamLegs = route.slice(1).filter((node, i) => isSeaEdge(graph, route[i], node)
     && Math.abs(graph.nodeX[route[i]] - graph.nodeX[node]) > world.width / 2).length;
-  return { from: japan.name, target: target.name, accepted: result.ok, routeNodes: route.length - 1, seamLegs };
+  const estimatedHours = result.ok ? remainingOrderTravelHours(runtime.session, army) : null;
+  const states = new Set([army.status]);
+  let elapsedHours = 0;
+  let crossing = null;
+  const step = .25;
+  const maxHours = Math.max(240, (estimatedHours ?? 0) * 2);
+  while (elapsedHours < maxHours && army.order && !crossing) {
+    const before = { x: army.x, z: army.z, status: army.status };
+    runtime.session.tick(step, { planAi: false });
+    elapsedHours += step;
+    states.add(army.status);
+    if (before.status !== 'atSea' || army.status !== 'atSea' || Math.abs(army.x - before.x) <= world.width / 2) continue;
+    const after = { x: army.x, z: army.z, status: army.status };
+    const wrappedDelta = (dx) => dx - Math.round(dx / world.width) * world.width;
+    const distance = Math.hypot(wrappedDelta(after.x - before.x), after.z - before.z);
+    runtime.session.tick(step, { planAi: false });
+    crossing = { elapsedHours, before, after, distance,
+      bothInWater: world.provinceAt(before.x, before.z) < 0 && world.provinceAt(after.x, after.z) < 0,
+      continuedInSameDirection: wrappedDelta(army.x - after.x) * wrappedDelta(after.x - before.x) > 0 };
+  }
+  return { from: japan.name, target: target.name, accepted: result.ok, routeNodes: route.length - 1, seamLegs,
+    estimatedHours, states: [...states], crossing };
 }
 
 const [compiled, legacy, referenceManifest] = await Promise.all([
@@ -297,7 +327,8 @@ await writeFile(join(outputDirectory, 'ironfronts-campaign-audit.json'), JSON.st
 console.log(JSON.stringify({ counts: [result.candidate.provinces, result.candidate.countries, result.candidate.majorPowers, result.candidate.urban],
   candidateTravel: result.candidate.nearestForeignCityDistance, referenceTravel: result.reference.nearestForeignCityDistance,
   landing: result.offshoreLanding, badSpawns: result.candidate.badSpawns, upkeepFailures: result.candidate.deficient,
-  expansionPasses: result.expansion.filter(power => power.routeNodes > 0).length, seam: result.seam }));
+  expansionPasses: result.expansion.filter(power => power.routeNodes > 0).length, seam: result.seam,
+  pacificCrossing: result.pacificOrder?.crossing }));
 assert.deepEqual([result.candidate.provinces, result.candidate.countries, result.candidate.majorPowers, result.candidate.urban],
   worldCampaign ? [3303, 200, 102, 595] : [634, 53, 22, 140]);
 assert.deepEqual(result.roster, result.referenceRoster, 'Every original faction requires its declared province and city counts');
@@ -310,10 +341,14 @@ if (worldCampaign) {
   assert.ok(result.seam.landRows > 0 && result.seam.sea > 0, 'World needs wrapped land coverage and sea routes');
   assert.equal(result.seam.wrappedAnchors, result.candidate.provinces);
   assert.ok(result.pacificOrder.accepted && result.pacificOrder.seamLegs > 0, 'The Japan to Hawaii order needs to cross the sea seam');
+  const crossing = result.pacificOrder.crossing;
+  assert.ok(crossing?.bothInWater && crossing.continuedInSameDirection && crossing.distance > 0 && crossing.distance < 50,
+    'The army must sail across the map cut, stay in water, and continue without a position jump');
 }
 assert.equal(result.candidate.anchorFailures, 0);
 assert.equal(result.candidate.badSpawns, 0);
 assert.equal(result.candidate.industryFailures, 0);
+assert.equal(result.candidate.movementConnectivity.provincesReachableByLandOrSea, result.candidate.provinces);
 assert.deepEqual(result.candidate.deficient, []);
 assert.ok(result.candidate.powers.every(power => power.openingArmies === 4 && power.nearestForeignCityDistance !== null));
 assert.ok(result.expansion.every(power => power.routeNodes > 0), 'Some major powers cannot issue an opening expansion order');
