@@ -62,7 +62,7 @@ export { DEFAULT_SIMULATION_SPEEDS, uniformSimulationSpeeds, type SimulationSpee
 export { movementEdgeAllowed } from '../../../src/game/units/movement';
 export { parseGameState } from '../../../src/game/state-schema';
 export {
-  TECHNOLOGY_BRANCHES, TECHNOLOGY_HOURS_BY_LEVEL, TECHNOLOGY_LABELS,
+  TECHNOLOGY_BRANCHES, TECHNOLOGY_HOURS_BY_LEVEL, TECHNOLOGY_LABELS, technologyResearchHours,
   TECHNOLOGY_MAX_LEVEL, initialTechnologyLevels, startResearch, stepTechnology,
 } from '../../../src/game/technology';
 

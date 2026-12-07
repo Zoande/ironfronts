@@ -58,6 +58,7 @@ export function producibleUnits(
   for (const baseId of BASE_UNIT_IDS) {
     const base = UNIT_TYPE_BY_ID.get(baseId)!;
     const level = Math.min(tech[base.technology], unitLevelCap(baseId));
+    if (level === 0) continue;
     const id = level === 1 ? baseId : `${baseId}-l${level}`;
     if (unitProductionWorkRate(session, provinceId, id) > 0) out.push(id);
   }

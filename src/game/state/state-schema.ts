@@ -68,21 +68,24 @@ const supplyPayment = z.object({ hours: positive, paid: upkeepAmounts, required:
   'Recorded supply payments cannot exceed required upkeep.');
 const technologyBranch = z.enum([...TECHNOLOGY_BRANCHES, 'armored', 'hybrid', 'training', 'resources', 'resourceBuildings']);
 const technologyLevel = id.min(1).max(8);
+const unlockLevel = id.max(8);
 const technologyLevelsSchema = z.object({
   infantry: technologyLevel, training: technologyLevel.optional(), hybrid: technologyLevel.optional(), armored: technologyLevel.optional(),
+  militia: unlockLevel.max(technologyLevelCap('militia')).optional(),
   armoredCar: technologyLevel.optional(), artillery: technologyLevel.optional(), lightTank: technologyLevel.optional(),
   mediumTank: technologyLevel.optional(), heavyTank: technologyLevel.optional(),
-  navy: technologyLevel.optional(), battleship: technologyLevel.optional(), destroyer: technologyLevel.optional(),
-  antiAir: technologyLevel.optional(), cruiser: technologyLevel.optional(),
-  lightFighter: technologyLevel.optional(), mediumBomber: technologyLevel.optional(), heavyBomber: technologyLevel.optional(), navalBomber: technologyLevel.optional(), airbase: technologyLevel.optional(),
+  navy: unlockLevel.optional(), battleship: unlockLevel.optional(), destroyer: unlockLevel.optional(), submarine: unlockLevel.optional(),
+  antiAir: unlockLevel.optional(), cruiser: unlockLevel.optional(),
+  lightFighter: unlockLevel.optional(), mediumBomber: unlockLevel.optional(), heavyBomber: unlockLevel.optional(), navalBomber: unlockLevel.optional(), airbase: technologyLevel.optional(),
   barracks: technologyLevel.optional(), tankPlant: technologyLevel.optional(),
   ordnance: technologyLevel.optional(), shipyard: technologyLevel.optional(),
 });
 const research = z.object({
-  branch: technologyBranch, targetLevel: id.min(2).max(8), progressHours: positive, totalHours: number.positive(),
+  branch: technologyBranch, targetLevel: technologyLevel, progressHours: positive, totalHours: number.positive(),
   legacyFleetUnlock: z.boolean().optional(),
   legacyFacilityUnlock: z.boolean().optional(),
   legacyGroundUnlock: z.enum(['armored', 'hybrid']).optional(),
+  legacyUnitUnlock: z.enum(['militia', 'submarine']).optional(),
 });
 const stateSchema = z.object({ version: z.literal(4), aircraftBalanceVersion: z.literal(1).optional(), seed: number, scenarioId: z.string(), mode: z.enum(['campaign', 'sandbox']),
   fogOfWar: z.boolean(), economyEnabled: z.boolean(),
@@ -196,8 +199,13 @@ export function parseGameState(input: unknown, initialEpochMs = INITIAL_GAME_EPO
       metal: { severity: 0, notifiedThreshold: 0 }, oil: { severity: 0, notifiedThreshold: 0 },
     };
     const sharedFleet = country.technologies?.battleship === undefined && country.technologies?.destroyer === undefined;
+    const sharedMilitia = country.technologies?.militia === undefined;
+    const sharedSubmarine = country.technologies?.submarine === undefined;
     country.technologies ??= inferLegacyTechnologyLevels(parsed as unknown as GameState, country.id);
+    if (sharedMilitia) country.technologies.militia = Math.min(technologyLevelCap('militia'),
+      Math.max(country.technologies.militia ?? 1, country.technologies.infantry));
     country.technologies.navy ??= 1;
+    if (sharedSubmarine) country.technologies.submarine = Math.max(country.technologies.submarine ?? 1, country.technologies.navy);
     country.technologies.battleship ??= country.technologies.navy;
     country.technologies.destroyer ??= country.technologies.navy;
     country.technologies.barracks ??= country.technologies.training ?? 1;
@@ -235,6 +243,8 @@ export function parseGameState(input: unknown, initialEpochMs = INITIAL_GAME_EPO
       return {
         ...project, branch: project.branch,
         ...(sharedFleet && project.branch === 'navy' ? { legacyFleetUnlock: true } : {}),
+        ...(sharedMilitia && project.branch === 'infantry' ? { legacyUnitUnlock: 'militia' as const } : {}),
+        ...(sharedSubmarine && project.branch === 'navy' ? { legacyUnitUnlock: 'submarine' as const } : {}),
       };
     });
     while (activeSlots.length < 2) activeSlots.push(null);

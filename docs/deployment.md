@@ -117,7 +117,7 @@ There is one authoritative process per campaign. Stop accepting upgrades, termin
 
 Game startup preserves incompatible or unrestorable saves and stops with a compatibility error. An intentional campaign reset requires a separate operator backup and explicit move of the old save. Deploy clients and services together when changing protocol compatibility. Use the migration procedure for a legacy auth store. [EliteAuth migration and rollback](eliteauth-local.md)
 
-This release uses gameplay protocol 19. Deploy the client, auth service and game services as one matching release and require existing clients to reload. The new schema drops the retired country phase and defeat fields. The `staged-army-delays` capability still identifies support for scheduling large selections as one order.
+This release uses gameplay protocol 20. Deploy the client, auth service and game services as one matching release and require existing clients to reload. The research schema supports locked branches, Level I projects, and separate Militia and Submarine branches. Existing campaign saves retain their research.
 
 This update adds province adjacency to the world identity. For an existing campaign whose package is unchanged, verify the original full package, set `GAME_ALLOW_LEGACY_WORLD_HASH=true` for one restart, verify the `legacy_world_identity_migrated` backup path and successful new snapshot, then remove the setting. Only recognized older identities qualify, and failed runtime validation still preserves the save and stops startup. Follow the [full migration and rollback steps](game-server/operations.md#state-format-and-compatibility).
 

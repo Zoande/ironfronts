@@ -25,6 +25,7 @@ export function describeOrderFailure(reason: string): OrderFailureFeedback {
   if (r.includes('war declaration')) {
     return { title: 'War not declared', body: 'That route crosses a country you are not at war with.' };
   }
+  if (r.includes('research transport ships')) return { title: 'Transport research required', body: reason };
   if (r.includes('separate landmass')) return { title: 'Unreachable', body: reason };
   if (r.includes('off the road network') || r.includes('not on land')) return { title: 'No path there', body: reason };
   if (r.includes('no legal route') || r.includes('no land route')) return { title: 'No route', body: reason };

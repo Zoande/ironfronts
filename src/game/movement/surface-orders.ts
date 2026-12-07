@@ -1,6 +1,6 @@
 import { isNativeNavy } from '../units/army';
 import { isWater, issueFleetMove, mayLandAt, navalLaunchPoint, waterRoute } from '../naval/navigation';
-import { usesOpenWaterNavigation } from '../naval/transport';
+import { countryTransportLevel, usesOpenWaterNavigation } from '../naval/transport';
 import type { SimContext } from '../sim-context';
 import type { ArmyStack, MoveOrder } from '../units/army';
 import { ensureArmyRuntimeState } from '../units/army';
@@ -103,7 +103,11 @@ export function issueSurfaceMoveOrder(
   if (!canAiEnterProvince(session, army.ownerCountryId, provinceId)) {
     return { ok: false, reason: 'Invasion beyond the core border is restricted.' };
   }
-  const allowSea = canAiTakeSeaRoute(session, army.ownerCountryId, provinceId, target);
+  const destinationIsWater = session.world.provinceAt(destX, destZ) < 0;
+  const needsTransportResearch = !army.transport && countryTransportLevel(session.state.countries[army.ownerCountryId]) === 0;
+  const transportResearchRequired = 'Research Transport Ships to move land armies by sea.';
+  if (destinationIsWater && needsTransportResearch) return { ok: false, reason: transportResearchRequired };
+  const allowSea = !needsTransportResearch && canAiTakeSeaRoute(session, army.ownerCountryId, provinceId, target);
   const starts = [{ army, continuesCrossing: false }];
   if (crossing && crossing.fromNodeId !== crossing.toNodeId) {
     const { toNodeId } = crossing;
@@ -135,7 +139,7 @@ export function issueSurfaceMoveOrder(
         ),
       },
     ] : (() => {
-      if (session.world.provinceAt(destX, destZ) < 0) {
+      if (destinationIsWater) {
         const seaNodes: Array<{ node: number; distance: number }> = [];
         for (let node = 0; node < merged.nodeCount; node += 1) {
           if (!merged.seaAdjacency[node]?.length
@@ -222,12 +226,13 @@ export function issueSurfaceMoveOrder(
   const fallback = preferred ?? plan(movementEdgeAllowed(session, army.ownerCountryId, false, everyPotentialEnemy, allowSea), everyPotentialEnemy);
   if (!fallback) {
     if (exactGoal) return { ok: false, reason: 'No legal route to that location.' };
-    if (session.world.provinceAt(destX, destZ) < 0) return {
+    if (destinationIsWater) return {
       ok: false, reason: 'No usable sea route reaches that water.' };
     const anyGoal = nearestRoadPosition(merged, destX, destZ, 600);
     return !anyGoal
       ? { ok: false, reason: 'That destination is off the road network; pick a spot on land.' }
-      : { ok: false, reason: 'That destination is on a separate landmass with no usable naval crossing.' };
+      : { ok: false, reason: needsTransportResearch ? transportResearchRequired
+        : 'That destination is on a separate landmass with no usable naval crossing.' };
   }
 
   const alreadyThere = fallback.path.length < 2 && !fallback.seaDestination && !crossing;

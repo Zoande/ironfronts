@@ -37,7 +37,7 @@ export const UNIT_ROLE_NOTE: Readonly<Record<string, string>> = {
   battleship: 'Heavy surface ship with ranged artillery. Strong against destroyers, vulnerable to submarines.',
   destroyer: 'Fast surface escort: reveal level equals technology level. Detects submarines within its vision radius and counters them with depth charges.',
   submarine: 'Concealed torpedo vessel. Holds fire until ordered to attack and returns fire when attacked. Firing temporarily reveals its position.',
-  transport: 'Fragile convoy carrying land troops. Hull strength and defensive firepower scale with Naval Logistics level.',
+  transport: 'Convoy carrying land troops. Hull strength and defensive firepower scale with Transport Ships research.',
   infantry: 'Cheap line infantry — slow, cheap to replace, holds ground and digs in.',
   'armored-car': 'Fast recon — wide view range, light gun, screens the advance.',
   'light-tank': 'Fast armour — strong against infantry and light targets, mid cost.',

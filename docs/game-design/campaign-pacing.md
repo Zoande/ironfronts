@@ -56,6 +56,8 @@ Recruitment Offices and Forts each have five levels available without research. 
 
 The Technology panel governs military facilities, unit tiers, refits, and naval logistics. The Train tab shows the highest researched level of each unit. A finished facility can train it at any facility level. Facility levels I–VIII train at 1×, 1.5×, 2×, 3×, 4×, 6×, 10× and 16× respectively. Level I Infantry in a Level I Barracks is the 15-minute baseline at the default 2× training speed. Apply the unit’s work multiplier and divide by the facility’s speed boost. Level VIII Infantry takes 40 hours in a Level I Barracks and 2 hours 30 minutes in a Level VIII Barracks. Industry is available in Build without research. The Train and Build workshop shows both current jobs and previews the upcoming entries in each queue.
 
+New campaigns require Level I research for militia, anti-air, aircraft, warships, and transport ships. Militia has its own branch through Level IV. Transport Ships Level I enables land armies to embark. [Unit research times and costs](unit-balance.csv)
+
 
 ## National Power
 

@@ -34,7 +34,9 @@ describe('technology tree presentation', () => {
   });
 
   it('enables militia, fleet and air lines while retaining future infantry', () => {
-    expect(ui).toContain("id: 'militia', technology: 'infantry'");
+    expect(ui).toContain("id: 'militia', technology: 'militia'");
+    expect(ui).toContain("id: 'submarines', technology: 'submarine'");
+    expect(ui).toContain("id: 'transport-service', technology: 'navy'");
     expect(ui).toContain("unit('destroyer', 'Destroyer')");
     expect(ui).toContain("unit('submarine', 'Submarine')");
     expect(ui).toContain("id: 'commandos'");

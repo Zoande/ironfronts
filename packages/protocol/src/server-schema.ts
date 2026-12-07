@@ -1,6 +1,6 @@
 import { PROTOCOL_VERSION } from './version';
 import { SIMULATION_SPEED_TRACKS } from '../../../src/game/session/simulation-speeds';
-import { TECHNOLOGY_BRANCHES, UNIT_TECHNOLOGY_BRANCHES } from '../../../src/game/technology-branches';
+import { MILITIA_MAX_LEVEL, TECHNOLOGY_BRANCHES, UNIT_TECHNOLOGY_BRANCHES } from '../../../src/game/technology-branches';
 import { BUILDING_IDS } from '../../../src/game/building-ids';
 import { marketFillSchema, marketOrderSchema, marketPricesSchema } from '../../../src/game/economy/market-schema';
 import { MARKET_HISTORY_SIZE } from '../../../src/game/economy/market-rules';
@@ -13,6 +13,7 @@ const nonnegative = finite.nonnegative();
 const integer = z.number().int().nonnegative();
 const countryPower = z.object({ total: integer, military: integer, territory: integer, economy: integer });
 const technologyLevel = integer.min(1).max(8);
+const unlockLevel = integer.max(8);
 const point = z.object({ x: finite, z: finite });
 const buildingId = z.enum(BUILDING_IDS);
 const stockpile = z.object({ funds: finite, manpower: finite, food: finite, stone: finite, metal: finite, oil: finite });
@@ -102,18 +103,19 @@ const ownCountry = z.object({ id: integer, name: z.string(), color: z.string(), 
   stockpile, stockpileCap: stockpile.optional(), income: stockpile, industryCapacity: nonnegative, warheads: nonnegative.optional(),
   marketReserved: stockpile.optional(),
   technologies: z.object({
-    infantry: technologyLevel, navy: technologyLevel,
+    infantry: technologyLevel, militia: unlockLevel.max(MILITIA_MAX_LEVEL).optional(), navy: unlockLevel,
     armoredCar: technologyLevel, artillery: technologyLevel, lightTank: technologyLevel,
     mediumTank: technologyLevel, heavyTank: technologyLevel,
-    battleship: technologyLevel.optional(), destroyer: technologyLevel.optional(),
-    antiAir: technologyLevel.optional(), cruiser: technologyLevel.optional(),
-    lightFighter: technologyLevel.optional(), mediumBomber: technologyLevel.optional(), heavyBomber: technologyLevel.optional(), navalBomber: technologyLevel.optional(), airbase: technologyLevel.optional(),
+    battleship: unlockLevel.optional(), destroyer: unlockLevel.optional(), submarine: unlockLevel.optional(),
+    antiAir: unlockLevel.optional(), cruiser: unlockLevel.optional(),
+    lightFighter: unlockLevel.optional(), mediumBomber: unlockLevel.optional(), heavyBomber: unlockLevel.optional(), navalBomber: unlockLevel.optional(), airbase: technologyLevel.optional(),
     barracks: technologyLevel, tankPlant: technologyLevel, ordnance: technologyLevel, shipyard: technologyLevel,
   }).optional(),
   researchSlots: z.array(z.object({
-    branch: z.enum(TECHNOLOGY_BRANCHES), targetLevel: integer.min(2).max(8),
+    branch: z.enum(TECHNOLOGY_BRANCHES), targetLevel: technologyLevel,
     progressHours: nonnegative, totalHours: finite.positive(), legacyFleetUnlock: z.boolean().optional(), legacyFacilityUnlock: z.boolean().optional(),
     legacyGroundUnlock: z.enum(['armored', 'hybrid']).optional(),
+    legacyUnitUnlock: z.enum(['militia', 'submarine']).optional(),
   }).nullable()).max(2).optional(),
   upkeep: stockpile.optional(), netIncome: stockpile.optional(), coverage: z.record(z.string(), nonnegative).optional(),
   reserveHours: z.record(z.string(), nonnegative.nullable()).optional(), shortages: z.record(z.string(), z.object({ severity: nonnegative, notifiedThreshold: nonnegative })).optional() });

@@ -7,6 +7,7 @@ import { edgeIdBetween, edgePolyline } from './graph';
 import { canAiEnterProvince, canAiUseSeaAgainst } from '../ai/invasion-policy';
 import { occupiedEdge, routeLeg } from './position';
 import type { ArmyStack, MoveOrder } from '../units/army';
+import { countryTransportLevel } from '../naval/transport';
 
 const EDGE_SAMPLE_DISTANCE = 18;
 const edgeProvinceCache = new WeakMap<object, Map<string, number[]>>();
@@ -54,14 +55,19 @@ function countriesOnEdge(session: SimContext, from: number, to: number, segment?
 
 /** Also used while looking for routes that would require declaring a war. */
 export function invasionEdgeAllowed(session: SimContext, countryId: number, allowSea = true): EdgeAllowed {
-  if (session.state.countries[countryId]?.controller !== 'ai') return () => true;
+  const country = session.state.countries[countryId];
+  const ai = country?.controller === 'ai';
+  const canEmbark = allowSea && countryTransportLevel(country) > 0;
+  if (!ai && canEmbark) return () => true;
   return (from, to, segment) => {
     const { state, world, graph } = session;
     if (graph.seaAdjacency[from]?.includes(to)) {
+      if (!canEmbark) return false;
       const province = world.provinceAt(graph.nodeX[to], graph.nodeZ[to]);
-      return allowSea && canAiEnterProvince(session, countryId, province)
+      return canAiEnterProvince(session, countryId, province)
         && canAiUseSeaAgainst(session, countryId, state.provinceOwners[province] ?? 0);
     }
+    if (!ai) return true;
     // Let a stack leave its current province, including after a change of owner.
     const provinces = edgeProvinceIds(session, from, to, segment);
     for (let i = 1; i < provinces.length; i += 1) {

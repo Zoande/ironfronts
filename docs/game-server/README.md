@@ -10,7 +10,7 @@ This documentation intentionally does not cover account/session management, brow
 
 - [Architecture](architecture.md): process boundaries, source layout, ownership, data flow, and extension points.
 - [Configuration and operations](operations.md): environment, startup, health, logs, deployment, shutdown, and recovery.
-- [Protocol v19](protocol.md): gameplay WebSocket, commands, messages, revisions, delivery, and errors.
+- [Protocol v20](protocol.md): gameplay WebSocket, commands, messages, revisions, delivery, and errors.
 - [Authoritative simulation](simulation.md): tick order, movement, combat, retreat, artillery, economy, production, construction, research, capture, AI, and fog of war.
 - [Validation and troubleshooting](validation.md): checks, useful diagnostics, failure modes, and invariants.
 

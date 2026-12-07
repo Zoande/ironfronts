@@ -134,7 +134,7 @@ describe('technology progression', () => {
   it('caps trained and refitted militia at IV and armored cars at V', () => {
     const ctx = fixture();
     const country = ctx.state.countries[1];
-    country.technologies = { ...initialTechnologyLevels(), infantry: 8, armoredCar: 5 };
+    country.technologies = { ...initialTechnologyLevels(), infantry: 8, militia: 4, armoredCar: 5 };
     Object.assign(country.stockpile, { funds: 10_000, manpower: 1_000, food: 1_000, metal: 1_000, oil: 1_000 });
     Object.assign(ctx.state.provinceBuildings[10], { barracks: 1, tankPlant: 1 });
     expect(producibleUnits(ctx, 10, 1)).toEqual(expect.arrayContaining(['infantry-l8', 'militia-l4', 'armored-car-l5']));
@@ -152,6 +152,7 @@ describe('technology progression', () => {
     expect(armyUpgradeQuote(ctx, stack).entries.map(entry => entry.targetTypeId))
       .toEqual(['militia-l4', 'armored-car-l5']);
     expect(startResearch(country, 'armoredCar')).toMatchObject({ ok: false, reason: 'Maximum technology level reached.' });
+    expect(startResearch(country, 'militia')).toMatchObject({ ok: false, reason: 'Maximum technology level reached.' });
   });
 
   it('caps legacy shared research for armored cars without limiting artillery', () => {
@@ -228,7 +229,7 @@ describe('technology progression', () => {
     ctx.state.armies.legacyArmor = army('legacyArmor', 1, 100, 100, 0, 'medium-tank-l6', 1);
 
     expect(inferLegacyTechnologyLevels(ctx.state, 1)).toEqual({
-      ...initialTechnologyLevels(),
+      ...initialTechnologyLevels('unlocked'),
       barracks: 5, tankPlant: 3, ordnance: 2,
       artillery: 8, armoredCar: 5,
       mediumTank: 6,
@@ -297,12 +298,28 @@ describe('technology progression', () => {
     });
     const restored = parseGameState(ctx.state);
     const country = restored.countries[1];
-    expect(country.technologies).toMatchObject({ navy: 3, battleship: 3, destroyer: 3 });
-    expect(country.researchSlots?.[0]).toMatchObject({ progressHours: 9, legacyFleetUnlock: true });
+    expect(country.technologies).toMatchObject({ navy: 3, battleship: 3, destroyer: 3, submarine: 3 });
+    expect(country.researchSlots?.[0]).toMatchObject({ progressHours: 9, legacyFleetUnlock: true, legacyUnitUnlock: 'submarine' });
     expect(startResearch(country, 'destroyer').ok).toBe(false);
     stepTechnology(restored.countries, 7);
-    expect(country.technologies).toMatchObject({ navy: 4, battleship: 4, destroyer: 4 });
+    expect(country.technologies).toMatchObject({ navy: 4, battleship: 4, destroyer: 4, submarine: 4 });
     country.technologies!.battleship = 5;
     expect(parseGameState(restored).countries[1].technologies).toMatchObject({ navy: 4, battleship: 5, destroyer: 4 });
+  });
+
+  it('carries paid Infantry Doctrine research forward for legacy militia', () => {
+    const { state } = fixture();
+    const { militia: _oldMilitia, ...oldLevels } = initialTechnologyLevels('unlocked');
+    Object.assign(state.countries[1], {
+      technologies: { ...oldLevels, infantry: 3 },
+      researchSlots: [{ branch: 'infantry', targetLevel: 4, progressHours: 15, totalHours: 16 }, null],
+    });
+    const restored = parseGameState(state);
+    const country = restored.countries[1];
+    expect(country.technologies?.militia).toBe(3);
+    expect(country.researchSlots?.[0]).toMatchObject({ legacyUnitUnlock: 'militia' });
+    expect(startResearch(country, 'militia').ok).toBe(false);
+    stepTechnology(restored.countries, 1);
+    expect(country.technologies).toMatchObject({ infantry: 4, militia: 4 });
   });
 });

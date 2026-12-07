@@ -21,7 +21,7 @@ function setup() {
   Object.assign(c.world, {provinces: c.world.provinces.map((p,i)=>i===0?{...p,coastal:true}:p)});
   Object.assign(c.state, {fogOfWar:true});
   c.state.relations['1:2'] = 'war';
-  c.state.countries[1].technologies = initialTechnologyLevels();
+  c.state.countries[1].technologies = initialTechnologyLevels('unlocked');
   return c;
 }
 function ship(id: string, owner: number, x: number, type: string) {
@@ -316,5 +316,21 @@ describe('native fleet and stealth rules', () => {
     expect(ships()).toEqual(['battleship-l2', 'destroyer-l2', 'submarine']);
     expect(queueUnit(c, 10, 'destroyer', 1).ok).toBe(false);
     expect(queueUnit(c, 10, 'destroyer-l2', 1).ok).toBe(true);
+  });
+
+  it('requires submarine research separately from Transport Ships', () => {
+    const c = setup();
+    const country = c.state.countries[1];
+    country.technologies = initialTechnologyLevels();
+    c.state.provinceBuildings[10].shipyard = 1;
+    Object.assign(country.stockpile, { funds: 2_500, manpower: 1_000, metal: 500, oil: 100 });
+    expect(queueUnit(c, 10, 'submarine', 1)).toMatchObject({ ok: false, reason: 'Requires Submarines Level 1.' });
+    expect(applyCommand(c, { type: 'research', countryId: 1, branch: 'navy' }).ok).toBe(true);
+    stepTechnology(c.state.countries, 1);
+    expect(producibleUnits(c, 10, 1)).not.toContain('submarine');
+    expect(applyCommand(c, { type: 'research', countryId: 1, branch: 'submarine' }).ok).toBe(true);
+    stepTechnology(c.state.countries, 0.25);
+    expect(producibleUnits(c, 10, 1)).toContain('submarine');
+    expect(queueUnit(c, 10, 'submarine', 1).ok).toBe(true);
   });
 });

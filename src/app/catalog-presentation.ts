@@ -3,6 +3,7 @@ import { realSecondsForHours } from '../game/session/simulation-speeds';
 
 import type { BuildingId } from '../game/building-ids';
 import { unitLevelCap } from '../game/units/unit-catalog';
+import { TECHNOLOGY_LABELS } from '../game/technology';
 import type { UnitTechnologyBranch } from '../game/technology-branches';
 import type { UnitCategory } from '../game/units/unit-types';
 import type { ProvinceBuildingOption, ProvinceTrainingOption } from '../ui/ui-state';
@@ -44,19 +45,21 @@ export function createCatalogPresentation(session: RemoteGameSession) {
   function trainingCatalogue(provinceId: number): ProvinceTrainingOption[] {
     const options = new Map(session.productionOptions(provinceId).map(option =>
       [option.unitTypeId.replace(/-l[2-8]$/, ''), option]));
-    // The wire carries eligible families and their actual tier/work rate. Show
-    // missing facilities from the shared catalogue without projecting them for every province.
+    // The wire carries eligible families and their actual tier/work rate. Use
+    // the catalogue to show locked research and missing facilities as well.
     const families = session.catalogs.units.filter(unit => unit.level === 1 && unit.requiredBuilding);
     return families.map(base => {
       const baseId = String(base.id);
       const option = options.get(baseId);
-      const researchedLevel = session.ownCountry.technologies?.[base.technology as UnitTechnologyBranch] ?? 1;
+      const branch = base.technology as UnitTechnologyBranch;
+      const researchedLevel = session.ownCountry.technologies?.[branch] ?? 1;
       const level = Math.min(researchedLevel, unitLevelCap(baseId));
-      const id = option?.unitTypeId ?? (level === 1 ? baseId : `${baseId}-l${level}`);
+      const id = option?.unitTypeId ?? (level <= 1 ? baseId : `${baseId}-l${level}`);
       const costItems = unitCostItems(id);
       const facility = base.requiredBuilding as BuildingId;
-      const lockedReason = facility === 'shipyard' ? 'Requires a Shipyard in a city with navigable sea access.'
-        : `Requires ${buildingLabel(facility)}.`;
+      const lockedReason = level === 0 ? `Requires ${TECHNOLOGY_LABELS[branch]} Level 1 research.`
+        : facility === 'shipyard' ? 'Requires a Shipyard in a city with navigable sea access.'
+          : `Requires ${buildingLabel(facility)}.`;
       const unit = gameUnit(id);
       const totalWork = Number(unit.buildWork ?? unit.buildTimeHours);
       return {

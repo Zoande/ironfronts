@@ -109,7 +109,7 @@ The connection did not authenticate within five seconds. Obtain a fresh ticket a
 
 ### Invalid ticket, expired ticket, or reused ticket
 
-Check the shared secret, campaign audience, protocol v19, expiry, live auth session, and authoritative seat. Obtain a fresh ticket on every attempt. The persistent replay store also rejects reuse after restart. Check `AUTH_INTERNAL_ORIGIN` if the authority probe fails.
+Check the shared secret, campaign audience, protocol v20, expiry, live auth session, and authoritative seat. Obtain a fresh ticket on every attempt. The persistent replay store also rejects reuse after restart. Check `AUTH_INTERNAL_ORIGIN` if the authority probe fails.
 
 ### Client replica revision gap
 
@@ -139,7 +139,7 @@ If simulation appears frozen while health responds, compare `simulationTick` acr
 4. Add only ownership gating/dispatch to `src/game/commands.ts`.
 5. Adapt the protocol payload in `GameRuntime.command` without accepting client country identity.
 6. Project any required authoritative result without leaking unrelated state.
-7. Update [Protocol v19](protocol.md), relevant simulation documentation, and focused coverage.
+7. Update [Protocol v20](protocol.md), relevant simulation documentation, and focused coverage.
 
 ## Adding a simulation system
 

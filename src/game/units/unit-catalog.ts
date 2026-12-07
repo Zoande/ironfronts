@@ -13,7 +13,7 @@
  * balance lives in pacing.ts; debug speed is applied only by the server clock.
  */
 
-import { ARMORED_CAR_MAX_LEVEL, TECHNOLOGY_MAX_LEVEL } from '../technology-branches';
+import { ARMORED_CAR_MAX_LEVEL, MILITIA_MAX_LEVEL, TECHNOLOGY_MAX_LEVEL } from '../technology-branches';
 import { GAME_PACE } from '../pacing';
 import { COMBAT_DAMAGE_SCALE } from '../combat/constants';
 import type { DamageProfile, ResourceCost, UnitType } from './unit-types';
@@ -167,7 +167,7 @@ const LAND_UNIT_TYPES: readonly UnitType[] = [
 /** Warships launch from Shipyards in coastal cities. */
 function vessel(id: 'battleship' | 'destroyer' | 'submarine' | 'cruiser', name: string, hp: number, speed: number, range: number,
   attack: DamageProfile, cost: UnitType['buildCost'], work: number): UnitType {
-  return { ...LAND_UNIT_TYPES[0], id, baseId: id, name, technology: id === 'submarine' ? 'navy' : id, category: 'naval',
+  return { ...LAND_UNIT_TYPES[0], id, baseId: id, name, technology: id, category: 'naval',
     domain: 'naval', armorClass: id === 'submarine' ? 'submarine' : 'ship', icon: `unit-${id}`,
     maxHp: hp, speed, attack, defense: attack, visionOuter: id === 'destroyer' ? 280 : 220, visionInner: 120,
     engagementRange: range, buildCost: cost, cost, buildWork: work, buildTimeHours: work,
@@ -212,8 +212,6 @@ function leveledTrainingCost(baseCost: ResourceCost, level: number): ResourceCos
     : { ...cost, manpower: scaled(baseCost.manpower, MANPOWER_COST_MULTIPLIER[level]) };
 }
 
-export const MILITIA_MAX_LEVEL = 4;
-
 export function unitLevelCap(baseId: string): number {
   if (baseId === 'militia') return MILITIA_MAX_LEVEL;
   return baseId === 'armored-car' ? ARMORED_CAR_MAX_LEVEL : TECHNOLOGY_MAX_LEVEL;
@@ -244,7 +242,7 @@ function aircraft(
 
 const BASE_UNIT_TYPES: readonly UnitType[] = [
   ...LAND_UNIT_TYPES.map((unit) => unit.id === 'armored-car' ? { ...unit, revealLevel: 1 } : unit),
-  { ...infantry, id: 'militia', baseId: 'militia', name: 'Militia', icon: 'unit-militia',
+  { ...infantry, id: 'militia', baseId: 'militia', name: 'Militia', icon: 'unit-militia', technology: 'militia',
     camouflageLevel: 1, maxHp: 75, speed: GAME_PACE.movement.unitWorldUnitsPerHour.militia,
     attack: scaleRecord(infantry.attack, 2 / 3), defense: scaleRecord(infantry.defense, 0.95),
     buildCost: militiaCost, cost: militiaCost,

@@ -19,7 +19,7 @@
 
 - [Auth server](auth-server/README.md)
 - [Game server](game-server/README.md)
-- [Gameplay protocol v19](game-server/protocol.md)
+- [Gameplay protocol v20](game-server/protocol.md)
 - [WebGPU and Canvas 2D rendering](client/rendering.md)
 - [Rendering performance audit](performance-energy-audit-2026-12-05.md)
 - [World generator](world-generator/README.md)

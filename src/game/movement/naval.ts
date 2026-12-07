@@ -5,7 +5,7 @@ import type { LandGraph } from './graph';
 import { GAME_PACE } from '../pacing';
 import { STRATEGIC_MOVEMENT_SCALE } from './speed';
 import {
-  activeTransportStats, beginTransportManifestation, endTransportManifestation,
+  activeTransportStats, beginTransportManifestation, countryTransportLevel, endTransportManifestation,
 } from '../naval/transport';
 import { canAiEnterProvince, canAiTakeSeaRoute } from '../ai/invasion-policy';
 import { invasionEdgeAllowed } from './policy';
@@ -55,10 +55,17 @@ export function isNavalStatus(status: ArmyStatus): boolean {
 }
 
 export function beginNavalCrossing(session: SimContext, army: ArmyStack, targetNode: number): void {
+  const country = session.state.countries[army.ownerCountryId];
+  if (!army.transport && countryTransportLevel(country) === 0) {
+    army.order = null;
+    army.retreat = null;
+    army.status = 'idle';
+    return;
+  }
   army.edge = null;
   const underway = army.status === 'atSea' && Boolean(army.transport);
   army.status = underway ? 'atSea' : 'embarking';
-  if (!army.transport) beginTransportManifestation(army, session.state.countries[army.ownerCountryId]);
+  if (!army.transport) beginTransportManifestation(army, country);
   army.navalCrossing = {
     fromNodeId: army.graphNodeId,
     toNodeId: targetNode,

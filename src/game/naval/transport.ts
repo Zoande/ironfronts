@@ -79,7 +79,7 @@ export function transportType(level: number): NavalUnitStats {
 }
 
 export function countryTransportLevel(country: CountryState | undefined): number {
-  return Math.max(1, Math.min(8, Math.trunc(country?.technologies?.navy ?? 1)));
+  return Math.max(0, Math.min(8, Math.trunc(country?.technologies?.navy ?? 1)));
 }
 
 export function createTransportManifestation(

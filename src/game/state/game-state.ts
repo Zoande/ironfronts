@@ -41,6 +41,8 @@ export interface ResearchState {
   legacyFacilityUnlock?: boolean;
   /** Shared ground research paid for before the troop families separated. */
   legacyGroundUnlock?: 'armored' | 'hybrid';
+  /** Shared project started before Militia or Submarines had their own branch. */
+  legacyUnitUnlock?: 'militia' | 'submarine';
 }
 
 export interface ResourceShortageState {
@@ -103,7 +105,7 @@ export interface CountryState {
    * bump — the save gate checks version/id, not shape).
    */
   warheads?: number;
-  /** All branches begin at I. Two paid research projects may advance together. */
+  /** A level of zero means unresearched. Two paid projects may advance together. */
   technologies?: TechnologyLevels;
   /** Legacy single-slot field, migrated into researchSlots when a save loads. */
   research?: ResearchState;

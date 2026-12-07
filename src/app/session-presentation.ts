@@ -2,7 +2,7 @@ import type { ResourceLine, TechnologyBranch, UiStore } from '../ui/ui-state';
 import type { WorldRenderer } from '../renderer';
 import { RemoteGameSession } from '../client/remote-session';
 import { realSecondsForHours } from '../game/session/simulation-speeds';
-import { initialTechnologyLevels, legacyResearchCovers, researchProjectLabel, technologyLevelCap, TECHNOLOGY_BRANCHES, TECHNOLOGY_HOURS_BY_LEVEL, TECHNOLOGY_LABELS, technologyCost } from '../game/technology';
+import { initialTechnologyLevels, legacyResearchCovers, researchProjectLabel, technologyLevelCap, TECHNOLOGY_BRANCHES, TECHNOLOGY_LABELS, technologyCost, technologyResearchHours } from '../game/technology';
 import { required } from './dom';
 import { createProvinceOwnerPatchCollector } from './province-owner-patches';
 import { createDiplomacyPresentation } from './diplomacy-presentation';
@@ -198,8 +198,6 @@ const technologyView = (session: RemoteGameSession) => {
   const levels = {
     ...initialTechnologyLevels(),
     ...technology,
-    battleship: technology?.battleship ?? technology?.navy ?? 1,
-    destroyer: technology?.destroyer ?? technology?.navy ?? 1,
   };
   const stockpile = session.ownCountry.stockpile;
   const slots = session.ownCountry.researchSlots ?? [null, null];
@@ -210,7 +208,7 @@ const technologyView = (session: RemoteGameSession) => {
       stockpile[resource as keyof typeof stockpile] >= (amount ?? 0));
     const covering = slots.find((project) => project && project.targetLevel >= targetLevel && legacyResearchCovers(project, branch));
     return {
-      level: targetLevel, etaSeconds: realSecondsForHours(TECHNOLOGY_HOURS_BY_LEVEL[targetLevel], speed),
+      level: targetLevel, etaSeconds: realSecondsForHours(technologyResearchHours(branch, targetLevel), speed),
       cost: cost as Partial<Record<'funds' | 'food' | 'metal' | 'oil', number>>, affordable,
       lockedReason: covering ? `Covered by current ${researchProjectLabel(covering)} research` : undefined,
     };
@@ -229,7 +227,7 @@ const technologyView = (session: RemoteGameSession) => {
     quotes, levelQuotes,
     slots: slots.map((research) => research ? {
       branch: research.branch,
-      label: research.legacyFacilityUnlock || research.legacyGroundUnlock ? researchProjectLabel(research) : undefined,
+      label: researchProjectLabel(research),
       targetLevel: research.targetLevel,
       progress: Math.min(1, research.progressHours / research.totalHours),
       etaSeconds: realSecondsForHours(Math.max(0, research.totalHours - research.progressHours), speed),
