@@ -357,9 +357,8 @@ export function createArmyPresentation(
       let formation: ReturnType<typeof buildArmyFormation> = [];
       let compositionRows: ReturnType<typeof buildArmyCompositionRows> = [];
       if (identified) {
-        const groups = army.composition?.airMode === 'truck'
-          ? [{ typeId: 'airplane-truck', count: army.composition.unitCount, health: army.composition.health }]
-          : army.composition?.groups ?? [];
+        const groups = (army.composition?.groups ?? []).map(group =>
+          group.truck ? { ...group, typeId: 'airplane-truck' } : group);
         const key = armyCompositionKey(groups);
         const cached = armyPresentationCache.get(army.id);
         if (cached && cached.key === key) {

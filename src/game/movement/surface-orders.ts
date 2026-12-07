@@ -14,7 +14,7 @@ import { armyParticipatesInFront } from '../combat/membership';
 import { movementEdgeTravelCost } from './speed';
 import { wrappedDistance, wrapX } from '../geometry';
 import { routeToRoadPosition } from './road-route';
-import { operationalAirbase } from '../air/bases';
+import { AIRBASE_ROAD_ACCESS, operationalAirbase } from '../air/bases';
 
 /** A final open-water leg must stay in water; the sea graph supplies its approach. */
 function clearSeaLeg(session: SimContext, from: number, x: number, z: number): boolean {
@@ -69,12 +69,10 @@ export function issueSurfaceMoveOrder(
   forcedWarCountryIds: readonly number[] = [],
   exactGoal?: ExactMoveGoal,
 ): MoveOrderResult {
-  const truckBase = army.air?.mode === 'truck'
+  const base = intent === 'move'
     ? operationalAirbase(session, army.ownerCountryId, session.world.provinceAt(destX, destZ)) : undefined;
-  if (truckBase) {
-    [destX, destZ] = truckBase.center;
-    target = { kind: 'position', x: destX, z: destZ };
-  }
+  const airfield = base && wrappedDistance(destX, destZ, base.center[0], base.center[1], session.world.width) <= 0.5
+    ? base : undefined;
   ensureArmyRuntimeState(army);
   if (army.upgrade) return { ok: false, reason: 'Army is upgrading.' };
   army.battleFrontIds = army.battleFrontIds!.filter((frontId) => {
@@ -244,7 +242,9 @@ export function issueSurfaceMoveOrder(
     return { ok: false, reason: 'No legal route to that location.' };
   }
   for (const countryId of required) declareTreatyWar(session.state, army.ownerCountryId, countryId, session.wallTimeMs);
-  if (army.air?.mode === 'truck') army.air.truckBaseId = truckBase?.id;
+  const atAirfieldRoad = airfield && wrappedDistance(legal.destX, legal.destZ,
+    airfield.center[0], airfield.center[1], session.world.width) <= AIRBASE_ROAD_ACCESS;
+  army.airfieldStop = atAirfieldRoad ? { provinceId: airfield.id, x: legal.destX, z: legal.destZ } : undefined;
   const edge = occupiedEdge(session, army);
   army.edge = edge;
   if (alreadyThere && target?.kind !== 'army') {

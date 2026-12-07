@@ -1,15 +1,16 @@
-import { operationalAirbase, AIRBASE_REFUEL_HOURS } from './bases';
+import { operationalAirbase, AIRBASE_REFUEL_HOURS, AIRBASE_ROAD_ACCESS } from './bases';
 import { AIR_ENGAGEMENT_RADIUS, AIR_PATROL_RADIUS, type AirMission, type AirPoint } from './state';
 import type { SimContext } from '../sim-context';
 import type { AttackCommand, CommandResult } from '../commands/types';
 import { nearestNode } from '../movement/graph';
 import { wrapX, wrappedDeltaX, wrappedDistance } from '../geometry';
-import { mergeStacks, stackBaseSpeed, type ArmyStack } from '../units/army';
+import { generatedArmyName, isAircraftTruckGroup, stackBaseSpeed, stackUnitCount, SUPPLY_CAPACITY_PER_UNIT, type ArmyStack } from '../units/army';
+import { mergeFormationAt } from '../units/formation-merging';
 import { unitType } from '../units/unit-catalog';
 import { firstCeasefireEntry } from '../diplomacy/ceasefire-movement';
 import { breakCeasefire, declareTreatyWar, warDeclarationBlock } from '../diplomacy/war';
 import { supplyEffectiveness } from '../combat/supply';
-import { AIRBASE_ROAD_ACCESS, startTruckMove } from './trucks';
+import { startTruckMove } from './trucks';
 import { activeTreaty, areHostile } from '../diplomacy/treaty-effects';
 import { relationOf } from '../game-state';
 import { computeArmyVisibility, type ContactLevel } from '../visibility';
@@ -184,23 +185,6 @@ export function landAt(ctx: SimContext, army: ArmyStack, provinceId: number, x: 
   army.status = 'idle';
 }
 
-/** Transfers merge with an idle wing under the same arrival rules as surface moves. */
-function mergeTransferredWing(ctx: SimContext, army: ArmyStack): void {
-  if (army.air?.queued || army.air?.groundOrder || army.queuedOrders?.length) return;
-  const target = Object.values(ctx.state.armies).find(other => other !== army && other.ownerCountryId === army.ownerCountryId
-    && other.air?.mode === 'grounded' && other.air.homeProvinceId === army.air?.homeProvinceId
-    && other.status === 'idle' && !other.upgrade && !other.battleFrontIds?.length
-    && !other.air.queued && !other.air.groundOrder && !other.queuedOrders?.length);
-  if (!target?.air) return;
-  mergeStacks(target, army);
-  const remaining = army.air?.refuelRemaining ?? 0;
-  if (remaining > (target.air.refuelRemaining ?? 0)) {
-    target.air.refuelRemaining = remaining;
-    target.air.refuelTotal = army.air?.refuelTotal;
-  }
-  delete ctx.state.armies[army.id];
-}
-
 function advanceFlight(ctx: SimContext, army: ArmyStack, target: AirPoint, hours: number): boolean {
   const dx = wrappedDeltaX(army.x, target.x, ctx.world.width);
   const dz = target.z - army.z;
@@ -217,8 +201,41 @@ function advanceFlight(ctx: SimContext, army: ArmyStack, target: AirPoint, hours
   return progress === 1;
 }
 
+/** Trucks unpack only after a formation stops at the airfield or its ordered road access. */
+function unpackStoppedAircraft(ctx: SimContext, army: ArmyStack): ArmyStack | undefined {
+  if (army.status !== 'idle' || army.order || army.transport || army.upgrade || army.battleFrontIds?.length) return;
+  const provinceId = ctx.world.provinceAt(army.x, army.z);
+  const base = operationalAirbase(ctx, army.ownerCountryId, army.airfieldStop?.provinceId ?? provinceId);
+  if (!base) return;
+  const distance = wrappedDistance(army.x, army.z, base.center[0], base.center[1], ctx.world.width);
+  const stop = army.airfieldStop;
+  const atRequestedStop = stop && stop.x === army.x && stop.z === army.z;
+  if (distance > 0.5 && !(distance <= AIRBASE_ROAD_ACCESS && (atRequestedStop || army.air?.truckBaseId === base.id))) return;
+  const groups = army.units.filter(group => isAircraftTruckGroup(army, group));
+  if (!groups.length) return;
+  let wing = army;
+  if (groups.length < army.units.length) {
+    const id = `army-${ctx.state.nextArmyId++}`;
+    const count = stackUnitCount(army);
+    const capacity = groups.reduce((sum, group) => sum + group.count * SUPPLY_CAPACITY_PER_UNIT, 0);
+    const supply = (army.supply ?? count * SUPPLY_CAPACITY_PER_UNIT) * capacity / (count * SUPPLY_CAPACITY_PER_UNIT);
+    wing = { id, ownerCountryId: army.ownerCountryId, name: generatedArmyName('Aircraft Detachment'),
+      x: army.x, z: army.z, graphNodeId: army.graphNodeId, units: groups, status: 'idle', order: null,
+      supply, supplyCapacity: capacity, inSupply: army.inSupply, stance: army.stance };
+    army.units = army.units.filter(group => !groups.includes(group));
+    army.supplyCapacity = count * SUPPLY_CAPACITY_PER_UNIT - capacity;
+    army.supply = (army.supply ?? count * SUPPLY_CAPACITY_PER_UNIT) - supply;
+    ctx.state.armies[id] = wing;
+  }
+  army.airfieldStop = undefined;
+  wing.air = { mode: 'grounded', homeProvinceId: base.id };
+  wing.edge = null;
+  landAt(ctx, wing, base.id, base.center[0], base.center[1]);
+  return wing;
+}
+
 export function stepAirMovement(ctx: SimContext, movementHours: number, combatHours: number): void {
-  const armies = Object.values(ctx.state.armies).filter(army => army.air);
+  const armies = Object.values(ctx.state.armies).filter(army => army.air || army.units.some(group => isAircraftTruckGroup(army, group)));
   if (!armies.length) return;
   const airPositions = new Map(armies.filter(army => army.air?.mode === 'airborne').map(army => [army.id, { x: army.x, z: army.z }]));
   const visions = new Map<number, ReturnType<typeof computeArmyVisibility>>();
@@ -233,20 +250,12 @@ export function stepAirMovement(ctx: SimContext, movementHours: number, combatHo
   }
   for (const army of armies) {
     const air = army.air;
-    if (!air || army.upgrade) continue;
-    if (air.mode === 'truck') {
-      if (army.status !== 'idle' || army.order || army.transport || army.battleFrontIds?.length) continue;
-      const provinceId = ctx.world.provinceAt(army.x, army.z);
-      const base = operationalAirbase(ctx, army.ownerCountryId, provinceId);
-      if (!base) continue;
-      const distance = wrappedDistance(army.x, army.z, base.center[0], base.center[1], ctx.world.width);
-      if (distance <= 0.5 || air.truckBaseId === provinceId && distance <= AIRBASE_ROAD_ACCESS) {
-        landAt(ctx, army, provinceId, base.center[0], base.center[1]);
-        air.truckBaseId = undefined;
-        army.edge = null;
-      }
+    if (!air || air.mode === 'truck') {
+      const unpacked = unpackStoppedAircraft(ctx, army);
+      if (unpacked) transferred.push(unpacked);
       continue;
     }
+    if (army.upgrade) continue;
     let hours = movementHours;
     if (air.mode === 'grounded') {
       if (army.battleFrontIds?.length) continue;
@@ -309,6 +318,6 @@ export function stepAirMovement(ctx: SimContext, movementHours: number, combatHo
     }
   }
   for (const army of transferred) {
-    if (ctx.state.armies[army.id]) mergeTransferredWing(ctx, army);
+    if (ctx.state.armies[army.id]) mergeFormationAt(ctx, army);
   }
 }

@@ -1,4 +1,4 @@
-import { isNativeNavy } from '../units/army';
+import { isNativeNavy, normalizeAircraftTrucks } from '../units/army';
 /** Atomic stack splitting and mid-edge detachment routing. */
 
 import type { SimContext } from '../sim-context';
@@ -78,6 +78,7 @@ export function issueSplit(ctx: SimContext, command: SplitArmyCommand): CommandR
     retreat: null,
     artillery: { targetArmyId: null, manualTarget: false },
   };
+  normalizeAircraftTrucks(child);
   ctx.state.armies[id] = child;
   const route = command.attackTarget
     ? issueAttack(ctx, {
@@ -95,6 +96,7 @@ export function issueSplit(ctx: SimContext, command: SplitArmyCommand): CommandR
     source.hp -= detached.hp;
   }
   parent.units = parent.units.filter((group) => group.count > 0 && group.hp > 0);
+  normalizeAircraftTrucks(parent);
   parent.supplyCapacity = stackUnitCount(parent) * SUPPLY_CAPACITY_PER_UNIT;
   parent.supply = parent.supplyCapacity * inheritedSupplyFraction;
   ctx.state.nextArmyId += 1;

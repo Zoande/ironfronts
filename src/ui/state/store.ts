@@ -259,6 +259,7 @@ export type ArmyActivityKind = 'holding' | 'moving' | 'embarking' | 'atSea'
   | 'disembarking' | 'combat' | 'retreating' | 'delayed';
 
 export interface ArmyUnitGroupView {
+  readonly visualTypeId?: string;
   readonly camouflageLevel?: number;
   readonly revealLevel?: number;
   readonly typeId: string;

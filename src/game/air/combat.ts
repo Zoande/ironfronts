@@ -1,6 +1,6 @@
 import type { SimContext } from '../sim-context';
 import type { ArmyStack, UnitGroup } from '../units/army';
-import { stackUnitCount } from '../units/army';
+import { isAircraftTruckGroup, stackUnitCount } from '../units/army';
 import { unitType } from '../units/unit-catalog';
 import { wrappedDistance } from '../geometry';
 import { activeTransportStats, combatDomain } from '../naval/transport';
@@ -21,7 +21,7 @@ export function airReturnFire(army: ArmyStack, group: UnitGroup) {
   const type = unitType(group.typeId);
   if (isAirborne(army)) return type.defense;
   const transport = combatDomain(army) === 'naval' ? activeTransportStats(army) : null;
-  return { soft: 0, light: 0, heavy: 0, aircraft: transport?.airDefense ?? (army.air ? 1 : type.airDefense ?? 0) };
+  return { soft: 0, light: 0, heavy: 0, aircraft: transport?.airDefense ?? (army.air || isAircraftTruckGroup(army, group) ? 1 : type.airDefense ?? 0) };
 }
 
 export function stepAerialCombat(ctx: SimContext, dt: number, events: CombatEvent[], combatants?: Set<string>): Set<string> {

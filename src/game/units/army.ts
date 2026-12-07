@@ -83,6 +83,7 @@ export interface MoveOrder {
 
 export interface ArmyStack {
   air?: AirFormation;
+  airfieldStop?: { provinceId: number; x: number; z: number };
   readonly id: string;
   ownerCountryId: number;
   name: string;
@@ -215,13 +216,24 @@ export function strongestGroup(stack: ArmyStack): UnitGroup | null {
 }
 
 /** Stack speed is set by its slowest unit. Empty stack -> 0. */
+export function isAircraftGroup(group: UnitGroup): boolean {
+  return unitType(group.typeId).domain === 'air';
+}
+export function isAircraftTruckGroup(army: ArmyStack, group: UnitGroup): boolean {
+  return isAircraftGroup(group) && (!army.air || army.air.mode === 'truck');
+}
+export function normalizeAircraftTrucks(army: ArmyStack): void {
+  if (army.air && army.air.mode !== 'truck') return;
+  if (army.units.length && army.units.every(isAircraftGroup)) army.air ??= { mode: 'truck' };
+  else army.air = undefined;
+}
+
 export function stackBaseSpeed(stack: ArmyStack): number {
-  if (stack.air?.mode === 'truck' && stack.units.some(group => group.count > 0)) return AIRPLANE_TRUCK_SPEED;
   let slowest = Infinity;
   for (const group of stack.units) {
     if (group.count <= 0) continue;
     const type = unitType(group.typeId);
-    slowest = Math.min(slowest, type.speed);
+    slowest = Math.min(slowest, isAircraftTruckGroup(stack, group) ? AIRPLANE_TRUCK_SPEED : type.speed);
   }
   return Number.isFinite(slowest) ? slowest : 0;
 }

@@ -131,7 +131,7 @@ export interface ProjectedArmy {
     /** Within reach of the owner's own territory. */
     inSupply: boolean;
     speed: number;
-    groups: ReadonlyArray<{ typeId: string; count: number; health: number }>;
+    groups: ReadonlyArray<{ typeId: string; count: number; health: number; truck?: true }>;
     /** Combat/movement domain of the currently manifested unit. */
     domain?: 'land' | 'naval' | 'air';
     airMode?: 'grounded' | 'airborne' | 'truck';

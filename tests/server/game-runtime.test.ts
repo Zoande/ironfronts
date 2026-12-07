@@ -142,6 +142,18 @@ describe('single authoritative game runtime', () => {
     }
   });
 
+  it('merges debug-spawned aircraft at their shared airbase', () => {
+    const runtime = new GameRuntime(tinyWorld());
+    runtime.session.state.armies = {};
+    expect(runtime.cheatBuild(4, 'airbase', 1).ok).toBe(true);
+    expect(runtime.cheatSpawnUnit(4, 1, 'light-fighter').ok).toBe(true);
+    expect(runtime.cheatSpawnUnit(4, 1, 'medium-bomber').ok).toBe(true);
+    const formations = Object.values(runtime.session.state.armies);
+    expect(formations).toHaveLength(1);
+    expect(formations[0].air).toMatchObject({ mode: 'grounded', homeProvinceId: 4 });
+    expect(formations[0].units.map(group => group.typeId)).toEqual(['light-fighter', 'medium-bomber']);
+  });
+
   it('saves missions and refuelling, redacts foreign flight plans, and resumes repeats without a duplicate pass', () => {
     const world = tinyWorld();
     const runtime = new GameRuntime(world);
@@ -221,7 +233,7 @@ describe('single authoritative game runtime', () => {
     expect(truck.units[0].hp).toBeCloseTo(comparison.armies.truck.units[0].hp, 10);
   });
 
-  it('projects private Power from all unit types, current HP, held cities, and gross income', () => {
+  it('projects Power from all unit types, current HP, held cities, and gross income', () => {
     const map = tinyWorld();
     const world = { ...map, provinces: map.provinces.map(province => (
       province.id === 5 ? { ...province, urban: false } : province
@@ -267,7 +279,7 @@ describe('single authoritative game runtime', () => {
     expect(score.territory).toBe(baseline.territory + 400 + 1200);
     expect(score.economy).toBe(baseline.economy + 40);
     expect(score.total).toBe(score.military + score.territory + score.economy);
-    expect(runtime.projection(2).countries[1]).not.toHaveProperty('power');
+    expect(runtime.projection(2).countries[1].power).toMatchObject({ military: score.military });
   });
 
   it('publishes the six live defaults and catches up downtime at 1×', () => {

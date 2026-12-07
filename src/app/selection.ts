@@ -155,6 +155,12 @@ export function createSelection(
     return neutral;
   }
 
+  function moveTargetAt(clientX: number, clientY: number) {
+    const id = renderer.pickProvinceCenterAt(clientX, clientY);
+    const center = id !== null && session.state.provinceBuildings[id]?.airbase ? renderer.provinceCenter(id) : null;
+    return center ?? renderer.groundPointAt(clientX, clientY);
+  }
+
   function attackTargetAt(clientX: number, clientY: number) {
     const targetArmyId = attackArmyAt(clientX, clientY);
     let landTarget: AttackChoice | undefined;
@@ -222,7 +228,7 @@ export function createSelection(
       }
       order = target;
     } else {
-      const ground = renderer.groundPointAt(clientX, clientY);
+      const ground = moveTargetAt(clientX, clientY);
       if (!ground) return true;
       order = { kind: 'move', x: ground[0], z: ground[1] };
     }
@@ -249,7 +255,7 @@ export function createSelection(
     const commands: GroupArmyCommand[] = [];
     const skipped: string[] = [];
     const target = mode === 'attack' ? attackTargetAt(clientX, clientY) : undefined;
-    const ground = mode === 'move' ? renderer.groundPointAt(clientX, clientY) : null;
+    const ground = mode === 'move' ? moveTargetAt(clientX, clientY) : null;
     for (const army of selectedOwnedArmies()) {
       const available = armyCommandAvailability(army, session.fresh, mode);
       if (!(mode === 'move' ? available.canMove : available.canAttack)) {
@@ -338,7 +344,7 @@ export function createSelection(
     if (queuedMode && selectedArmyId) {
       const queued = queuedMode === 'move'
         ? (() => {
-          const ground = renderer.groundPointAt(clientX, clientY);
+          const ground = moveTargetAt(clientX, clientY);
           return ground ? { kind: 'move' as const, x: ground[0], z: ground[1] }
             : { kind: 'invalid' as const, reason: 'Choose a destination on the map.' };
         })()
@@ -357,7 +363,7 @@ export function createSelection(
       return true;
     }
     if (targetingMode === 'move' && selectedArmyId && session.ownsArmy(selectedArmyId)) {
-      const ground = renderer.groundPointAt(clientX, clientY);
+      const ground = moveTargetAt(clientX, clientY);
       if (ground) {
         const result = session.orderMove(selectedArmyId, ground[0], ground[1], 'move');
         if (!result.ok) {

@@ -63,9 +63,11 @@ export function createSelectionViews(session: RemoteGameSession) {
     const displayedGroups = comp?.transport?.cargo ?? comp?.groups;
     const groups = displayedGroups?.map((g) => ({
       typeId: g.typeId,
+      visualTypeId: 'truck' in g && g.truck ? 'airplane-truck' : undefined,
       camouflageLevel: comp?.transport ? 0 : Number(gameUnit(g.typeId).camouflageLevel ?? 0),
       revealLevel: comp?.transport ? 0 : Number(gameUnit(g.typeId).revealLevel ?? 0),
-      label: comp?.transport ? `${gameUnitLabel(g.typeId)} cargo` : gameUnitLabel(g.typeId),
+      label: comp?.transport ? `${gameUnitLabel(g.typeId)} cargo`
+        : 'truck' in g && g.truck ? `Airplane Truck · ${gameUnitLabel(g.typeId)}` : gameUnitLabel(g.typeId),
       count: 'shipCount' in g ? g.shipCount : g.count,
       health: g.health,
     }));

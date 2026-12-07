@@ -4,7 +4,7 @@ import { nearestRoadPosition, type RoadPosition } from '../movement/graph';
 import { issueSurfaceMoveOrder } from '../movement/surface-orders';
 import type { AirGroundOrder } from './state';
 
-export const AIRBASE_ROAD_ACCESS = 100;
+import { AIRBASE_ROAD_ACCESS } from './bases';
 
 export function placeAircraftTruck(ctx: SimContext, army: ArmyStack, road: RoadPosition): void {
   const edgeLength = ctx.graph.edges[road.edgeId].length;

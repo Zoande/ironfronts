@@ -1,7 +1,5 @@
 import { shipyardLaunchPoint } from './naval/navigation';
-import { armyCamouflageLevel, isNativeNavy } from './units/army';
-import { wrappedDistance } from './geometry';
-import { armyAtNode } from './movement/position';
+import { isNativeNavy } from './units/army';
 /**
  * Provincial unit production.
  *
@@ -17,7 +15,8 @@ import type { BuildingId } from './units/unit-types';
 import { BASE_UNIT_IDS, UNIT_TYPE_BY_ID, unitLevelCap, unitType } from './units/unit-catalog';
 import { GAME_PACE } from './pacing';
 import { TECHNOLOGY_LABELS, TECHNOLOGY_MAX_LEVEL, technologyLevels } from './technology';
-import { generatedArmyName, makeGroup, mergeStacks, type ArmyStack } from './units/army';
+import { generatedArmyName, makeGroup } from './units/army';
+import { mergeFormationAt } from './units/formation-merging';
 import { nearestNode } from './movement/graph';
 import { issueMoveOrder } from './units/movement';
 import { TECHNOLOGY_REQUIRED_PHASE } from './technology-branches';
@@ -185,30 +184,6 @@ function spawnUnit(
   const nx = aircraft ? cx : launch?.x ?? (node >= 0 ? session.graph.nodeX[node] : cx);
   const nz = aircraft ? cz : launch?.z ?? (node >= 0 ? session.graph.nodeZ[node] : cz);
 
-  // Auto-stack onto a friendly idle army already at that node.
-  const existing = Object.values(session.state.armies)
-    .filter((a) => !a.upgrade && a.ownerCountryId === ownerCountryId
-      && (aircraft ? a.air?.mode === 'grounded' && a.air.homeProvinceId === provinceId
-        && !a.air.refuelRemaining && !a.air.queued && !a.air.groundOrder : !a.air && isNativeNavy(a) === fleet)
-      && (armyCamouflageLevel(a) > 0) === ((unitType(unitTypeId).camouflageLevel ?? 0) > 0) && (aircraft || (fleet ? wrappedDistance(a.x, a.z, nx, nz, world.width) < 26 : armyAtNode(session, a, node) && a.graphNodeId === node)) && !a.order
-      && a.status !== 'engaged' && a.status !== 'retreating')
-    .sort((a, b) => {
-      const an = Number(a.id.replace(/^army-/, ''));
-      const bn = Number(b.id.replace(/^army-/, ''));
-      return (Number.isFinite(an) ? an : Number.MAX_SAFE_INTEGER)
-        - (Number.isFinite(bn) ? bn : Number.MAX_SAFE_INTEGER) || a.id.localeCompare(b.id);
-    })[0];
-  const group = makeGroup(unitTypeId, 1);
-  if (existing) {
-    const fresh: ArmyStack = {
-      id: 'tmp', ownerCountryId, name: 'tmp',
-      x: nx, z: nz, graphNodeId: node, units: [group],
-      status: 'idle', order: null,
-
-    };
-    mergeStacks(existing, fresh);
-    return existing.id;
-  }
   const id = `army-${session.state.nextArmyId}`;
   session.state.nextArmyId += 1;
   session.state.armies[id] = {
@@ -218,12 +193,12 @@ function spawnUnit(
     x: nx,
     z: nz,
     graphNodeId: node >= 0 ? node : 0,
-    units: [group],
+    units: [makeGroup(unitTypeId, 1)],
     ...(aircraft ? { air: { mode: 'grounded' as const, homeProvinceId: provinceId } } : {}),
     status: fleet ? 'atSea' : 'idle',
     order: null,
 
 
   };
-  return id;
+  return mergeFormationAt(session, session.state.armies[id]);
 }
