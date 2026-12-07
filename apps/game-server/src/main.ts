@@ -84,8 +84,7 @@ if (persisted) {
   const restartAt = Date.now();
   offlineCatchupHours = offlineSimulationHours(persisted.savedAtEpochMs, restartAt);
   if (offlineCatchupHours > 0) {
-    runtime.session.tick(offlineCatchupHours, { planAi: false, wallTimeMs: restartAt,
-      movementWallInterval: { startEpochMs: persisted.savedAtEpochMs, endEpochMs: restartAt } });
+    runtime.catchUp(offlineCatchupHours, restartAt);
     runtime.session.pendingCompletions.length = 0;
     runtime.session.pendingBuildings.length = 0;
     runtime.session.pendingCaptures.length = 0;

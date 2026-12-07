@@ -59,7 +59,7 @@ export {
 export {
   GAME_PACE, NORMAL_GAME_SPEED, MIN_DEBUG_GAME_SPEED, MAX_DEBUG_GAME_SPEED,
 } from '../../../src/game/pacing';
-export { type SimulationSpeeds, type SimulationSpeedTrack } from '../../../src/game/session/simulation-speeds';
+export { DEFAULT_SIMULATION_SPEEDS, uniformSimulationSpeeds, type SimulationSpeeds, type SimulationSpeedTrack } from '../../../src/game/session/simulation-speeds';
 export { movementEdgeAllowed } from '../../../src/game/units/movement';
 export { parseGameState } from '../../../src/game/state-schema';
 export {

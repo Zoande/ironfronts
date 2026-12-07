@@ -28,6 +28,7 @@ export class GameRuntime {
         scenarioId: config.scenarioId, theater: 'global', startDate: '1 Sep 1939',
         playerCountryId: 0, sandbox: false,
       }, world, config.simulationSpeed);
+    this.applyConfiguredSpeeds();
     if (snapshot) {
       for (const [accountId, countryId, username] of snapshot.seats) {
         if (!accountId || this.seatsByAccount.has(accountId) || !this.session.state.countries[countryId] || this.accountsByCountry.has(countryId)) {
@@ -37,6 +38,20 @@ export class GameRuntime {
         this.accountsByCountry.set(countryId, accountId);
         if (typeof username === 'string' && username) this.usernamesByCountry.set(countryId, username);
       }
+    }
+  }
+
+  private applyConfiguredSpeeds(): void {
+    this.session.setSimulationSpeeds(config.simulationSpeed, config.simulationSpeeds);
+  }
+
+  catchUp(hours: number, restartAt: number): void {
+    this.session.setCampaignSpeed(1);
+    try {
+      this.session.tick(hours, { planAi: false, wallTimeMs: restartAt,
+        movementWallInterval: { startEpochMs: restartAt - hours * 3_600_000, endEpochMs: restartAt } });
+    } finally {
+      this.applyConfiguredSpeeds();
     }
   }
 

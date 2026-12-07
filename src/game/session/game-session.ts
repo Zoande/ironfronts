@@ -115,9 +115,13 @@ export class GameSession {
   get fastestMultiplier(): number { return Math.max(this.campaignSpeed, ...Object.values(this.speeds)); }
 
   setCampaignSpeed(speed: number): void {
-    this.campaignSpeed = speed;
-    this.speeds = uniformSimulationSpeeds(speed);
-    refreshStockpileCaps(this.state, speed);
+    this.setSimulationSpeeds(speed, uniformSimulationSpeeds(speed));
+  }
+
+  setSimulationSpeeds(campaignSpeed: number, speeds: SimulationSpeeds): void {
+    this.campaignSpeed = campaignSpeed;
+    this.speeds = speeds;
+    refreshStockpileCaps(this.state, speeds.resources);
   }
 
   setSimulationSpeed(track: SimulationSpeedTrack, speed: number): void {

@@ -36,6 +36,17 @@ function tinyWorld(): WorldData {
 }
 
 describe('single authoritative game runtime', () => {
+  it('publishes the six live defaults and catches up downtime at 1×', () => {
+    const runtime = new GameRuntime(tinyWorld());
+    const live = { movement: 30, training: 2, construction: 7, combat: 6, research: 1, resources: 3 };
+    expect(runtime.projection(1).timeline).toMatchObject({ speed: 1, speeds: live });
+    const clock = runtime.session.state.clock;
+    const combatBefore = clock.combatHours ?? clock.gameTimeHours;
+    runtime.catchUp(0.5, Date.now());
+    expect(clock.combatHours).toBeCloseTo(combatBefore + 0.5);
+    expect(runtime.projection(1).timeline).toMatchObject({ speed: 1, speeds: live });
+  });
+
   it('replicates public market offers and partial removals with private fill history', () => {
     const runtime = new GameRuntime(tinyWorld());
     for (const country of Object.values(runtime.session.state.countries)) delete country.stockpileCap;
@@ -107,6 +118,7 @@ describe('single authoritative game runtime', () => {
 
   it('passes swept contact times through the live runtime before charging combat damage', () => {
     const runtime=new GameRuntime(tinyWorld());
+    runtime.session.setCampaignSpeed(1);
     const state=runtime.session.state;
     state.armies={};Object.assign(state,{fogOfWar:false,economyEnabled:false});
     runtime.cheatSpawnUnit(0,1,'infantry');runtime.cheatSpawnUnit(1,2,'infantry');
@@ -216,6 +228,7 @@ describe('single authoritative game runtime', () => {
 
   it('projects the next movement waypoint with a sim-speed-aware wall-clock ETA', () => {
     const runtime = new GameRuntime(tinyWorld());
+    runtime.session.setCampaignSpeed(1);
     const army = Object.values(runtime.session.state.armies).find((candidate) => candidate.ownerCountryId === 1)!;
     const targetNode = runtime.session.graph.adjacency[army.graphNodeId][0];
     const finalNode = runtime.session.graph.adjacency[targetNode]
@@ -249,6 +262,7 @@ describe('single authoritative game runtime', () => {
 
   it('projects authoritative embark timing at the active simulation speed', () => {
     const runtime = new GameRuntime(tinyWorld());
+    runtime.session.setCampaignSpeed(1);
     const army = Object.values(runtime.session.state.armies).find((candidate) => candidate.ownerCountryId === 1)!;
     const targetNode = runtime.session.graph.adjacency[army.graphNodeId][0];
     army.order = {

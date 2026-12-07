@@ -37,7 +37,7 @@ Run `npm run game:europe:dev` for Europe at War. Both game watchers build their 
 | `TICKET_SECRET` | local development value | HMAC secret used to verify gameplay tickets. Required to differ from the fallback in production. Must match the issuer. |
 | `INTERNAL_SERVICE_SECRET` | local development value | Bearer secret protecting `/internal/v2/*`. Required to differ from the fallback in production. Must match callers. |
 | `IRONFRONTS_DEBUG_CONTROLS_ENABLED` | `false` | Deployment gate for debug controls. Access additionally requires a signed debug account entitlement. |
-| `IRONFRONTS_DEV_SIM_SPEED` | `50` | Starting multiplier for the campaign timeline and all six systems on debug deployments, clamped to 1–10,000×. Standard deployments use 50×. |
+| `IRONFRONTS_DEV_SIM_SPEED` | unset | Optional uniform starting multiplier for debug deployments, clamped to 1–10,000×. Default tracks are movement 30×, training 2×, construction 7×, combat 6×, research 1× and resources 3×. |
 | `IRONFRONTS_DEBUG_PASSWORD` | none | Server-side compatibility unlock secret. Entitled accounts already receive access when the deployment gate is enabled. |
 | `NODE_ENV` | unset | When equal to `production`, startup rejects either fallback secret. |
 
