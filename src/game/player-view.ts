@@ -171,6 +171,16 @@ function composition(army: ArmyStack): PlayerArmyView['composition'] {
   const domain = combatDomain(army);
   const transport = domain === 'naval' ? army.transport : null;
   const stats = transport ? activeTransportStats(army) : null;
+  const readyAircraft = army.air?.mode === 'grounded' && !army.air.refuelRemaining;
+  const aircraftProfile = readyAircraft ? army.units.reduce((profile, group) => {
+    const type = unitType(group.typeId);
+    for (const key of ['soft', 'light', 'heavy', 'ship', 'submarine', 'aircraft'] as const) {
+      profile.attack[key] += (type.attack[key] ?? 0) * group.count;
+      profile.defense[key] += (type.defense[key] ?? 0) * group.count;
+    }
+    return profile;
+  }, { attack: { soft: 0, light: 0, heavy: 0, ship: 0, submarine: 0, aircraft: 0 },
+    defense: { soft: 0, light: 0, heavy: 0, ship: 0, submarine: 0, aircraft: 0 } }) : null;
   return {
     unitCount: transport ? transportShipCount(transport) : stackUnitCount(army),
     health: transport ? transportHealthFraction(transport) : stackHealthFraction(army),
@@ -186,7 +196,7 @@ function composition(army: ArmyStack): PlayerArmyView['composition'] {
     airDefensePerPass: domain === 'air' ? undefined : army.units.reduce((total, group) =>
       total + (airReturnFire(army, group).aircraft ?? 0) * group.count, 0),
     combatProfile: stats ? { attack: stats.attack, defense: stats.defense }
-      : army.air && domain === 'land' ? groundedAircraftCombatProfile : undefined,
+      : aircraftProfile ?? (army.air && domain === 'land' ? groundedAircraftCombatProfile : undefined),
     transport: transport && stats ? {
       kind: 'transport', level: transport.level, shipCount: transportShipCount(transport),
       hp: transportHp(transport), maxHp: transportMaxHp(transport),

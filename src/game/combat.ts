@@ -140,8 +140,20 @@ export function stepCombat(
 ): CombatEvent[] {
   initializeState(session);
   const events: CombatEvent[] = [];
+  const readyGroundedAircraft = new Set(Object.values(session.state.armies)
+    .filter(army => army.air?.mode === 'grounded' && !army.air.refuelRemaining && !army.battleFrontIds?.length)
+    .map(army => army.id));
   const joinedAt = detectEngagements(session, events, contactTimes);
   const pending = new Map<string, PendingDamage>();
+  for (const id of readyGroundedAircraft) {
+    const aircraft = session.state.armies[id];
+    if (!aircraft?.battleFrontIds?.length) continue;
+    const front = aircraft.battleFrontIds.map(frontId => session.state.battleFronts[frontId]).find(Boolean);
+    if (!front) continue;
+    const enemies = sideArmies(session, front.sideA.countryId === aircraft.ownerCountryId ? front.sideB : front.sideA);
+    addDamage(pending, calculateDamage([aircraft], 'attack', enemies, 1), aircraft.ownerCountryId);
+    aircraft.air!.mode = 'truck';
+  }
   const activeFronts = Object.values(session.state.battleFronts)
     .filter(front => areHostile(session.state, front.sideA.countryId, front.sideB.countryId));
   for (const front of activeFronts) {

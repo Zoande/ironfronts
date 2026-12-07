@@ -279,7 +279,7 @@ export function renderSelectedArmyPanel(
 
   const stats = node('section', 'ifg-army-panel__stats');
   const combatSpeed = army.combatSpeed ?? 1;
-  const perPass = army.domain === 'air';
+  const perPass = army.domain === 'air' || (army.airMode === 'grounded' && army.activity !== 'Refuelling');
   const unitLabel = perPass ? 'per pass' : 'per real minute';
   const title = perPass ? 'Combat Profile Per Pass' : group ? 'Base Combat Profile Per Minute' : 'Combat Profile Per Minute';
   const profileTitle = node('small', 'ifg-army-panel__eyebrow', title);
