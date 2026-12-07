@@ -72,6 +72,7 @@ export function issueMoveOrder(
 ): MoveOrderResult {
   const army = session.state.armies[armyId];
   if (!army) return { ok: false, reason: 'No such army.' };
+  if (army.air?.stranded) return { ok: false, reason: 'These aircraft trucks have no nearby road access.' };
   if (army.air && army.air.mode !== 'truck') {
     if (army.upgrade) return { ok: false, reason: 'Army is upgrading.' };
     return issueAircraftMove(session, army, destX, destZ, confirmedWarCountryIds);

@@ -53,7 +53,7 @@ function flightWarnings(ctx: SimContext, army: ArmyStack, destination: AirPoint,
 
 export function launchFlight(army: ArmyStack, mission: AirMission): void {
   const air = army.air!;
-  if (air.refuelRemaining || air.mission?.kind === 'return') {
+  if (air.refuelRemaining || air.mission?.kind === 'return' || air.mission?.kind === 'divert') {
     air.queued = mission;
     return;
   }
@@ -154,6 +154,7 @@ export function issueAircraftMove(
 
 export function returnFlight(army: ArmyStack, reason?: string): void {
   const air = army.air!;
+  if (air.mission?.kind === 'divert') return;
   if (air.homeProvinceId !== undefined) air.mission = { kind: 'return', provinceId: air.homeProvinceId };
   if (reason) air.lastError = reason;
 }
@@ -172,7 +173,9 @@ export function landAt(ctx: SimContext, army: ArmyStack, provinceId: number, x: 
   const level = ctx.state.provinceBuildings[provinceId]?.airbase ?? 1;
   air.mode = 'grounded';
   air.homeProvinceId = provinceId;
+  if (air.mission?.kind === 'divert') air.lastError = undefined;
   air.mission = undefined;
+  air.stranded = undefined;
   air.refuelTotal = AIRBASE_REFUEL_HOURS[level] ?? AIRBASE_REFUEL_HOURS[1];
   air.refuelRemaining = air.refuelTotal;
   army.x = x;

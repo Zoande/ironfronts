@@ -58,7 +58,8 @@ export class RemoteGameSession extends EventTarget {
   readonly pendingCombat: Array<{
     attacker: number; defender: number;
     kind: 'engaged' | 'reinforced' | 'combatPulse' | 'retreat' | 'destroyed'
-      | 'bombardment' | 'battleEnded' | 'strike';
+      | 'bombardment' | 'battleEnded' | 'strike' | 'airEmergency';
+    action?: 'diverted' | 'crashed' | 'evacuated' | 'lost';
     armyId?: string; targetArmyId?: string; battleId?: string; frontId?: string; x?: number; z?: number;
     provinceId?: number; survivorCountryId?: number | null;
   }> = [];
@@ -98,11 +99,12 @@ export class RemoteGameSession extends EventTarget {
           liberatedByCountryId: typeof detail.liberatedByCountryId === 'number' ? detail.liberatedByCountryId : undefined,
         });
       } else if ([
-        'engaged', 'reinforced', 'combatPulse', 'retreat', 'destroyed', 'bombardment',
+        'engaged', 'reinforced', 'combatPulse', 'retreat', 'destroyed', 'bombardment', 'airEmergency',
         'battleEnded', 'strike',
       ].includes(kind)) {
         this.pendingCombat.push({
           kind: kind as (typeof this.pendingCombat)[number]['kind'],
+          action: detail.action as (typeof this.pendingCombat)[number]['action'],
           attacker: Number(detail.attacker),
           defender: Number(detail.defender),
           armyId: detail.armyId as string | undefined, targetArmyId: detail.targetArmyId as string | undefined,

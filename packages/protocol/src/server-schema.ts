@@ -160,6 +160,8 @@ const event = z.discriminatedUnion('kind', [
   z.object({ ...locatedEvent, ...combatCountries, kind: z.literal('reinforced'), battleId: z.string(), frontId: z.string(), armyId: z.string() }),
   z.object({ ...locatedEvent, ...combatCountries, kind: z.literal('destroyed'), armyId: z.string(), battleId: z.string().optional(), frontId: z.string().optional() }),
   z.object({ ...locatedEvent, ...combatCountries, kind: z.literal('bombardment'), armyId: z.string(), targetArmyId: z.string() }),
+  z.object({ ...locatedEvent, ...combatCountries, kind: z.literal('airEmergency'), armyId: z.string(),
+    action: z.enum(['diverted', 'crashed', 'evacuated', 'lost']) }),
   z.object({ ...locatedEvent, ...combatCountries, kind: z.literal('strike'), provinceId: integer }),
 ]);
 const clock = z.object({

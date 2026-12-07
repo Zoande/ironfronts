@@ -21,7 +21,7 @@ const id = z.number().int().nonnegative();
 const record = <T extends z.ZodType>(schema: T) => z.record(z.string(), schema);
 const point = z.object({ x: number, z: number });
 const airMission = z.discriminatedUnion('kind', [
-  z.object({ kind: z.enum(['transfer', 'return']), provinceId: id }),
+  z.object({ kind: z.enum(['transfer', 'return', 'divert']), provinceId: id }),
   z.object({ kind: z.literal('attack'), targetArmyId: z.string().min(1), repeat: z.boolean() }),
   z.object({ kind: z.literal('patrol'), center: point }),
 ]);
@@ -109,7 +109,7 @@ const stateSchema = z.object({ version: z.literal(4), seed: number, scenarioId: 
   armies: record(point.extend({ air: z.object({
     mode: z.enum(['grounded', 'airborne', 'truck']), homeProvinceId: id.optional(),
     mission: airMission.optional(), queued: airMission.optional(), refuelRemaining: positive.optional(),
-    refuelTotal: positive.optional(), lastError: z.string().optional(), truckBaseId: id.optional(),
+    refuelTotal: positive.optional(), lastError: z.string().optional(), truckBaseId: id.optional(), stranded: z.boolean().optional(),
     groundOrder: point.extend({ confirmed: z.array(id) }).optional(),
   }).optional(),
   queuedOrders: z.array(z.discriminatedUnion('kind', [point.extend({kind:z.literal('move')}),

@@ -33,6 +33,7 @@ import { stepConstruction, type BuildingCompletion } from '../construction';
 import { stepCombat, stepCapture, type CaptureEvent, type CombatEvent } from '../combat';
 import { stepTroopHealing, troopsEligibleToHeal } from '../combat/healing';
 import { stepAirMovement } from '../air/operations';
+import { reconcileAirbases } from '../air/emergency';
 import { stepSupply } from '../combat/supply';
 import { stepPhaseProgression } from '../phase';
 import { stepWarheads } from '../strike';
@@ -238,6 +239,7 @@ export class GameSession {
     if (combatHours !== movementHours) {
       for (const [id, hours] of contactTimes) contactTimes.set(id, hours * combatHours / movementHours);
     }
+    this.pendingCombat.push(...reconcileAirbases(this));
     stepAirMovement(this, movementHours, combatHours);
     if (cadence.supplyHours + 1e-12 >= SUPPLY_INTERVAL) {
       const elapsedSupplyHours = cadence.supplyHours;
@@ -254,6 +256,7 @@ export class GameSession {
     if (combatants) stepTroopHealing(this, combatHours, healingCandidates, combatants);
     stepArmyUpgrades(this, trainingHours);
     for (const cap of stepCapture(this)) this.pendingCaptures.push(cap);
+    if (this.pendingCaptures.length > captureCount) this.pendingCombat.push(...reconcileAirbases(this));
     if (this.state.economyEnabled && (this.pendingCaptures.length > captureCount
       || completed.some(building => building.buildingId === 'industry' || building.buildingId === 'recruitmentOffice'))) {
       this.refreshEconomy();
@@ -297,6 +300,9 @@ export class GameSession {
         x: result.strike.x,
         z: result.strike.z,
       });
+    }
+    if (result.ok && (command.type === 'strike' || command.type === 'respondTreaty')) {
+      this.pendingCombat.push(...reconcileAirbases(this));
     }
     return result;
   }

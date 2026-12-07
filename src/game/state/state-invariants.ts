@@ -39,7 +39,7 @@ export function validateWorldState(ctx: SimContext): void {
   }
   for (const army of Object.values(state.armies)) {
     if (!nodeExists(army.graphNodeId) || army.x < 0 || army.x >= world.width || army.z < 0 || army.z > world.height) throw new Error('Invalid army position.');
-    if (army.air && army.air.mode !== 'truck') {
+    if (army.air && (army.air.mode !== 'truck' || army.air.stranded)) {
       if (army.transport || army.navalCrossing || army.edge || army.order || !army.units.every(group => unitType(group.typeId).domain === 'air')) {
         throw new Error('Invalid aircraft formation.');
       }

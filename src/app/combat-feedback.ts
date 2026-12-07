@@ -246,7 +246,13 @@ export function createCombatFeedback(
           }
         }
       }
-      if (ev.kind === 'engaged') {
+      if (ev.kind === 'airEmergency') {
+        const title = ev.action === 'diverted' ? 'Aircraft diverted'
+          : ev.action === 'crashed' ? 'Aircraft crash-landed'
+            : ev.action === 'evacuated' ? 'Airbase evacuated' : 'Aircraft lost';
+        pushNotification('warning', title, undefined,
+          ev.x !== undefined && ev.z !== undefined ? { focus: { x: ev.x, z: ev.z } } : {});
+      } else if (ev.kind === 'engaged') {
         // Locate the fight on one of the player's engaged stacks so the toast can
         // jump the camera there. 'engaged' fires once per battle server-side, so
         // the only client-side guard needed is a global alert-sound cooldown.

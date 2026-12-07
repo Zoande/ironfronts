@@ -7,12 +7,53 @@ import { queueUnit, stepProduction, unitProductionWorkRate } from '../../src/gam
 import { parseGameState } from '../../src/game/state-schema';
 import { issueMoveOrder } from '../../src/game/movement/orders';
 import { applyCommand } from '../../src/game/commands';
+import { reconcileAirbases } from '../../src/game/air/emergency';
 import { stepAirMovement } from '../../src/game/air/operations';
 import { projectArmyView } from '../../src/game/player-view';
 import { stepMovement } from '../../src/game/units/movement';
 import { army, fixture } from '../helpers/simulation';
 
 describe('air combat domains', () => {
+  it('diverts after home capture and refuels at the closest reachable Airbase', () => {
+    const ctx = fixture();
+    ctx.state.provinceOwners[10] = 2;
+    ctx.state.provinceBuildings[10].airbase = 1;
+    ctx.state.provinceBuildings[11] = { barracks: 0, tankPlant: 0, ordnance: 0, missileSite: 0, airbase: 2 };
+    const wing = army('wing', 1, 200, 100, 0, 'light-fighter', 1);
+    wing.air = { mode: 'airborne', homeProvinceId: 10, mission: { kind: 'patrol', center: { x: 200, z: 100 } } };
+    ctx.state.armies.wing = wing;
+    expect(reconcileAirbases(ctx)).toMatchObject([{ kind: 'airEmergency', action: 'diverted' }]);
+    expect(wing.air.mission).toEqual({ kind: 'divert', provinceId: 11 });
+    expect(reconcileAirbases(ctx)).toEqual([]);
+    stepAirMovement(ctx, 0.2, 0.04);
+    expect(wing.air).toMatchObject({ mode: 'grounded', homeProvinceId: 11, refuelRemaining: 1.2 });
+  });
+
+  it('uses deterministic maximum-HP crash damage, preserves survivors, and never damages grounded aircraft', () => {
+    const ctx = fixture();
+    ctx.state.provinceOwners[10] = 2;
+    ctx.state.provinceBuildings[10].airbase = 0;
+    const wing = army('healthy', 1, 200, 100, 0, 'light-fighter', 1);
+    const hurt = army('hurt', 1, 200, 100, 0, 'light-fighter', 1);
+    const parked = army('parked', 1, 100, 100, 0, 'light-fighter', 1);
+    wing.air = { mode: 'airborne', homeProvinceId: 10 };
+    hurt.air = { mode: 'airborne', homeProvinceId: 10 };
+    hurt.units[0].hp = 30;
+    parked.air = { mode: 'grounded', homeProvinceId: 10 };
+    ctx.state.armies = { healthy: wing, hurt, parked };
+    const copy = { ...ctx, state: parseGameState(ctx.state) };
+    const outcomes = reconcileAirbases(ctx);
+    expect(outcomes.map(event => event.kind === 'airEmergency' ? event.action : undefined)).toEqual(['crashed', 'lost', 'evacuated']);
+    expect(reconcileAirbases(copy)).toEqual(outcomes);
+    expect(wing.air.mode).toBe('truck');
+    expect(wing.units[0].hp).toBeGreaterThanOrEqual(20);
+    expect(wing.units[0].hp).toBeLessThanOrEqual(70);
+    expect(wing.units[0].hp).toBe(copy.state.armies.healthy.units[0].hp);
+    expect(ctx.state.armies.hurt).toBeUndefined();
+    expect(parked.units[0].hp).toBe(100);
+    expect(parked.air.mode).toBe('truck');
+  });
+
   it('patrols indefinitely with full coverage of each hostile group and additive dedicated AA', () => {
     const ctx = fixture();
     ctx.state.provinceBuildings[10].airbase = 1;
