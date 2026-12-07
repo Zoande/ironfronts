@@ -168,7 +168,8 @@ export function createSelection(
       if (targetArmyId && session.army(targetArmyId)?.composition?.airMode === 'airborne') {
         return { kind: 'attackArmy', targetArmyId };
       }
-      if (groups?.length && groups.every(group => ['naval', 'air'].includes(String(session.unit(group.typeId)?.domain)))) {
+      const domains = groups?.map(group => session.unit(group.typeId)?.domain);
+      if (domains?.length && (domains.includes('naval') || domains.every(domain => domain === 'air'))) {
         return targetArmyId ? { kind: 'attackArmy', targetArmyId }
           : { kind: 'invalid', reason: 'Choose a detected hostile formation.' };
       }

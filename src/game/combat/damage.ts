@@ -1,4 +1,4 @@
-import { activeTransportStats, combatDomain, damageTransportCargo } from '../naval/transport';
+import { combatDomain, damageTransportCargo, transportStatsForGroup } from '../naval/transport';
 /** Pure frontage selection, armor-pool damage, and pooled casualty application. */
 
 import type { BattleRole, GameState } from '../game-state';
@@ -30,17 +30,16 @@ export const groundedAircraftCombatProfile: Readonly<Record<BattleRole, DamagePr
 };
 function groupArmor(army: ArmyStack, group: UnitGroup): ArmorClass {
   const domain = combatDomain(army);
-  if (domain === 'naval' && army.transport) return 'ship';
+  if (domain === 'naval' && transportStatsForGroup(army, group.typeId)) return 'ship';
   if (army.air || isAircraftTruckGroup(army, group)) return domain === 'air' ? 'aircraft' : 'soft';
   return unitType(group.typeId).armorClass;
 }
 function combatHp(army: ArmyStack, group: UnitGroup): number {
-  return combatDomain(army) === 'naval' && army.transport
-    ? army.transport.cargo.find((cargo) => cargo.cargoTypeId === group.typeId)?.shipHp.reduce((sum, hp) => sum + hp, 0) ?? 0
-    : group.hp;
+  const cargo = combatDomain(army) === 'naval' ? army.transport?.cargo.find(cargo => cargo.cargoTypeId === group.typeId) : undefined;
+  return cargo ? cargo.shipHp.reduce((sum, hp) => sum + hp, 0) : group.hp;
 }
 function combatMaxHp(army: ArmyStack, group: UnitGroup): number {
-  return group.count * ((combatDomain(army) === 'naval' ? activeTransportStats(army)?.maxHp : undefined) ?? unitType(group.typeId).maxHp);
+  return group.count * ((combatDomain(army) === 'naval' ? transportStatsForGroup(army, group.typeId)?.maxHp : undefined) ?? unitType(group.typeId).maxHp);
 }
 function armorHealth(armies: readonly ArmyStack[]): Record<ArmorClass, number> {
   const result: Record<ArmorClass, number> = { soft: 0, light: 0, heavy: 0, ship: 0, submarine: 0, aircraft: 0 };
@@ -51,7 +50,7 @@ function armorHealth(armies: readonly ArmyStack[]): Record<ArmorClass, number> {
 }
 
 export function profileFor(army: ArmyStack, role: BattleRole, group: UnitGroup): DamageProfile {
-  const transport = combatDomain(army) === 'naval' ? activeTransportStats(army) : null;
+  const transport = combatDomain(army) === 'naval' ? transportStatsForGroup(army, group.typeId) : null;
   if (!transport && (isAircraftTruckGroup(army, group) || army.air?.mode === 'grounded' && army.air.refuelRemaining)) {
     return groundedAircraftCombatProfile[role];
   }
@@ -156,9 +155,10 @@ export function addDamage(
 export function applyPendingDamage(state: GameState, pending: Map<string, PendingDamage>): void {
   const unnormalized = new Set<string>();
   for (const item of pending.values()) {
-    if (item.army.transport) {
+    const hull = transportStatsForGroup(item.army, item.group.typeId);
+    if (hull) {
       const amount = combatDomain(item.army) === 'naval' ? item.amount
-        : item.amount * activeTransportStats(item.army)!.maxHp / unitType(item.group.typeId).maxHp;
+        : item.amount * hull.maxHp / unitType(item.group.typeId).maxHp;
       damageTransportCargo(item.army, item.group.typeId, amount); continue;
     }
     item.group.hp = Math.max(0, item.group.hp - item.amount);
@@ -167,6 +167,7 @@ export function applyPendingDamage(state: GameState, pending: Map<string, Pendin
   for (const item of pending.values()) {
     if (!unnormalized.delete(item.army.id)) continue;
     item.army.units = item.army.units.filter((group) => {
+      if (transportStatsForGroup(item.army, group.typeId)) return true;
       const maxHp = unitType(group.typeId).maxHp;
       group.count = Math.max(0, Math.min(group.count, Math.ceil(group.hp / maxHp)));
       return group.count > 0 && group.hp > 0;

@@ -27,7 +27,7 @@ Aircraft completing production wait grounded at their own Airbase. Airbases are 
 
 Move flies a wing directly to an owned operational airbase within its assigned base's radius. Flight uses the Movement multiplier. Refuelling uses the Combat multiplier, with surface control of the airbase reassessed throughout flight. Stop returns an airborne wing. An order given during refuelling starts after preparation finishes. Flight orders warn about ceasefire crossings. Actual crossings use the formation center and can breach the treaty. Neutral overflight requires no passage agreement.
 
-Move uses an Airplane Truck for ordinary land destinations and owned airbases outside flight range. The truck preserves the aircraft groups, moves at 100 on roads, and uses the ordinary ground and transport route rules. Aircraft in a truck cannot launch or capture. Trucks and ordinary formations do not merge. On arrival at an owned airbase, the truck unpacks and the wing completes its normal refuelling period.
+Move uses an Airplane Truck for ordinary land destinations and owned airbases outside flight range. The truck preserves the aircraft groups, moves at 100 on roads, and uses the ordinary ground and transport route rules. Aircraft in a truck cannot launch or capture. Aircraft trucks can merge with ground formations at the same exact position with matching orders. When the formation stops at an owned Airbase center or completes an order to that center's road access, its aircraft detach at the Airbase as a wing and refuel. Passing through leaves the aircraft on their trucks.
 
 ## Attack passes
 

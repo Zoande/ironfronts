@@ -2,6 +2,7 @@ import { isAirborne } from '../air/state';
 import type { SimContext } from '../sim-context';
 import { areHostile } from '../diplomacy/treaty-effects';
 import { wrappedDistance } from '../geometry';
+import { transportStatsForGroup } from '../naval/transport';
 import { SpatialIndex } from '../spatial-index';
 import { unitType } from '../units/unit-catalog';
 import { computeArmyVisibility } from '../visibility';
@@ -18,9 +19,10 @@ export function stepAntiAir(
   const index = new SpatialIndex(aircraft, ctx.world.width);
   const visibility = new Map<number, ReturnType<typeof computeArmyVisibility>>();
   for (const army of Object.values(ctx.state.armies)) {
-    if (army.air || army.transport || army.upgrade || army.battleFrontIds?.length || army.order && !army.order.wait
+    if (army.air || army.upgrade || army.battleFrontIds?.length || army.order && !army.order.wait
       || (army.status !== 'idle' && army.status !== 'atSea' && !army.order?.wait)) continue;
-    const guns = army.units.filter(group => (unitType(group.typeId).airRange ?? 0) > 0);
+    const guns = army.units.filter(group => !transportStatsForGroup(army, group.typeId)
+      && (unitType(group.typeId).airRange ?? 0) > 0);
     if (!guns.length) continue;
     const range = Math.max(...guns.map(group => unitType(group.typeId).airRange!));
     const nearby = index.query(army.x, army.z, range)

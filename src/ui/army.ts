@@ -453,10 +453,12 @@ export function renderSelectedArmyPanel(
     // to a denser grid once the stack fields more than four unit families.
     unitRow.classList.toggle('is-dense', army.groups.length > 4);
     const convoy = army.domain === 'naval' && army.transportLevel;
-    const displayedGroups = convoy ? [{
-      typeId: convoy > 1 ? `transport-l${convoy}` : 'transport',
-      label: `Convoy Level ${convoy}`, count: army.unitCount, health: army.health,
-      camouflageLevel: 0, revealLevel: 0,
+    const convoyType = convoy ? convoy > 1 ? `transport-l${convoy}` : 'transport' : undefined;
+    const displayedGroups = convoyType ? [...army.groups.filter(group => !group.cargo), {
+      typeId: convoyType,
+      label: `Convoy Level ${convoy}`, count: army.transportShipCount ?? army.unitCount,
+      health: army.transportHealth ?? army.health, camouflageLevel: 0, revealLevel: 0,
+      visualTypeId: undefined,
     }] : army.groups;
     for (const group of displayedGroups) {
       const health = Math.round(group.health * 100);
@@ -468,13 +470,14 @@ export function renderSelectedArmyPanel(
         unit.addEventListener('keydown', (event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); onInspectUnit(group.typeId); } });
       }
       const visual = node('span', 'ifg-army-unit__visual');
-      visual.append(createUnitPortrait('visualTypeId' in group && group.visualTypeId ? group.visualTypeId : group.typeId, group.label));
+      visual.append(createUnitPortrait(group.visualTypeId ?? group.typeId, group.label));
       const level = catalogueLevel(group.typeId);
       if (level > 1) visual.append(createRankInsignia(level, 'ifg-army-unit__rank'));
       visual.append(node('b', 'ifg-army-unit__count', `×${group.count}`));
       const details = node('span', 'ifg-army-unit__details');
       details.append(node('strong', undefined, group.label));
-      if (convoy) details.append(node('small', undefined, `Cargo: ${army.groups.map(item=>`${item.count} × ${item.label}`).join(', ')}`));
+      if (group.typeId === convoyType) details.append(node('small', undefined,
+        `Cargo: ${army.groups.filter(item => item.cargo).map(item => `${item.count} × ${item.label}`).join(', ')}`));
       else {
         const camouflage = (group.camouflageLevel ?? 0) > 0 ? `Camo ${group.camouflageLevel} · ` : '';
         details.append(node('small', undefined, `${camouflage}Reveal ${group.revealLevel ?? 0}`));

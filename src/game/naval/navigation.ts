@@ -2,12 +2,14 @@
 import type { SimContext } from '../sim-context';
 import type { WorldData } from '../world-data';
 import type { ArmyStack, MoveOrder } from '../units/army';
-import { stackBaseSpeed } from '../units/army';
+import { fleetBaseSpeed, transportStatsForGroup } from './transport';
 import { unitType } from '../units/unit-catalog';
 import { wrappedDistance, wrapX } from '../geometry';
 import { MinHeap } from '../movement/min-heap';
 import { supplyEffectiveness } from '../combat/supply';
 import { GAME_PACE } from '../pacing';
+import { areHostile, hasPassage } from '../diplomacy/treaty-effects';
+import { canAiEnterProvince } from '../ai/invasion-policy';
 import { isAirborne } from '../air/state';
 import { computeArmyVisibility } from '../visibility';
 import type { CommandResult } from '../commands/types';
@@ -106,11 +108,19 @@ export function waterRoute(world: WorldData, start: Point, goal: Point): Point[]
   }
   return null;
 }
+export function mayLandAt(ctx: SimContext, countryId: number, x: number, z: number): boolean {
+  const provinceId = ctx.world.provinceAt(x, z);
+  const ownerId = ctx.state.provinceOwners[provinceId] ?? 0;
+  return provinceId >= 0 && canAiEnterProvince(ctx, countryId, provinceId)
+    && (ownerId === 0 || hasPassage(ctx.state, countryId, ownerId) || areHostile(ctx.state, countryId, ownerId));
+}
 export function issueFleetMove(ctx: SimContext, army: ArmyStack, x: number, z: number, intent: 'move' | 'attack', target?: MoveOrder['target']): CommandResult {
   if (army.upgrade) return { ok: false, reason: 'Fleet is upgrading.' };
   const route = waterRoute(ctx.world, army, { x, z });
   if (!route) return { ok: false, reason: 'No navigable water route. Fleets cannot cross land.' };
   army.airDefenseTargetArmyId = undefined;
+  army.navalLandingNodeId = undefined;
+  army.airfieldStop = undefined;
   army.navalRoute = route; army.order = { serial: ctx.state.nextOrderId++, path: [], destX: x, destZ: z, intent, target, edgeProgress: 0 };
   army.status = 'atSea'; army.edge = null;
   army.navalTargetArmyId = intent === 'attack' && target?.kind === 'army' ? target.armyId : null;
@@ -125,7 +135,7 @@ export function fleetAttackRange(army: ArmyStack, target?: ArmyStack): number {
   const submerged = target && isSubmerged(target);
   return Math.max(24, ...army.units.map((group) => {
     const type = unitType(group.typeId);
-    return submerged && type.baseId === 'cruiser' ? 0 : type.engagementRange;
+    return transportStatsForGroup(army, group.typeId) || submerged && type.baseId === 'cruiser' ? 0 : type.engagementRange;
   }));
 }
 export function stepFleetMovement(ctx: SimContext, army: ArmyStack, dtHours: number): void {
@@ -156,14 +166,35 @@ export function stepFleetMovement(ctx: SimContext, army: ArmyStack, dtHours: num
       if (route) { army.navalRoute = route; Object.assign(army.order, {destX: target.x, destZ: target.z}); }
     }
   }
-  let budget = stackBaseSpeed(army) * GAME_PACE.movement.scale * supplyEffectiveness(army) * Math.max(0, dtHours);
+  let budget = fleetBaseSpeed(army) * GAME_PACE.movement.scale * supplyEffectiveness(army) * Math.max(0, dtHours);
   while (army.order && army.navalRoute?.length && budget > 0) {
     const next = army.navalRoute[0], distance = wrappedDistance(army.x, army.z, next.x, next.z, ctx.world.width);
     const fraction = distance > 0 ? Math.min(1, budget / distance) : 1;
     army.x = wrapX(army.x + deltaX(army.x, next.x, ctx.world.width) * fraction, ctx.world.width);
     army.z += (next.z - army.z) * fraction;
     budget -= distance;
-    if (fraction >= 1) army.navalRoute.shift(); else break;
+    if (fraction < 1) break;
+    army.x = next.x;
+    army.z = next.z;
+    army.navalRoute.shift();
   }
-  if (!army.navalRoute?.length) army.order = null;
+  if (army.navalRoute?.length) return;
+  const landing = army.navalLandingNodeId;
+  army.navalLandingNodeId = undefined;
+  if (landing === undefined || !army.order) {
+    army.order = null;
+    return;
+  }
+  const x = ctx.graph.nodeX[landing], z = ctx.graph.nodeZ[landing];
+  if (!mayLandAt(ctx, army.ownerCountryId, x, z)) {
+    army.order = null;
+    army.queuedOrderError = 'This landing port is no longer accessible.';
+    army.airfieldStop = undefined;
+    return;
+  }
+  army.x = x;
+  army.z = z;
+  army.graphNodeId = landing;
+  army.status = 'disembarking';
+  army.navalCrossing = { fromNodeId: landing, toNodeId: landing, hoursRemaining: GAME_PACE.movement.navalDwellHours };
 }

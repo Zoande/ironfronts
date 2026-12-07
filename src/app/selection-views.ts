@@ -12,7 +12,8 @@ export type TargetingMode = 'move' | 'attack' | 'repeat-attack' | 'patrol' | 're
 
 export function armyCommandAvailability(view: ProjectedArmy, fresh: boolean, targetingMode: TargetingMode, now = Date.now()) {
   const inCloseCombat = view.status === 'engaged' && Boolean(view.battleFronts?.length);
-  const embarked = view.status === 'atSea' && Boolean(view.composition?.transport);
+  const transport = view.composition?.transport;
+  const embarked = view.status === 'atSea' && transport && transport.shipCount === view.composition?.unitCount;
   const inPortTransit = PORT_TRANSIT_STATUSES.has(view.status);
   const ready = fresh && view.own && !view.upgrade;
   const canAct = ready && view.status !== 'engaged' && view.status !== 'retreating' && !inPortTransit;
@@ -60,17 +61,22 @@ export function createSelectionViews(session: RemoteGameSession) {
     const combat = view.status === 'moving' && !isWaiting ? 'moving'
       : inCloseCombat ? 'engaged'
       : view.status === 'retreating' ? 'retreating' : 'idle';
-    const displayedGroups = comp?.transport?.cargo ?? comp?.groups;
-    const groups = displayedGroups?.map((g) => ({
-      typeId: g.typeId,
-      visualTypeId: 'truck' in g && g.truck ? 'airplane-truck' : undefined,
-      camouflageLevel: comp?.transport ? 0 : Number(gameUnit(g.typeId).camouflageLevel ?? 0),
-      revealLevel: comp?.transport ? 0 : Number(gameUnit(g.typeId).revealLevel ?? 0),
-      label: comp?.transport ? `${gameUnitLabel(g.typeId)} cargo`
-        : 'truck' in g && g.truck ? `Airplane Truck · ${gameUnitLabel(g.typeId)}` : gameUnitLabel(g.typeId),
-      count: 'shipCount' in g ? g.shipCount : g.count,
-      health: g.health,
-    }));
+    const cargoByType = new Map(comp?.transport?.cargo.map(group => [group.typeId, group]));
+    const groups = comp?.groups.map(group => {
+      const cargo = cargoByType.get(group.typeId);
+      const carrier = Boolean(cargo);
+      return {
+        typeId: group.typeId,
+        visualTypeId: group.truck ? 'airplane-truck' : undefined,
+        cargo: carrier,
+        camouflageLevel: carrier ? 0 : Number(gameUnit(group.typeId).camouflageLevel ?? 0),
+        revealLevel: carrier ? 0 : Number(gameUnit(group.typeId).revealLevel ?? 0),
+        label: cargo ? `${gameUnitLabel(group.typeId)} cargo`
+          : group.truck ? `Airplane Truck · ${gameUnitLabel(group.typeId)}` : gameUnitLabel(group.typeId),
+        count: cargo?.shipCount ?? group.count,
+        health: cargo?.health ?? group.health,
+      };
+    });
     const scaledManifestationProfile = (profile: { soft: number; light: number; heavy: number; ship?: number; submarine?: number; aircraft?: number } | undefined) =>
       profile ? {
         soft: profile.soft * (comp?.unitCount ?? 0),
@@ -181,6 +187,8 @@ export function createSelectionViews(session: RemoteGameSession) {
       airHome: view.air?.homeName ?? (view.air?.homeProvinceId === undefined ? undefined : `Province ${view.air.homeProvinceId}`),
       airRepeat: view.air?.repeat,
       transportLevel: comp?.transport?.level,
+      transportShipCount: comp?.transport?.shipCount,
+      transportHealth: comp?.transport?.health,
       attack: scaledManifestationProfile(comp?.combatProfile?.attack)
         ?? aggregateTroopStat(groups, 'attack', gameUnit),
       defense: scaledManifestationProfile(comp?.combatProfile?.defense)

@@ -26,7 +26,7 @@ import type { GameState } from './game-state';
 import type { WorldData } from './world-data';
 import type { ArmyStack, ArmyStatus, ArmyStance } from './units/army';
 import {
-  isAircraftTruckGroup, stackBaseSpeed, stackHealthFraction, stackHp, stackMaxHp, stackUnitCount,
+  isAircraftTruckGroup, isNativeNavy, stackBaseSpeed, stackHp, stackMaxHp, stackUnitCount,
 } from './units/army';
 import { unitType } from './units/unit-catalog';
 import { calculateFrontDamageRates, type CombatRateModifiers } from './combat';
@@ -35,8 +35,8 @@ import { armyParticipatesInFront } from './combat/membership';
 import { activeLandArtilleryFire } from './combat/artillery';
 import { NAVAL_CONTACT_RADIUS } from './combat/constants';
 import {
-  activeTransportStats, combatDomain, transportHealthFraction, transportHp,
-  transportMaxHp, transportShipCount,
+  activeTransportStats, combatDomain, fleetBaseSpeed, transportHealthFraction, transportHp,
+  transportMaxHp, transportShipCount, transportStatsForGroup,
 } from './naval/transport';
 import type { DamageProfile } from './units/unit-types';
 import { airMissionDestination, aircraftRadius } from './air/operations';
@@ -173,8 +173,13 @@ function composition(army: ArmyStack): PlayerArmyView['composition'] {
   const transport = domain === 'naval' ? army.transport : null;
   const stats = transport ? activeTransportStats(army) : null;
   const count = stackUnitCount(army);
+  const ships = transport ? army.units.filter(group => !transportStatsForGroup(army, group.typeId)) : [];
+  const hp = transport ? transportHp(transport) + ships.reduce((total, group) => total + group.hp, 0) : stackHp(army);
+  const maxHp = transport ? transportMaxHp(transport)
+    + ships.reduce((total, group) => total + unitType(group.typeId).maxHp * group.count, 0) : stackMaxHp(army);
   const surfaceAircraft = domain === 'land' && (army.air || army.units.some(group => isAircraftTruckGroup(army, group)));
-  const aircraftProfile = surfaceAircraft ? army.units.reduce((profile, group) => {
+  const convoyProfile = stats && !ships.length ? { attack: stats.attack, defense: stats.defense } : undefined;
+  const manifestProfile = convoyProfile ?? (surfaceAircraft || transport ? army.units.reduce((profile, group) => {
     for (const role of ['attack', 'defense'] as const) {
       const damage = profileFor(army, role, group);
       for (const key of ['soft', 'light', 'heavy', 'ship', 'submarine', 'aircraft'] as const) {
@@ -183,23 +188,22 @@ function composition(army: ArmyStack): PlayerArmyView['composition'] {
     }
     return profile;
   }, { attack: { soft: 0, light: 0, heavy: 0, ship: 0, submarine: 0, aircraft: 0 },
-    defense: { soft: 0, light: 0, heavy: 0, ship: 0, submarine: 0, aircraft: 0 } }) : undefined;
+    defense: { soft: 0, light: 0, heavy: 0, ship: 0, submarine: 0, aircraft: 0 } }) : undefined);
   return {
-    unitCount: transport ? transportShipCount(transport) : stackUnitCount(army),
-    health: transport ? transportHealthFraction(transport) : stackHealthFraction(army),
-    hp: transport ? transportHp(transport) : stackHp(army),
-    maxHp: transport ? transportMaxHp(transport) : stackMaxHp(army),
+    unitCount: count,
+    health: maxHp > 0 ? Math.min(1, hp / maxHp) : 0,
+    hp, maxHp,
     stance: army.stance ?? 'attack-defend',
     inSupply: army.inSupply ?? true,
-    speed: Math.round((stats?.speed ?? stackBaseSpeed(army)) * supplyEffectiveness(army)),
+    speed: Math.round((domain === 'naval' ? fleetBaseSpeed(army) : stackBaseSpeed(army)) * supplyEffectiveness(army)),
     domain,
     ...(army.air ? { airMode: army.air.mode } : {}),
-    antiAirRange: !army.air && !transport
-      ? Math.max(0, ...army.units.map(group => unitType(group.typeId).airRange ?? 0)) || undefined : undefined,
+    antiAirRange: !army.air
+      ? Math.max(0, ...army.units.map(group =>
+        transportStatsForGroup(army, group.typeId) ? 0 : unitType(group.typeId).airRange ?? 0)) || undefined : undefined,
     airDefensePerPass: domain === 'air' ? undefined : army.units.reduce((total, group) =>
       total + (airReturnFire(army, group).aircraft ?? 0) * group.count, 0),
-    combatProfile: stats ? { attack: stats.attack, defense: stats.defense }
-      : aircraftProfile,
+    combatProfile: manifestProfile,
     transport: transport && stats ? {
       kind: 'transport', level: transport.level, shipCount: transportShipCount(transport),
       hp: transportHp(transport), maxHp: transportMaxHp(transport),
@@ -291,9 +295,9 @@ export function projectArmyView(
       enemyModifiers: friendlyIsA ? rates.sideBModifiers : rates.sideAModifiers,
     }];
   }) : undefined;
-  const artilleryGroups = fullyVisible && !army.transport
-    ? army.units.filter((group) => unitType(group.typeId).engagementRange > 0) : [];
-  const navalContact = fullyVisible && combatDomain(army) === 'naval' && !army.transport ? NAVAL_CONTACT_RADIUS : 0;
+  const artilleryGroups = fullyVisible
+    ? army.units.filter(group => !transportStatsForGroup(army, group.typeId) && unitType(group.typeId).engagementRange > 0) : [];
+  const navalContact = fullyVisible && isNativeNavy(army) ? NAVAL_CONTACT_RADIUS : 0;
   const artilleryRange = Math.max(navalContact, ...artilleryGroups.map((group) => unitType(group.typeId).engagementRange));
   const rangedFire = own ? activeLandArtilleryFire(state, army) : undefined;
   const targetContact = rangedFire

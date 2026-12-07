@@ -1,5 +1,6 @@
 import { isNativeNavy } from '../units/army';
-import { issueFleetMove } from '../naval/navigation';
+import { isWater, issueFleetMove, mayLandAt, navalLaunchPoint, waterRoute } from '../naval/navigation';
+import { usesOpenWaterNavigation } from '../naval/transport';
 import type { SimContext } from '../sim-context';
 import type { ArmyStack, MoveOrder } from '../units/army';
 import { ensureArmyRuntimeState } from '../units/army';
@@ -82,7 +83,16 @@ export function issueSurfaceMoveOrder(
   if (army.status === 'engaged' && army.battleFrontIds!.length === 0) army.status = 'idle';
   if (army.status === 'engaged') return { ok: false, reason: 'Army is in close combat.' };
   if (army.status === 'retreating') return { ok: false, reason: 'Army is retreating.' };
-  if (isNativeNavy(army)) return issueFleetMove(session, army, destX, destZ, intent, target);
+  if (isNativeNavy(army)) {
+    if (army.transport && !isWater(session.world, { x: destX, z: destZ })) {
+      return { ok: false, reason: 'Split the transports from the warships before landing.' };
+    }
+    return issueFleetMove(session, army, destX, destZ, intent, target);
+  }
+  if (usesOpenWaterNavigation(army)) {
+    if (isWater(session.world, { x: destX, z: destZ })) return issueFleetMove(session, army, destX, destZ, intent, target);
+    return issueTransportLanding(session, army, destX, destZ, intent, target, confirmedWarCountryIds, forcedWarCountryIds, exactGoal);
+  }
   const crossing = army.status === 'atSea' ? army.navalCrossing : null;
   if (isNavalStatus(army.status) && !crossing) {
     return { ok: false, reason: 'Army is embarking or disembarking.' };
@@ -269,4 +279,51 @@ export function issueSurfaceMoveOrder(
     session.state.nextOrderId++,
   );
   return { ok: true, nodes: legal.path.length - 1 };
+}
+
+
+/** Plan the road leg from a coastal graph node, then sail around land to its port. */
+function issueTransportLanding(
+  ctx: SimContext, army: ArmyStack, x: number, z: number, intent: 'move' | 'attack', target: MoveOrder['target'],
+  confirmed: readonly number[], forced: readonly number[], exactGoal?: ExactMoveGoal,
+): MoveOrderResult {
+  const { world, graph } = ctx;
+  const ports = world.provinces.filter(province => province.coastal
+    && mayLandAt(ctx, army.ownerCountryId, province.center[0], province.center[1]));
+  const distance = (px: number, pz: number) => wrappedDistance(px, pz, x, z, world.width)
+    + wrappedDistance(px, pz, army.x, army.z, world.width) / 2;
+  ports.sort((a, b) => distance(a.center[0], a.center[1]) - distance(b.center[0], b.center[1]));
+  for (const province of ports.slice(0, 24)) {
+    const launch = navalLaunchPoint(world, province.id);
+    if (!launch) continue;
+    let node = -1;
+    let nearest = 400;
+    for (let i = 0; i < graph.nodeCount; i += 1) {
+      const px = graph.nodeX[i], pz = graph.nodeZ[i];
+      const distance = wrappedDistance(launch.x, launch.z, px, pz, world.width);
+      if (distance < nearest && world.provinceAt(px, pz) === province.id) {
+        node = i;
+        nearest = distance;
+      }
+    }
+    if (node < 0) continue;
+    const route = waterRoute(world, army, launch);
+    if (!route) continue;
+    const onShore: ArmyStack = { ...army, x: graph.nodeX[node], z: graph.nodeZ[node], graphNodeId: node,
+      status: 'idle', order: null, transport: null, edge: null, navalCrossing: null, navalRoute: [],
+      navalLandingNodeId: undefined, airfieldStop: undefined };
+    const atPort = intent === 'move' && wrappedDistance(onShore.x, onShore.z, x, z, world.width) <= 0.5;
+    if (!atPort) {
+      const result = issueSurfaceMoveOrder(ctx, onShore, x, z, intent, target, confirmed, forced, exactGoal);
+      if (result.requiredWarCountryIds?.length) return result;
+      if (!result.ok || !onShore.order) continue;
+    }
+    army.order = onShore.order ?? { serial: ctx.state.nextOrderId++, path: [], destX: x, destZ: z, intent, target, edgeProgress: 0 };
+    army.navalRoute = route;
+    army.navalLandingNodeId = node;
+    army.navalTargetArmyId = null;
+    army.airfieldStop = onShore.airfieldStop;
+    return { ok: true };
+  }
+  return { ok: false, reason: 'No navigable landing port connects this convoy to the destination.' };
 }

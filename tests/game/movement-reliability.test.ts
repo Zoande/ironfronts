@@ -150,6 +150,8 @@ describe('physical movement and combat boundaries', () => {
     const a=army('a',1,100,100,0,'infantry',1),b=army('b',2,121,100,0,'infantry',1),d=army('d',2,121,100,0,'infantry',1);
     a.status='moving';a.order={path:[1],destX:300,destZ:100,intent:'attack',edgeProgress:0};
     for(const defender of [b,d])defender.edge={edgeId:0,from:0,to:1,distanceAlongEdge:21};
+    // These formations share a position but have different queued orders.
+    d.queuedOrders = [{ kind: 'move', x: 300, z: 100 }];
     c.state.armies={a,b,d};const contacts=new Map<string,number>();
     stepMovement(c,0.25,contacts);stepCombat(c,0.25,contacts);
     expect(Object.keys(c.state.battleFronts)).toHaveLength(1);

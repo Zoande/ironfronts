@@ -11,8 +11,9 @@ import { stepMovement } from '../../src/game/units/movement';
 import { navalLaunchPoint, waterRoute, clearWaterSegment } from '../../src/game/naval/navigation';
 import { queueUnit, stepProduction, producibleUnits } from '../../src/game/production';
 import { parseGameState } from '../../src/game/state-schema';
+import { projectArmyView } from '../../src/game/player-view';
 import { validateWorldState } from '../../src/game/state/state-invariants';
-import { createTransportManifestation, transportHp } from '../../src/game/naval/transport';
+import { createTransportManifestation, transportHp, syncCargoFromTransport } from '../../src/game/naval/transport';
 
 function setup() {
   const c = fixture();
@@ -134,6 +135,55 @@ describe('native fleet and stealth rules', () => {
     expect(embarking.units[0].hp).toBeLessThan(100);
     expect(transportHp(embarking.transport!)).toBeCloseTo(embarking.units[0].hp);
     expect(()=>parseGameState(c.state)).not.toThrow();
+  });
+
+  it('escorts seven transports with three battleships and lands only the detached cargo', () => {
+    const c = setup();
+    const fleet = ship('fleet', 1, 715, 'battleship');
+    fleet.units = [makeGroup('battleship', 3)];
+    const convoy = army('convoy', 1, 715, 100, 0, 'infantry', 7);
+    convoy.status = 'atSea';
+    convoy.transport = createTransportManifestation(convoy, 1);
+    convoy.transport.cargo[0].shipHp[0] = 50;
+    syncCargoFromTransport(convoy);
+    c.state.armies = { fleet, convoy };
+
+    expect(applyCommand(c, { type: 'moveArmy', countryId: 1, armyId: 'fleet', x: 700, z: 100 }).ok).toBe(true);
+    expect(applyCommand(c, { type: 'moveArmy', countryId: 1, armyId: 'convoy', x: 700, z: 100 }).ok).toBe(true);
+    stepMovement(c, 1);
+    expect(Object.keys(c.state.armies)).toEqual(['fleet']);
+    expect(fleet.units.map(group => [group.typeId, group.count])).toEqual([['battleship', 3], ['infantry', 7]]);
+    expect(fleet.transport?.cargo[0].shipHp).toEqual([50, 100, 100, 100, 100, 100, 100]);
+    expect(projectArmyView(c.state, c.world, 1, fleet.id)?.composition).toMatchObject({
+      domain: 'naval', unitCount: 10, hp: 2750, maxHp: 2800, transport: { shipCount: 7, hp: 650 },
+    });
+    validateWorldState({ ...c, state: parseGameState(c.state) });
+
+    const enemy = ship('enemy', 2, 710, 'destroyer');
+    c.state.armies.enemy = enemy;
+    stepCombat(c, 0.02);
+    expect(fleet.units[0].hp).toBeLessThan(2100);
+    expect(transportHp(fleet.transport!)).toBeLessThan(650);
+    expect(enemy.units[0].hp).toBeLessThan(300);
+    delete c.state.armies.enemy;
+    const cargoHp = fleet.units[1].hp;
+
+    const land = { x: 300, z: 100 };
+    expect(applyCommand(c, { type: 'moveArmy', countryId: 1, armyId: fleet.id, ...land }).ok).toBe(false);
+    const split = applyCommand(c, { type: 'splitArmy', countryId: 1, armyId: fleet.id,
+      groups: [{ typeId: 'infantry', count: 7 }], ...land });
+    expect(split.ok).toBe(true);
+    expect(fleet.transport).toBeNull();
+    expect(fleet.units.map(group => group.typeId)).toEqual(['battleship']);
+    // Reconnect on the offshore portion of the landing order.
+    const restored = { ...c, state: parseGameState(c.state) };
+    validateWorldState(restored);
+    const landing = restored.state.armies[split.armyId!];
+    for (let step = 0; step < 30 && landing.order; step += 1) stepMovement(restored, 1);
+    expect(landing).toMatchObject({ ...land, status: 'idle', transport: null,
+      units: [{ typeId: 'infantry', count: 7, hp: cargoHp }] });
+    expect(restored.state.armies.fleet).toMatchObject({ x: 700, status: 'atSea' });
+    validateWorldState(restored);
   });
 
   it('routes fleets around islands, preserves water-only paths on reload, and rejects inland destinations', () => {

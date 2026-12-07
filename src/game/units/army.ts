@@ -103,6 +103,7 @@ export interface ArmyStack {
   revealedUntilHours?: number;
   airDefenseTargetArmyId?: string;
   navalRoute?: Array<{ x: number; z: number }>;
+  navalLandingNodeId?: number;
   navalTargetArmyId?: string | null;
   navalCombatTargetArmyId?: string | null;
   upgrade?: import('./upgrades').ArmyUpgrade | null;
@@ -279,6 +280,7 @@ export function armyCamouflageLevel(army: ArmyStack): number {
   const living = army.units.filter((group) => group.count > 0 && group.hp > 0);
   return living.length ? Math.min(...living.map((group) => unitType(group.typeId).camouflageLevel ?? 0)) : 0;
 }
+/** A fleet with a native warship remains a sea-going fleet even with cargo escorts. */
 export function isNativeNavy(army: ArmyStack): boolean {
-  return army.units.length > 0 && army.units.every((group) => unitType(group.typeId).domain === 'naval');
+  return army.units.some(group => unitType(group.typeId).domain === 'naval');
 }

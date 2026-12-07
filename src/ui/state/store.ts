@@ -259,6 +259,7 @@ export type ArmyActivityKind = 'holding' | 'moving' | 'embarking' | 'atSea'
   | 'disembarking' | 'combat' | 'retreating' | 'delayed';
 
 export interface ArmyUnitGroupView {
+  readonly cargo?: boolean;
   readonly visualTypeId?: string;
   readonly camouflageLevel?: number;
   readonly revealLevel?: number;
@@ -310,6 +311,8 @@ export interface ArmyStackView {
   readonly airHome?: string;
   readonly airRepeat?: boolean;
   readonly transportLevel?: number;
+  readonly transportShipCount?: number;
+  readonly transportHealth?: number;
   /** Aggregate armor-specific firepower across every surviving troop. */
   readonly attack?: { readonly soft: number; readonly light: number; readonly heavy: number; readonly ship?: number; readonly submarine?: number; readonly aircraft?: number };
   readonly defense?: { readonly soft: number; readonly light: number; readonly heavy: number; readonly ship?: number; readonly submarine?: number; readonly aircraft?: number };

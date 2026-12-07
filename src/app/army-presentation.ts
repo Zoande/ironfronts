@@ -7,7 +7,7 @@ import { AudioManager } from '../audio/audio-manager';
 import type { WorldRenderer } from '../renderer';
 import { RemoteGameSession } from '../client/remote-session';
 import { CombatEffectPool, effectDensityForDistance } from '../rendering/combat-effects';
-import { buildArmyCompositionRows, buildArmyFormation, canPresentArtilleryFire, visualKindForUnit } from '../rendering/army-map-presentation';
+import { buildArmyCompositionRows, buildArmyFormation, canPresentArtilleryFire } from '../rendering/army-map-presentation';
 import { ArmyMotionInterpolator, type ArmyMotionSample, type ArmyPickEntry } from '../rendering/army-motion';
 import { buildBattleAnchors, combatHuddleOffset, groupEngagedByFront } from '../rendering/combat-huddle';
 import { MISSILE_RANGE } from '../game/strike';
@@ -24,8 +24,6 @@ import { relationKey } from '../game/game-state';
 import { treatyHasArticle } from '../game/treaty-rules';
 import { FieldMotion, Fieldworks, approachAmount, fieldSlot, isFoot, fitShoulder, deploymentSeconds } from '../rendering/engagement-motion';
 import { stoppedColumnOffset } from '../rendering/land-contact-formation';
-
-const TRANSPORT_COUNTER_KIND = visualKindForUnit('transport');
 
 export function createArmyPresentation(
   session: RemoteGameSession,
@@ -357,8 +355,12 @@ export function createArmyPresentation(
       let formation: ReturnType<typeof buildArmyFormation> = [];
       let compositionRows: ReturnType<typeof buildArmyCompositionRows> = [];
       if (identified) {
-        const groups = (army.composition?.groups ?? []).map(group =>
+        const comp = army.composition;
+        const convoy = army.status === 'atSea' ? comp?.transport : undefined;
+        const cargo = new Set(convoy?.cargo.map(group => group.typeId));
+        const groups = (comp?.groups ?? []).filter(group => !cargo.has(group.typeId)).map(group =>
           group.truck ? { ...group, typeId: 'airplane-truck' } : group);
+        if (convoy) groups.push({ typeId: 'transport', count: convoy.shipCount, health: convoy.health });
         const key = armyCompositionKey(groups);
         const cached = armyPresentationCache.get(army.id);
         if (cached && cached.key === key) {
@@ -368,22 +370,6 @@ export function createArmyPresentation(
           formation = buildArmyFormation(groups);
           compositionRows = buildArmyCompositionRows(groups);
           armyPresentationCache.set(army.id, { key, formation, compositionRows });
-        }
-        // A stack becomes one transport silhouette only for the underway phase.
-        // During embark/disembark it remains visibly represented by its troops on
-        // the coastal node; reaching land therefore restores the troop models
-        // immediately, even while the short unloading dwell finishes.
-        if (army.composition?.transport && army.status === 'atSea' && formation.length) {
-          formation = [{
-            kind: 5,
-            count: army.composition?.unitCount ?? 0,
-            health: army.composition?.health ?? 0,
-          }];
-          compositionRows = [{
-            kind: TRANSPORT_COUNTER_KIND,
-            count: army.composition?.unitCount ?? 0,
-            health: army.composition?.health ?? 0,
-          }];
         }
       }
       armyMarkerScratch.fill(0, cursor, cursor + 28);

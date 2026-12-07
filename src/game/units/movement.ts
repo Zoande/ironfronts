@@ -1,4 +1,4 @@
-import { isNativeNavy } from './army';
+import { usesOpenWaterNavigation } from '../naval/transport';
 import { stepFleetMovement } from '../naval/navigation';
 import { LAND_CONTACT_RADIUS } from '../combat/constants';
 import { supplyEffectiveness } from '../combat/supply';
@@ -76,7 +76,7 @@ export function stepMovement(
     if (army.upgrade || army.status === 'engaged' || isAirborne(army)) continue;
     const travelHours = order?.wait ? movementHoursAfterWait(order, dtHours, interval) : dtHours;
     if (order?.wait && travelHours <= 0) continue;
-    if (isNativeNavy(army)) {
+    if (usesOpenWaterNavigation(army)) {
       stepFleetMovement(session, army, travelHours);
       if (order && !army.order) arrived.add(army.id);
       positions.update(army);

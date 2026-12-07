@@ -3,7 +3,7 @@ import type { ArmyStack, UnitGroup } from '../units/army';
 import { isAircraftTruckGroup, stackUnitCount } from '../units/army';
 import { unitType } from '../units/unit-catalog';
 import { wrappedDistance } from '../geometry';
-import { activeTransportStats, combatDomain } from '../naval/transport';
+import { combatDomain, transportStatsForGroup } from '../naval/transport';
 import { addDamage, applyPendingDamage, calculateDamage, type PendingDamage } from '../combat/damage';
 import { removeArmyFromAllFronts } from '../combat/fronts';
 import { revealFiringArmy } from '../combat/targeting';
@@ -20,7 +20,7 @@ import { fortDefenseMultiplier } from '../combat/forts';
 export function airReturnFire(army: ArmyStack, group: UnitGroup) {
   const type = unitType(group.typeId);
   if (isAirborne(army)) return type.defense;
-  const transport = combatDomain(army) === 'naval' ? activeTransportStats(army) : null;
+  const transport = combatDomain(army) === 'naval' ? transportStatsForGroup(army, group.typeId) : null;
   return { soft: 0, light: 0, heavy: 0, aircraft: transport?.airDefense ?? (army.air || isAircraftTruckGroup(army, group) ? 1 : type.airDefense ?? 0) };
 }
 

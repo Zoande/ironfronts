@@ -119,7 +119,7 @@ const stateSchema = z.object({ version: z.literal(4), seed: number, scenarioId: 
     units: z.array(z.object({ typeId: unit, count: id, hp: positive, experience: positive })), status: z.enum(['idle', 'moving', 'engaged', 'retreating', 'extracting', 'embarking', 'atSea', 'disembarking']).transform(status => status === 'extracting' ? 'idle' : status), order: order.nullable(),
     airfieldStop: point.extend({ provinceId: id }).optional(),
     airDefenseTargetArmyId: z.string().optional(),
-    revealedUntilHours: positive.optional(), navalRoute: z.array(point).max(10000).optional(), navalTargetArmyId: z.string().nullable().optional(),
+    revealedUntilHours: positive.optional(), navalLandingNodeId: id.optional(), navalRoute: z.array(point).max(10000).optional(), navalTargetArmyId: z.string().nullable().optional(),
     upgrade: z.object({ entries: z.array(z.object({typeId: unit, targetTypeId: unit, count: id.positive()})).min(1), totalHours: number.positive(), remainingHours: positive }).nullable().optional(),
     lastGraphNodeId: id.nullable().optional(), suspendedOrder: order.nullable().optional(), battleFrontIds: z.array(z.string()).optional(),
     retreat: z.object({ destinationProvinceId: id, protectedUntilNodeId: id, protected: z.boolean() }).nullable().optional(),
@@ -296,11 +296,14 @@ export function parseGameState(input: unknown, initialEpochMs = INITIAL_GAME_EPO
       || army.status !== 'idle' && army.status !== (army.air.mode === 'airborne' ? 'moving' : 'engaged'))) {
       throw new Error('Invalid aircraft manifestation.');
     }
-    const native = army.units.every((group) => UNIT_TYPE_BY_ID.get(group.typeId)?.domain === 'naval');
-    if (army.units.some((group) => UNIT_TYPE_BY_ID.get(group.typeId)?.domain === 'naval') && !native) throw new Error('Mixed land and naval army.');
-    const naval = !native && (army.status === 'embarking' || army.status === 'atSea' || army.status === 'disembarking');
-    if (native && (army.status !== 'atSea' || army.transport || army.navalCrossing || army.edge)) throw new Error('Invalid native fleet.');
-    if (naval && !army.transport) {
+    const native = army.units.some(group => UNIT_TYPE_BY_ID.get(group.typeId)?.domain === 'naval');
+    const cargoGroups = army.units.filter(group => UNIT_TYPE_BY_ID.get(group.typeId)?.domain !== 'naval');
+    const naval = army.status === 'embarking' || army.status === 'atSea' || army.status === 'disembarking';
+    if (native && (army.status !== 'atSea' || army.navalCrossing || army.edge
+      || army.navalLandingNodeId !== undefined || Boolean(cargoGroups.length) !== Boolean(army.transport))) {
+      throw new Error('Invalid native fleet.');
+    }
+    if (naval && !native && !army.transport) {
       army.transport = createTransportManifestation(
         army as unknown as ArmyStack,
         parsed.countries[army.ownerCountryId]?.technologies?.navy ?? 1,
@@ -320,7 +323,7 @@ export function parseGameState(input: unknown, initialEpochMs = INITIAL_GAME_EPO
       }
       const stats = transportType(army.transport.level);
       const cargoTypes = new Set<string>();
-      const landByType = new Map(army.units.map((group) => [group.typeId, group]));
+      const landByType = new Map(cargoGroups.map(group => [group.typeId, group]));
       for (const cargo of army.transport.cargo) {
         const land = landByType.get(cargo.cargoTypeId);
         const expectedLandHp = cargo.shipHp.reduce(
@@ -333,8 +336,8 @@ export function parseGameState(input: unknown, initialEpochMs = INITIAL_GAME_EPO
         }
         cargoTypes.add(cargo.cargoTypeId);
       }
-      if (!naval || cargoTypes.size !== army.units.length
-        || army.units.some((group) => !cargoTypes.has(group.typeId))) {
+      if (!naval || cargoTypes.size !== cargoGroups.length
+        || cargoGroups.some(group => !cargoTypes.has(group.typeId))) {
         throw new Error('Invalid transport manifestation.');
       }
     }

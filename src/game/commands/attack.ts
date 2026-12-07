@@ -21,7 +21,7 @@ import type { AttackCommand, CommandResult } from './types';
 import { invasionEdgeAllowed, movementEdgeAllowed } from '../movement/policy';
 import { canAiEnterProvince, canAiTakeSeaRoute } from '../ai/invasion-policy';
 import { movementEdgeTravelCost } from '../movement/speed';
-import { combatDomain } from '../naval/transport';
+import { combatDomain, transportStatsForGroup } from '../naval/transport';
 import { NAVAL_CONTACT_RADIUS, PROVINCE_CAPTURE_RADIUS } from '../combat/constants';
 import { isAirborne } from '../air/state';
 import { issueAerialAttack } from '../air/operations';
@@ -137,7 +137,7 @@ export function issueAttack(ctx: SimContext, command: AttackCommand): CommandRes
   // A contact can be targeted without revealing its detailed composition.
   if (!contact || contact === 'hidden') return { ok: false, reason: 'No valid hostile force.' };
   const airborne = isAirborne(target);
-  const airRange = airborne ? Math.max(0, ...army.units.map(group => unitType(group.typeId).airRange ?? 0)) : 0;
+  const airRange = airborne ? Math.max(0, ...army.units.map(group => transportStatsForGroup(army, group.typeId) ? 0 : unitType(group.typeId).airRange ?? 0)) : 0;
   if (airborne && !airRange) return { ok: false, reason: 'This formation cannot attack airborne targets.' };
   if (relationOf(ctx.state, army.ownerCountryId, target.ownerCountryId) === 'allied') {
     return { ok: false, reason: 'That is an allied force.' };
@@ -151,7 +151,7 @@ export function issueAttack(ctx: SimContext, command: AttackCommand): CommandRes
     ? [] : [target.ownerCountryId];
   const distance = wrappedDistance(army.x, army.z, target.x, target.z, ctx.world.width);
   if (airborne) {
-    if (army.transport || army.order || army.battleFrontIds?.length || army.status !== 'idle' && army.status !== 'atSea') {
+    if (army.order || army.battleFrontIds?.length || army.status !== 'idle' && army.status !== 'atSea') {
       return { ok: false, reason: 'Stop before targeting aircraft.' };
     }
     if (distance > airRange) return { ok: false, reason: 'Target is outside Anti-Air range.' };

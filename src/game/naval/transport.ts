@@ -8,7 +8,7 @@
  */
 
 import type { CountryState } from '../game-state';
-import type { ArmyStack, UnitGroup } from '../units/army';
+import { isNativeNavy, normalizeAircraftTrucks, stackBaseSpeed, type ArmyStack, type UnitGroup } from '../units/army';
 import { unitType } from '../units/unit-catalog';
 import type { DamageProfile } from '../units/unit-types';
 import { isAirborne } from '../air/state';
@@ -90,7 +90,7 @@ export function createTransportManifestation(
     kind: 'transport',
     hpScale: 10,
     level: stats.level,
-    cargo: army.units.filter((group) => group.count > 0 && group.hp > 0).map((group) => {
+    cargo: army.units.filter(group => group.count > 0 && group.hp > 0 && unitType(group.typeId).domain !== 'naval').map((group) => {
       const landMaxHp = group.count * unitType(group.typeId).maxHp;
       const fraction = landMaxHp > 0 ? Math.max(0, Math.min(1, group.hp / landMaxHp)) : 0;
       return {
@@ -138,6 +138,10 @@ export function syncCargoFromTransport(army: ArmyStack): void {
   const survivors: UnitGroup[] = [];
   for (const landGroup of army.units) {
     const cargo = cargoByType.get(landGroup.typeId);
+    if (unitType(landGroup.typeId).domain === 'naval') {
+      survivors.push(landGroup);
+      continue;
+    }
     if (!cargo) continue;
     cargo.shipHp = cargo.shipHp.filter((hp) => hp > 1e-9);
     if (!cargo.shipHp.length) continue;
@@ -149,7 +153,9 @@ export function syncCargoFromTransport(army: ArmyStack): void {
     survivors.push(landGroup);
   }
   army.units = survivors;
-  transport.cargo = transport.cargo.filter((group) => group.shipHp.length > 0);
+  transport.cargo = transport.cargo.filter(group => group.shipHp.length > 0);
+  if (!transport.cargo.length) army.transport = null;
+  normalizeAircraftTrucks(army);
 }
 
 /** Apply damage to one cargo-owned vessel group. The weakest ship takes the
@@ -199,11 +205,44 @@ export function endTransportManifestation(army: ArmyStack): void {
  * have reserved ships, but remain land-domain until they leave the port. */
 export function combatDomain(army: ArmyStack): CombatDomain {
   if (isAirborne(army)) return 'air';
-  if (army.units.length && army.units.every((group) => unitType(group.typeId).domain === 'naval')) return 'naval';
+  if (isNativeNavy(army)) return 'naval';
   return army.transport && (army.status === 'atSea' || army.status === 'disembarking')
     ? 'naval' : 'land';
 }
 
 export function activeTransportStats(army: ArmyStack): NavalUnitStats | null {
   return army.transport ? transportType(army.transport.level) : null;
+}
+
+
+export function transportStatsForGroup(army: ArmyStack, typeId: string): NavalUnitStats | null {
+  return army.transport?.cargo.some(cargo => cargo.cargoTypeId === typeId) ? transportType(army.transport.level) : null;
+}
+
+export function usesOpenWaterNavigation(army: ArmyStack): boolean {
+  return isNativeNavy(army) || army.status === 'atSea' && Boolean(army.transport) && !army.navalCrossing;
+}
+
+export function fleetBaseSpeed(army: ArmyStack): number {
+  if (!army.transport) return stackBaseSpeed(army);
+  const ships = army.units.filter(group => unitType(group.typeId).domain === 'naval');
+  return Math.min(transportType(army.transport.level).speed, ...ships.map(group => unitType(group.typeId).speed));
+}
+
+/** The slower convoy's outfitting governs a newly combined transport formation.
+ * Preserve each individual hull's health fraction when logistics levels differ. */
+export function mergeTransportManifests(target: TransportManifestation, source: TransportManifestation): TransportManifestation {
+  const level = Math.min(target.level, source.level);
+  const maxHp = transportType(level).maxHp;
+  const pooled = new Map<string, number[]>();
+  for (const convoy of [target, source]) {
+    const factor = maxHp / transportType(convoy.level).maxHp;
+    for (const cargo of convoy.cargo) {
+      const hulls = pooled.get(cargo.cargoTypeId) ?? [];
+      hulls.push(...cargo.shipHp.map(hp => hp * factor));
+      pooled.set(cargo.cargoTypeId, hulls);
+    }
+  }
+  return { kind: 'transport', hpScale: 10, level,
+    cargo: [...pooled].map(([cargoTypeId, shipHp]) => ({ cargoTypeId, shipHp })) };
 }

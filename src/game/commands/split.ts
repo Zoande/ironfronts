@@ -1,4 +1,5 @@
 import { isNativeNavy, normalizeAircraftTrucks } from '../units/army';
+import { syncCargoFromTransport } from '../naval/transport';
 /** Atomic stack splitting and mid-edge detachment routing. */
 
 import type { SimContext } from '../sim-context';
@@ -54,6 +55,11 @@ export function issueSplit(ctx: SimContext, command: SplitArmyCommand): CommandR
   }
   const groups = requestedGroups(parent, command.groups);
   if (typeof groups === 'string') return { ok: false, reason: groups };
+  const detachingAtSea = isNativeNavy(parent);
+  const detachedCargo = parent.transport?.cargo.flatMap(cargo => {
+    const count = groups.find(group => group.typeId === cargo.cargoTypeId)?.count ?? 0;
+    return count ? [{ ...cargo, shipHp: cargo.shipHp.slice(0, count) }] : [];
+  }) ?? [];
   const inheritedSupplyFraction = supplyFraction(parent);
   const childCapacity = groups.reduce((count, group) => count + group.count, 0) * SUPPLY_CAPACITY_PER_UNIT;
   const id = `army-${ctx.state.nextArmyId}`;
@@ -64,13 +70,14 @@ export function issueSplit(ctx: SimContext, command: SplitArmyCommand): CommandR
     x: parent.x,
     z: parent.z,
     graphNodeId: parent.graphNodeId,
-    edge: isNativeNavy(parent) ? null : occupiedEdge(ctx, parent),
+    edge: detachingAtSea ? null : occupiedEdge(ctx, parent),
     lastGraphNodeId: parent.lastGraphNodeId ?? null,
     units: groups,
     ...(parent.air ? { air: { ...parent.air, queued: undefined, mission: undefined, groundOrder: undefined } } : {}),
     supplyCapacity: childCapacity,
     supply: childCapacity * inheritedSupplyFraction,
-    status: isNativeNavy(parent) ? 'atSea' : 'idle',
+    status: detachingAtSea ? 'atSea' : 'idle',
+    transport: detachedCargo.length && parent.transport ? { ...parent.transport, cargo: detachedCargo } : null,
     order: null,
 
     suspendedOrder: null,
@@ -78,6 +85,7 @@ export function issueSplit(ctx: SimContext, command: SplitArmyCommand): CommandR
     retreat: null,
     artillery: { targetArmyId: null, manualTarget: false },
   };
+  if (child.transport) syncCargoFromTransport(child);
   normalizeAircraftTrucks(child);
   ctx.state.armies[id] = child;
   const route = command.attackTarget
@@ -90,12 +98,17 @@ export function issueSplit(ctx: SimContext, command: SplitArmyCommand): CommandR
     delete ctx.state.armies[id];
     return route;
   }
+  for (const cargo of detachedCargo) {
+    const original = parent.transport!.cargo.find(group => group.cargoTypeId === cargo.cargoTypeId)!;
+    original.shipHp.splice(0, cargo.shipHp.length);
+  }
   for (const detached of groups) {
     const source = parent.units.find((group) => group.typeId === detached.typeId)!;
     source.count -= detached.count;
     source.hp -= detached.hp;
   }
-  parent.units = parent.units.filter((group) => group.count > 0 && group.hp > 0);
+  if (parent.transport) syncCargoFromTransport(parent);
+  parent.units = parent.units.filter(group => group.count > 0 && group.hp > 0);
   normalizeAircraftTrucks(parent);
   parent.supplyCapacity = stackUnitCount(parent) * SUPPLY_CAPACITY_PER_UNIT;
   parent.supply = parent.supplyCapacity * inheritedSupplyFraction;

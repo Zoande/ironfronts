@@ -1,6 +1,6 @@
 import type { SimContext } from '../sim-context';
 import type { ArmyStack } from '../units/army';
-import { isNativeNavy, stackBaseSpeed } from '../units/army';
+import { stackBaseSpeed } from '../units/army';
 import { TERRAIN_CLASS } from '../world-data';
 import { wrappedDistance } from '../geometry';
 import { supplyEffectiveness } from '../combat/supply';
@@ -9,7 +9,7 @@ import { areHostile } from '../diplomacy/treaty-effects';
 import type { LandGraph } from './graph';
 import { edgeIdBetween, edgePolyline, edgePositionFrom } from './graph';
 import type { EdgeCost } from './pathfind';
-import { activeTransportStats, countryTransportLevel, transportType } from '../naval/transport';
+import { activeTransportStats, countryTransportLevel, fleetBaseSpeed, transportType, usesOpenWaterNavigation } from '../naval/transport';
 
 export const TERRAIN_SPEED: Record<number, number> = {
   [TERRAIN_CLASS.plain]: 1,
@@ -174,10 +174,16 @@ export function movementEdgeTravelCost(
 export function remainingOrderTravelHours(session: SimContext, army: ArmyStack): number | null {
   const order = army.order;
   if (!order) return null;
-  if (isNativeNavy(army)) {
+  if (usesOpenWaterNavigation(army)) {
     let distance = 0, previous = {x:army.x,z:army.z};
     for (const point of army.navalRoute ?? []) { distance += wrappedDistance(previous.x,previous.z,point.x,point.z,session.world.width); previous=point; }
-    return distance / Math.max(.001,stackBaseSpeed(army)*STRATEGIC_MOVEMENT_SCALE*supplyEffectiveness(army));
+    const sailing = distance / Math.max(.001, fleetBaseSpeed(army) * STRATEGIC_MOVEMENT_SCALE * supplyEffectiveness(army));
+    const landing = army.navalLandingNodeId;
+    if (landing === undefined) return sailing;
+    const onShore: ArmyStack = { ...army, x: session.graph.nodeX[landing], z: session.graph.nodeZ[landing],
+      graphNodeId: landing, status: 'disembarking', navalLandingNodeId: undefined,
+      navalCrossing: { fromNodeId: landing, toNodeId: landing, hoursRemaining: GAME_PACE.movement.navalDwellHours } };
+    return sailing + (remainingOrderTravelHours(session, onShore) ?? 0);
   }
   let hours = 0;
   let pathIndex = 0;
@@ -259,9 +265,9 @@ export function remainingOrderTravelHours(session: SimContext, army: ArmyStack):
  * terrain, road, retreat, and global movement multipliers as simulation. */
 export function currentMovementLeg(session: SimContext, army: ArmyStack): CurrentMovementLeg | null {
   const order = army.order;
-  if (order && isNativeNavy(army)) {
+  if (order && usesOpenWaterNavigation(army)) {
     const next = army.navalRoute?.[0];
-    return next ? {targetX:next.x,targetZ:next.z,worldUnitsPerGameHour:stackBaseSpeed(army)*STRATEGIC_MOVEMENT_SCALE*supplyEffectiveness(army),distance:wrappedDistance(army.x,army.z,next.x,next.z,session.world.width)} : null;
+    return next ? {targetX:next.x,targetZ:next.z,worldUnitsPerGameHour:fleetBaseSpeed(army)*STRATEGIC_MOVEMENT_SCALE*supplyEffectiveness(army),distance:wrappedDistance(army.x,army.z,next.x,next.z,session.world.width)} : null;
   }
   if (!order || army.status === 'engaged'
     || army.status === 'embarking' || army.status === 'disembarking') return null;

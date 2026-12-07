@@ -32,7 +32,7 @@ import { unitType } from './units/unit-catalog';
 import { supplyEffectiveness } from './combat/supply';
 import { wrappedDistanceSq } from './geometry';
 import { sharesVision } from './diplomacy/treaty-effects';
-import { activeTransportStats, combatDomain } from './naval/transport';
+import { transportStatsForGroup, combatDomain } from './naval/transport';
 import { fortCamouflageLevel } from './combat/forts';
 
 export type ContactLevel = 'hidden' | 'contact' | 'visible';
@@ -57,14 +57,17 @@ export function friendlyVisionSources(
       && !sharesVision(state, viewerCountryId, army.ownerCountryId)) continue;
     const living = army.units.filter((g) => g.count > 0 && g.hp > 0);
     if (!living.length) continue;
-    const transport = combatDomain(army) === 'naval' ? activeTransportStats(army) : null;
+    const naval = combatDomain(army) === 'naval';
     const effectiveness = supplyEffectiveness(army);
-    const outer = transport?.visionOuter ?? Math.max(0, ...living.map(group =>
-      (isAircraftTruckGroup(army, group) ? 65 : unitType(group.typeId).visionOuter) * effectiveness));
-    const inner = transport?.visionInner ?? Math.max(0, ...living.map(group =>
-      (isAircraftTruckGroup(army, group) ? 32 : unitType(group.typeId).visionInner) * effectiveness));
+    const radius = (group: (typeof living)[number], field: 'visionOuter' | 'visionInner', truckRadius: number): number => {
+      const hull = naval ? transportStatsForGroup(army, group.typeId) : null;
+      return hull?.[field] ?? (isAircraftTruckGroup(army, group) ? truckRadius : unitType(group.typeId)[field]) * effectiveness;
+    };
+    const outer = Math.max(0, ...living.map(group => radius(group, 'visionOuter', 65)));
+    const inner = Math.max(0, ...living.map(group => radius(group, 'visionInner', 32)));
     sources.push({ armyId: army.id, x: army.x, z: army.z, outerSq: outer * outer, innerSq: inner * inner });
-    if (!transport) for (const group of living) {
+    for (const group of living) {
+      if (naval && transportStatsForGroup(army, group.typeId)) continue;
       const type = unitType(group.typeId);
       if (!type.revealLevel) continue;
       const radius = type.visionOuter * effectiveness;

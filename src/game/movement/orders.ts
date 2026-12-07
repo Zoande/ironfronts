@@ -39,6 +39,7 @@ export function issueStop(session: SimContext, armyId: string): boolean {
     army.order = null;
     army.suspendedOrder = null;
     army.navalRoute = [];
+    army.navalLandingNodeId = undefined;
     army.navalTargetArmyId = null;
     if (army.artillery) {
       army.artillery.targetArmyId = null;
