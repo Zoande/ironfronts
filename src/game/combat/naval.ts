@@ -12,7 +12,7 @@ import { addDamage, applyPendingDamage, calculateDamage, type PendingDamage } fr
 import type { CombatEvent } from './events';
 import { fortDefenseMultiplier } from './forts';
 
-export function stepNavalCombat(ctx: SimContext, dtHours: number, events: CombatEvent[]): Set<string> {
+export function stepNavalCombat(ctx: SimContext, dtHours: number, events: CombatEvent[], combatants?: Set<string>): Set<string> {
   const armies = Object.values(ctx.state.armies);
   for (const army of armies) army.navalCombatTargetArmyId = null;
   const targets = new Map<ArmyStack, ArmyStack>();
@@ -56,6 +56,8 @@ export function stepNavalCombat(ctx: SimContext, dtHours: number, events: Combat
     const damage = calculateDamage([army], role, [target], dtHours,
       role === 'defense' ? (defender) => fortDefenseMultiplier(ctx, defender) : undefined);
     if (!damage.some((entry) => entry.amount > 0)) continue;
+    combatants?.add(army.id);
+    combatants?.add(target.id);
     army.navalCombatTargetArmyId = target.id;
     addDamage(pending, damage, army.ownerCountryId);
     revealFiringArmy(ctx, army);

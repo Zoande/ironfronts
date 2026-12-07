@@ -35,7 +35,10 @@ function artilleryDamage(
   return calculateDamage([artilleryOnly], 'attack', [target], dtHours);
 }
 
-export function stepArtillery(session: SimContext, dtHours: number, events: CombatEvent[], closeFired: ReadonlySet<string> = new Set()): void {
+export function stepArtillery(
+  session: SimContext, dtHours: number, events: CombatEvent[], closeFired: ReadonlySet<string> = new Set(),
+  combatants?: Set<string>,
+): void {
   const armies = Object.values(session.state.armies);
   const pending = new Map<string, PendingDamage>();
   const countries = new Map<string, number>();
@@ -75,6 +78,10 @@ export function stepArtillery(session: SimContext, dtHours: number, events: Comb
     army.artillery!.targetArmyId = target?.id ?? null;
     if (!target) continue;
     const damage = artilleryDamage(army, target, dtHours, nearest);
+    if (damage.length) {
+      combatants?.add(army.id);
+      combatants?.add(target.id);
+    }
     addDamage(pending, damage, army.ownerCountryId);
     if (dtHours > 0 && combatDomain(army) === 'land') {
       landArtilleryFire.set(army, {

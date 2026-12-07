@@ -45,6 +45,8 @@ export const GAME_PACE = {
   combat: {
     /** A 1v1 infantry fight lasts roughly 1.5 hours at full readiness. */
     damageScale: 12.5,
+    /** Restore 15% of maximum HP over one real day at the default 6× combat speed. */
+    troopHealingPerHour: 0.025 / 24,
   },
   strategic: {
     phase2FallbackHours: 72,

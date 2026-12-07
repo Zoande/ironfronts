@@ -10,9 +10,11 @@ import { projectionSchema, serverMessageSchema } from '../../packages/protocol/s
 import { applyDelta } from '../../src/client/replica-store';
 import { commandPayloadSchema } from '../../packages/protocol/src/client-messages';
 import { BUILDINGS } from '../../src/game/construction';
-import { makeGroup } from '../../src/game/units/army';
+import { groupMaxHp, makeGroup } from '../../src/game/units/army';
 import { beginTransportManifestation, damageTransport, endTransportManifestation, transportHp } from '../../src/game/naval/transport';
 import { army } from '../helpers/simulation';
+import { stepCombat } from '../../src/game/combat';
+import { hasPassage } from '../../src/game/diplomacy/treaty-effects';
 
 function tinyWorld(): WorldData {
   const provinces: WorldProvince[] = Array.from({ length: 12 }, (_, id) => ({
@@ -39,6 +41,106 @@ function tinyWorld(): WorldData {
 }
 
 describe('single authoritative game runtime', () => {
+  it('heals continuously at 15% per real day with Combat at 6× and doubles at 12×', () => {
+    const { session } = new GameRuntime(tinyWorld());
+    const infantry = army('wounded', 1, 80, 100, 0, 'infantry', 1);
+    const group = infantry.units[0];
+    group.hp = 40;
+    session.state.armies = { wounded: infantry };
+    const elapsed = { planAi: false };
+
+    session.tick(6, elapsed);
+    expect(group.hp).toBeCloseTo(43.75, 8);
+    session.tick(18, elapsed);
+    expect(group.hp).toBeCloseTo(55, 8);
+
+    session.setSimulationSpeed('combat', 12);
+    session.tick(24, elapsed);
+    expect(group.hp).toBeCloseTo(85, 8);
+    session.tick(24, elapsed);
+    expect(group.hp).toBe(groupMaxHp(group));
+    expect(group.count).toBe(1);
+  });
+
+  it('heals moving armies in owned territory and pauses for allies, right of way, and naval transports', () => {
+    const runtime = new GameRuntime(tinyWorld());
+    const { session } = runtime;
+    const own = army('own', 1, 80, 100, 0, 'infantry', 1);
+    const allied = army('allied', 1, 430, 100, 5, 'infantry', 1);
+    const passage = army('passage', 1, 780, 100, 10, 'infantry', 1);
+    const embarked = army('embarked', 1, 360, 100, 4, 'infantry', 1);
+    session.state.armies = { own, allied, passage, embarked };
+    for (const unit of [own, allied, passage, embarked]) unit.units[0].hp = 50;
+    session.state.relations['1:2'] = 'allied';
+    const proposal = runtime.command(3, { type: 'proposeTreaty', kind: 'rightOfWay', targetCountryId: 1, durationDays: 1 });
+    expect(proposal.ok).toBe(true);
+    expect(runtime.command(1, { type: 'respondTreaty', action: 'accept', treatyId: proposal.orderId! }).ok).toBe(true);
+    expect(hasPassage(session.state, 1, 3)).toBe(true);
+    beginTransportManifestation(embarked, session.state.countries[1]);
+    embarked.status = 'embarking';
+    expect(runtime.command(1, { type: 'moveArmy', armyId: own.id, x: 290, z: 100 }).ok).toBe(true);
+
+    session.tick(0.005, { planAi: false });
+
+    expect(own.status).toBe('moving');
+    expect(own.x).toBeGreaterThan(80);
+    expect(own.units[0].hp).toBeCloseTo(50.003125, 8);
+    for (const unit of [allied, passage, embarked]) expect(unit.units[0].hp).toBe(50);
+  });
+
+  it('pauses healing when a march crosses allied land between two owned positions in one step', () => {
+    const map = tinyWorld();
+    const world = { ...map, provinceAt: (x: number, z: number) => x > 83 && x < 86 ? 5 : map.provinceAt(x, z) };
+    const runtime = new GameRuntime(world);
+    const { session } = runtime;
+    const infantry = army('wounded', 1, 80, 100, 0, 'infantry', 1);
+    const group = infantry.units[0];
+    group.hp = 50;
+    session.state.armies = { wounded: infantry };
+    session.state.relations['1:2'] = 'allied';
+    expect(runtime.command(1, { type: 'moveArmy', armyId: infantry.id, x: 150, z: 100 }).ok).toBe(true);
+
+    session.tick(0.005, { planAi: false });
+    expect(infantry.x).toBeGreaterThan(86);
+    expect(group.hp).toBe(50);
+
+    session.tick(0.005, { planAi: false });
+    expect(group.hp).toBeCloseTo(50.003125, 8);
+  });
+
+  it.each(['close', 'artillery', 'naval'] as const)('pauses healing for both sides of %s combat', (kind) => {
+    const makeSession = () => {
+      const { session } = new GameRuntime(tinyWorld());
+      const first = army('defender', 1, 360, 100, 4, kind === 'artillery' ? 'artillery' : 'infantry', 1);
+      const x = kind === 'close' ? 361 : kind === 'artillery' ? 430 : 374;
+      const second = army('attacker', 2, x, 100, kind === 'artillery' ? 5 : 4, kind === 'naval' ? 'destroyer' : 'infantry', 1);
+      first.units[0].hp = groupMaxHp(first.units[0]) * 0.9;
+      // End close combat in the same step to catch healing after the front closes.
+      second.units[0].hp = kind === 'close' ? 0.001 : groupMaxHp(second.units[0]) * 0.9;
+      if (kind === 'naval') second.status = 'atSea';
+      session.state.armies = { defender: first, attacker: second };
+      session.state.relations['1:2'] = 'war';
+      return session;
+    };
+    const session = makeSession();
+    const withoutHealing = makeSession();
+    const realHours = 0.005;
+    stepCombat(withoutHealing, realHours * 6);
+    session.tick(realHours, { planAi: false });
+
+    for (const id of ['defender', 'attacker']) {
+      expect(session.state.armies[id]?.units[0].hp).toBe(withoutHealing.state.armies[id]?.units[0].hp);
+    }
+    if (kind === 'close') {
+      const defender = session.state.armies.defender;
+      expect(defender.status).toBe('idle');
+      expect(session.state.armies.attacker).toBeUndefined();
+      const afterCombat = defender.units[0].hp;
+      session.tick(realHours, { planAi: false });
+      expect(defender.units[0].hp).toBeGreaterThan(afterCombat);
+    }
+  });
+
   it('projects private Power from all unit types, current HP, held cities, and gross income', () => {
     const map = tinyWorld();
     const world = { ...map, provinces: map.provinces.map(province => (

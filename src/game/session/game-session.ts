@@ -31,6 +31,7 @@ import { stepMovement } from '../units/movement';
 import { stepProduction, type UnitCompletion } from '../production';
 import { stepConstruction, type BuildingCompletion } from '../construction';
 import { stepCombat, stepCapture, type CaptureEvent, type CombatEvent } from '../combat';
+import { stepTroopHealing, troopsEligibleToHeal } from '../combat/healing';
 import { stepSupply } from '../combat/supply';
 import { stepPhaseProgression } from '../phase';
 import { stepWarheads } from '../strike';
@@ -224,9 +225,11 @@ export class GameSession {
 
     // --- gameplay systems, fixed order ------------------------------
     advanceQueuedArmyOrders(this);
+    // Collect wounded troops that can start healing, then rule out travel and combat interruptions.
+    const healingCandidates = troopsEligibleToHeal(this);
     const captureCount = this.pendingCaptures.length;
     const contactTimes = new Map<string, number>();
-    for (const cap of stepMovement(this, movementHours, contactTimes, movementWallInterval)) this.pendingCaptures.push(cap);
+    for (const cap of stepMovement(this, movementHours, contactTimes, movementWallInterval, healingCandidates)) this.pendingCaptures.push(cap);
     if (combatHours !== movementHours) {
       for (const [id, hours] of contactTimes) contactTimes.set(id, hours * combatHours / movementHours);
     }
@@ -240,7 +243,9 @@ export class GameSession {
     stepWarheads(this, combatHours);
     stepTechnology(this.state.countries, researchHours);
     for (const done of stepProduction(this, trainingHours)) this.pendingCompletions.push(done);
-    for (const ev of stepCombat(this, combatHours, contactTimes)) this.pendingCombat.push(ev);
+    const combatants = healingCandidates.size ? new Set<string>() : undefined;
+    for (const ev of stepCombat(this, combatHours, contactTimes, combatants)) this.pendingCombat.push(ev);
+    if (combatants) stepTroopHealing(this, combatHours, healingCandidates, combatants);
     stepArmyUpgrades(this, trainingHours);
     for (const cap of stepCapture(this)) this.pendingCaptures.push(cap);
     if (this.state.economyEnabled && (this.pendingCaptures.length > captureCount

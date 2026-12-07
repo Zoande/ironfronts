@@ -134,7 +134,9 @@ export function destroyArmy(session: SimContext, armyId: string): void {
 }
 
 /** One fixed authoritative combat pass. All fronts use one pre-damage snapshot. */
-export function stepCombat(session: SimContext, dtHours: number, contactTimes?: ReadonlyMap<string, number>): CombatEvent[] {
+export function stepCombat(
+  session: SimContext, dtHours: number, contactTimes?: ReadonlyMap<string, number>, combatants?: Set<string>,
+): CombatEvent[] {
   initializeState(session);
   const events: CombatEvent[] = [];
   const joinedAt = detectEngagements(session, events, contactTimes);
@@ -143,6 +145,7 @@ export function stepCombat(session: SimContext, dtHours: number, contactTimes?: 
     .filter(front => areHostile(session.state, front.sideA.countryId, front.sideB.countryId));
   for (const front of activeFronts) {
     const times = joinedAt.get(front.id)!;
+    if (combatants) for (const id of times.keys()) combatants.add(id);
     const boundaries = [...new Set([0, dtHours, ...[...times.values()].map((at) => Math.min(dtHours, at))])].sort((a,b) => a-b);
     for (let i=1; i<boundaries.length; i++) {
       const start = boundaries[i-1], hours = boundaries[i]-start;
@@ -155,7 +158,7 @@ export function stepCombat(session: SimContext, dtHours: number, contactTimes?: 
     }
   }
   applyPendingDamage(session.state, pending);
-  const navalFired = stepNavalCombat(session, dtHours, events);
+  const navalFired = stepNavalCombat(session, dtHours, events, combatants);
   if (session.state.simulationTick % 10 === 0) {
     for (const front of activeFronts) {
       events.push({
@@ -191,7 +194,7 @@ export function stepCombat(session: SimContext, dtHours: number, contactTimes?: 
       });
     }
   }
-  stepArtillery(session, dtHours, events, navalFired);
+  stepArtillery(session, dtHours, events, navalFired, combatants);
   cleanupFronts(session, events);
   return events;
 }

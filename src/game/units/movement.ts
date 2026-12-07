@@ -64,9 +64,22 @@ function mergeArrivedStacks(session: SimContext, arrivedIds: ReadonlySet<string>
   }
 }
 
+function traveledOnlyOwnedLand(
+  { graph, state, world }: SimContext, countryId: number, edgeId: number, from: number, start: number, distance: number,
+): boolean {
+  // Sample the traveled road even when both ends of a step are on owned ground.
+  const samples = Math.ceil(distance / 0.5);
+  for (let i = 1; i <= samples; i++) {
+    const { x, z } = edgePositionFrom(graph, edgeId, from, start + distance * i / samples);
+    if (state.provinceOwners[world.provinceAt(x, z)] !== countryId) return false;
+  }
+  return true;
+}
+
 /** Advance every ordered stack, including explicit timed naval crossings. */
 export function stepMovement(
   session: SimContext, dtHours: number, contactTimes?: Map<string, number>, wallInterval?: MovementWallInterval,
+  healingCandidates?: Set<string>,
 ): CaptureEvent[] {
   const { graph, world } = session;
   const captures: CaptureEvent[] = [];
@@ -196,6 +209,10 @@ export function stepMovement(
         contactTimes.set(key, Math.max(contactTimes.get(key) ?? 0, elapsed));
       }
       if (advance <= 1e-9) break;
+      if (healingCandidates?.has(army.id)
+        && !traveledOnlyOwnedLand(session, army.ownerCountryId, edgeId, travelFrom, travelStart, advance)) {
+        healingCandidates.delete(army.id);
+      }
       if (entry && advance >= entry.distance - CONTACT_EPSILON) {
         breakCeasefire(session.state, army.ownerCountryId, entry.owner, session.wallTimeMs ?? Date.now());
       }

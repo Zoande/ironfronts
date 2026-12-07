@@ -4,7 +4,9 @@ The campaign timeline follows real time by default. Movement runs at 30×, train
 
 Phase II and III become available through military development or at the day 3 and day 7 fallbacks. Military research has two concurrent slots and a full branch takes 176 game hours.
 
-In the debug inspector, Movement also controls retreats and naval transit. Training includes refits. Construction controls building queues. Combat includes warhead accrual, reveal and devastation timers, and AI planning. Research includes the timed phase fallbacks. Resources controls production, stockpile limits, upkeep, shortages, and army supply. The two presets apply 1× or 50× to all six systems. The visual clock continues to follow real time.
+In the debug inspector, Movement also controls retreats and naval transit. Training includes refits. Construction controls building queues. Combat includes troop healing, warhead accrual, reveal and devastation timers, and AI planning. Research includes the timed phase fallbacks. Resources controls production, stockpile limits, upkeep, shortages, and army supply. The two presets apply 1× or 50× to all six systems. The visual clock continues to follow real time.
+
+Idle and moving land armies recover continuously inside territory their country controls. At 6× combat speed, uninterrupted healing restores 15% of each surviving unit group's maximum HP in 24 real hours. At 12× it restores 30%. Healing pauses during combat, including bombardment, and while troops are in transit by sea or in foreign territory. Alliances and right of way do not grant healing. Recovery caps at full health for the surviving troops.
 
 AI countries stagger strategic and research decisions. Combat speed can lengthen the time between strategic checks, which are always at least one real minute apart. Recruitment, Industry, and military construction checks are at least one real hour apart. From 23:00 to 08:00 Amsterdam time, the AI issues no new movement or attack orders. Existing orders continue.
 
