@@ -12,6 +12,7 @@ import type { PlayerProjection, PublicCountry } from '@ironfronts/protocol';
 import { compactOrderPolyline, orderRouteForClient, rallyRouteForClient, retreatExitsForClient, roadRouteForClient } from './projection-routes';
 import { projectTerritory } from './territorial-profile';
 import { projectNationalPower } from './national-power';
+import { wrappedDistance } from '../../../src/game/geometry';
 
 export { bearingLabel, orderRouteForClient, rallyRouteForClient, retreatExitsForClient, roadRouteForClient } from './projection-routes';
 export { diffProjection } from './projection-delta';
@@ -57,6 +58,13 @@ export function projectFor(
     if (army.own) {
       const source = state.armies[army.id];
       projected = { ...projected, upgradeQuote: armyUpgradeQuote({state}, source), upgrade: source.upgrade ? { remainingHours: source.upgrade.remainingHours, totalHours: source.upgrade.totalHours } : null };
+      if (army.composition?.airMode === 'airborne' && army.moveOrder && movementRate > 0) {
+        const { x, z } = army.moveOrder;
+        const durationMs = wrappedDistance(army.x, army.z, x, z, world.width)
+          / (Math.max(1, army.composition.speed) * movementRate) * 1000;
+        projected = { ...projected, motion: { targetX: x, targetZ: z, durationMs, sampledAtEpochMs },
+          arrival: { remainingMs: durationMs, sampledAtEpochMs, travelRemainingMs: durationMs } };
+      }
     }
     if (graph && army.own && army.status === 'engaged') {
       projected = {

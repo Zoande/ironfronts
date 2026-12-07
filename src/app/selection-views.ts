@@ -16,6 +16,7 @@ export function armyCommandAvailability(view: ProjectedArmy, fresh: boolean, tar
   const inPortTransit = PORT_TRANSIT_STATUSES.has(view.status);
   const ready = fresh && view.own && !view.upgrade;
   const canAct = ready && view.status !== 'engaged' && view.status !== 'retreating' && !inPortTransit;
+  const airborne = view.composition?.airMode === 'airborne';
   const delayActive = (view.movementDelay?.wait?.resumeAtEpochMs ?? 0) > now;
   const delayDisabledReason = !fresh ? 'Waiting for an update from the game server.'
     : !view.own ? 'Only your armies can receive orders.'
@@ -23,12 +24,12 @@ export function armyCommandAvailability(view: ProjectedArmy, fresh: boolean, tar
         ? 'Issue a movement order first.' : undefined);
   return {
     canMove: ready && !inCloseCombat && view.status !== 'retreating' && !inPortTransit,
-    canAttack: canAct, canSplit: canAct && !embarked && !delayActive,
+    canAttack: canAct, canSplit: canAct && !embarked && !delayActive && !airborne,
     canDelay: !delayDisabledReason,
     delayDisabledReason,
     delayActive,
     canRetreat: ready && view.status === 'engaged' && Boolean(view.legalRetreatExits?.length),
-    canStop: canAct && Boolean(view.moveOrder || view.artillery?.targetArmyId || view.queuedOrders?.length || targetingMode),
+    canStop: canAct && Boolean(airborne || view.moveOrder || view.artillery?.targetArmyId || view.queuedOrders?.length || targetingMode),
     canUpgrade: ready && view.upgradeQuote?.canStart === true,
     canSetStance: fresh && view.own,
   };
@@ -79,10 +80,14 @@ export function createSelectionViews(session: RemoteGameSession) {
     const baseActivity = [isWaiting ? 'Delayed' : armyActivityLabel(view.status, awaitingMoveTarget, view.own),
       showQueueCount && view.queuedOrders?.length
         ? `${view.queuedOrders.length} ${view.queuedOrders.length === 1 ? 'order' : 'orders'} queued` : null].filter(Boolean).join(' · ');
+    const refuelSeconds = view.air?.refuelRemaining ? realSecondsForHours(view.air.refuelRemaining, session.speedFor('combat')) : undefined;
+    const airActivity = view.air?.lastError ?? (refuelSeconds !== undefined ? 'Refuelling'
+      : comp?.airMode === 'grounded' ? 'Grounded'
+      : view.air?.mission === 'return' ? 'Returning to airbase' : comp?.airMode === 'airborne' ? 'In flight' : undefined);
     const activity = !session.fresh ? 'Reconnecting ? state may be stale'
       : session.pendingForArmy(view.id) ? 'Order pending confirmation'
         : view.queuedOrderError ? `Queue stopped: ${view.queuedOrderError}`
-          : comp?.transport ? `${baseActivity} · Transport Level ${comp.transport.level}` : baseActivity;
+          : airActivity ?? (comp?.transport ? `${baseActivity} · Transport Level ${comp.transport.level}` : baseActivity);
     const motionElapsedMs = view.motion?.sampledAtEpochMs === undefined
       ? 0 : Math.max(0, session.serverNow() - view.motion.sampledAtEpochMs);
     const motionDurationMs = view.motion?.durationMs ?? 0;
@@ -115,7 +120,7 @@ export function createSelectionViews(session: RemoteGameSession) {
       : view.status === 'moving' ? 'moving'
       : 'holding';
     const activityRemainingSeconds = isWaiting ? waitRemainingMs / 1_000 : battle?.estimatedRealSeconds
-      ?? (arrivalRemainingMs !== undefined ? arrivalRemainingMs / 1_000
+      ?? refuelSeconds ?? (arrivalRemainingMs !== undefined ? arrivalRemainingMs / 1_000
         : view.navalPhase ? navalRemainingMs / 1_000
           : view.motion ? movementRemainingMs / 1_000 : undefined);
     const activityProgress = isWaiting ? 1 - waitRemainingMs / waitDurationMs : view.navalPhase

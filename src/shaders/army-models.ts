@@ -210,7 +210,8 @@ fn armyModelVertex(@builtin(vertex_index) vertexIndex: u32, @builtin(instance_in
   let travel = select(0.0, clamp((uniforms.sunTime.w - model.d.w) / max(model.d.z, 0.0001), 0.0, 1.0), model.d.z > 0.0);
   let centerXZ = mix(model.a.xy, model.d.xy, travel) + vec2f(copyOffset, 0.0);
   // Ships ride the rendered sea surface instead of sampling the seabed.
-  let ground = select(heightAt(centerXZ / uniforms.map.xy), 0.35, (kind == 5u || kind == 12u));
+  let surface = select(heightAt(centerXZ / uniforms.map.xy), 0.35, (kind == 5u || kind == 12u));
+  let ground = surface + select(0.0, 17.0, (u32(model.b.z) & 32u) != 0u);
   // Ground lift tracks model scale so shrinking the unit doesn't leave it hovering.
   let worldPosition = vec3f(centerXZ.x + rotated.x, ground + rotated.y + scale * 0.2, centerXZ.y + rotated.z);
   let normal = normalize(vec3f(cube.normal.x * cosine - cube.normal.z * sine, cube.normal.y, cube.normal.x * sine + cube.normal.z * cosine));

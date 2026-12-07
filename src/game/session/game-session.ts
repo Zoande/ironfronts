@@ -32,6 +32,7 @@ import { stepProduction, type UnitCompletion } from '../production';
 import { stepConstruction, type BuildingCompletion } from '../construction';
 import { stepCombat, stepCapture, type CaptureEvent, type CombatEvent } from '../combat';
 import { stepTroopHealing, troopsEligibleToHeal } from '../combat/healing';
+import { stepAirMovement } from '../air/operations';
 import { stepSupply } from '../combat/supply';
 import { stepPhaseProgression } from '../phase';
 import { stepWarheads } from '../strike';
@@ -154,8 +155,12 @@ export class GameSession {
     if (!(dtHours > 0)) return;
     const campaignSpeed = replayRealTime ? 1 : this.campaignSpeed;
     const speeds = replayRealTime ? uniformSimulationSpeeds(1) : this.speeds;
-    const maxCampaignStep = replayRealTime ? MAX_TICK_HOURS
+    const usualStep = replayRealTime ? MAX_TICK_HOURS
       : MAX_TICK_HOURS * campaignSpeed / this.fastestMultiplier;
+    // At essentially all live rates the pump is already shorter than this.
+    // Catch-up also subdivides fast flight to resolve short-range contacts.
+    const aircraftActive = Object.values(this.state.armies).some(army => army.air?.mode === 'airborne' || army.air?.queued);
+    const maxCampaignStep = aircraftActive ? Math.min(usualStep, 0.006 * campaignSpeed / speeds.movement) : usualStep;
     this.state.clock.pendingHours = (this.state.clock.pendingHours ?? 0) + dtHours;
     const endEpochMs = movementWallInterval?.endEpochMs ?? wallTimeMs;
     const startEpochMs = movementWallInterval?.startEpochMs
@@ -233,6 +238,7 @@ export class GameSession {
     if (combatHours !== movementHours) {
       for (const [id, hours] of contactTimes) contactTimes.set(id, hours * combatHours / movementHours);
     }
+    stepAirMovement(this, movementHours, combatHours);
     if (cadence.supplyHours + 1e-12 >= SUPPLY_INTERVAL) {
       const elapsedSupplyHours = cadence.supplyHours;
       cadence.supplyHours = 0;

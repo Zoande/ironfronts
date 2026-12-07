@@ -20,6 +20,7 @@ const positive = number.nonnegative();
 const id = z.number().int().nonnegative();
 const record = <T extends z.ZodType>(schema: T) => z.record(z.string(), schema);
 const point = z.object({ x: number, z: number });
+const airMission = z.object({ kind: z.enum(['transfer', 'return']), provinceId: id });
 const resourceKey = z.enum(['funds', 'manpower', 'food', 'stone', 'metal', 'oil']);
 const stockpile = z.object({ funds: positive, manpower: positive, food: positive, stone: positive, metal: positive, oil: positive });
 const signedStockpile = z.object({ funds: number, manpower: number, food: number, stone: number, metal: number, oil: number });
@@ -101,7 +102,11 @@ const stateSchema = z.object({ version: z.literal(4), seed: number, scenarioId: 
   })),
   productionQueues: record(z.array(queue.extend({ unitTypeId: unit, paidCost: stockpile.partial().optional() }))),
   constructionQueues: record(z.array(queue.extend({ buildingId: building }))), rallyPoints: record(point),
-  armies: record(point.extend({ air: z.object({ mode: z.enum(['grounded', 'airborne', 'truck']), homeProvinceId: id.optional() }).optional(),
+  armies: record(point.extend({ air: z.object({
+    mode: z.enum(['grounded', 'airborne', 'truck']), homeProvinceId: id.optional(),
+    mission: airMission.optional(), queued: airMission.optional(), refuelRemaining: positive.optional(),
+    refuelTotal: positive.optional(), lastError: z.string().optional(),
+  }).optional(),
   queuedOrders: z.array(z.discriminatedUnion('kind', [point.extend({kind:z.literal('move')}),
   point.extend({kind:z.literal('attackProvince'),provinceId:z.number().int().nonnegative()}),
   z.object({kind:z.literal('attackArmy'),targetArmyId:z.string().min(1)})])).max(32).optional(), queuedOrderError: z.string().nullable().optional(), id: z.string(), ownerCountryId: id, name: z.string(), graphNodeId: id,

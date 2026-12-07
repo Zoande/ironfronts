@@ -14,6 +14,7 @@ import { armyParticipatesInFront } from '../combat/membership';
 import { movementEdgeTravelCost } from './speed';
 import { wrappedDistance, wrapX } from '../geometry';
 import { routeToRoadPosition } from './road-route';
+import { issueAirTransfer, stopAirOperations } from '../air/operations';
 
 /** A final open-water leg must stay in water; the sea graph supplies its approach. */
 function clearSeaLeg(session: SimContext, from: number, x: number, z: number): boolean {
@@ -70,7 +71,10 @@ export function issueMoveOrder(
 ): MoveOrderResult {
   const army = session.state.armies[armyId];
   if (!army) return { ok: false, reason: 'No such army.' };
-  if (army.air && army.air.mode !== 'truck') return { ok: false, reason: 'This formation needs an air operation order.' };
+  if (army.air && army.air.mode !== 'truck') {
+    if (army.upgrade) return { ok: false, reason: 'Army is upgrading.' };
+    return issueAirTransfer(session, army, destX, destZ, confirmedWarCountryIds);
+  }
   ensureArmyRuntimeState(army);
   if (army.upgrade) return { ok: false, reason: 'Army is upgrading.' };
   army.battleFrontIds = army.battleFrontIds!.filter((frontId) => {
@@ -271,6 +275,7 @@ export function issueStop(session: SimContext, armyId: string): boolean {
   ensureArmyRuntimeState(army);
   if (army.upgrade || army.status === 'engaged' || army.status === 'retreating'
     || army.status === 'embarking' || army.status === 'disembarking') return false;
+  if (army.air && army.air.mode !== 'truck') return stopAirOperations(army);
   if (army.status === 'atSea') {
     army.order = null;
     army.suspendedOrder = null;

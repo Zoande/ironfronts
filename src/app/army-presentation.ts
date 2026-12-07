@@ -541,7 +541,8 @@ export function createArmyPresentation(
           armyModelScratch[modelCursor + 6] = (selected ? 1 : 0)
             | (modelMarching ? 2 : 0)
             | (army.status === 'retreating' ? 4 : 0)
-            | (army.status === 'engaged' || (opponent && !marching) ? 8 : 0);
+            | (army.status === 'engaged' || (opponent && !marching) ? 8 : 0)
+            | (army.composition?.airMode === 'airborne' ? 32 : 0);
           armyModelScratch[modelCursor + 7] = heading;
           const phase = hashUnit(modelKey);
           const travelled = (landTravel.get(modelKey) ?? 0) + (modelMarching ? Math.min(30, Math.hypot(x-previousX,z-previous.z)) : 0);

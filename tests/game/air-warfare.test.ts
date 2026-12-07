@@ -5,9 +5,36 @@ import { combatDomain } from '../../src/game/naval/transport';
 import { queueBuilding, stepConstruction } from '../../src/game/construction';
 import { queueUnit, stepProduction, unitProductionWorkRate } from '../../src/game/production';
 import { parseGameState } from '../../src/game/state-schema';
+import { issueMoveOrder } from '../../src/game/movement/orders';
+import { stepAirMovement } from '../../src/game/air/operations';
+import { projectArmyView } from '../../src/game/player-view';
 import { army, fixture } from '../helpers/simulation';
 
 describe('air combat domains', () => {
+  it('flies directly over water, rebases, and preserves mandatory refuelling through a save', () => {
+    const sim = fixture();
+    const ctx = { ...sim, world: { ...sim.world, provinceAt: (x: number) => x < 130 ? 10 : x < 270 ? -1 : 11 } };
+    ctx.state.provinceBuildings[10].airbase = 1;
+    ctx.state.provinceBuildings[11] = { barracks: 0, tankPlant: 0, ordnance: 0, missileSite: 0, airbase: 3 };
+    const wing = army('wing', 1, 100, 100, 0, 'light-fighter', 1);
+    wing.air = { mode: 'grounded', homeProvinceId: 10 };
+    ctx.state.armies.wing = wing;
+    expect(issueMoveOrder(ctx, 'wing', 300, 100).ok).toBe(true);
+    stepAirMovement(ctx, 0.125, 0.025);
+    expect(wing).toMatchObject({ x: 200, air: { mode: 'airborne', homeProvinceId: 10 } });
+    expect(projectArmyView(ctx.state, ctx.world, 1, 'wing')?.moveOrder).toEqual({ x: 300, z: 100 });
+    expect(projectArmyView(ctx.state, ctx.world, 2, 'wing')?.air).toBeUndefined();
+    stepAirMovement(ctx, 0.125, 0.025);
+    expect(wing.air).toMatchObject({ mode: 'grounded', homeProvinceId: 11, refuelRemaining: 0.8 });
+
+    expect(issueMoveOrder(ctx, 'wing', 100, 100).ok).toBe(true);
+    const restored = { ...ctx, state: parseGameState(ctx.state) };
+    stepAirMovement(restored, 0.1, 0.4);
+    expect(restored.state.armies.wing.air).toMatchObject({ mode: 'grounded', refuelRemaining: 0.4 });
+    stepAirMovement(restored, 0.1, 0.4);
+    expect(restored.state.armies.wing.air).toMatchObject({ mode: 'airborne', mission: { kind: 'transfer', provinceId: 10 } });
+  });
+
   it('builds rural airbases from Phase II and trains aircraft into a separate grounded formation', () => {
     const sim = fixture();
     const ctx = { ...sim, world: { ...sim.world, provinces: sim.world.provinces.map(province => ({ ...province, urban: false })) } };

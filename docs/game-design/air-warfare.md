@@ -24,3 +24,5 @@ Aircraft completing production wait grounded at their own Airbase. Airbases are 
 | Light Fighter | 100 | 800 | 700 | 65 / 40 / 15 / 15 / 0 / 90 | 1,800 | 180 | 100 | 20 |
 | Medium Bomber | 160 | 650 | 950 | 200 / 180 / 140 / 100 / 30 / 50 | 3,200 | 350 | 200 | 30 |
 | Heavy Bomber | 230 | 500 | 1,300 | 100 / 220 / 300 / 250 / 20 / 35 | 5,000 | 550 | 350 | 45 |
+
+Move flies a wing directly to an owned operational airbase within its assigned base's radius. Flight uses the Movement multiplier. Refuelling uses the Combat multiplier, with surface control of the airbase reassessed throughout flight. Stop returns an airborne wing. An order given during refuelling starts after preparation finishes. Flight orders warn about ceasefire crossings. Actual crossings use the formation center and can breach the treaty. Neutral overflight requires no passage agreement.

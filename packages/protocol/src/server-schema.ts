@@ -42,6 +42,8 @@ const army = point.extend({ queuedOrders: z.array(z.discriminatedUnion('kind', [
   upgrade: z.object({remainingHours:nonnegative,totalHours:finite.positive()}).nullable().optional(),
   id: z.string(), name: z.string(), ownerCountryId: integer, ownerName: z.string(), ownerColor: z.string(), own: z.boolean(),
   contact: z.enum(['contact', 'visible']), status: z.enum(['idle', 'moving', 'engaged', 'retreating', 'embarking', 'atSea', 'disembarking', 'unknown']),
+  air: z.object({ homeProvinceId: integer.optional(), home: point.optional(), radius: nonnegative, mission: z.string().optional(),
+    refuelRemaining: nonnegative.optional(), refuelTotal: nonnegative.optional(), lastError: z.string().optional() }).optional(),
   vision: z.object({ inner: nonnegative, outer: nonnegative }).optional(),
   graphNodeId: integer.optional(),
   composition: z.object({ unitCount: integer, health: nonnegative.max(1),

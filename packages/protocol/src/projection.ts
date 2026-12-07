@@ -111,6 +111,8 @@ export interface ProjectedArmy {
   z: number;
   own: boolean;
   contact: 'contact' | 'visible';
+  air?: { homeProvinceId?: number; home?: { x: number; z: number }; radius: number; mission?: string;
+    refuelRemaining?: number; refuelTotal?: number; lastError?: string };
   /** Detection radii projected only for forces that share the viewer's vision. */
   vision?: { inner: number; outer: number };
   status: string;

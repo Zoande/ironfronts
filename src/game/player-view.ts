@@ -39,6 +39,8 @@ import {
   transportMaxHp, transportShipCount,
 } from './naval/transport';
 import type { DamageProfile } from './units/unit-types';
+import { airMissionDestination, aircraftRadius } from './air/operations';
+import { provinceById } from './air/bases';
 
 export interface ProjectedGroup {
   readonly typeId: string;
@@ -59,6 +61,15 @@ export interface PlayerArmyView {
   readonly own: boolean;
   /** 'visible' or 'contact' — never 'hidden' (those don't project). */
   readonly contact: Exclude<ContactLevel, 'hidden'>;
+  readonly air?: {
+    readonly homeProvinceId?: number;
+    readonly home?: { x: number; z: number };
+    readonly radius: number;
+    readonly mission?: string;
+    readonly refuelRemaining?: number;
+    readonly refuelTotal?: number;
+    readonly lastError?: string;
+  };
   /** Real status for own/visible armies; 'unknown' at contact range. */
   readonly status: ArmyStatus | 'unknown';
   /** Current road-graph node — own armies only. Lets the client tell whether the
@@ -262,6 +273,9 @@ export function projectArmyView(
   const targetContact = rangedFire
     ? (visibility ?? computeArmyVisibility(state, world, viewerCountryId)).get(rangedFire.targetArmyId) : undefined;
   const supplyPlan = own ? armySupplyPlan(army) : null;
+  const air = own ? army.air : undefined;
+  const flightTarget = air && airMissionDestination({ state, world }, army);
+  const home = air?.homeProvinceId === undefined ? undefined : provinceById(world, air.homeProvinceId);
   return {
     id: army.id,
     name: fullyVisible ? army.name : 'Unidentified force',
@@ -275,9 +289,18 @@ export function projectArmyView(
     graphNodeId: own ? army.graphNodeId : undefined,
     status: fullyVisible ? army.status : 'unknown',
     composition: fullyVisible ? composition(army) : null,
-    moveOrder: own && army.order ? { x: army.order.destX, z: army.order.destZ } : null,
-    moveRoute: [],
-    moveIntent: own && army.order ? army.order.intent : undefined,
+    moveOrder: flightTarget ?? (own && army.order ? { x: army.order.destX, z: army.order.destZ } : null),
+    moveRoute: flightTarget ? [{ x: army.x, z: army.z }, flightTarget] : [],
+    moveIntent: flightTarget ? 'move' : own && army.order ? army.order.intent : undefined,
+    air: air ? {
+      homeProvinceId: air.homeProvinceId,
+      home: home ? { x: home.center[0], z: home.center[1] } : undefined,
+      radius: aircraftRadius(army),
+      mission: air.mission?.kind,
+      refuelRemaining: air.refuelRemaining,
+      refuelTotal: air.refuelTotal,
+      lastError: air.lastError,
+    } : undefined,
     suspendedOrder: own && army.suspendedOrder
       ? { x: army.suspendedOrder.destX, z: army.suspendedOrder.destZ, intent: army.suspendedOrder.intent }
       : null,
