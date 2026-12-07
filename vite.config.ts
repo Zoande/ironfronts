@@ -1,5 +1,6 @@
 /// <reference types="vitest/config" />
 import { defineConfig } from 'vite';
+import { configDefaults } from 'vitest/config';
 import { splitCloudflareWorld } from './scripts/build/split-cloudflare-assets.mjs';
 import { resolve } from 'node:path';
 import { viteStaticCopy } from 'vite-plugin-static-copy';
@@ -8,6 +9,7 @@ const campaignRoot = process.env.IRONFRONTS_MAPS === 'legacy' ? 'public' : '.map
 
 export default defineConfig({
   test: {
+    exclude: [...configDefaults.exclude, '**/.mapmaker/**'],
     testTimeout: 15_000,
     hookTimeout: 60_000,
     // Full-world simulation cases are CPU-heavy and synchronous. A small pool
