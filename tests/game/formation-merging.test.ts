@@ -5,6 +5,8 @@ import { issueMoveOrder } from '../../src/game/movement/orders';
 import { stepAirMovement } from '../../src/game/air/operations';
 import { stepMovement } from '../../src/game/units/movement';
 import { parseGameState } from '../../src/game/state-schema';
+import { armyUpgradeQuote } from '../../src/game/units/upgrades';
+import { initialTechnologyLevels } from '../../src/game/technology';
 import { projectArmyView } from '../../src/game/player-view';
 import { army, fixture } from '../helpers/simulation';
 
@@ -35,6 +37,21 @@ describe('formation merging', () => {
     expect(Object.keys(ctx.state.armies)).toEqual(['a', 'c', 'd']);
     expect(a.units.map(group => group.typeId)).toEqual(['infantry', 'militia']);
     expect(a.order).toMatchObject({ destX: 300, destZ: 100 });
+  });
+
+  it('leaves ground refits available when the formation is escorting aircraft trucks', () => {
+    const ctx = fixture();
+    const escort = army('escort');
+    const trucks = army('trucks', 1, 100, 100, 0, 'light-fighter', 1);
+    trucks.air = { mode: 'truck' };
+    ctx.state.armies = { escort, trucks };
+    ctx.state.countries[1].technologies = { ...initialTechnologyLevels(), infantry: 2, lightFighter: 2 };
+    Object.assign(ctx.state.countries[1].stockpile, { funds: 6000, food: 500, manpower: 500 });
+    mergeCoLocatedFormations(ctx);
+    expect(armyUpgradeQuote(ctx, escort)).toMatchObject({ canStart: true,
+      entries: [{ typeId: 'infantry', targetTypeId: 'infantry-l2', count: 3 }] });
+    expect(armyUpgradeQuote(ctx, { ...trucks, units: [escort.units[1]] }).reason)
+      .toBe('Aircraft refits require an operational airbase.');
   });
 
   it('carries trucks inside an army and unpacks aircraft only when the army stops at its airfield', () => {
