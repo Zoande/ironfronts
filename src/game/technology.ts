@@ -24,7 +24,7 @@ export const TECHNOLOGY_LABELS: Record<TechnologyBranch, string> = {
   destroyer: 'Destroyers',
   antiAir: 'Anti-Air',
   cruiser: 'Cruisers',
-  lightFighter: 'Light Fighters', mediumBomber: 'Medium Bombers', heavyBomber: 'Heavy Bombers', airbase: 'Airbase',
+  lightFighter: 'Light Fighters', mediumBomber: 'Medium Bombers', heavyBomber: 'Heavy Bombers', navalBomber: 'Naval Bombers', airbase: 'Airbase',
 };
 
 /** Time for the project that unlocks each target level. Level I is universal. */
@@ -49,7 +49,7 @@ const BRANCH_COST_MULTIPLIER: Record<TechnologyBranch, number> = {
   battleship: 1.25,
   destroyer: 1.25,
   antiAir: 1.15, cruiser: 1.25,
-  lightFighter: 1.15, mediumBomber: 1.35, heavyBomber: 1.6, airbase: .65,
+  lightFighter: 1.15, mediumBomber: 1.35, heavyBomber: 1.6, navalBomber: 1.45, airbase: .65,
 };
 
 export function technologyCost(branch: TechnologyBranch, targetLevel: number): Partial<Stockpile> {

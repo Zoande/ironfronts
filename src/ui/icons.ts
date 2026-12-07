@@ -16,6 +16,7 @@ import submarineUrl from './assets/units/submarine.png?url';
 import transportUrl from './assets/units/transport.png?url';
 import fighterUrl from './assets/units/fighter.png?url';
 import bomberUrl from './assets/units/bomber.png?url';
+import navalBomberUrl from './assets/units/naval-bomber.svg?url';
 
 const svgRaw = import.meta.glob('./assets/icons/ironfronts/*.svg', {
   eager: true, query: '?raw', import: 'default',
@@ -44,7 +45,7 @@ export type IconName =
   | 'unit-militia' | 'unit-infantry' | 'unit-armored-car' | 'unit-light-tank' | 'unit-medium-tank' | 'unit-artillery'
   | 'unit-anti-air' | 'unit-cruiser'
   | 'unit-commandos' | 'unit-battleship' | 'unit-destroyer' | 'unit-submarine' | 'unit-transport'
-  | 'unit-fighter' | 'unit-bomber'
+  | 'unit-fighter' | 'unit-bomber' | 'unit-naval-bomber'
   | 'marker-infantry' | 'marker-armored-car'
   | 'marker-light-tank' | 'marker-medium-tank' | 'marker-artillery'
   | 'stat-health' | 'stat-attack' | 'stat-defence' | 'stat-speed' | 'stat-troops' | 'supply'
@@ -78,6 +79,7 @@ const ICONS: Record<IconName, IconDef> = {
   'unit-transport': { kind: 'img', value: transportUrl },
   'unit-fighter': { kind: 'img', value: fighterUrl },
   'unit-bomber': { kind: 'img', value: bomberUrl },
+  'unit-naval-bomber': { kind: 'img', value: navalBomberUrl },
   'cmd-upgrade': { kind: 'img', value: ironfrontsPng('command-upgrade') },
   funds: { kind: 'img', value: ironfrontsPng('nav-economy') },
   manpower: { kind: 'img', value: ironfrontsPng('resource-manpower') },

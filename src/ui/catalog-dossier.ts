@@ -31,7 +31,7 @@ const BUILDING_DESCRIPTION: Record<BuildingId, string> = {
   fort: 'Boosts defensive fire from land armies positioned at the center of the province they control. From level 3, stationary garrisons appear as unidentified contacts until scouts identify them or the garrison fires.',
 };
 const BUILDING_UNLOCKS: Partial<Record<BuildingId, readonly [string, string][]>> = {
-  airbase: [['light-fighter', 'Light Fighter'], ['medium-bomber', 'Medium Bomber'], ['heavy-bomber', 'Heavy Bomber']],
+  airbase: [['light-fighter', 'Light Fighter'], ['medium-bomber', 'Medium Bomber'], ['heavy-bomber', 'Heavy Bomber'], ['naval-bomber', 'Naval Bomber']],
   barracks: [['infantry', 'Infantry'], ['militia', 'Militia']],
   tankPlant: [['armored-car', 'Armored car'], ['light-tank', 'Light tank'], ['medium-tank', 'Medium tank'], ['heavy-tank', 'Heavy tank']],
   ordnance: [['artillery', 'Artillery'], ['anti-air', 'Anti-Air']],

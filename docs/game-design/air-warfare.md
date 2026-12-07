@@ -11,7 +11,7 @@ Anti-Air trains at Ordnance Workshops. Cruisers build at Shipyards. Both researc
 
 ## Aircraft and bases
 
-Aircraft completing production wait grounded at their own Airbase. Airbases are available in any owned province from Phase II. Facility research caps Airbase upgrades at III. Airbases offer unrestricted parking capacity. Fighter and Medium Bomber research is available from Phase II. Heavy Bomber research begins in Phase III. Each aircraft branch reaches Level VIII.
+Aircraft completing production wait grounded at their own Airbase. Airbases are available in any owned province from Phase II. Facility research caps Airbase upgrades at III. Airbases offer unrestricted parking capacity. Fighter, Medium Bomber and Naval Bomber research is available from Phase II. Heavy Bomber research begins in Phase III. Each aircraft branch reaches Level VIII.
 
 | Airbase level | Work hours | Funds | Stone | Metal | Training rate | Refuel time at 6× Combat |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -24,8 +24,9 @@ Aircraft completing production wait grounded at their own Airbase. Airbases are 
 | Light Fighter | 65 | 800 | 700 | 22 / 14 / 6 / 6 / 0 / 42 | 1,800 | 180 | 100 | 20 |
 | Medium Bomber | 90 | 650 | 950 | 40 / 38 / 26 / 18 / 4 / 18 | 3,200 | 350 | 200 | 30 |
 | Heavy Bomber | 125 | 500 | 1,300 | 28 / 80 / 110 / 65 / 5 / 12 | 5,000 | 550 | 350 | 45 |
+| Naval Bomber | 100 | 600 | 1,100 | 12 / 10 / 6 / 135 / 95 / 14 | 3,600 | 425 | 250 | 32 |
 
-At Level VIII, aircraft reach 3.6× their starting HP, 2.2× damage, 1.32× speed, 1.35× operational radius and 8× training work. Surface units' ordinary air return fire also reaches 2.2×, and dedicated ranged air defense reaches 3×. Existing campaigns preserve aircraft health and training progress as percentages when loaded.
+At Level VIII, aircraft reach 3.6× their starting HP, 2.2× damage, 1.32× speed, 1.35× operational radius and 8× training work. Surface units' ordinary air return fire also reaches 2.2×, and dedicated ranged air defense reaches 3×. Existing campaigns preserve aircraft health and training progress as percentages when loaded. The Naval Bomber uses the Medium Bomber's campaign model and has its own strategic counter and unit portrait. Its anti-submarine weapons require a detected target.
 
 Move flies a wing directly to an owned operational airbase within its assigned base's radius. Flight uses the Movement multiplier. Refuelling uses the Combat multiplier, with surface control of the airbase reassessed throughout flight. Stop returns an airborne wing. An order given during refuelling starts after preparation finishes. Flight orders warn about ceasefire crossings. Actual crossings use the formation center and can breach the treaty. Neutral overflight requires no passage agreement.
 

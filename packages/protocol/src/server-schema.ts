@@ -100,7 +100,7 @@ const ownCountry = z.object({ id: integer, name: z.string(), color: z.string(), 
     mediumTank: technologyLevel, heavyTank: technologyLevel,
     battleship: technologyLevel.optional(), destroyer: technologyLevel.optional(),
     antiAir: technologyLevel.optional(), cruiser: technologyLevel.optional(),
-    lightFighter: technologyLevel.optional(), mediumBomber: technologyLevel.optional(), heavyBomber: technologyLevel.optional(), airbase: technologyLevel.optional(),
+    lightFighter: technologyLevel.optional(), mediumBomber: technologyLevel.optional(), heavyBomber: technologyLevel.optional(), navalBomber: technologyLevel.optional(), airbase: technologyLevel.optional(),
     barracks: technologyLevel, tankPlant: technologyLevel, ordnance: technologyLevel, shipyard: technologyLevel,
   }).optional(),
   researchSlots: z.array(z.object({

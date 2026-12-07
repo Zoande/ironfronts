@@ -9,7 +9,7 @@
 
 import type { CountryState } from '../game-state';
 import { isNativeNavy, normalizeAircraftTrucks, stackBaseSpeed, type ArmyStack, type UnitGroup } from '../units/army';
-import { unitType } from '../units/unit-catalog';
+import { ordinaryAirDefenseAtLevel, unitType } from '../units/unit-catalog';
 import type { DamageProfile } from '../units/unit-types';
 import { isAirborne } from '../air/state';
 
@@ -62,7 +62,7 @@ export const TRANSPORT_TYPES: readonly NavalUnitStats[] = Array.from(
       kind: 'transport',
       level,
       targetClass: 'surface',
-      airDefense: 2 * (1 + index / 4),
+      airDefense: ordinaryAirDefenseAtLevel(2, level),
       maxHp: TRANSPORT_MAX_HP[level],
       speed: TRANSPORT_SPEED[level],
       attack: { soft: firepower, light: firepower * 0.6, heavy: firepower * 0.3, ship: firepower * .5, submarine: firepower * .1 },

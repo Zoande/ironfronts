@@ -49,6 +49,38 @@ describe('air combat domains', () => {
     expect(patrol.air.mission).toEqual({ kind: 'patrol', center: { x: 100, z: 100 } });
   });
 
+  it('trains the Naval Bomber from Phase II and uses friendly detection to strike submarines', () => {
+    const sim = fixture();
+    const ctx = { ...sim, world: { ...sim.world, provinceAt: (x: number) => x < 125 ? 10 : -1 } };
+    Object.assign(ctx.state, { fogOfWar: true });
+    const country = ctx.state.countries[1];
+    Object.assign(country.stockpile, { funds: 12000, metal: 2200, oil: 1000, manpower: 500 });
+    ctx.state.provinceBuildings[10].airbase = 1;
+    expect(queueUnit(ctx, 10, 'naval-bomber', 1).ok).toBe(false);
+    country.phase = 2;
+    const sub = army('sub', 2, 200, 100, 0, 'submarine', 1);
+    sub.status = 'atSea';
+    ctx.state.armies = { sub };
+    ctx.state.relations['1:2'] = 'war';
+    const situation = () => assess(ctx, aiMemory(ctx.state), 1, indexArmies(ctx.state), indexProvinces(ctx));
+    developAirForces(ctx, situation(), [sub]);
+    expect(ctx.state.productionQueues[10][0].unitTypeId).toBe('naval-bomber');
+    const [order] = stepProduction(ctx, 4.5);
+    const wing = ctx.state.armies[order.armyId];
+    expect(wing).toMatchObject({ air: { mode: 'grounded' }, units: [{ typeId: 'naval-bomber', hp: 100 }] });
+    const attack = { type: 'attackArmy', countryId: 1, armyId: wing.id, target: { kind: 'army', armyId: sub.id } } as const;
+    expect(issueAttack(ctx, attack).ok).toBe(false);
+    const scout = army('scout', 1, 150, 100, 0, 'destroyer', 1);
+    scout.status = 'atSea';
+    ctx.state.armies.scout = scout;
+    commandAirForces(ctx, situation(), [wing], [sub]);
+    expect(wing.air?.mission).toMatchObject({ kind: 'attack', targetArmyId: sub.id });
+    stepAirMovement(ctx, 0.2, 0.04);
+    stepCombat(ctx, 0.04);
+    expect(sub.units[0].hp).toBe(75);
+    expect(wing.air?.mission?.kind).toBe('return');
+  });
+
   it('diverts after home capture and refuels at the closest reachable Airbase', () => {
     const ctx = fixture();
     ctx.state.provinceOwners[10] = 2;

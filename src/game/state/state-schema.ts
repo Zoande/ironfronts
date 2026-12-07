@@ -69,7 +69,7 @@ const technologyLevelsSchema = z.object({
   mediumTank: technologyLevel.optional(), heavyTank: technologyLevel.optional(),
   navy: technologyLevel.optional(), battleship: technologyLevel.optional(), destroyer: technologyLevel.optional(),
   antiAir: technologyLevel.optional(), cruiser: technologyLevel.optional(),
-  lightFighter: technologyLevel.optional(), mediumBomber: technologyLevel.optional(), heavyBomber: technologyLevel.optional(), airbase: technologyLevel.optional(),
+  lightFighter: technologyLevel.optional(), mediumBomber: technologyLevel.optional(), heavyBomber: technologyLevel.optional(), navalBomber: technologyLevel.optional(), airbase: technologyLevel.optional(),
   barracks: technologyLevel.optional(), tankPlant: technologyLevel.optional(),
   ordnance: technologyLevel.optional(), shipyard: technologyLevel.optional(),
 });
@@ -209,6 +209,7 @@ export function parseGameState(input: unknown, initialEpochMs = INITIAL_GAME_EPO
     country.technologies.lightFighter ??= 1;
     country.technologies.mediumBomber ??= 1;
     country.technologies.heavyBomber ??= 1;
+    country.technologies.navalBomber ??= 1;
     country.technologies.airbase ??= 1;
     delete country.technologies.training;
     delete country.technologies.hybrid;

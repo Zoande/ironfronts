@@ -190,9 +190,11 @@ const DAMAGE_MULTIPLIER = [0, 1, 1.5, 2, 2.5, 3.25, 4, 5, 6] as const;
 const AIR_DAMAGE_MULTIPLIER = [0, 1, 1.15, 1.3, 1.45, 1.65, 1.8, 2, 2.2] as const;
 const DEDICATED_AA_MULTIPLIER = [0, 1, 1.25, 1.5, 1.75, 2, 2.3, 2.65, 3] as const;
 const AIR_HP_MULTIPLIER = [0, 1, 1.3, 1.65, 2, 2.4, 2.8, 3.2, 3.6] as const;
-const AIR_SPEED_MULTIPLIER = [0, 1, 1.04, 1.08, 1.12, 1.17, 1.22, 1.27, 1.32] as const;
 const AIR_RANGE_MULTIPLIER = [0, 1, 1.05, 1.1, 1.15, 1.2, 1.25, 1.3, 1.35] as const;
-const AIR_WORK_MULTIPLIER = [0, 1, 1.5, 2, 3, 4, 5, 6.5, 8] as const;
+
+export function ordinaryAirDefenseAtLevel(damage: number, level: number): number {
+  return scaled(damage, AIR_DAMAGE_MULTIPLIER[level]);
+}
 
 /** Convert existing wings to the current maximum HP without restoring damage. */
 export function legacyAircraftMaxHp(baseId: string, level: number): number | undefined {
@@ -267,6 +269,9 @@ const BASE_UNIT_TYPES: readonly UnitType[] = [
   aircraft('heavy-bomber', 'Heavy Bomber', 'heavyBomber', 125, GAME_PACE.movement.unitWorldUnitsPerHour['heavy-bomber'], 1300,
     { soft: 28, light: 80, heavy: 110, ship: 65, submarine: 5, aircraft: 12 },
     { funds: 5000, metal: 550, oil: 350, manpower: 45 }, 6),
+  aircraft('naval-bomber', 'Naval Bomber', 'navalBomber', 100, GAME_PACE.movement.unitWorldUnitsPerHour['naval-bomber'], 1100,
+    { soft: 12, light: 10, heavy: 6, ship: 135, submarine: 95, aircraft: 14 },
+    { funds: 3600, metal: 425, oil: 250, manpower: 32 }, 4.5),
   vessel('submarine', 'Submarine', 170, GAME_PACE.movement.unitWorldUnitsPerHour.submarine, 0, damagePerHour(1.2, .8, .5, 30, 8),
     { funds: 2100, manpower: 30, metal: 220, oil: 70 }, 3),
 ];
@@ -280,10 +285,10 @@ export const UNIT_TYPES: readonly UnitType[] = BASE_UNIT_TYPES.flatMap((base) =>
     const statStep = level - 1;
     const aircraft = base.domain === 'air';
     const hpFactor = aircraft ? AIR_HP_MULTIPLIER[level] : 1 + statStep * 0.16;
-    const speedFactor = aircraft ? AIR_SPEED_MULTIPLIER[level] : 1 + statStep * 0.025;
+    const speedFactor = aircraft ? GAME_PACE.movement.aircraftSpeedByLevel[level] : 1 + statStep * 0.025;
     const damageFactor = aircraft ? AIR_DAMAGE_MULTIPLIER[level] : DAMAGE_MULTIPLIER[level];
     const upkeepFactor = 1 + statStep * 0.2;
-    const workFactor = aircraft ? AIR_WORK_MULTIPLIER[level]
+    const workFactor = aircraft ? GAME_PACE.training.aircraftWorkMultiplierByLevel[level]
       : base.domain === 'naval' ? 1 + statStep * statStep * .4 : GAME_PACE.training.landUnitWorkMultiplierByLevel[level];
     const work = aircraft || base.domain === 'naval'
       ? scaled(base.buildWork, workFactor) : base.buildWork * workFactor;
@@ -300,7 +305,7 @@ export const UNIT_TYPES: readonly UnitType[] = BASE_UNIT_TYPES.flatMap((base) =>
       operationalRadius: base.operationalRadius === undefined ? undefined : scaled(base.operationalRadius, AIR_RANGE_MULTIPLIER[level]),
       attack: scaleRecord(base.attack, damageFactor),
       defense: scaleRecord(base.defense, damageFactor),
-      airDefense: airDefense === undefined ? undefined : scaled(airDefense, AIR_DAMAGE_MULTIPLIER[level]),
+      airDefense: airDefense === undefined ? undefined : ordinaryAirDefenseAtLevel(airDefense, level),
       airDamage: base.airDamage === undefined ? undefined : scaled(base.airDamage, DEDICATED_AA_MULTIPLIER[level]),
       buildCost,
       cost: buildCost,

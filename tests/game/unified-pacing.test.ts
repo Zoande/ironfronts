@@ -8,8 +8,8 @@ describe('centralized multiweek pacing', () => {
     for (const unit of UNIT_TYPES) {
       const family = unit.id.replace(/-l[2-8]$/, '') as keyof typeof GAME_PACE.movement.unitWorldUnitsPerHour;
       const level = Number(/-l([2-8])$/.exec(unit.id)?.[1] ?? 1);
-      const expected = Math.round(GAME_PACE.movement.unitWorldUnitsPerHour[family]
-        * (1 + (level - 1) * 0.025) * 100) / 100;
+      const multiplier = unit.domain === 'air' ? GAME_PACE.movement.aircraftSpeedByLevel[level] : 1 + (level - 1) * 0.025;
+      const expected = Math.round(GAME_PACE.movement.unitWorldUnitsPerHour[family] * multiplier * 100) / 100;
       expect(unit.speed).toBe(expected);
     }
     const infantryHoursAcrossTypicalProvince = 120

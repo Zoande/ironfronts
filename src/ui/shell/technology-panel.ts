@@ -74,7 +74,8 @@ const TECHNOLOGY_CATEGORIES: ReadonlyArray<{
   { id: 'airforce', label: 'Air Force', icon: 'unit-fighter', lines: [
     { id: 'light-fighter', technology: 'lightFighter', label: 'Light Fighters', shortLabel: 'Fighters', icon: 'unit-fighter', description: 'Fast aircraft for air superiority and interception.' },
     { id: 'medium-bomber', technology: 'mediumBomber', label: 'Medium Bombers', shortLabel: 'Medium Bombers', icon: 'unit-bomber', description: 'Tactical aircraft effective against infantry and light armor.' },
-    { id: 'heavy-bomber', technology: 'heavyBomber', label: 'Heavy Bombers', shortLabel: 'Heavy Bombers', icon: 'unit-bomber', description: 'Long-range aircraft for heavy armor and naval targets.' },
+    { id: 'heavy-bomber', technology: 'heavyBomber', label: 'Heavy Bombers', shortLabel: 'Heavy Bombers', icon: 'unit-bomber', description: 'Long-range aircraft for heavy armor.' },
+    { id: 'naval-bomber', technology: 'navalBomber', label: 'Naval Bombers', shortLabel: 'Naval Bombers', icon: 'unit-naval-bomber', description: 'Maritime strike aircraft for ships and detected submarines.' },
   ] },
 ];
 
@@ -87,7 +88,7 @@ function technologyLevelUnlockText(branch: TechnologyBranch, level: number): str
   if (branch === 'antiAir') return `Anti-Air Level ${level}. Requires an Ordnance Workshop.`;
   if (branch === 'navy') return `Transport and Submarine Level ${level}, with submarine camouflage ${level}. ${shipyard}`;
   if (branch === 'airbase') return `Airbase Level ${level}. Requires Phase II.`;
-  if (branch === 'lightFighter' || branch === 'mediumBomber' || branch === 'heavyBomber') {
+  if (branch === 'lightFighter' || branch === 'mediumBomber' || branch === 'heavyBomber' || branch === 'navalBomber') {
     return `${TECHNOLOGY_LABELS[branch]} Level ${level}. Requires an Airbase and Phase ${branch === 'heavyBomber' ? 'III' : 'II'}.`;
   }
   if (level === 1) return 'Baseline — always available.';
@@ -131,6 +132,7 @@ function technologyUnlocks(branch: TechnologyBranch, level: number): readonly Te
     case 'lightFighter': return [unit('light-fighter', 'Light Fighter')];
     case 'mediumBomber': return [unit('medium-bomber', 'Medium Bomber')];
     case 'heavyBomber': return [unit('heavy-bomber', 'Heavy Bomber')];
+    case 'navalBomber': return [unit('naval-bomber', 'Naval Bomber')];
     case 'antiAir': return [unit('anti-air', 'Anti-Air')];
     case 'cruiser': return [unit('cruiser', 'Cruiser')];
   }
