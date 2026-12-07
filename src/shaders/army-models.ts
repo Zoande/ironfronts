@@ -84,7 +84,8 @@ fn armyKindCountVertex(
   let copyOffset = f32(i32(copyIndex) - 1) * uniforms.map.x;
   let travel = select(0.0, clamp((uniforms.sunTime.w - model.d.w) / max(model.d.z, 0.0001), 0.0, 1.0), model.d.z > 0.0);
   let aircraft = model.a.w>=14.0 && model.a.w<=16.0;
-  let flight=aircraftMotion(u32(model.b.z),model.c.y,model.c.z);
+  var flight=vec4f(0);
+  if(aircraft){flight=aircraftMotion(u32(model.b.z),model.c.y,model.c.z);}
   let worldXZ = mix(model.a.xy, model.d.xy, travel) + vec2f(copyOffset, 0.0) + select(vec2f(0),flight.xy,aircraft);
   let worldPosition = vec3f(worldXZ.x, heightAt(worldXZ / uniforms.map.xy) + 17.0, worldXZ.y);
   let clip = uniforms.viewProjection * vec4f(worldPosition, 1.0);

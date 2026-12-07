@@ -12,7 +12,7 @@ function encounter(family:string){
   const point=(x:number)=>({x,z:100});
   const armies=Object.fromEntries([1,2].map(n=>[n,{
     id:String(n),ownerCountryId:n,ownerColor:'#889977',own:false,contact:'visible',status:'moving',
-    ...point(n===1?65:135),moveOrder:point(n===1?160:40),moveRoute:[],composition:{domain:'land',unitCount:5,
+    ...point(n===1?65:135),moveOrder:point(n===1?160:40),moveRoute:[],composition:{domain:'land',unitCount:5,health:1,
       groups:[{typeId:family,count:5,health:1}]}
   }])) as unknown as Record<string,ProjectedArmy>;
   const session={state:{armies,provinceBuildings:{},relations:{'1:2':'war'},provinceOwners:{1:1}},serverNow:()=>t*1000};
@@ -24,13 +24,13 @@ function encounter(family:string){
     }, setSelectedArmyCenter:vi.fn(),setCampaignVision:vi.fn(),setOrderRoutes:vi.fn(),setArtilleryTargets:vi.fn()};
   const presenter=createArmyPresentation(session as unknown as RemoteGameSession,renderer as unknown as WorldRenderer,
     {selectedArmyIds:new Set(),selectedProvinceId:null} as unknown as Selection,{} as AudioManager,vi.fn());
-  function tick(step:number,separation:number,status:'moving'|'engaged'|'retreating'){
+  function tick(step:number,separation:number,status:'moving'|'engaged'|'retreating'|'idle'){
     t=step;
     for(const n of [1,2]){
       const a=armies[n];
       a.x=100+(n===1?-1:1)*separation/2;
       a.status=status;
-      a.moveOrder=status==='engaged'?null:point(status==='retreating'?(n===1?40:160):(n===1?160:40));
+      a.moveOrder=status==='engaged'||status==='idle'?null:point(status==='retreating'?(n===1?40:160):(n===1?160:40));
       const modifiers={frontageUsed:1,frontageLimit:1,coordination:1,stanceOutput:1,supply:1,protection:1,terrain:1,devastation:0};
       a.battleFronts=status==='engaged'?[{id:'a',directionNodeId:0,role:'attack',friendlyBaselineHp:1,
         enemyBaselineHp:1,friendlyHp:.8,enemyHp:.75,reinforcementCount:0,outgoingDamagePerGameHour:0,
@@ -70,4 +70,28 @@ it('brings vehicle columns into contact without early fire or infantry scenery',
   }
   expect(far-(100-33)).toBeGreaterThan(7);
   expect(final-99).toBeLessThan(3);
+});
+
+it('keeps grounded planes, airborne patrol and the truck representation distinct',()=>{
+  const {tick,armies}=encounter('light-fighter');
+  Object.assign(armies[2].composition!,{groups:[{typeId:'infantry',count:5,health:1}]});
+  const aircraft=armies[1];
+  function mode(airMode:'grounded'|'airborne'|'truck'){
+    Object.assign(aircraft.composition!,{airMode,domain:airMode==='airborne'?'air':'land'});
+  }
+  mode('grounded');
+  const parked=tick(0,20,'moving').models.filter(model=>model[3]===14);
+  expect(parked.length).toBeGreaterThan(0);
+  expect(parked.every(model=>(model[6] & (32|128|64))===0)).toBe(true);
+  mode('airborne');
+  const flying=tick(.4,12,'moving').models.filter(model=>model[6]&128);
+  expect(flying).toHaveLength(4);
+  expect(flying.every(model=>model[3]===14 && !(model[6]&32))).toBe(true);
+  expect(flying.map(model=>model[9])).toEqual(parked.map(model=>model[9]));
+  const patrol=tick(.6,12,'idle').models.filter(model=>model[3]===14);
+  expect(patrol.every(model=>(model[6] & (128|64))===(128|64))).toBe(true);
+  mode('truck');
+  const trucks=tick(.8,8,'moving').models.filter(model=>model[3]===17);
+  expect(trucks).toHaveLength(4);
+  expect(trucks.every(model=>!(model[6]&128))).toBe(true);
 });

@@ -72,7 +72,8 @@ fn landModelVertex(
   let kind = u32(model.a.w + .5);
   let ship = kind == 5u || (kind >= 9u && kind <= 12u);
   let aircraft = kind >= 14u && kind <= 16u;
-  var flight = aircraftMotion(flags, model.c.y, model.c.z);
+  var flight=vec4f(0);
+  if(aircraft){flight=aircraftMotion(flags,model.c.y,model.c.z);}
   let humanoid = kind == 0u || kind == 7u;
   let falling=aircraft && (flags&144u)==144u;
   let descent=clamp((uniforms.sunTime.w-model.c.y)/2.0,0.0,1.0);
@@ -138,6 +139,14 @@ fn landModelVertex(
   // glTF character forward is +Z; map heading zero points north (-Z).
   var local = vec3f(skinnedPosition.x, skinnedPosition.y, -skinnedPosition.z) * scale;
   var localNormal = vec3f(skinnedNormal.x, skinnedNormal.y, -skinnedNormal.z);
+  if(aircraft && !dead && flight.z>0.0 && flight.z<1.0){
+    // Ease into the climb and flare just before the wheels settle.
+    let lift=sin(3.14159265*flight.z);
+    let pitch=select((.13-.29*flight.z)*lift,.22*lift,(flags&128u)!=0u);
+    let c=cos(pitch);let s=sin(pitch);
+    local=vec3f(local.x,local.y*c-local.z*s,local.y*s+local.z*c);
+    localNormal=vec3f(localNormal.x,localNormal.y*c-localNormal.z*s,localNormal.y*s+localNormal.z*c);
+  }
   if(falling){
     let angle=descent*.72;
     let roll=mat2x2f(cos(angle),sin(angle),-sin(angle),cos(angle));

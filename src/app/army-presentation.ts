@@ -168,6 +168,7 @@ export function createArmyPresentation(
     let count = 0;
     let modelCursor = 0;
     let modelCount = 0;
+    let trailBudget = 16;
     let routeCursor = 0;
     let routeCount = 0;
     const motionNow = session.serverNow();
@@ -624,7 +625,24 @@ export function createArmyPresentation(
             armyModelScratch[modelCursor+6] |= 8 | 2048;
             armyModelScratch[modelCursor+7]=Math.atan2(wrappedDeltaX(x,flakTarget.x,worldW),z-flakTarget.z);
           } else armyModelScratch[modelCursor + 7] = heading;
-          const travelled = (landTravel.get(modelKey) ?? 0) + (modelMarching ? Math.min(30, Math.hypot(x-previousX,z-previous.z)) : 0);
+          const previousTravel = landTravel.get(modelKey) ?? 0;
+          const travelled = previousTravel + (modelMarching ? Math.min(30, Math.hypot(x-previousX,z-previous.z)) : 0);
+          // Emission follows distance travelled, so paused or stationary columns leave no trail.
+          if(land && modelMarching && !isFoot(group.kind) && trailBudget>0 && renderer.camera.distance<420){
+            const retreatSmoke=army.status==='retreating' && group.kind!==3;
+            const spacing=retreatSmoke ? 2.8 : 6.5;
+            if(Math.floor(previousTravel/spacing+phase)!==Math.floor(travelled/spacing+phase)
+              && renderer.isWorldPointVisible(x,z,12)){
+              const rear=group.kind===6?4.4:group.kind===2?3.5:2.4;
+              const lateral=retreatSmoke ? .56 : Math.floor(travelled/spacing)%2===0 ? -1.05 : 1.05;
+              combatEffects.spawn(retreatSmoke?EFFECT_KIND.smoke:EFFECT_KIND.dust,
+                x-forwardX*rear+rightX*lateral,z-forwardZ*rear+rightZ*lateral,{
+                  height:retreatSmoke?1.65:.12,worldSize:retreatSmoke?1.25:.72,
+                  lifetimeMs:retreatSmoke?1350:620,intensity:retreatSmoke?.74:.46,
+                });
+              trailBudget--;
+            }
+          }
           landTravel.set(modelKey, travelled);
           armyModelScratch[modelCursor + 8] = travelled;
           armyModelScratch[modelCursor + 9] = phase;
