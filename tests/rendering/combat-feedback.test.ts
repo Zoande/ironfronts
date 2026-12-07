@@ -10,14 +10,14 @@ const notifications = readFileSync(path.join(root, 'src/ui/notifications.ts'), '
 
 describe('attack-order feedback', () => {
   it('lets armed attack mode pass contact-only army targets to the server', () => {
-    const branch = selection.slice(selection.indexOf("targetingMode === 'attack' && selectedArmyId"), selection.indexOf("targetingMode === 'retreat'", selection.indexOf("targetingMode === 'attack' && selectedArmyId")));
-    expect(branch).toContain('session.orderAttackArmy(selectedArmyId, targetArmyId, acknowledgeAttack)');
+    const branch = selection.slice(selection.indexOf("(targetingMode === 'attack' || targetingMode === 'repeat-attack') && selectedArmyId"), selection.indexOf("targetingMode === 'retreat'", selection.indexOf("(targetingMode === 'attack' || targetingMode === 'repeat-attack') && selectedArmyId")));
+    expect(branch).toContain("session.orderAttackArmy(selectedArmyId, targetArmyId, acknowledgeAttack, undefined, targetingMode === 'repeat-attack')");
     expect(branch).not.toContain("pickedTarget.contact !== 'visible'");
     expect(branch).not.toContain('Only a force in direct view can be attacked');
   });
 
   it('acknowledges an attack on server-accept (after any war confirm), not optimistically', () => {
-    const start = selection.indexOf("targetingMode === 'attack' && selectedArmyId");
+    const start = selection.indexOf("(targetingMode === 'attack' || targetingMode === 'repeat-attack') && selectedArmyId");
     const branch = selection.slice(start, selection.indexOf("targetingMode === 'retreat'", start));
     // The reticle / cue / toast live in one closure...
     expect(branch).toContain('const acknowledgeAttack = ()');
@@ -26,7 +26,7 @@ describe('attack-order feedback', () => {
     expect(branch).toContain("audio.playUiCue('confirm')");
     // ...that is handed to the order as its onAccepted callback, never called
     // from the synchronous (optimistic) path.
-    expect(branch).toContain('session.orderAttackArmy(selectedArmyId, targetArmyId, acknowledgeAttack)');
+    expect(branch).toContain("session.orderAttackArmy(selectedArmyId, targetArmyId, acknowledgeAttack, undefined, targetingMode === 'repeat-attack')");
     expect(branch).toMatch(/session\.orderAttackProvince\([\s\S]*provinceId, ground\[0\], ground\[1\], acknowledgeAttack/);
     expect(branch).not.toMatch(/}\s*else\s*{\s*\n\s*flashAttackTarget/);
   });

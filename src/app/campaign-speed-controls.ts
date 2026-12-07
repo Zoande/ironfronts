@@ -36,6 +36,7 @@ export function bindCampaignSpeedControls(session: RemoteGameSession, listener: 
     slider.step = '0.001';
     label.htmlFor = slider.id;
     label.textContent = labels[track];
+    if (track === 'combat') label.title = 'Also controls troop healing in owned territory.';
     exact.type = 'number';
     exact.min = String(MIN_DEBUG_GAME_SPEED);
     exact.max = String(MAX_DEBUG_GAME_SPEED);

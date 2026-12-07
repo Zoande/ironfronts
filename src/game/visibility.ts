@@ -33,6 +33,7 @@ import { supplyEffectiveness } from './combat/supply';
 import { wrappedDistanceSq } from './geometry';
 import { sharesVision } from './diplomacy/treaty-effects';
 import { activeTransportStats, combatDomain } from './naval/transport';
+import { fortCamouflageLevel } from './combat/forts';
 
 export type ContactLevel = 'hidden' | 'contact' | 'visible';
 
@@ -58,14 +59,15 @@ export function friendlyVisionSources(
     if (!living.length) continue;
     const transport = combatDomain(army) === 'naval' ? activeTransportStats(army) : null;
     const effectiveness = supplyEffectiveness(army);
-    const outer = transport?.visionOuter ?? Math.max(0, ...living.map((g) => {
+    const truck = army.air?.mode === 'truck';
+    const outer = transport?.visionOuter ?? (truck ? 65 * effectiveness : Math.max(0, ...living.map((g) => {
       const type = unitType(g.typeId);
       return type.visionOuter * effectiveness;
-    }));
-    const inner = transport?.visionInner ?? Math.max(0, ...living.map((g) => {
+    })));
+    const inner = transport?.visionInner ?? (truck ? 32 * effectiveness : Math.max(0, ...living.map((g) => {
       const type = unitType(g.typeId);
       return type.visionInner * effectiveness;
-    }));
+    })));
     sources.push({ armyId: army.id, x: army.x, z: army.z, outerSq: outer * outer, innerSq: inner * inner });
     if (!transport) for (const group of living) {
       const type = unitType(group.typeId);
@@ -114,6 +116,7 @@ export function computeArmyVisibility(
 
   const positions = new SpatialIndex(sources, world.width);
   const radius = Math.sqrt(Math.max(0, ...sources.map((source) => Math.max(source.outerSq, source.innerSq))));
+  const combatHours = combatTimeHours(state.clock);
   for (const army of Object.values(state.armies)) {
     if (army.ownerCountryId === viewerCountryId
       || sharesVision(state, viewerCountryId, army.ownerCountryId)) {
@@ -121,13 +124,14 @@ export function computeArmyVisibility(
       continue;
     }
     const nearby = positions.query(army.x, army.z, radius);
-    const camo = (army.revealedUntilHours ?? 0) > combatTimeHours(state.clock) ? 0 : armyCamouflageLevel(army);
-    const detected = camo === 0 || nearby.some((source) => (source.revealLevel ?? 0) >= camo
+    const revealed = (army.revealedUntilHours ?? 0) > combatHours;
+    const detects = (camo: number): boolean => camo === 0 || nearby.some((source) => (source.revealLevel ?? 0) >= camo
       && wrappedDistanceSq(source.x, source.z, army.x, army.z, world.width) <= source.outerSq);
-    if (!detected) { result.set(army.id, 'hidden'); continue; }
+    if (!revealed && !detects(armyCamouflageLevel(army))) { result.set(army.id, 'hidden'); continue; }
     const level = ownsGroundAt(state, world, viewerCountryId, army.x, army.z)
       ? 'visible' : pointContactLevel(nearby, army.x, army.z, world.width);
-    result.set(army.id, level);
+    const obscured = level === 'visible' && !revealed && !detects(fortCamouflageLevel({ state, world }, army));
+    result.set(army.id, obscured ? 'contact' : level);
   }
   return result;
 }

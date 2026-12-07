@@ -23,11 +23,11 @@ export class GameRuntime {
 
   constructor(readonly world: WorldData, snapshot?: GameRuntimeSnapshot) {
     this.session = snapshot
-      ? GameSession.restore(snapshot.state, world, config.simulationSpeed)
+      ? GameSession.restore(snapshot.state, world, config.simulationSpeed, config.simulationSpeeds)
       : GameSession.create({
         scenarioId: config.scenarioId, theater: 'global', startDate: '1 Sep 1939',
         playerCountryId: 0, sandbox: false,
-      }, world, config.simulationSpeed);
+      }, world, config.simulationSpeed, config.simulationSpeeds);
     if (snapshot) {
       for (const [accountId, countryId, username] of snapshot.seats) {
         if (!accountId || this.seatsByAccount.has(accountId) || !this.session.state.countries[countryId] || this.accountsByCountry.has(countryId)) {
@@ -38,6 +38,11 @@ export class GameRuntime {
         if (typeof username === 'string' && username) this.usernamesByCountry.set(countryId, username);
       }
     }
+  }
+
+  catchUp(hours: number, restartAt: number): void {
+    this.session.tick(hours, { planAi: false, replayRealTime: true, wallTimeMs: restartAt,
+      movementWallInterval: { startEpochMs: restartAt - hours * 3_600_000, endEpochMs: restartAt } });
   }
 
   tick(hours: number, movementWallInterval?: import('../../../src/game/movement/delay').MovementWallInterval): void {
@@ -195,12 +200,19 @@ export class GameRuntime {
     if (!definition) return { ok: false, message: `Unit ${unitTypeId} does not exist.` };
     const launch = definition.domain === 'naval' ? navalLaunchPoint(this.world, provinceId) : null;
     if (definition.domain === 'naval' && !launch) return {ok:false,message:'Warships need a navigable coastal province.'};
+    const aircraft = definition.domain === 'air';
+    if (aircraft && (this.session.state.provinceOwners[provinceId] !== countryId
+      || !this.session.state.provinceBuildings[provinceId]?.airbase)) {
+      return { ok: false, message: 'Aircraft need an owned operational airbase.' };
+    }
     const nodeId = nearestNode(this.session.graph, province.center[0], province.center[1]);
-    if (nodeId < 0) return { ok: false, message: `Province ${provinceId} has no reachable road node.` };
+    if (nodeId < 0 && !aircraft) return { ok: false, message: `Province ${provinceId} has no reachable road node.` };
     const id = `army-${this.session.state.nextArmyId++}`;
     this.session.state.armies[id] = {
       id, ownerCountryId: countryId, name: `${definition.name} ${id}`,
-      x: launch?.x ?? this.session.graph.nodeX[nodeId], z: launch?.z ?? this.session.graph.nodeZ[nodeId], graphNodeId: nodeId,
+      x: aircraft ? province.center[0] : launch?.x ?? this.session.graph.nodeX[nodeId],
+      z: aircraft ? province.center[1] : launch?.z ?? this.session.graph.nodeZ[nodeId], graphNodeId: Math.max(0, nodeId),
+      ...(aircraft ? { air: { mode: 'grounded' as const, homeProvinceId: provinceId } } : {}),
       edge: null, units: [{ typeId: unitTypeId, count: 1, hp: unitType(unitTypeId).maxHp, experience: 0 }],
       status: definition.domain === 'naval' ? 'atSea' : 'idle', order: null,
       lastGraphNodeId: null,

@@ -11,6 +11,8 @@ import type { PlayerProjection, PublicCountry } from '@ironfronts/protocol';
 
 import { compactOrderPolyline, orderRouteForClient, rallyRouteForClient, retreatExitsForClient, roadRouteForClient } from './projection-routes';
 import { projectTerritory } from './territorial-profile';
+import { projectNationalPower } from './national-power';
+import { wrappedDistance } from '../../../src/game/geometry';
 
 export { bearingLabel, orderRouteForClient, rallyRouteForClient, retreatExitsForClient, roadRouteForClient } from './projection-routes';
 export { diffProjection } from './projection-delta';
@@ -26,6 +28,7 @@ export function projectFor(
   const countries: Record<number, PublicCountry> = {};
   for (const country of Object.values(state.countries)) {
     const nationalTerritory = territory.countries.get(country.id);
+    const homeland = world.provinces.filter((province) => world.provinceOwner(province.id) === country.id);
     const record = state.combatRecords?.countries[country.id];
     countries[country.id] = {
       id: country.id,
@@ -34,6 +37,7 @@ export function projectFor(
       controller: country.controller,
       alive: (nationalTerritory?.controlled ?? 0) > 0,
       territory: nationalTerritory,
+      power: projectNationalPower(state, country.id, homeland),
       combatRecord: record ? { ...record } : { kills: 0, deaths: 0 },
     };
   }
@@ -56,6 +60,13 @@ export function projectFor(
     if (army.own) {
       const source = state.armies[army.id];
       projected = { ...projected, upgradeQuote: armyUpgradeQuote({state}, source), upgrade: source.upgrade ? { remainingHours: source.upgrade.remainingHours, totalHours: source.upgrade.totalHours } : null };
+      if (army.composition?.airMode === 'airborne' && army.moveOrder && movementRate > 0) {
+        const { x, z } = army.moveOrder;
+        const durationMs = wrappedDistance(army.x, army.z, x, z, world.width)
+          / (Math.max(1, army.composition.speed) * movementRate) * 1000;
+        projected = { ...projected, motion: { targetX: x, targetZ: z, durationMs, sampledAtEpochMs },
+          arrival: { remainingMs: durationMs, sampledAtEpochMs, travelRemainingMs: durationMs } };
+      }
     }
     if (graph && army.own && army.status === 'engaged') {
       projected = {
@@ -247,6 +258,7 @@ export function projectFor(
     armies,
     ownCountry: own ? {
       id: own.id, name: own.name, color: own.color, controller: own.controller,
+      power: projectNationalPower(state, own.id, owned),
       stockpile: { ...own.stockpile }, income: { ...own.income }, industryCapacity: own.industryCapacity,
       stockpileCap: own.stockpileCap ? { ...own.stockpileCap } : undefined,
       marketReserved: own.marketReserved,

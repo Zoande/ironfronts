@@ -6,30 +6,30 @@ import { formatEta } from '../ui/shell/dom';
 import { realSecondsForHours } from '../game/session/simulation-speeds';
 import { createCatalogPresentation, type BuildingId, type WorkOrderView } from './catalog-presentation';
 
-const NAVAL_TRANSIT_STATUSES = new Set(['embarking', 'atSea', 'disembarking']);
+const PORT_TRANSIT_STATUSES = new Set(['embarking', 'disembarking']);
 
-export type TargetingMode = 'move' | 'attack' | 'retreat' | 'split' | 'strike' | null;
+export type TargetingMode = 'move' | 'attack' | 'repeat-attack' | 'patrol' | 'retreat' | 'split' | 'strike' | null;
 
 export function armyCommandAvailability(view: ProjectedArmy, fresh: boolean, targetingMode: TargetingMode, now = Date.now()) {
   const inCloseCombat = view.status === 'engaged' && Boolean(view.battleFronts?.length);
-  const nativeFleet = view.composition?.domain === 'naval' && !view.composition.transport;
-  const inTransit = NAVAL_TRANSIT_STATUSES.has(view.status) && !nativeFleet;
-  const anchoredAtSea = view.status === 'atSea' && !view.moveOrder;
+  const embarked = view.status === 'atSea' && Boolean(view.composition?.transport);
+  const inPortTransit = PORT_TRANSIT_STATUSES.has(view.status);
   const ready = fresh && view.own && !view.upgrade;
-  const canAct = ready && view.status !== 'engaged' && view.status !== 'retreating' && !inTransit;
+  const canAct = ready && view.status !== 'engaged' && view.status !== 'retreating' && !inPortTransit;
+  const airborne = view.composition?.airMode === 'airborne';
   const delayActive = (view.movementDelay?.wait?.resumeAtEpochMs ?? 0) > now;
   const delayDisabledReason = !fresh ? 'Waiting for an update from the game server.'
     : !view.own ? 'Only your armies can receive orders.'
       : view.movementDelay?.unavailable ?? (view.movementDelay?.orderSerial === undefined
         ? 'Issue a movement order first.' : undefined);
   return {
-    canMove: ready && !inCloseCombat && view.status !== 'retreating' && (!inTransit || anchoredAtSea),
-    canAttack: canAct, canSplit: canAct && !delayActive,
-    canDelay: !delayDisabledReason,
+    canMove: ready && !inCloseCombat && view.status !== 'retreating' && !inPortTransit,
+    canAttack: canAct && view.composition?.airMode !== 'truck', canSplit: canAct && !embarked && !delayActive && !airborne,
+    canDelay: !delayDisabledReason && !view.composition?.airMode,
     delayDisabledReason,
     delayActive,
     canRetreat: ready && view.status === 'engaged' && Boolean(view.legalRetreatExits?.length),
-    canStop: canAct && Boolean(view.moveOrder || view.artillery?.targetArmyId || view.queuedOrders?.length || targetingMode),
+    canStop: canAct && Boolean(airborne || view.moveOrder || view.artillery?.targetArmyId || view.queuedOrders?.length || targetingMode),
     canUpgrade: ready && view.upgradeQuote?.canStart === true,
     canSetStance: fresh && view.own,
   };
@@ -69,21 +69,31 @@ export function createSelectionViews(session: RemoteGameSession) {
       count: 'shipCount' in g ? g.shipCount : g.count,
       health: g.health,
     }));
-    const scaledManifestationProfile = (profile: { soft: number; light: number; heavy: number; ship?: number; submarine?: number } | undefined) =>
+    const scaledManifestationProfile = (profile: { soft: number; light: number; heavy: number; ship?: number; submarine?: number; aircraft?: number } | undefined) =>
       profile ? {
         soft: profile.soft * (comp?.unitCount ?? 0),
         light: profile.light * (comp?.unitCount ?? 0),
         heavy: profile.heavy * (comp?.unitCount ?? 0),
         ship: (profile.ship ?? 0) * (comp?.unitCount ?? 0),
         submarine: (profile.submarine ?? 0) * (comp?.unitCount ?? 0),
+        aircraft: (profile.aircraft ?? 0) * (comp?.unitCount ?? 0),
       } : undefined;
     const baseActivity = [isWaiting ? 'Delayed' : armyActivityLabel(view.status, awaitingMoveTarget, view.own),
       showQueueCount && view.queuedOrders?.length
         ? `${view.queuedOrders.length} ${view.queuedOrders.length === 1 ? 'order' : 'orders'} queued` : null].filter(Boolean).join(' · ');
+    const refuelSeconds = view.air?.refuelRemaining ? realSecondsForHours(view.air.refuelRemaining, session.speedFor('combat')) : undefined;
+    const airActivity = view.air?.lastError ?? (refuelSeconds !== undefined ? 'Refuelling'
+      : comp?.airMode === 'grounded' ? 'Grounded'
+      : comp?.airMode === 'truck' && !comp.transport ? `Airplane Truck · ${baseActivity}`
+      : view.air?.mission === 'patrol' ? view.status === 'idle' ? 'On patrol' : 'Flying to patrol'
+      : view.air?.mission === 'return' ? 'Returning to airbase'
+      : view.air?.mission === 'divert' ? 'Diverting to an airbase'
+      : view.air?.mission === 'attack' ? 'Flying to attack'
+      : comp?.airMode === 'airborne' ? 'In flight' : undefined);
     const activity = !session.fresh ? 'Reconnecting ? state may be stale'
       : session.pendingForArmy(view.id) ? 'Order pending confirmation'
         : view.queuedOrderError ? `Queue stopped: ${view.queuedOrderError}`
-          : comp?.transport ? `${baseActivity} · Transport Level ${comp.transport.level}` : baseActivity;
+          : airActivity ?? (comp?.transport ? `${baseActivity} · Transport Level ${comp.transport.level}` : baseActivity);
     const motionElapsedMs = view.motion?.sampledAtEpochMs === undefined
       ? 0 : Math.max(0, session.serverNow() - view.motion.sampledAtEpochMs);
     const motionDurationMs = view.motion?.durationMs ?? 0;
@@ -116,27 +126,28 @@ export function createSelectionViews(session: RemoteGameSession) {
       : view.status === 'moving' ? 'moving'
       : 'holding';
     const activityRemainingSeconds = isWaiting ? waitRemainingMs / 1_000 : battle?.estimatedRealSeconds
-      ?? (arrivalRemainingMs !== undefined ? arrivalRemainingMs / 1_000
+      ?? refuelSeconds ?? (arrivalRemainingMs !== undefined ? arrivalRemainingMs / 1_000
         : view.navalPhase ? navalRemainingMs / 1_000
           : view.motion ? movementRemainingMs / 1_000 : undefined);
-    const activityProgress = isWaiting ? 1 - waitRemainingMs / waitDurationMs : view.navalPhase
+    const activityProgress = view.air?.refuelRemaining && view.air.refuelTotal
+      ? 1 - view.air.refuelRemaining / view.air.refuelTotal : isWaiting ? 1 - waitRemainingMs / waitDurationMs : view.navalPhase
       ? Math.min(1, Math.max(0, 1 - navalRemainingMs / Math.max(1, view.navalPhase.durationMs)))
       : battle ? combatProgress : movementProgress;
-    const activityDurationSeconds = isWaiting ? waitDurationMs / 1_000 : view.navalPhase ? view.navalPhase.durationMs / 1_000
+    const activityDurationSeconds = refuelSeconds !== undefined && view.air?.refuelTotal
+      ? realSecondsForHours(view.air.refuelTotal, session.speedFor('combat'))
+      : isWaiting ? waitDurationMs / 1_000 : view.navalPhase ? view.navalPhase.durationMs / 1_000
       : battle?.estimatedRealSeconds !== null && battle?.estimatedRealSeconds !== undefined
         ? battle.estimatedRealSeconds / Math.max(0.0001, 1 - (combatProgress ?? 0))
         : view.motion && movementRemainingMs > 0
           ? movementRemainingMs / 1_000 / Math.max(0.0001, 1 - (movementProgress ?? 0)) : undefined;
-    const nativeFleet = comp?.domain === 'naval' && !comp.transport;
-    const anchoredAtSea = view.status === 'atSea' && !view.moveOrder;
     const moveDisabledReason = !session.fresh
       ? 'Waiting for an authoritative update from the game server.'
       : inCloseCombat
         ? 'This formation is currently locked in close combat.'
         : view.status === 'retreating'
           ? 'This formation is withdrawing and cannot receive a new move order.'
-          : NAVAL_TRANSIT_STATUSES.has(view.status) && !anchoredAtSea && !nativeFleet
-            ? 'This formation is in transit and cannot receive a new move order yet.'
+          : PORT_TRANSIT_STATUSES.has(view.status)
+            ? 'This formation is embarking or disembarking.'
             : 'Movement is unavailable in the current state.';
     return {
       id: view.id,
@@ -161,6 +172,12 @@ export function createSelectionViews(session: RemoteGameSession) {
       combatSpeed: session.speedFor('combat'),
       resourceSpeed: session.speedFor('resources'),
       domain: comp?.domain,
+      airMode: comp?.airMode,
+      airRange: view.air?.radius,
+      antiAirRange: comp?.antiAirRange,
+      airDefensePerPass: comp?.airDefensePerPass,
+      airHome: view.air?.homeName ?? (view.air?.homeProvinceId === undefined ? undefined : `Province ${view.air.homeProvinceId}`),
+      airRepeat: view.air?.repeat,
       transportLevel: comp?.transport?.level,
       attack: scaledManifestationProfile(comp?.combatProfile?.attack)
         ?? aggregateTroopStat(groups, 'attack', gameUnit),

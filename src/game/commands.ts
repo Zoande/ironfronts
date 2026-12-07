@@ -3,6 +3,7 @@ import { relationOf } from './game-state';
 import { computeArmyVisibility } from './visibility';
 import { isNativeNavy } from './units/army';
 import { unitType } from './units/unit-catalog';
+import { issuePatrol } from './air/operations';
 /** Authoritative gameplay command boundary and ownership gate. */
 
 import { validateRally } from './commands/rally';
@@ -49,7 +50,8 @@ function queuedCommand(armyId: string, countryId: number, order: QueuedArmyOrder
 /** Dispatch through the same rules after arrival, without a browser driving the queue. */
 export function advanceQueuedArmyOrders(ctx: SimContext): void {
   for (const army of Object.values(ctx.state.armies)) {
-    if (army.upgrade || (army.status !== 'idle' && !(army.status === 'atSea' && !army.transport)) || army.order || army.battleFrontIds?.length || !army.queuedOrders?.length) continue;
+    if (army.upgrade || (army.status !== 'idle' && army.status !== 'atSea') || army.order || army.battleFrontIds?.length
+      || army.air?.refuelRemaining || army.air?.mission || army.air?.queued || army.air?.groundOrder || !army.queuedOrders?.length) continue;
     const next = army.queuedOrders.shift()!;
     const result = applyImmediateCommand(ctx, queuedCommand(army.id, army.ownerCountryId, next));
     if (!result.ok) {
@@ -113,7 +115,7 @@ export function applyCommand(ctx: SimContext, command: GameCommand): CommandResu
       || order.x < 0 || order.x > ctx.world.width || order.z < 0 || order.z > ctx.world.height)) {
       return { ok: false, reason: 'Target is outside the world.' };
     }
-    if ((army.status === 'idle' || (army.status === 'atSea' && !army.transport)) && !army.order && !army.queuedOrders?.length) {
+    if ((army.status === 'idle' || army.status === 'atSea') && !army.order && !army.queuedOrders?.length) {
       const result = applyImmediateCommand(ctx, { ...command, enqueue: false });
       if (result.ok) army.queuedOrderError = null;
       return result;
@@ -124,7 +126,7 @@ export function applyCommand(ctx: SimContext, command: GameCommand): CommandResu
   }
   const result = applyImmediateCommand(ctx, command);
   if (result.ok && 'armyId' in command
-    && ['moveArmy','attackArmy','stopArmy','retreatArmy','splitArmy'].includes(command.type)) {
+    && ['moveArmy','attackArmy','patrolArmy','stopArmy','retreatArmy','splitArmy'].includes(command.type)) {
     const army = ctx.state.armies[command.armyId];
     if (army) { army.queuedOrders = []; army.queuedOrderError = null; }
   }
@@ -148,6 +150,8 @@ function applyImmediateCommand(ctx: SimContext, command: GameCommand): CommandRe
       );
     case 'attackArmy':
       return issueAttack(ctx, command);
+    case 'patrolArmy':
+      return issuePatrol(ctx, ctx.state.armies[command.armyId], command.x, command.z, command.confirmedWarCountryIds);
     case 'retreatArmy':
       return issueManualRetreat(ctx, command.armyId, command.x, command.z);
     case 'splitArmy':

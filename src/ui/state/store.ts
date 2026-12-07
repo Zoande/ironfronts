@@ -10,9 +10,9 @@
  */
 
 import type { FrameRateCap, QualityLevel } from '../../graphics/quality';
-import { initialTechnologyLevels, TECHNOLOGY_BRANCHES, type TechnologyBranch, type UnitTechnologyBranch } from '../../game/technology-branches';
+import { initialTechnologyLevels, technologyLevelCap, TECHNOLOGY_BRANCHES, type TechnologyBranch } from '../../game/technology-branches';
 import type { ProvinceBuildings } from '../../game/state/game-state';
-import type { PlayerProjection } from '@ironfronts/protocol';
+import type { CountryPower, PlayerProjection } from '@ironfronts/protocol';
 import type { Treaty, TreatyKind, TreatyQuotes } from '../../game/treaty-rules';
 import type { UnitCategory } from '../../game/units/unit-types';
 import type { PlayerProfileView } from './player-profile';
@@ -24,10 +24,12 @@ export type MapMode = 'balanced' | 'political' | 'diplomacy' | 'clear';
 export type UiPhase = 'lobby' | 'loading' | 'in-game';
 
 export interface PlayerCountry {
+  readonly id: number;
   readonly name: string;
   readonly username?: string;
   /** CSS colour string for the flag swatch. */
   readonly color: string;
+  readonly power?: CountryPower;
 }
 
 export type ResourceId = 'money' | 'manpower' | 'food' | 'stone' | 'metal' | 'oil' | 'warheads';
@@ -142,7 +144,7 @@ export type NavId =
 
 export type SidePanelId = 'diplomacy' | 'research' | 'trade';
 /** Tabs include future presentation-only services that have no server branch yet. */
-export type TechnologyCategory = Exclude<UnitTechnologyBranch, 'battleship' | 'destroyer'> | 'training' | 'airforce';
+export type TechnologyCategory = 'infantry' | 'hybrid' | 'armored' | 'navy' | 'training' | 'airforce';
 
 interface TechnologyQuote {
   readonly etaSeconds: number;
@@ -299,11 +301,17 @@ export interface ArmyStackView {
   readonly groups?: readonly ArmyUnitGroupView[];
   /** World units per game-hour (slowest unit). */
   readonly speed?: number;
-  readonly domain?: 'land' | 'naval';
+  readonly domain?: 'land' | 'naval' | 'air';
+  readonly airMode?: 'airborne' | 'grounded' | 'truck';
+  readonly airRange?: number;
+  readonly antiAirRange?: number;
+  readonly airDefensePerPass?: number;
+  readonly airHome?: string;
+  readonly airRepeat?: boolean;
   readonly transportLevel?: number;
   /** Aggregate armor-specific firepower across every surviving troop. */
-  readonly attack?: { readonly soft: number; readonly light: number; readonly heavy: number; readonly ship?: number; readonly submarine?: number };
-  readonly defense?: { readonly soft: number; readonly light: number; readonly heavy: number; readonly ship?: number; readonly submarine?: number };
+  readonly attack?: { readonly soft: number; readonly light: number; readonly heavy: number; readonly ship?: number; readonly submarine?: number; readonly aircraft?: number };
+  readonly defense?: { readonly soft: number; readonly light: number; readonly heavy: number; readonly ship?: number; readonly submarine?: number; readonly aircraft?: number };
   /** Player-facing current activity, e.g. moving or holding. */
   readonly activity: string;
   /** Compact top-bar activity presentation derived from authoritative status. */
@@ -327,7 +335,7 @@ export interface ArmyStackView {
   /** Which order buttons are currently valid. */
   /** UI is waiting for a map click to set the move destination. */
   readonly awaitingMoveTarget?: boolean;
-  readonly targetingMode?: 'move' | 'attack' | 'retreat' | 'split' | null;
+  readonly targetingMode?: 'move' | 'attack' | 'repeat-attack' | 'patrol' | 'retreat' | 'split' | null;
   readonly upgradeQuote?: import('../../../packages/protocol/src/index').ArmyUpgradeQuote;
   readonly combatSpeed?: number;
   readonly resourceSpeed?: number;
@@ -364,11 +372,11 @@ export interface ArmyStackView {
     estimatedGameHours: number | null; estimatedRealSeconds: number | null;
     friendlyModifiers: {
       frontageUsed: number; frontageLimit: number; coordination: number;
-      stanceOutput: number; supply: number; protection: number; terrain: number; devastation: number;
+      stanceOutput: number; supply: number; protection: number; terrain: number; devastation: number; fortification: number;
     };
     enemyModifiers: {
       frontageUsed: number; frontageLimit: number; coordination: number;
-      stanceOutput: number; supply: number; protection: number; terrain: number; devastation: number;
+      stanceOutput: number; supply: number; protection: number; terrain: number; devastation: number; fortification: number;
     };
   }>;
   readonly artillery?: {
@@ -471,7 +479,7 @@ export function createInitialState(overrides: Partial<StrategicUiState> = {}): S
       quotes: Object.fromEntries(TECHNOLOGY_BRANCHES
         .map((id) => [id, { etaSeconds: 21_600, cost: {}, affordable: true }])) as TechnologyView['quotes'],
       levelQuotes: Object.fromEntries(TECHNOLOGY_BRANCHES
-        .map((id) => [id, Array.from({ length: 8 }, (_, index) => ({ level: index + 1, etaSeconds: 21_600, cost: {}, affordable: true }))])) as unknown as TechnologyView['levelQuotes'],
+        .map((id) => [id, Array.from({ length: technologyLevelCap(id) }, (_, index) => ({ level: index + 1, etaSeconds: 21_600, cost: {}, affordable: true }))])) as unknown as TechnologyView['levelQuotes'],
     },
     ...overrides,
   };

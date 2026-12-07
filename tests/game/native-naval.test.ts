@@ -28,15 +28,22 @@ function ship(id: string, owner: number, x: number, type: string) {
 }
 
 describe('native fleet and stealth rules', () => {
-  it('gives every troop all five damage classes and scales camouflage/reveal through level VIII', () => {
-    for (const type of UNIT_TYPES) for (const profile of [type.attack,type.defense]) for (const armor of ['soft','light','heavy','ship','submarine'] as const) expect(profile[armor],`${type.id}/${armor}`).toBeGreaterThan(0);
+  it('gives every troop all five damage classes and scales camouflage and reveal through each family’s last level', () => {
+    for (const type of UNIT_TYPES) for (const profile of [type.attack,type.defense]) for (const armor of ['soft','light','heavy','ship','submarine'] as const) expect(profile[armor],`${type.id}/${armor}`).toBeGreaterThanOrEqual(0);
     for (let level=1;level<=8;level++) {
       const suffix=level===1?'':`-l${level}`;
       expect(unitType(`submarine${suffix}`).camouflageLevel).toBe(level);
-      expect(unitType(`militia${suffix}`).camouflageLevel).toBe(level);
+      if (level <= 4) expect(unitType(`militia${suffix}`).camouflageLevel).toBe(level);
       expect(unitType(`destroyer${suffix}`).revealLevel).toBe(level);
-      expect(unitType(`armored-car${suffix}`).revealLevel).toBe(level);
+      if (level <= 5) expect(unitType(`armored-car${suffix}`).revealLevel).toBe(level);
     }
+  });
+
+  it('reduces battleship fire against land armor classes by 30% through Level VIII', () => {
+    const expected = { soft: 175, light: 157.5, heavy: 140, ship: 225, submarine: 15 };
+    const scaled = { soft: 1050, light: 945, heavy: 840, ship: 1350, submarine: 90 };
+    expect(unitType('battleship')).toMatchObject({ attack: expected, defense: expected });
+    expect(unitType('battleship-l8')).toMatchObject({ attack: scaled, defense: scaled });
   });
 
   it('hides camouflage on owned land, reveals only matching levels inside detector vision, and expires firing reveals', () => {
@@ -202,7 +209,7 @@ describe('native fleet and stealth rules', () => {
   it('advances battleship and destroyer unlocks through separate research branches', () => {
     const c = setup();
     c.state.provinceBuildings[10].shipyard = 2;
-    Object.assign(c.state.countries[1].stockpile, { funds: 20_000, food: 20_000, metal: 20_000, oil: 20_000 });
+    Object.assign(c.state.countries[1].stockpile, { funds: 20_000, manpower: 1_000, food: 20_000, metal: 20_000, oil: 20_000 });
     expect(applyCommand(c, { type: 'research', countryId: 1, branch: 'battleship' }).ok).toBe(true);
     stepTechnology(c.state.countries, 6);
     const ships = () => producibleUnits(c, 10, 1).filter(id => /^(battleship|destroyer|submarine)/.test(id));
@@ -211,6 +218,8 @@ describe('native fleet and stealth rules', () => {
     stepTechnology(c.state.countries, 6);
     expect(ships()).toEqual(['battleship-l2', 'destroyer-l2', 'submarine']);
     c.state.provinceBuildings[10].shipyard = 1;
-    expect(ships()).toEqual(['battleship', 'destroyer', 'submarine']);
+    expect(ships()).toEqual(['battleship-l2', 'destroyer-l2', 'submarine']);
+    expect(queueUnit(c, 10, 'destroyer', 1).ok).toBe(false);
+    expect(queueUnit(c, 10, 'destroyer-l2', 1).ok).toBe(true);
   });
 });

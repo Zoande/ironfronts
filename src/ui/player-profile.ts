@@ -73,8 +73,10 @@ function nationalStanding(view: PlayerProfileView): HTMLElement {
   position.append(text('strong', territory?.rank != null ? `#${n(territory.rank)}` : '—'),
     text('span', 'Territorial ranking'),
     text('small', view.campaign && territory?.rank != null ? `of ${n(view.campaign.rankedCountries)} ranked countries` : 'Unranked'));
-  standing.append(insignia, position, details({ label: 'Provinces held', value: n(territory?.controlled) }));
-  if (view.development?.phase) standing.append(text('p', view.development.phase, 'ifg-profile__phase'));
+  standing.append(insignia, position, details(
+    { label: 'Provinces held', value: n(territory?.controlled) },
+    { label: 'Total power', value: n(view.country.power?.total) },
+  ));
   return standing;
 }
 
@@ -177,17 +179,6 @@ function militarySection(view: PlayerProfileView): HTMLElement {
   return block;
 }
 
-function developmentSection(development: NonNullable<PlayerProfileView['development']>): HTMLElement {
-  const block = section('National Development', 'nav-technology', 'ifg-profile__development');
-  block.append(details(
-    { label: 'Development phase', value: development.phase ?? '—' },
-    { label: 'Industrial capacity', value: n(development.industryCapacity) },
-    { label: 'Branches above level I', value: `${n(development.advancedBranches)} / ${n(development.totalBranches)}` },
-    { label: 'Active research', value: development.research.join(' · ') || 'None' },
-  ));
-  return block;
-}
-
 const actions: ReadonlyArray<{ id: PlayerProfileAction; label: string; icon: IconName; own: boolean }> = [
   { id: 'diplomacy', label: 'Diplomacy', icon: 'nav-diplomacy', own: false },
   { id: 'message', label: 'Send Message', icon: 'note-diplomacy', own: false },
@@ -249,7 +240,6 @@ export function createPlayerProfileWindow(
     const reports = el('div', 'ifg-profile__reports');
     reports.append(territorySection(view), combatSection(view), militarySection(view));
     body.replaceChildren(overview, reports);
-    if (view.development) body.append(developmentSection(view.development));
     const combatChart = reports.querySelector<HTMLElement>('[data-kind="combat"]')!;
     wheelTooltips.push(bindTooltip(combatChart, { title: 'Campaign kill/death ratio',
       description: 'Enemy units destroyed divided by own units lost to hostilities. The ring compares each total to all recorded casualties.' }));

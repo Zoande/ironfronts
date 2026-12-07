@@ -10,7 +10,9 @@ export function ownerAt(ctx: SimContext, point: Point): number {
 }
 
 /** Probe the traveled road, including a territorial crossing that ends outside the province. */
-export function firstCeasefireEntry(ctx: SimContext, countryId: number, path: readonly Point[]): { owner: number; distance: number } | undefined {
+export function firstCeasefireEntry(
+  ctx: SimContext, countryId: number, path: readonly Point[], ignored?: ReadonlySet<number>,
+): { owner: number; distance: number } | undefined {
   if (path.length < 2 || !hasCeasefire(ctx.state, countryId)) return undefined;
   let previous = ownerAt(ctx, path[0]);
   let traveled = 0;
@@ -21,7 +23,7 @@ export function firstCeasefireEntry(ctx: SimContext, countryId: number, path: re
     for (let step = 1; step <= steps; step++) {
       const progress = step / steps;
       const owner = ownerAt(ctx, { x: from.x + dx * progress, z: from.z + dz * progress });
-      if (owner && owner !== previous && activeTreaty(ctx.state, countryId, owner, 'ceasefire')) {
+      if (owner && owner !== previous && !ignored?.has(owner) && activeTreaty(ctx.state, countryId, owner, 'ceasefire')) {
         let low = (step - 1) / steps, high = progress;
         for (let probe = 0; probe < 14; probe++) {
           const middle = (low + high) / 2;

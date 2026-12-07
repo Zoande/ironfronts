@@ -151,7 +151,7 @@ Requires authentication and an existing assignment. The body may be `{}`. Succes
 {
   "ticket": "<signed single-use token>",
   "websocketUrl": "ws://127.0.0.1:3002/v2/game",
-  "protocolVersion": 10
+  "protocolVersion": 16
 }
 ```
 

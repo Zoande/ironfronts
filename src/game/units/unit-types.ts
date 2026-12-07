@@ -7,16 +7,16 @@
  * balanced further in later phases.
  *
  * No behaviour lives here: movement, combat and production all read
- * these fields. Training is limited by the unit's research and facility tier.
+ * these fields. Research sets the unit level and facility level sets training speed.
  */
 
-import type { MilitaryBuildingId } from '../building-ids';
+import type { FacilityId } from '../building-ids';
 import type { UnitTechnologyBranch } from '../technology-branches';
 
-export type UnitCategory = 'infantry' | 'recon' | 'armor' | 'artillery' | 'naval';
+export type UnitCategory = 'infantry' | 'recon' | 'armor' | 'artillery' | 'naval' | 'air';
 
 /** Coarse armour bucket used by the combat table. */
-export type ArmorClass = 'soft' | 'light' | 'heavy' | 'ship' | 'submarine';
+export type ArmorClass = 'soft' | 'light' | 'heavy' | 'ship' | 'submarine' | 'aircraft';
 
 /** HP damage dealt per game-hour to each armour pool by one full-health unit. */
 export interface DamageProfile {
@@ -25,6 +25,7 @@ export interface DamageProfile {
   readonly heavy: number;
   readonly ship?: number;
   readonly submarine?: number;
+  readonly aircraft?: number;
 }
 
 export type { BuildingId, MilitaryBuildingId } from '../building-ids';
@@ -51,7 +52,8 @@ export interface UnitType {
   readonly baseId: string;
   readonly level: number;
   readonly technology: UnitTechnologyBranch;
-  readonly domain?: 'land' | 'naval';
+  readonly domain?: 'land' | 'naval' | 'air';
+  readonly operationalRadius?: number;
   readonly camouflageLevel?: number;
   readonly revealLevel?: number;
   readonly name: string;
@@ -72,13 +74,17 @@ export interface UnitType {
   readonly visionInner: number;
   /** Engagement radius for ranged support units; melee units use 0 (artillery). */
   readonly engagementRange: number;
+  /** Per incoming aerial attack. Dedicated ranged fire uses airRange and airDamage. */
+  readonly airDefense?: number;
+  readonly airRange?: number;
+  readonly airDamage?: number;
   readonly buildCost: ResourceCost;
   readonly buildWork: number;
   readonly upkeep: UnitUpkeep;
   /** Compatibility aliases for presentation code during the v4 transition. */
   readonly cost: ResourceCost;
   readonly buildTimeHours: number;
-  readonly requiredBuilding: MilitaryBuildingId;
+  readonly requiredBuilding: FacilityId;
   /** Relative signature weight for "strongest unit on the stack" selection. */
   readonly stackPriority: number;
 }

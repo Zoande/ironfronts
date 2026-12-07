@@ -1,0 +1,24 @@
+{
+  "scale": 0.7,
+  "stride": 1,
+  "muzzle": [
+    0,
+    0,
+    0
+  ],
+  "kind": "light-fighter",
+  "lods": [
+    {
+      "lod": 0,
+      "triangles": 2590
+    },
+    {
+      "lod": 1,
+      "triangles": 858
+    },
+    {
+      "lod": 2,
+      "triangles": 242
+    }
+  ]
+}

@@ -9,6 +9,7 @@ import { ensureArmyRuntimeState, stackUnitCount, SUPPLY_CAPACITY_PER_UNIT } from
 import { unitType } from '../units/unit-catalog';
 import { nearestNode } from '../movement/graph';
 import { UPKEEP_RESOURCES } from '../economy/shortages';
+import { operationalAirbase } from '../air/bases';
 
 /** Capacity per unit and local graph search radius for a supply route. */
 export { SUPPLY_CAPACITY_PER_UNIT } from '../units/army';
@@ -58,6 +59,9 @@ export function supplyRefillMultiplier(country: CountryState | undefined): numbe
 }
 
 function connectedToSupply(ctx: SimContext, army: ArmyStack): boolean {
+  if (army.air && army.air.mode !== 'truck') {
+    return Boolean(operationalAirbase(ctx, army.ownerCountryId, army.air.homeProvinceId));
+  }
   const owner = army.ownerCountryId;
   const capital = ctx.world.countries.find((country) => country.id === owner)?.capitalProvinceId;
   if (capital === undefined) return false;

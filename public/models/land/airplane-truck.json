@@ -1,0 +1,24 @@
+{
+  "scale": 1.4,
+  "stride": 3.205,
+  "muzzle": [
+    0,
+    0,
+    0
+  ],
+  "kind": "airplane-truck",
+  "lods": [
+    {
+      "lod": 0,
+      "triangles": 1696
+    },
+    {
+      "lod": 1,
+      "triangles": 832
+    },
+    {
+      "lod": 2,
+      "triangles": 604
+    }
+  ]
+}

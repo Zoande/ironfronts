@@ -1,3 +1,4 @@
+import { damagePerMinute, formatDamageRate } from './combat-format';
 import { createIcon, RESOURCE_ICON, type IconName } from './icons';
 import { createRankInsignia, catalogueLevel } from './rank-insignia';
 import { createUnitPortrait, unitFamilyId, UNIT_ROLE_NOTE } from './unit-portraits';
@@ -5,30 +6,53 @@ import { realSecondsForHours, type SimulationSpeedTrack } from '../game/session/
 import { formatEta } from './shell/dom';
 import { transportType } from '../game/naval/transport';
 import type { BuildingId } from '../game/building-ids';
+import { FORT_CAMOUFLAGE_LEVELS, FORT_DEFENSE_MULTIPLIERS, RECRUITMENT_MANPOWER_MULTIPLIERS } from '../game/building-effects';
+import { INDUSTRY_BONUSES } from '../game/economy/industry';
 import { bindWindowDrag } from './window-drag';
 
 type CatalogRecord = Record<string, unknown>;
 
 export const BUILDING_ICON: Record<BuildingId, IconName> = {
   barracks: 'structure-barracks', tankPlant: 'structure-plant', ordnance: 'structure-ordnance',
-  shipyard: 'structure-shipyard',
+  shipyard: 'structure-shipyard', airbase: 'structure-airbase',
   missileSite: 'structure-missile', industry: 'structure-industry',
+  recruitmentOffice: 'structure-recruitment-office', fort: 'structure-fort',
 };
 
 const BUILDING_DESCRIPTION: Record<BuildingId, string> = {
-  barracks: 'Trains infantry and militia. Higher tiers support the matching unit level.',
-  tankPlant: 'Produces reconnaissance vehicles and tanks in cities. Higher tiers support more advanced vehicles.',
-  ordnance: 'Produces artillery. Ordnance research also caps Missile Site upgrades.',
-  shipyard: 'Builds battleships, destroyers and submarines. Requires an urban province with navigable sea access.',
+  barracks: 'Trains infantry and militia. Higher tiers train them faster.',
+  tankPlant: 'Produces reconnaissance vehicles and tanks in cities. Higher tiers train them faster.',
+  ordnance: 'Trains artillery faster at higher tiers. Ordnance research also caps Missile Site upgrades.',
+  airbase: 'Trains and refuels aircraft. Higher levels speed up both services. Can be built in any owned province from Phase II.',
+  shipyard: 'Builds battleships, destroyers and submarines faster at higher tiers. Requires a city with navigable sea access.',
   missileSite: 'Stores strategic warheads and enables long-range strikes.',
   industry: 'Increases local funds and resource production in cities, up to level 5.',
+  recruitmentOffice: 'Increases local manpower production. Available in any owned province without research.',
+  fort: 'Boosts defensive fire from land armies positioned at the center of the province they control. From level 3, stationary garrisons appear as unidentified contacts until scouts identify them or the garrison fires.',
 };
 const BUILDING_UNLOCKS: Partial<Record<BuildingId, readonly [string, string][]>> = {
+  airbase: [['light-fighter', 'Light Fighter'], ['medium-bomber', 'Medium Bomber'], ['heavy-bomber', 'Heavy Bomber']],
   barracks: [['infantry', 'Infantry'], ['militia', 'Militia']],
-  tankPlant: [['armored-car', 'Armored car'], ['light-tank', 'Light tank'], ['medium-tank', 'Medium tank']],
-  ordnance: [['artillery', 'Artillery']],
-  shipyard: [['battleship', 'Battleship'], ['destroyer', 'Destroyer'], ['submarine', 'Submarine']],
+  tankPlant: [['armored-car', 'Armored car'], ['light-tank', 'Light tank'], ['medium-tank', 'Medium tank'], ['heavy-tank', 'Heavy tank']],
+  ordnance: [['artillery', 'Artillery'], ['anti-air', 'Anti-Air']],
+  shipyard: [['battleship', 'Battleship'], ['destroyer', 'Destroyer'], ['cruiser', 'Cruiser'], ['submarine', 'Submarine']],
 };
+
+export function buildingBonuses(id: BuildingId, tier: number): string[] {
+  if (id === 'industry') {
+    const bonus = INDUSTRY_BONUSES[tier];
+    return bonus ? [`+${bonus.resource}% output`, `+${bonus.funds}% funds`] : [];
+  }
+  if (id === 'recruitmentOffice') {
+    return [`×${RECRUITMENT_MANPOWER_MULTIPLIERS[tier] ?? 1} local manpower`];
+  }
+  if (id === 'fort') {
+    const bonus = Math.round(((FORT_DEFENSE_MULTIPLIERS[tier] ?? 1) - 1) * 100);
+    const camo = FORT_CAMOUFLAGE_LEVELS[tier] ?? 0;
+    return [`+${bonus}% defensive fire`, ...(camo ? [`Camo level ${camo}`] : [])];
+  }
+  return [];
+}
 
 function n(record: CatalogRecord, key: string): number { return Number(record[key] ?? 0); }
 function object(record: CatalogRecord, key: string): Record<string, number> {
@@ -115,6 +139,7 @@ export function createCatalogDossier(
     const level = catalogueLevel(typeId, n(data, 'level')); const name = String(data.name ?? typeId); const family = String(data.baseId ?? unitFamilyId(typeId));
     title.textContent = 'Unit information'; overlay.setAttribute('aria-label', `${name} information`);
     const attack = object(data, 'attack'); const defense = object(data, 'defense');
+    const camouflage = n(data, 'camouflageLevel');
     const overview = document.createElement('div'); overview.className = 'ifg-dossier__stats';
     overview.append(
       stat('Hitpoints', String(n(data, 'maxHp'))),
@@ -123,15 +148,30 @@ export function createCatalogDossier(
       stat('Attack range', String(n(data, 'engagementRange'))),
       stat('Base training time', formatEta(realSecondsForHours(n(data, 'buildWork'), speedFor('training')))),
       stat('Armor', String(data.armorClass ?? 'soft')),
-      stat('Camouflage level', String(n(data, 'camouflageLevel'))),
+      ...(camouflage > 0 ? [stat('Camouflage level', String(camouflage))] : []),
       stat('Reveal level', String(n(data, 'revealLevel'))),
     );
+    if (data.airDefense !== undefined) overview.append(stat('Air defense per attack', String(data.airDefense)));
+    if (data.airRange) overview.append(stat('Anti-air range', String(data.airRange)),
+      stat('Anti-air damage /min', formatDamageRate(damagePerMinute(n(data, 'airDamage'), speedFor('combat')))));
     const combat = document.createElement('table'); combat.className = 'ifg-dossier__combat';
-    combat.innerHTML = '<thead><tr><th>Target</th><th>Attack /h</th><th>Defence /h</th></tr></thead>';
+    const aerial = data.domain === 'air';
+    combat.innerHTML = aerial
+      ? '<thead><tr><th>Target</th><th>Attack per pass</th><th>Defence per pass</th></tr></thead>'
+      : '<thead><tr><th>Target</th><th>Attack /min</th><th>Defence /min</th></tr></thead>';
+    if (aerial) overview.append(stat('Operational radius', String(data.operationalRadius)));
     const tbody = document.createElement('tbody');
     const combatSpeed = speedFor('combat');
-    for (const [key, label] of [['soft', 'Unarmored'], ['light', 'Light armor'], ['heavy', 'Heavy armor'], ['ship', 'Surface ship'], ['submarine', 'Submarine']] as const) {
-      const tr = document.createElement('tr'); tr.innerHTML = `<th>${label}</th><td>${((attack[key] ?? 0) * combatSpeed).toFixed(1)}</td><td>${((defense[key] ?? 0) * combatSpeed).toFixed(1)}</td>`; tbody.append(tr);
+    const targets = [['soft', 'Unarmored'], ['light', 'Light armor'], ['heavy', 'Heavy armor'], ['ship', 'Surface ship'], ['submarine', 'Submarine']];
+    if (aerial) targets.push(['aircraft', 'Aircraft']);
+    for (const [key, label] of targets) {
+      const tr = document.createElement('tr');
+      const attackRate = formatDamageRate(aerial ? attack[key] ?? 0 : damagePerMinute(attack[key] ?? 0, combatSpeed));
+      const defenseRate = formatDamageRate(aerial ? defense[key] ?? 0 : damagePerMinute(defense[key] ?? 0, combatSpeed));
+      tr.append(Object.assign(document.createElement('th'), { textContent: label }),
+        Object.assign(document.createElement('td'), { textContent: attackRate }),
+        Object.assign(document.createElement('td'), { textContent: defenseRate }));
+      tbody.append(tr);
     }
     combat.append(tbody);
     const hourlyUpkeep = Object.fromEntries(Object.entries(object(data, 'upkeep')).map(([key, amount]) => [key.replace(/PerHour$/, ''), amount]));
@@ -152,18 +192,22 @@ export function createCatalogDossier(
     const overview = document.createElement('div'); overview.className = 'ifg-dossier__stats';
     const buildHours = Number(tier.work ?? data.buildWork ?? 0);
     overview.append(stat('Type', String(data.kind ?? 'structure')), stat('Level', String(level)),
-      stat('Construction time', formatEta(realSecondsForHours(buildHours, speedFor('construction')))),
-      stat('Status', 'Functional when complete'));
+      stat('Construction time', formatEta(realSecondsForHours(buildHours, speedFor('construction')))));
     const unlockGrid = document.createElement('div'); unlockGrid.className = 'ifg-dossier__unlocks';
     for (const [family, label] of BUILDING_UNLOCKS[id] ?? []) {
-      const typeId = level === 1 ? family : `${family}-l${level}`; const tile = document.createElement('button'); tile.type = 'button';
-      tile.append(createUnitPortrait(typeId, label), Object.assign(document.createElement('b'), { textContent: label }));
-      tile.onclick = () => openUnit(typeId); unlockGrid.append(tile);
+      const tile = document.createElement('button'); tile.type = 'button';
+      tile.append(createUnitPortrait(family, label), Object.assign(document.createElement('b'), { textContent: label }));
+      tile.onclick = () => openUnit(family); unlockGrid.append(tile);
     }
-    if (!unlockGrid.childElementCount) unlockGrid.append(Object.assign(document.createElement('p'), { textContent: data.kind === 'resource' ? `Increases ${name.toLowerCase()} output at this tier.` : 'Provides its strategic capability when complete.' }));
+    const bonuses = buildingBonuses(id, level);
+    const capability = document.createElement('p');
+    capability.textContent = bonuses.join(' · ');
     body.replaceChildren(hero(createIcon(BUILDING_ICON[id] ?? 'industry'), name, `Structure · Level ${level}`, level),
       section('Description', Object.assign(document.createElement('p'), { textContent: BUILDING_DESCRIPTION[id] ?? 'A strategic provincial structure.' })),
-      section('Attributes', overview), section('Unlocks', unlockGrid), section('Construction cost', costs(tier.cost ?? object(data, 'cost'))));
+      section('Attributes', overview),
+      ...(unlockGrid.childElementCount ? [section('Trains', unlockGrid)] : []),
+      ...(bonuses.length ? [section('Level bonuses', capability)] : []),
+      section('Construction cost', costs(tier.cost ?? object(data, 'cost'))));
     overlay.hidden = false;
     presentedSpeeds = speedKey();
     reopen = () => openBuilding(rawId, explicitLevel);

@@ -12,6 +12,7 @@ import { verifyWorldDescriptor } from '../rendering/world-assets';
 import { isMapMode, required } from './dom';
 import type { BuildingId } from './catalog-presentation';
 import { createNotifications } from './notifications';
+import { createTreatyMapPicker } from './treaty-map-picker';
 import { createDiplomacyPresentation } from './diplomacy-presentation';
 import { createPlayerProfilePresentation } from './player-profile-presentation';
 import { createSelection } from './selection';
@@ -139,7 +140,6 @@ export async function startCampaign(
   }, { ...attemptListener, capture: true, passive: true });
 
   const hover = createWorldTooltip(session, () => inspector.enabled);
-  renderer.onHover = hover.update;
   attempt.onDispose(hover.clear);
 
   // ---- Player HUD: typed state in, typed actions out -----------------
@@ -156,7 +156,14 @@ export async function startCampaign(
 
   const playerProfile = createPlayerProfilePresentation(session, uiStore);
   session.addEventListener('change', playerProfile.refresh, attemptListener);
+  const treatyTerritory = createTreatyMapPicker(renderer, session, () => uiStore.get().mapMode,
+    setMapModeUnified, attempt.signal);
+  renderer.onHover = (info, x, y) => {
+    if (treatyTerritory.hover(info?.id)) hover.clear();
+    else hover.update(info, x, y);
+  };
   const gameUiActions: GameUiActions = {
+    treatyTerritory,
     setMapMode: (mode) => setMapModeUnified(mode as MapMode),
     clearSelection: () => renderer.clearProvinceSelection(),
     setQuality: (level) => {
@@ -291,7 +298,7 @@ export async function startCampaign(
   renderer.start();
 
   bindSessionPresentation(
-    renderer, session, uiStore, selection, presentation, pushNotification, syncDiplomacyView, inspector, attempt,
+    renderer, session, uiStore, selection, presentation, pushNotification, syncDiplomacyView, inspector, attempt, treatyTerritory.mapClick,
   );
 
   // Hand the HUD its opening state from real renderer/game values.

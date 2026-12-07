@@ -39,16 +39,20 @@ describe('game server diagnostics configuration', () => {
 });
 
 describe('campaign speed configuration', () => {
-  it.each([undefined, 'europe'])('defaults to 50× for map profile %s', async (mapKind) => {
+  it.each([undefined, 'europe'])('uses the default speed tracks for map profile %s', async (mapKind) => {
     vi.stubEnv('MAP_KIND', mapKind);
     vi.stubEnv('IRONFRONTS_DEBUG_CONTROLS_ENABLED', 'false');
     vi.stubEnv('IRONFRONTS_DEV_SIM_SPEED', '4');
-    expect((await import('../../apps/game-server/src/config')).config.simulationSpeed).toBe(50);
+    const { config } = await import('../../apps/game-server/src/config');
+    expect(config.simulationSpeed).toBe(1);
+    expect(config.simulationSpeeds).toEqual({ movement: 30, training: 2, construction: 7, combat: 6, research: 1, resources: 3 });
   });
 
   it('allows an explicit speed override on debug deployments', async () => {
     vi.stubEnv('IRONFRONTS_DEBUG_CONTROLS_ENABLED', 'true');
     vi.stubEnv('IRONFRONTS_DEV_SIM_SPEED', '4');
-    expect((await import('../../apps/game-server/src/config')).config.simulationSpeed).toBe(4);
+    const { config } = await import('../../apps/game-server/src/config');
+    expect(config.simulationSpeed).toBe(4);
+    expect(Object.values(config.simulationSpeeds)).toEqual(Array(6).fill(4));
   });
 });

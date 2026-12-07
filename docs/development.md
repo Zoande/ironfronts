@@ -7,7 +7,7 @@
 - A current browser. WebGPU enables the 3D map. Canvas 2D is supported.
 - Sufficient disk/time to generate the world package
 
-Install public dependencies with `npm ci`. Attach the pinned EliteAuth package before running the backends or authenticated tests. [Private backend install](private-backend-install.md)
+Install dependencies with `npm ci`. Set `SIMPLEAUTH=true` to run the local stack without the private package. With the flag unset or false, install EliteAuth using the [private backend install guide](private-backend-install.md).
 
 ## Environment setup
 
@@ -39,8 +39,9 @@ Open `http://127.0.0.1:5173/login.html`, create an account, select a country, an
 Generated runtime data:
 
 - `public/world/` and `public/europe/` hold the generated campaigns.
-- `data/auth.sqlite.eliteauth*` holds live account, session, and profile data. `data/auth.sqlite` is the legacy migration source when present.
-- `data/game.json` and `data/game-europe.json` hold simulation state and seats. Their adjacent `.tickets.sqlite` files track consumed gameplay tickets.
+- SimpleAuth stores its accounts, sessions, and profiles in `data/auth.sqlite.simpleauth*`. Its campaign saves and seats default to `data/simpleauth/`.
+- `data/auth.sqlite.eliteauth*` holds EliteAuth account, session, and profile data. `data/auth.sqlite` is its legacy migration source when present.
+- `data/game.json` and `data/game-europe.json` hold simulation state and seats. Adjacent SQLite files track consumed gameplay tickets in each mode.
 - `artifacts/`: QA reports/screenshots and road cache
 
 All are ignored by git. Removing `data/game.json` resets the world/seats; removing the auth database resets accounts/sessions. Preserve backups before resetting either.

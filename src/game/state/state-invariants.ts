@@ -6,7 +6,7 @@ import { wrappedDistance } from '../geometry';
 import { edgeDistanceAtPoint, edgeIdBetween, edgePosition, edgePositionFrom } from '../movement/graph';
 import { transportType } from '../naval/transport';
 import { unitType } from '../units/unit-catalog';
-import { INDUSTRY_BONUSES } from '../economy/industry';
+import { BUILDINGS } from '../construction';
 import { PHYSICAL_RESOURCES } from '../economy/resources';
 
 /** Validate references after rebuilding immutable world indexes. */
@@ -39,6 +39,12 @@ export function validateWorldState(ctx: SimContext): void {
   }
   for (const army of Object.values(state.armies)) {
     if (!nodeExists(army.graphNodeId) || army.x < 0 || army.x >= world.width || army.z < 0 || army.z > world.height) throw new Error('Invalid army position.');
+    if (army.air && (army.air.mode !== 'truck' || army.air.stranded)) {
+      if (army.transport || army.navalCrossing || army.edge || army.order || !army.units.every(group => unitType(group.typeId).domain === 'air')) {
+        throw new Error('Invalid aircraft formation.');
+      }
+      continue;
+    }
     if (isNativeNavy(army)) {
       if (!isWater(world, army) || army.status !== 'atSea' || army.transport || army.navalCrossing || army.edge) throw new Error('Invalid native fleet position.');
       let previous = {x: army.x, z: army.z};
@@ -168,9 +174,12 @@ export function validateWorldState(ctx: SimContext): void {
     if (!provinceIds.has(Number(provinceIdText))) throw new Error('Invalid building province.');
   }
   for (const queue of Object.values(state.constructionQueues)) {
-    if (queue.some(order => order.buildingId === 'industry'
-      && ((order.targetTier ?? 1) < 1 || (order.targetTier ?? 1) >= INDUSTRY_BONUSES.length))) {
-      throw new Error('Invalid Industry upgrade.');
+    for (const order of queue) {
+      const { buildingId, targetTier = 1 } = order;
+      const definition = BUILDINGS[buildingId as keyof typeof BUILDINGS];
+      if (definition && (targetTier < 1 || targetTier > definition.tiers.length)) {
+        throw new Error(`Invalid ${definition.label} upgrade.`);
+      }
     }
   }
   for (const [provinceIdText, economy] of Object.entries(state.provinceEconomies ?? {})) {

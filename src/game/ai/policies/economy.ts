@@ -95,7 +95,9 @@ function chooseUnit(
   options: readonly string[],
 ): string | null {
   const stockpile = country.stockpile;
-  const option = (family: string): string | undefined => options.find((id) => baseUnitId(id) === family);
+  const option = (family: string): string | undefined => options.find((id) => baseUnitId(id) === family
+    && Object.entries(unitType(id).buildCost).every(([resource, amount]) =>
+      stockpile[resource as keyof typeof stockpile] >= (amount ?? 0)));
   const sustainable = (unitId: string): boolean => {
     const upkeep = unitType(unitId).upkeep;
     return (['funds', 'food', 'metal', 'oil'] as UpkeepResource[]).every((resource) => {
@@ -104,10 +106,15 @@ function chooseUnit(
       return deficit <= 0 || country.stockpile[resource] / deficit >= 72;
     });
   };
+  const heavyTank = option('heavy-tank');
   const mediumTank = option('medium-tank');
   const lightTank = option('light-tank');
   const artillery = option('artillery');
   const infantry = option('infantry');
+  if (heavyTank && stockpile.funds > 5_400 && stockpile.food > 900
+    && Object.entries(unitType(heavyTank).buildCost).every(([resource, amount]) =>
+      stockpile[resource as keyof typeof stockpile] >= (amount ?? 0) * 1.5)
+    && sustainable(heavyTank)) return heavyTank;
   if (mediumTank
     && stockpile.metal > 400 && stockpile.oil > 200
     && stockpile.funds > 3_600 && stockpile.food > 675 && sustainable(mediumTank)) return mediumTank;

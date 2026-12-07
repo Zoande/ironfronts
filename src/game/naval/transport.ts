@@ -11,15 +11,17 @@ import type { CountryState } from '../game-state';
 import type { ArmyStack, UnitGroup } from '../units/army';
 import { unitType } from '../units/unit-catalog';
 import type { DamageProfile } from '../units/unit-types';
+import { isAirborne } from '../air/state';
 
-export type CombatDomain = 'land' | 'naval';
-export type NavalUnitKind = 'transport' | 'battleship' | 'destroyer' | 'submarine';
+export type CombatDomain = 'land' | 'naval' | 'air';
+export type NavalUnitKind = 'transport' | 'battleship' | 'destroyer' | 'submarine' | 'cruiser';
 export type NavalTargetClass = 'surface' | 'submarine';
 
 export interface NavalUnitStats {
   readonly kind: NavalUnitKind;
   readonly level: number;
   readonly targetClass: NavalTargetClass;
+  readonly airDefense?: number;
   /** HP of one vessel. */
   readonly maxHp: number;
   /** World units per game hour. Sea movement applies no road/terrain bonus. */
@@ -59,6 +61,7 @@ export const TRANSPORT_TYPES: readonly NavalUnitStats[] = Array.from(
       kind: 'transport',
       level,
       targetClass: 'surface',
+      airDefense: 2 * (1 + index / 4),
       maxHp: TRANSPORT_MAX_HP[level],
       speed: TRANSPORT_SPEED[level],
       attack: { soft: firepower, light: firepower * 0.6, heavy: firepower * 0.3, ship: firepower * .5, submarine: firepower * .1 },
@@ -193,6 +196,7 @@ export function endTransportManifestation(army: ArmyStack): void {
 /** Underway and unloading formations are sea-domain targets. Embarking troops
  * have reserved ships, but remain land-domain until they leave the port. */
 export function combatDomain(army: ArmyStack): CombatDomain {
+  if (isAirborne(army)) return 'air';
   if (army.units.length && army.units.every((group) => unitType(group.typeId).domain === 'naval')) return 'naval';
   return army.transport && (army.status === 'atSea' || army.status === 'disembarking')
     ? 'naval' : 'land';

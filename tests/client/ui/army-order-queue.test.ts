@@ -30,7 +30,7 @@ function setup() {
   state.armies.enemy = army('enemy', 2, 500, 100, nodeAt(500, 100), 'infantry', 1);
   state.relations['1:2'] = 'war';
   state.provinceOwners[13] = 2;
-  state.countries[1].technologies = { ...initialTechnologyLevels(), infantry: 2, hybrid: 2 };
+  state.countries[1].technologies = { ...initialTechnologyLevels(), infantry: 2, artillery: 2 };
   for (const resource of ['funds', 'food', 'metal', 'oil'] as const) state.countries[1].stockpile[resource] = 10_000;
   const hits: Record<number, string[]> = { 10: ['a'], 20: ['b'], 30: ['c'], 40: ['enemy'], 45: ['a', 'enemy'] };
   const submitArmyCommands = vi.fn(async (commands: readonly GroupArmyCommand[]) =>
@@ -185,6 +185,20 @@ describe('army selection and order queue', () => {
     expect(batches.map(batch => batch.map(order => order.armyId))).toEqual(Array(3).fill(['a', 'b', 'c']));
     expect(batches[0]).toContainEqual({ type: 'moveArmy', armyId: 'b', x: 100, z: 300, enqueue: true });
     expect(batches[2]).toContainEqual({ type: 'moveArmy', armyId: 'c', x: 300, z: 100, enqueue: false });
+  });
+
+  it('issues a replacement route from the convoy command strip while underway', () => {
+    const { click, context, reproject, select, store, testSession } = setup();
+    const convoy = context.state.armies.b;
+    convoy.status = 'atSea';
+    convoy.transport = createTransportManifestation(convoy, 2);
+    convoy.order = { path: [], destX: 100, destZ: 200, edgeProgress: 10, intent: 'move' };
+    reproject();
+    click(20);
+    expect(store.get().selectedArmy).toMatchObject({ canMove: true, canStop: true, canSplit: false });
+    select.handleArmyCommand('move');
+    click(70);
+    expect(testSession.orderMove).toHaveBeenCalledWith('b', 300, 100, 'move');
   });
 
   it('counts transport hulls alongside ships and ground troops without treating cargo as a second formation', () => {

@@ -120,7 +120,7 @@ export function issueStrike(ctx: SimContext, command: StrikeCommand): CommandRes
     }
   }
 
-  // The province's industry is levelled — one tier off every building it holds.
+  // The blast removes one tier from each military structure.
   const buildings = ctx.state.provinceBuildings[provinceId];
   if (buildings) {
     buildings.barracks = Math.max(0, buildings.barracks - 1);
@@ -128,6 +128,8 @@ export function issueStrike(ctx: SimContext, command: StrikeCommand): CommandRes
     buildings.ordnance = Math.max(0, buildings.ordnance - 1);
     if (buildings.shipyard) buildings.shipyard -= 1;
     buildings.missileSite = Math.max(0, buildings.missileSite - 1);
+    if (buildings.fort) buildings.fort -= 1;
+    if (buildings.airbase) buildings.airbase -= 1;
   }
   const construction = ctx.state.constructionQueues[provinceId];
   if (construction) {

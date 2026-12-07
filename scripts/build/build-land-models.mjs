@@ -14,7 +14,7 @@ export function buildLandModels(families = []) {
   const jobs = people.length ? [['people.py', people]] : [];
   jobs.push(['pack.py', families]);
   for (const [script,args] of jobs) {
-    const result=spawnSync(blender,['--background','--threads','4','--python-exit-code','1','--python',path.join(root,'WIP/source/engagement',script),'--',...args],
+    const result=spawnSync(blender,['--background','--threads','4','--python-exit-code','1','--python',path.join(root,'unit-art/source/engagement',script),'--',...args],
       {cwd:root,stdio:'inherit',windowsHide:true});
     if(result.error)throw result.error;
     if(result.status!==0)throw new Error(`${script} failed (${result.status})`);

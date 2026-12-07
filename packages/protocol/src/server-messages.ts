@@ -27,9 +27,10 @@ type CombatCountries = { attacker: number; defender: number };
 export type FilteredEvent =
   | LocatedEvent & { kind: 'unitCompleted'; ownerCountryId: number; provinceId: number; unitTypeId: string; armyId: string }
   | LocatedEvent & { kind: 'buildingCompleted'; ownerCountryId: number; provinceId: number; buildingId: BuildingId }
-  | LocatedEvent & { kind: 'capture'; provinceId: number; fromCountryId: number; toCountryId: number }
+  | LocatedEvent & { kind: 'capture'; provinceId: number; fromCountryId: number; toCountryId: number; liberatedByCountryId?: number }
   | LocatedEvent & CombatCountries & { kind: 'engaged' | 'combatPulse' | 'retreat' | 'battleEnded'; battleId: string; frontId: string }
   | LocatedEvent & CombatCountries & { kind: 'reinforced'; battleId: string; frontId: string; armyId: string }
   | LocatedEvent & CombatCountries & { kind: 'destroyed'; armyId: string; battleId?: string; frontId?: string }
-  | LocatedEvent & CombatCountries & { kind: 'bombardment'; armyId: string; targetArmyId: string }
+  | LocatedEvent & CombatCountries & { kind: 'bombardment'; armyId: string; targetArmyId: string; weapon?: 'air' | 'antiAir' }
+  | LocatedEvent & CombatCountries & { kind: 'airEmergency'; armyId: string; action: 'diverted' | 'crashed' | 'evacuated' | 'lost' }
   | LocatedEvent & CombatCountries & { kind: 'strike'; provinceId: number };

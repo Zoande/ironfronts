@@ -1,0 +1,24 @@
+{
+  "scale": 2,
+  "stride": 10.39,
+  "muzzle": [
+    0,
+    2.1,
+    3.6
+  ],
+  "kind": "heavy-tank",
+  "lods": [
+    {
+      "lod": 0,
+      "triangles": 5380
+    },
+    {
+      "lod": 1,
+      "triangles": 1852
+    },
+    {
+      "lod": 2,
+      "triangles": 416
+    }
+  ]
+}

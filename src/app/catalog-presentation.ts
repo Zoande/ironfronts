@@ -2,6 +2,8 @@ import type { RemoteGameSession } from '../client/remote-session';
 import { realSecondsForHours } from '../game/session/simulation-speeds';
 
 import type { BuildingId } from '../game/building-ids';
+import { unitLevelCap } from '../game/units/unit-catalog';
+import type { UnitTechnologyBranch } from '../game/technology-branches';
 import type { UnitCategory } from '../game/units/unit-types';
 import type { ProvinceBuildingOption, ProvinceTrainingOption } from '../ui/ui-state';
 export type { BuildingId } from '../game/building-ids';
@@ -48,7 +50,9 @@ export function createCatalogPresentation(session: RemoteGameSession) {
     return families.map(base => {
       const baseId = String(base.id);
       const option = options.get(baseId);
-      const id = option?.unitTypeId ?? baseId;
+      const researchedLevel = session.ownCountry.technologies?.[base.technology as UnitTechnologyBranch] ?? 1;
+      const level = Math.min(researchedLevel, unitLevelCap(baseId));
+      const id = option?.unitTypeId ?? (level === 1 ? baseId : `${baseId}-l${level}`);
       const costItems = unitCostItems(id);
       const facility = base.requiredBuilding as BuildingId;
       const lockedReason = facility === 'shipyard' ? 'Requires a Shipyard in a city with navigable sea access.'

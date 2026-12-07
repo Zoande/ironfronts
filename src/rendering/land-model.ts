@@ -198,13 +198,18 @@ function bakePalettes(glb: ParsedGlb, authoredMuzzle: readonly number[]): { matr
   glb.json.nodes.forEach((node, nodeIndex) => node.children?.forEach((child) => { parent[child] = nodeIndex; }));
   const meshNode = glb.json.nodes.findIndex((node) => node.mesh !== undefined && node.skin !== undefined);
   if (meshNode < 0) throw new Error('Land asset has no skinned mesh node');
-  const states = LAND_CLIPS.map((name) => {
+  const flight = glb.json.animations.some(action => action.name === 'Cruise');
+  const clips = flight ? ['Cruise','BankLeft','BankRight','Cruise','Cruise','Cruise','Cruise','Cruise'] : LAND_CLIPS;
+  const states = clips.map((name) => {
     const candidates = name === 'Reverse' ? ['Retreat','Reverse'] : name === 'Run' ? ['Run','HurriedWalk'] : [name];
     const available = candidates.find(n => glb.json.animations.some(a => a.name === n));
     const clip = animationClip(glb, available ?? 'Idle');
     return { clip, frames: Math.max(1, Math.ceil(clip.duration * ANIMATION_FPS)) };
   });
-  const totalFrames = states.reduce((sum, state) => sum + state.frames, 0);
+  // Fallback states share their sampled clip on the GPU, including the static airfield.
+  const unique = new Map(states.map(state => [state.clip.name, state.frames]));
+  const totalFrames = [...unique.values()].reduce((sum, frames) => sum + frames, 0);
+  const clipOffsets = new Map<string,number>();
   const matrices = new Float32Array(totalFrames * jointCount * 16);
   const metadata = new Uint32Array(36);
   const translations = glb.json.nodes.map((node) => vec3.fromValues(...(node.translation ?? [0, 0, 0])));
@@ -234,9 +239,12 @@ function bakePalettes(glb: ParsedGlb, authoredMuzzle: readonly number[]): { matr
 
   for (let stateIndex = 0; stateIndex < states.length; stateIndex += 1) {
     const state = states[stateIndex];
-    metadata[stateIndex * 4] = frameOffset;
+    const cached = clipOffsets.get(state.clip.name);
+    metadata[stateIndex * 4] = cached ?? frameOffset;
     metadata[stateIndex * 4 + 1] = state.frames;
     metadata[stateIndex * 4 + 2] = ANIMATION_FPS;
+    if (cached !== undefined) continue;
+    clipOffsets.set(state.clip.name, frameOffset);
     for (let frame = 0; frame < state.frames; frame += 1) {
       translations.forEach((value, index) => vec3.copy(value, baseTranslations[index] as ReadonlyVec3));
       rotations.forEach((value, index) => quat.copy(value, baseRotations[index]));
@@ -326,14 +334,14 @@ export async function loadLandModel(
       return response.json();
     }),
   ]);
-  const naval = ['transport', 'battleship', 'destroyer', 'submarine'].includes(family);
+  const naval = ['transport', 'battleship', 'destroyer', 'submarine', 'cruiser'].includes(family);
   const metadata = { ...authoredMetadata, scale: authoredMetadata.scale * (naval ? 1 : TROOP_MODEL_SCALE) };
   const palettes = bakePalettes(glbs[0], metadata.muzzle);
   const params = new ArrayBuffer(176);
   new Uint32Array(params).set(palettes.metadata);
   const joints=glbs[0].json.skins[0].joints.map(index=>glbs[0].json.nodes[index].name);
   new Float32Array(params).set([metadata.scale,metadata.stride,joints.indexOf('Turret'),joints.indexOf('Gun')],36);
-  new Float32Array(params).set([...palettes.turretPivot,0],40);
+  new Float32Array(params).set([...palettes.turretPivot,joints.indexOf('Undercarriage')],40);
   const animation = uploadBuffer(device, family + ' animation', palettes.matrices, GPUBufferUsage.STORAGE);
   const parameters = uploadBuffer(device, family + ' parameters', new Uint8Array(params), GPUBufferUsage.UNIFORM);
   const resources = device.createBindGroup({ label: `${family} shared resources`, layout, entries: [

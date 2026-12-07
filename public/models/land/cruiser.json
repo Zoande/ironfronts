@@ -1,0 +1,24 @@
+{
+  "scale": 0.72,
+  "stride": 5,
+  "muzzle": [
+    0,
+    2.4,
+    15.8
+  ],
+  "kind": "cruiser",
+  "lods": [
+    {
+      "lod": 0,
+      "triangles": 2410
+    },
+    {
+      "lod": 1,
+      "triangles": 1078
+    },
+    {
+      "lod": 2,
+      "triangles": 310
+    }
+  ]
+}

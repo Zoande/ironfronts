@@ -1,10 +1,12 @@
 # Campaign pacing and opening economy
 
-The target campaign length is 14 to 21 simulation days, or about 6 hours 43 minutes to 10 hours 5 minutes at the default 50× simulation speed. Daylight follows the separate real-time visual clock.
+The campaign timeline follows real time by default. Movement runs at 30×, training at 2×, construction at 7×, combat at 6×, research at 1× and resources at 3×. Daylight follows the separate real-time visual clock.
 
 Phase II and III become available through military development or at the day 3 and day 7 fallbacks. Military research has two concurrent slots and a full branch takes 176 game hours.
 
-In the debug inspector, Movement also controls retreats and naval transit. Training includes refits. Construction controls building queues. Combat includes warhead accrual, reveal and devastation timers, and AI planning. Research includes the timed phase fallbacks. Resources controls production, stockpile limits, upkeep, shortages, and army supply. The two presets apply 1× or 50× to all six systems. The visual clock continues to follow real time.
+In the debug inspector, Movement also controls retreats and naval transit. Training includes refits. Construction controls building queues. Combat includes troop healing, warhead accrual, reveal and devastation timers, and AI planning. Research includes the timed phase fallbacks. Resources controls production, stockpile limits, upkeep, shortages, and army supply. The two presets apply 1× or 50× to all six systems. The visual clock continues to follow real time.
+
+Idle and moving land armies recover continuously inside territory their country controls. At 6× combat speed, uninterrupted healing restores 15% of each surviving unit group's maximum HP in 24 real hours. At 12× it restores 30%. Healing pauses during combat, including bombardment, and while troops are in transit by sea or in foreign territory. Alliances and right of way do not grant healing. Recovery caps at full health for the surviving troops.
 
 AI countries stagger strategic and research decisions. Combat speed can lengthen the time between strategic checks, which are always at least one real minute apart. Recruitment, Industry, and military construction checks are at least one real hour apart. From 23:00 to 08:00 Amsterdam time, the AI issues no new movement or attack orders. Existing orders continue.
 
@@ -16,7 +18,9 @@ Treaties have a minimum commitment of 1–30 real days from acceptance. Either p
 
 Each named treaty can contain multiple articles. An Alliance grants mutual passage and shared intelligence. Each side can grant Right of Way or Intelligence Sharing independently. A Defensive Pact calls only the attacked country's direct guarantors into the war. A Peace Treaty ends the war and blocks new declarations between the signatories while it remains active.
 
-Either side can commit funds, food, stone, metal, oil, or warheads as one-time transfers. The game checks every payment and receiving stockpile on acceptance, then settles the entire exchange together. Transfers settle once and cancelling the treaty leaves those balances settled.
+Capturing a starting province held by an enemy returns it to its original country when the capturing country has an active Alliance or Defensive Pact with that country.
+
+Either side can commit resources or territory as one-time transfers. Use **Province Transfer** to pick one province held by the giving party. **Country Transfer** opens the political map with starting borders and includes every core province of the selected country that the giver holds. The proposal records those provinces. If the set changes, update the proposal before signing. The game checks ownership, payments, and receiving stockpiles before applying the exchange. Transferred buildings go with their provinces, and the previous owner’s queues and rally points clear. Transfers settle once when both parties sign.
 
 Automated countries review incoming treaties on staggered real-time schedules. The composer shows their acceptance assessment based on relations, relative strength, threats, and the proposed commitment. Automated governments can respond, counter, or initiate their own proposals.
 
@@ -28,9 +32,9 @@ The market lists buy and sell offers from commanders and automated national econ
 
 Occupied provinces produce 50% of their funds and resource output and 25% of their manpower. These rates apply until the original owner recaptures the province. The province panel shows gross output per real day. The top bar shows net income per real hour, with gross production and upkeep in the tooltip.
 
-Industry can be built in owned cities. It increases local resource and funds output while manpower follows the province's base rate. Each level requires more materials and work.
+Industry can be built in owned cities and increases local resource and funds output. Base manpower production is 40% lower across all provinces, preserving the original distribution. A Recruitment Office multiplies the reduced local rate, including in occupied provinces.
 
-Barracks and Ordnance Workshops can be built in any owned province. Tank Plants and Missile Sites require a city. Shipyards require a city with navigable sea access. Training and construction each hold up to eight orders per province, including the active job.
+Barracks, Ordnance Workshops, Recruitment Offices, and Forts can be built in any owned province. Tank Plants and Missile Sites require a city. Shipyards require a city with navigable sea access. Training and construction each hold up to eight orders per province, including the active job.
 
 | Industry level | Resource bonus | Funds bonus | Construction time |
 | --- | ---: | ---: | ---: |
@@ -40,8 +44,22 @@ Barracks and Ordnance Workshops can be built in any owned province. Tank Plants 
 | IV | +240% | +260% | 72 game hours |
 | V | +500% | +500% | 144 game hours |
 
-The Technology panel governs military facilities, unit tiers, refits, and naval logistics. Industry is available in Build without research. The Train and Build workshop shows both current jobs and previews the upcoming entries in each queue.
+Recruitment Offices and Forts each have five levels available without research. Forts increase defensive fire when a land army's actual position is within 0.5 world units of the center of the province it controls. At levels III–V, a stationary garrison appears as an unidentified contact under normal observation. A scout with the matching reveal level can identify it, and firing temporarily reveals it.
 
+| Level | Recruitment Office manpower | Fort defensive fire | Fort camouflage | Fort build time at 7× | Fort funds | Fort stone | Fort metal |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| I | 2× | +10% | — | 30 min | 500 | 260 | 0 |
+| II | 3× | +30% | — | 2 h | 1,500 | 700 | 100 |
+| III | 4× | +50% | 1 | 6 h | 4,500 | 1,800 | 650 |
+| IV | 5× | +100% | 2 | 16 h | 12,500 | 4,200 | 2,400 |
+| V | 8× | +200% | 3 | 32 h | 30,000 | 8,500 | 6,500 |
+
+The Technology panel governs military facilities, unit tiers, refits, and naval logistics. The Train tab shows the highest researched level of each unit. A finished facility can train it at any facility level. Facility levels I–VIII train at 1×, 1.5×, 2×, 3×, 4×, 6×, 10× and 16× respectively. Level I Infantry in a Level I Barracks is the 15-minute baseline at the default 2× training speed. Apply the unit’s work multiplier and divide by the facility’s speed boost. Level VIII Infantry takes 40 hours in a Level I Barracks and 2 hours 30 minutes in a Level VIII Barracks. Industry is available in Build without research. The Train and Build workshop shows both current jobs and previews the upcoming entries in each queue.
+
+
+## National Power
+
+The command bar shows your country's Power and a breakdown of military, territory, and economy. The military score uses health and firepower across all armor classes for every unit. Embarked troops count once as cargo. Every controlled province adds 400 points, with an additional 800 for a city. Gross resource production contributes a smaller amount and uses base hourly income, independent of the debug speed.
 
 ## Opening balance and saves
 

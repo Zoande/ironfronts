@@ -4,7 +4,7 @@ import { createIcon, type IconName } from './icons';
 import { bindWindowDrag } from './window-drag';
 import { TREATY_DETAILS, treatyCancelableAt, treatyKinds, treatyTitle, type Treaty } from '../game/treaty-rules';
 import { formatTreatyDays, formatTreatyTime, openTreatyDialog, treatyActionButton, treatyButton, treatyLabel,
-  TREATY_STATUS_LABELS, updateCancelButton, type TreatyAction, type TreatySubmit } from './treaty-dialog';
+  TREATY_STATUS_LABELS, updateCancelButton, type TreatyAction, type TreatySubmit, type TreatyTerritoryPicker } from './treaty-dialog';
 import type {
   DiplomacyCountryView, DiplomacyRelation, DiplomacyView,
   ResourceLine, TradeLegView, TradeProposalView, TradeResourceKey,
@@ -16,6 +16,7 @@ export interface DiplomacyPanelActions {
   openPlayerProfile(countryId: number, trigger: HTMLElement): void;
   sendMessage(countryId: number, body: string): void;
   submitTreaty: TreatySubmit;
+  treatyTerritory?: TreatyTerritoryPicker;
   declareWar(countryId: number, countryName: string): void;
   now(): number;
   resources(): readonly ResourceLine[];
@@ -145,6 +146,10 @@ export function createDiplomacyPanel(actions: DiplomacyPanelActions): DiplomacyP
   let timer: number | undefined;
   let pendingCableAction: { countryId: number; action: 'message' | 'treaties' } | undefined;
   let displayedHome: DiplomacyView['viewerIdentity'];
+  let rosterTab: 'countries' | 'treaties' = 'countries';
+  let selectedTreatyId: string | null = null;
+  let renderedTab: string | null = null;
+  let renderedTreaty: string | null = null;
 
   function profileLinks(
     country: NonNullable<DiplomacyView['viewerIdentity']>, variant: 'inline' | 'command', place: 'roster' | 'cable' | 'home',
@@ -180,7 +185,7 @@ export function createDiplomacyPanel(actions: DiplomacyPanelActions): DiplomacyP
 
   function showTreaty(country: DiplomacyCountryView, treaty: Treaty | null): void {
     if (modal || !renderedView) return;
-    modal = openTreatyDialog(country, treaty, () => renderedView!, actions.resources, actions.now, actions.submitTreaty, () => { modal = undefined; });
+    modal = openTreatyDialog(country, treaty, () => renderedView!, actions.resources, actions.now, actions.submitTreaty, () => { modal = undefined; }, actions.treatyTerritory);
   }
 
   function runCableAction(): void {
@@ -239,7 +244,7 @@ export function createDiplomacyPanel(actions: DiplomacyPanelActions): DiplomacyP
   }
 
   const render = (open: boolean, view: DiplomacyView): void => {
-    if (open === wasOpen && view === renderedView) return;
+    if (open === wasOpen && view === renderedView && rosterTab === renderedTab && selectedTreatyId === renderedTreaty) return;
     const previousLog = body.querySelector<HTMLElement>('.ifg-dip__messages');
     const previousRoster = body.querySelector<HTMLElement>('.ifg-dip__country-list');
     const rosterTop = previousRoster?.scrollTop ?? 0;
@@ -256,6 +261,8 @@ export function createDiplomacyPanel(actions: DiplomacyPanelActions): DiplomacyP
     const opening = open && !wasOpen;
     wasOpen = open;
     renderedView = view;
+    renderedTab = rosterTab;
+    renderedTreaty = selectedTreatyId;
     panel.hidden = !open;
     panel.classList.toggle('is-open', open);
     if (!open) {
@@ -276,14 +283,26 @@ export function createDiplomacyPanel(actions: DiplomacyPanelActions): DiplomacyP
 
     const roster = node('nav', 'ifg-dip__roster');
     roster.setAttribute('aria-label', 'Foreign countries');
-    const rosterHeading = node('p', 'ifg-dip__section-label', 'Country ledger');
-    roster.append(rosterHeading);
+    const rosterTabs = node('div', 'ifg-dip__roster-tabs');
+    for (const [tab, label] of [['countries', 'Countries'], ['treaties', 'Treaties']] as const) {
+      const button = node('button', 'ifg-dip__roster-tab', label);
+      button.type = 'button';
+      button.setAttribute('aria-pressed', String(rosterTab === tab));
+      if (rosterTab === tab) button.classList.add('is-selected');
+      button.addEventListener('click', () => { rosterTab = tab; selectedTreatyId = null; render(true, renderedView!); });
+      rosterTabs.append(button);
+    }
+    roster.append(rosterTabs);
 
     // Standing at a glance, then the roster with the relationships that matter
     // (allies, then wars) floated to the top — the 0 A.D. stance board read.
-    const RELATION_ORDER: Record<DiplomacyRelation, number> = { allied: 0, war: 1, neutral: 2 };
+    const RELATION_ORDER: Record<DiplomacyRelation, number> = { allied: 1, war: 2, neutral: 5 };
+    const TREATY_ORDER: Record<string, number> = { alliance: 0, intelligence: 3, rightOfWay: 4 };
     const sorted = [...view.countries].sort((a, b) =>
-      RELATION_ORDER[a.relation] - RELATION_ORDER[b.relation] || a.name.localeCompare(b.name));
+      Number(!(b.unreadCount ?? 0)) - Number(!(a.unreadCount ?? 0)) ||
+      Math.min(RELATION_ORDER[a.relation], ...a.treatyKinds?.map(kind => TREATY_ORDER[kind] ?? 5) ?? [5]) -
+      Math.min(RELATION_ORDER[b.relation], ...b.treatyKinds?.map(kind => TREATY_ORDER[kind] ?? 5) ?? [5]) ||
+      a.name.localeCompare(b.name));
     const tally = { allied: 0, war: 0, neutral: 0 };
     for (const entry of view.countries) tally[entry.relation] += 1;
     const summary = node('div', 'ifg-dip__summary');
@@ -307,10 +326,10 @@ export function createDiplomacyPanel(actions: DiplomacyPanelActions): DiplomacyP
         row.hidden = needle.length > 0 && !name.includes(needle) && !username.includes(needle);
       }
     };
-    if (view.countries.length > 12) {
+    if (rosterTab === 'countries' && view.countries.length > 12) {
       const filterInput = node('input', 'ifg-dip__filter');
       filterInput.type = 'search';
-      filterInput.placeholder = 'Filter countries…';
+      filterInput.placeholder = 'Search countries';
       filterInput.value = rosterFilter;
       filterInput.setAttribute('aria-label', 'Filter foreign countries by name');
       filterInput.addEventListener('input', () => {
@@ -320,10 +339,10 @@ export function createDiplomacyPanel(actions: DiplomacyPanelActions): DiplomacyP
       roster.append(filterInput);
     }
 
-    if (view.countries.length === 0) {
+    if (rosterTab === 'countries' && view.countries.length === 0) {
       list.append(node('p', 'ifg-dip__empty', 'No foreign countries are listed.'));
     }
-    for (const country of sorted) {
+    for (const country of rosterTab === 'countries' ? sorted : []) {
       const row = node('div', 'ifg-dip__country');
       const button = node('button', 'ifg-dip__country-select');
       button.type = 'button';
@@ -350,12 +369,61 @@ export function createDiplomacyPanel(actions: DiplomacyPanelActions): DiplomacyP
       row.append(button, signal, identity, meta);
       list.append(row);
     }
-    roster.append(list);
+    if (rosterTab === 'countries') roster.append(list);
+    else {
+      const treatyList = node('div', 'ifg-dip__country-list ifg-dip__treaty-list');
+      const treaties = [...(view.treaties ?? [])].sort((a, b) => b.createdAtTick - a.createdAtTick);
+      for (const treaty of treaties) {
+        const otherId = treaty.fromCountryId === view.viewerCountryId ? treaty.toCountryId : treaty.fromCountryId;
+        const other = view.countries.find(country => country.id === otherId);
+        if (!other) continue;
+        const button = node('button', 'ifg-dip__treaty-row');
+        button.type = 'button';
+        button.classList.toggle('is-selected', selectedTreatyId === treaty.id);
+        button.append(node('strong', undefined, treatyTitle(treaty)), node('span', undefined, other.name),
+          node('small', undefined, TREATY_STATUS_LABELS[treaty.status]));
+        button.addEventListener('click', () => { selectedTreatyId = treaty.id; render(true, renderedView!); });
+        treatyList.append(button);
+      }
+      if (!treaties.length) treatyList.append(node('p', 'ifg-dip__empty', 'No treaties yet.'));
+      roster.append(treatyList);
+    }
     applyFilter();
 
     const cable = node('section', 'ifg-dip__cable');
-    const country = view.countries.find((entry) => entry.id === view.selectedCountryId) ?? null;
-    if (!country) {
+    const selectedTreaty = rosterTab === 'treaties' && selectedTreatyId
+      ? view.treaties?.find(treaty => treaty.id === selectedTreatyId) ?? null : null;
+    const treatyCountry = selectedTreaty && view.countries.find(entry =>
+      entry.id === (selectedTreaty.fromCountryId === view.viewerCountryId ? selectedTreaty.toCountryId : selectedTreaty.fromCountryId));
+    const country = treatyCountry ?? view.countries.find((entry) => entry.id === view.selectedCountryId) ?? null;
+    if (selectedTreaty && country) {
+      const overview = node('section', 'ifg-dip__treaty-overview');
+      overview.append(node('p', 'ifg-dip__section-label', 'Treaty overview'),
+        node('h3', undefined, treatyTitle(selectedTreaty)),
+        treatyLabel(treatyKinds(selectedTreaty)[0] ?? 'peace'),
+        node('p', undefined, `${country.name} · ${TREATY_STATUS_LABELS[selectedTreaty.status]} · ${formatTreatyDays(selectedTreaty.durationDays)} minimum`));
+      const action: TreatyAction | undefined = selectedTreaty.status === 'active' ? 'cancel'
+        : selectedTreaty.status === 'pending' ? selectedTreaty.fromCountryId === view.viewerCountryId ? 'withdraw' : 'accept' : undefined;
+      if (action) {
+        const button = treatyActionButton(action);
+        button.disabled = view.busy !== null || submitted.has(selectedTreaty.id);
+        button.addEventListener('click', async () => {
+          submitted.add(selectedTreaty.id); button.disabled = true;
+          const result = await actions.submitTreaty({ type: 'respondTreaty', treatyId: selectedTreaty.id, action });
+          submitted.delete(selectedTreaty.id);
+          if (!result.ok) button.disabled = false;
+          if (!result.ok && treatyFeedback) treatyFeedback.textContent = result.reason ?? 'Treaty action was rejected.';
+        });
+        overview.append(button);
+      }
+      const chat = actionButton('Chat', 'diplomacy');
+      chat.addEventListener('click', () => { rosterTab = 'countries'; selectedTreatyId = null; actions.selectCountry(country.id); render(true, renderedView!); });
+      overview.append(chat);
+      cable.append(overview);
+    }
+    if (selectedTreaty) {
+      // The selected treaty replaces the cable until the player returns to chat.
+    } else if (!country) {
       const empty = node('div', 'ifg-dip__empty-cable');
       empty.append(createIcon('diplomacy'), node('h3', undefined, 'Select a country'),
         node('p', undefined, 'Open a foreign cable to review relations and send a message.'));
@@ -437,6 +505,11 @@ export function createDiplomacyPanel(actions: DiplomacyPanelActions): DiplomacyP
       text.placeholder = blocked ? 'Diplomatic channel unavailable' : 'Write a secure cable...';
       text.disabled = Boolean(blocked) || busy;
       text.value = drafts.get(country.id) ?? '';
+      text.addEventListener('keydown', (event) => {
+        if (event.key !== 'Enter' || event.shiftKey || event.isComposing) return;
+        event.preventDefault();
+        form.requestSubmit();
+      });
       const send = actionButton('Send cable', 'diplomacy', 'is-primary', Boolean(blocked) || busy);
       send.type = 'submit';
       form.addEventListener('submit', (event) => {

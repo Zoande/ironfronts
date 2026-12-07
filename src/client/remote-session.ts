@@ -1,6 +1,6 @@
 import type {
   CommandPayload, PlayerProjection, PresentationCatalogs, ProjectedArmy, QueuedArmyOrder,
-  MarketCommandPayload, ProvinceQueueKind, TreatyCommandPayload,
+  CountryPower, MarketCommandPayload, ProvinceQueueKind, TreatyCommandPayload,
 } from '@ironfronts/protocol';
 import { GameConnection } from './game-connection';
 import type { GameClockReading } from './game-clock';
@@ -34,6 +34,7 @@ function isConnectionFailure(reason: string): boolean {
 interface Stockpile { funds: number; manpower: number; food: number; stone: number; metal: number; oil: number }
 interface OwnCountry {
   id: number; name: string; color: string; controller: string;
+  power?: CountryPower;
   stockpile: Stockpile; income: Stockpile; industryCapacity: number;
   stockpileCap?: Stockpile;
   marketReserved?: Stockpile;
@@ -57,11 +58,13 @@ export class RemoteGameSession extends EventTarget {
   readonly pendingCombat: Array<{
     attacker: number; defender: number;
     kind: 'engaged' | 'reinforced' | 'combatPulse' | 'retreat' | 'destroyed'
-      | 'bombardment' | 'battleEnded' | 'strike';
+      | 'bombardment' | 'battleEnded' | 'strike' | 'airEmergency';
+    weapon?: 'air' | 'antiAir';
+    action?: 'diverted' | 'crashed' | 'evacuated' | 'lost';
     armyId?: string; targetArmyId?: string; battleId?: string; frontId?: string; x?: number; z?: number;
     provinceId?: number; survivorCountryId?: number | null;
   }> = [];
-  readonly pendingCaptures: Array<{ provinceId: number; fromCountryId: number; toCountryId: number }> = [];
+  readonly pendingCaptures: Array<{ provinceId: number; fromCountryId: number; toCountryId: number; liberatedByCountryId?: number }> = [];
   readonly pendingCommands = new Map<string, { command: CommandPayload; appliedRevision?: number }>();
   private readonly listeners = new AbortController();
 
@@ -94,13 +97,16 @@ export class RemoteGameSession extends EventTarget {
           provinceId: Number(detail.provinceId),
           fromCountryId: Number(detail.fromCountryId),
           toCountryId: Number(detail.toCountryId),
+          liberatedByCountryId: typeof detail.liberatedByCountryId === 'number' ? detail.liberatedByCountryId : undefined,
         });
       } else if ([
-        'engaged', 'reinforced', 'combatPulse', 'retreat', 'destroyed', 'bombardment',
+        'engaged', 'reinforced', 'combatPulse', 'retreat', 'destroyed', 'bombardment', 'airEmergency',
         'battleEnded', 'strike',
       ].includes(kind)) {
         this.pendingCombat.push({
           kind: kind as (typeof this.pendingCombat)[number]['kind'],
+          weapon: detail.weapon as (typeof this.pendingCombat)[number]['weapon'],
+          action: detail.action as (typeof this.pendingCombat)[number]['action'],
           attacker: Number(detail.attacker),
           defender: Number(detail.defender),
           armyId: detail.armyId as string | undefined, targetArmyId: detail.targetArmyId as string | undefined,
@@ -230,7 +236,7 @@ export class RemoteGameSession extends EventTarget {
         };
         if (group) void group.confirmWar(requiredWarCountryIds).then(respond);
         else this.dispatchEvent(new CustomEvent('war-confirmation', {
-          detail: { countryIds: [...requiredWarCountryIds], respond },
+          detail: { countryIds: [...requiredWarCountryIds], reason, respond },
         }));
       } else {
         this.pendingCommands.delete(id);
@@ -371,12 +377,15 @@ export class RemoteGameSession extends EventTarget {
   }
   orderAttackArmy(
     armyId: string, targetArmyId: string,
-    onAccepted?: () => void, onRejected?: (reason: string) => void,
+    onAccepted?: () => void, onRejected?: (reason: string) => void, repeat?: boolean,
   ) {
     return this.send(
-      { type: 'attackArmy', armyId, target: { kind: 'army', armyId: targetArmyId } },
+      { type: 'attackArmy', armyId, target: { kind: 'army', armyId: targetArmyId }, ...(repeat ? { repeat } : {}) },
       onAccepted, onRejected,
     );
+  }
+  orderPatrol(armyId: string, x: number, z: number) {
+    return this.send({ type: 'patrolArmy', armyId, x, z });
   }
   orderRetreat(armyId: string, x: number, z: number) { return this.send({ type: 'retreatArmy', armyId, x, z }); }
   orderSplit(

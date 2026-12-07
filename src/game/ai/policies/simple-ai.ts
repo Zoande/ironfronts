@@ -8,6 +8,7 @@ import { defendCities, reinforceThreatenedFronts, retreatBrokenStack } from './d
 import { buildMilitaryFacilities, developIndustry, produceUnits } from './economy';
 import { assault, concentrate, mobilise, recaptureLostTerritory, strategicStrike } from './offense';
 import { negotiate } from './diplomacy';
+import { commandAirForces, developAirForces } from './air-warfare';
 import { chooseAiResearch } from '../../technology';
 import type { AiChecks } from '../schedule';
 
@@ -28,12 +29,16 @@ export function stepAi(
   for (const country of aiCountries) {
     const checks = due?.get(country.id) ?? { economy: true };
     const situation = assess(session, memory, country.id, armiesByOwner, provincesByOwner);
+    const ownWings = (armiesByOwner.get(country.id) ?? []).filter(army => army.air);
+    const enemies = [...situation.enemyIds].flatMap(id => armiesByOwner.get(id) ?? []);
     if (allowMilitaryOrders) {
+      commandAirForces(session, situation, ownWings, enemies);
       retreatBrokenStack(session, situation);
       defendCities(session, situation);
     }
     if (checks.economy) {
       developIndustry(session, situation);
+      developAirForces(session, situation, enemies);
       produceUnits(session, situation);
       buildMilitaryFacilities(session, situation);
     }

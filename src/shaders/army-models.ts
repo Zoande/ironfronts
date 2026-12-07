@@ -1,7 +1,8 @@
+import { aircraftMotionWgsl } from './aircraft-motion';
 import { commonWgsl } from './common';
 
 /** Procedural close-range army models plus their screen-facing per-kind counters. */
-export const armyModelShader = commonWgsl + /* wgsl */ `
+export const armyModelShader = commonWgsl + aircraftMotionWgsl + /* wgsl */ `
 struct ArmyModel { a: vec4f, b: vec4f, c: vec4f, d: vec4f };
 struct ArmyModelParams { count: u32, mode: u32, pad0: u32, pad1: u32 };
 @group(1) @binding(0) var<storage, read> armyModels: array<ArmyModel>;
@@ -82,7 +83,9 @@ fn armyKindCountVertex(
   let model = armyModels[instanceIndex % armyModelParams.count];
   let copyOffset = f32(i32(copyIndex) - 1) * uniforms.map.x;
   let travel = select(0.0, clamp((uniforms.sunTime.w - model.d.w) / max(model.d.z, 0.0001), 0.0, 1.0), model.d.z > 0.0);
-  let worldXZ = mix(model.a.xy, model.d.xy, travel) + vec2f(copyOffset, 0.0);
+  let aircraft = model.a.w>=14.0 && model.a.w<=16.0;
+  let flight=aircraftMotion(u32(model.b.z),model.c.y,model.c.z);
+  let worldXZ = mix(model.a.xy, model.d.xy, travel) + vec2f(copyOffset, 0.0) + select(vec2f(0),flight.xy,aircraft);
   let worldPosition = vec3f(worldXZ.x, heightAt(worldXZ / uniforms.map.xy) + 17.0, worldXZ.y);
   let clip = uniforms.viewProjection * vec4f(worldPosition, 1.0);
   let corners = array<vec2f, 6>(
@@ -132,7 +135,7 @@ fn countGlyph(glyph: i32, p: vec2f, offsetX: f32) -> f32 {
 
 @fragment
 fn armyKindCountFragment(input: CountOut) -> @location(0) vec4f {
-  if (input.alpha < 0.01 || abs(input.uv.x) > 0.94 || abs(input.uv.y) > 0.86) { discard; }
+  if (input.count < 1.0 || input.alpha < 0.01 || abs(input.uv.x) > 0.94 || abs(input.uv.y) > 0.86) { discard; }
   let count = i32(clamp(input.count + 0.5, 1.0, 99.0));
   var glyph = 0.0;
   if (count < 10) {

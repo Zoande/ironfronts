@@ -1,5 +1,6 @@
 import path from 'node:path';
-import { NORMAL_GAME_SPEED } from '@ironfronts/game-core';
+import { simpleAuth } from '../../server/auth-mode';
+import { DEFAULT_SIMULATION_SPEEDS, uniformSimulationSpeeds } from '@ironfronts/game-core';
 import { clampSimSpeed } from './timing';
 
 function numberEnv(name: string, fallback: number): number {
@@ -18,6 +19,8 @@ const debugControlsEnabled = process.env.IRONFRONTS_DEBUG_CONTROLS_ENABLED === '
 const diagnosticsPath = process.env.DIAGNOSTICS_PATH?.trim();
 const europe = process.env.MAP_KIND === 'europe';
 const debugPassword = process.env.IRONFRONTS_DEBUG_PASSWORD;
+const debugSpeed = debugControlsEnabled ? process.env.IRONFRONTS_DEV_SIM_SPEED?.trim() : undefined;
+const speedOverride = debugSpeed ? clampSimSpeed(Number(debugSpeed)) : undefined;
 
 
 export const config = {
@@ -34,7 +37,9 @@ export const config = {
   worldDirectory: path.resolve(process.cwd(), process.env.WORLD_DIRECTORY ?? `public/${europe ? 'europe' : 'world'}`),
   gameDataPath: path.resolve(
     process.cwd(),
-    process.env.GAME_DATA_PATH ?? path.join(process.env.DATA_DIRECTORY ?? 'data', europe ? 'game-europe.json' : 'game.json'),
+    process.env.GAME_DATA_PATH ?? path.join(
+      process.env.DATA_DIRECTORY ?? 'data', simpleAuth ? 'simpleauth' : '', europe ? 'game-europe.json' : 'game.json',
+    ),
   ),
   /** JSONL diagnostics are opt-in. Unset or blank means no diagnostic file. */
   diagnosticsPath: diagnosticsPath ? path.resolve(process.cwd(), diagnosticsPath) : undefined,
@@ -45,8 +50,7 @@ export const config = {
   debugControlsEnabled,
   /** Optional compatibility secret for older inspector clients; admin access uses authenticated tickets. */
   debugPassword: debugPassword ?? '',
-  /** Shared live campaign speed. Debug deployments can override it for QA. */
-  simulationSpeed: debugControlsEnabled
-    ? clampSimSpeed(Number(process.env.IRONFRONTS_DEV_SIM_SPEED?.trim() || NORMAL_GAME_SPEED))
-    : NORMAL_GAME_SPEED,
+  /** The campaign timeline and each gameplay system have separate clocks. */
+  simulationSpeed: speedOverride ?? 1,
+  simulationSpeeds: speedOverride === undefined ? DEFAULT_SIMULATION_SPEEDS : uniformSimulationSpeeds(speedOverride),
 } as const;

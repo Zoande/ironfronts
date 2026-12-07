@@ -10,7 +10,8 @@ import type {
 import type { GameUiActions } from './actions';
 import { el, formatEta } from './dom';
 import { FACILITY_IDS, type FacilityId } from '../../game/building-ids';
-import { TECHNOLOGY_LABELS } from '../../game/technology';
+import { MILITIA_MAX_LEVEL } from '../../game/units/unit-catalog';
+import { technologyLevelCap, TECHNOLOGY_LABELS, TECHNOLOGY_MAX_LEVEL } from '../../game/technology';
 import { bindWindowDrag } from '../window-drag';
 
 // below for the id -> filename mapping). Not every branch has art yet, so lookups
@@ -23,10 +24,11 @@ const technologyBackdropUrl = (category: TechnologyCategory): string | undefined
 };
 
 const FACILITY_DESCRIPTIONS: Record<FacilityId, string> = {
-  barracks: 'Unlocks higher-tier Barracks for infantry and militia.',
-  tankPlant: 'Unlocks higher-tier Tank Plants for armored cars and tanks.',
-  ordnance: 'Unlocks higher-tier Ordnance Workshops for artillery and higher-tier Missile Sites.',
-  shipyard: 'Unlocks higher-tier Shipyards for training warships in coastal cities.',
+  barracks: 'Unlocks faster Barracks for infantry and militia.',
+  tankPlant: 'Unlocks faster Tank Plants for armored cars and tanks.',
+  ordnance: 'Unlocks faster Ordnance Workshops and higher-tier Missile Sites.',
+  shipyard: 'Unlocks faster Shipyards in coastal cities.',
+  airbase: 'Improves aircraft training and refuelling from Phase II.',
 };
 
 interface TechnologyLineDefinition {
@@ -37,6 +39,7 @@ interface TechnologyLineDefinition {
   readonly icon: IconName;
   readonly description: string;
   readonly comingSoon?: boolean;
+  readonly maxLevel?: number;
 }
 
 const TECHNOLOGY_CATEGORIES: ReadonlyArray<{
@@ -44,7 +47,7 @@ const TECHNOLOGY_CATEGORIES: ReadonlyArray<{
 }> = [
   { id: 'infantry', label: 'Infantry', icon: 'unit-infantry', lines: [
     { id: 'infantry', technology: 'infantry', label: 'Line Infantry', shortLabel: 'Infantry', icon: 'unit-infantry', description: 'Modernises the line battalions that hold and contest territory.' },
-    { id: 'militia', technology: 'infantry', label: 'Territorial Militia', shortLabel: 'Militia', icon: 'unit-militia', description: 'Low-cost territorial infantry. Camouflage improves with Infantry Doctrine. Armored cars can reveal it.' },
+    { id: 'militia', technology: 'infantry', label: 'Territorial Militia', shortLabel: 'Militia', icon: 'unit-militia', maxLevel: MILITIA_MAX_LEVEL, description: 'Low-cost territorial infantry. Camouflage improves with Infantry Doctrine up to Level 4. Armored cars can reveal it.' },
     { id: 'commandos', label: 'Commandos', shortLabel: 'Commandos', icon: 'unit-commandos', description: 'A future elite infiltration and raiding troop family.', comingSoon: true },
   ] },
   { id: 'training', label: 'Training', icon: 'structure-barracks', lines: FACILITY_IDS.map((id) => ({
@@ -52,47 +55,57 @@ const TECHNOLOGY_CATEGORIES: ReadonlyArray<{
     icon: BUILDING_ICON[id], description: FACILITY_DESCRIPTIONS[id],
   })) },
   { id: 'hybrid', label: 'Support', icon: 'unit-armored-car', lines: [
-    { id: 'hybrid', technology: 'hybrid', label: 'Mobile Support', shortLabel: 'Mobile Support', icon: 'unit-armored-car', description: 'Coordinates reconnaissance vehicles and artillery support.' },
+    { id: 'armored-car', technology: 'armoredCar', label: 'Armored Cars', shortLabel: 'Armored Cars', icon: 'unit-armored-car', description: 'Improves fast reconnaissance vehicles and their detection of concealed units.' },
+    { id: 'anti-air', technology: 'antiAir', label: 'Anti-Air', shortLabel: 'Anti-Air', icon: 'unit-anti-air', description: 'Stationary guns protect formations against aircraft.' },
+    { id: 'artillery', technology: 'artillery', label: 'Artillery', shortLabel: 'Artillery', icon: 'unit-artillery', description: 'Improves ranged bombardment and unlocks Missile Sites at Level 8.' },
   ] },
   { id: 'armored', label: 'Armored', icon: 'unit-medium-tank', lines: [
-    { id: 'armored', technology: 'armored', label: 'Armored Warfare', shortLabel: 'Armor', icon: 'unit-medium-tank', description: 'Improves tank protection, engines and heavy firepower.' },
+    { id: 'light-tank', technology: 'lightTank', label: 'Light Tanks', shortLabel: 'Light Tanks', icon: 'unit-light-tank', description: 'Develops fast tanks for mobile operations.' },
+    { id: 'medium-tank', technology: 'mediumTank', label: 'Medium Tanks', shortLabel: 'Medium Tanks', icon: 'unit-medium-tank', description: 'Develops frontline tanks with balanced mobility and firepower.' },
+    { id: 'heavy-tank', technology: 'heavyTank', label: 'Heavy Tanks', shortLabel: 'Heavy Tanks', icon: 'unit-medium-tank', description: 'Develops slow tanks with thick armor and stronger anti-armor fire.' },
   ] },
   { id: 'navy', label: 'Navy', icon: 'unit-battleship', lines: [
     { id: 'transport-service', technology: 'navy', label: 'Naval Logistics', shortLabel: 'Transports', icon: 'unit-transport', description: 'Improves the temporary transport fleet used by embarked land armies.' },
     { id: 'battleship', technology: 'battleship', label: 'Battleships', shortLabel: 'Battleships', icon: 'unit-battleship', description: 'Develops heavy surface ships with long-range guns.' },
+    { id: 'cruiser', technology: 'cruiser', label: 'Cruisers', shortLabel: 'Cruisers', icon: 'unit-cruiser', description: 'Fleet air defense and surface bombardment from Phase II.' },
     { id: 'destroyer', technology: 'destroyer', label: 'Destroyers', shortLabel: 'Destroyers', icon: 'unit-destroyer', description: 'Develops fast escorts that detect and counter submarines.' },
     { id: 'submarines', technology: 'navy', label: 'Submarine Service', shortLabel: 'Submarines', icon: 'unit-submarine', description: 'Concealed torpedo boats. Destroyers reveal submarines of equal or lower camouflage level.' },
   ] },
   { id: 'airforce', label: 'Air Force', icon: 'unit-fighter', lines: [
-    { id: 'fighters', label: 'Fighter Command', shortLabel: 'Fighters', icon: 'unit-fighter', description: 'Future air-superiority aircraft and doctrine.', comingSoon: true },
-    { id: 'bombers', label: 'Bomber Command', shortLabel: 'Bombers', icon: 'unit-bomber', description: 'Future strategic and tactical strike aircraft.', comingSoon: true },
+    { id: 'light-fighter', technology: 'lightFighter', label: 'Light Fighters', shortLabel: 'Fighters', icon: 'unit-fighter', description: 'Fast aircraft for air superiority and interception.' },
+    { id: 'medium-bomber', technology: 'mediumBomber', label: 'Medium Bombers', shortLabel: 'Medium Bombers', icon: 'unit-bomber', description: 'Tactical aircraft effective against infantry and light armor.' },
+    { id: 'heavy-bomber', technology: 'heavyBomber', label: 'Heavy Bombers', shortLabel: 'Heavy Bombers', icon: 'unit-bomber', description: 'Long-range aircraft for heavy armor and naval targets.' },
   ] },
 ];
 
-/**
- * What reaching a given level actually unlocks, mirroring the real gating in
- * game/production.ts (unit tier = min(tech level, building tier)) and
- * game/construction.ts (building tier capped by tech level) — kept as a local
- * mirror rather than importing game-core, matching COUNTRY_PHASE_LABELS above.
- * Level 1 is the always-available baseline for every branch.
- */
+/** Unit research sets trainable levels. Facility research unlocks faster buildings. */
 function technologyLevelUnlockText(branch: TechnologyBranch, level: number): string {
-  const shipyard = `Warship production requires a Level ${level} Shipyard in a coastal city.`;
+  const shipyard = 'Warship production requires a Shipyard in a coastal city.';
   if (branch === 'battleship') return `Battleship Level ${level}. ${shipyard}`;
   if (branch === 'destroyer') return `Destroyer Level ${level} with reveal level ${level}. ${shipyard}`;
+  if (branch === 'cruiser') return `Cruiser Level ${level}. Requires Phase II. ${shipyard}`;
+  if (branch === 'antiAir') return `Anti-Air Level ${level}. Requires an Ordnance Workshop.`;
   if (branch === 'navy') return `Transport and Submarine Level ${level}, with submarine camouflage ${level}. ${shipyard}`;
+  if (branch === 'airbase') return `Airbase Level ${level}. Requires Phase II.`;
+  if (branch === 'lightFighter' || branch === 'mediumBomber' || branch === 'heavyBomber') {
+    return `${TECHNOLOGY_LABELS[branch]} Level ${level}. Requires an Airbase and Phase ${branch === 'heavyBomber' ? 'III' : 'II'}.`;
+  }
   if (level === 1) return 'Baseline — always available.';
   switch (branch) {
     case 'infantry':
-      return `Infantry & Militia Level ${level} (militia camouflage ${level}) — also needs Barracks Tier ${level}.`;
+      return level <= MILITIA_MAX_LEVEL
+        ? `Infantry & Militia Level ${level} (militia camouflage ${level}). Requires a Barracks.`
+        : `Infantry Level ${level}. Requires a Barracks.`;
     case 'barracks': case 'tankPlant': case 'ordnance': case 'shipyard':
       return `Unlocks Level ${level} ${TECHNOLOGY_LABELS[branch]} construction.`;
-    case 'hybrid':
+    case 'armoredCar':
+      return `Armored Car Level ${level} with reveal level ${level}. Requires a Tank Plant.`;
+    case 'artillery':
       return level === 8
-        ? 'Armored Car & Artillery Level 8, and the Missile Site (strategic warheads).'
-        : `Armored Car & Artillery Level ${level} — also needs Tank Plant/Ordnance Tier ${level}.`;
-    case 'armored':
-      return `Light & Medium Tank Level ${level} — also needs Tank Plant Tier ${level}.`;
+        ? 'Artillery Level 8 and the Missile Site. Artillery requires an Ordnance Workshop.'
+        : `Artillery Level ${level}. Requires an Ordnance Workshop.`;
+    case 'lightTank': case 'mediumTank': case 'heavyTank':
+      return `${TECHNOLOGY_LABELS[branch]} Level ${level}. Requires a Tank Plant.`;
   }
 }
 
@@ -102,13 +115,24 @@ function technologyUnlocks(branch: TechnologyBranch, level: number): readonly Te
   const unit = (id: string, label: string): TechnologyUnlock => ({ kind: 'unit', id: leveledUnitId(id, level), level, label });
   const building = (id: string, label: string, buildingLevel = level): TechnologyUnlock => ({ kind: 'building', id, level: buildingLevel, label });
   switch (branch) {
-    case 'infantry': return [unit('infantry', 'Infantry'), unit('militia', 'Militia')];
+    case 'infantry': return level <= MILITIA_MAX_LEVEL
+      ? [unit('infantry', 'Infantry'), unit('militia', 'Militia')]
+      : [unit('infantry', 'Infantry')];
     case 'barracks': case 'tankPlant': case 'ordnance': case 'shipyard': return [building(branch, TECHNOLOGY_LABELS[branch])];
-    case 'hybrid': return [unit('armored-car', 'Armored car'), unit('artillery', 'Artillery'), ...(level === 8 ? [building('missileSite', 'Missile site', 1)] : [])];
-    case 'armored': return [unit('light-tank', 'Light tank'), unit('medium-tank', 'Medium tank')];
+    case 'armoredCar': return [unit('armored-car', 'Armored Car')];
+    case 'artillery': return [unit('artillery', 'Artillery'), ...(level === 8 ? [building('missileSite', 'Missile Site', 1)] : [])];
+    case 'lightTank': return [unit('light-tank', 'Light Tank')];
+    case 'mediumTank': return [unit('medium-tank', 'Medium Tank')];
+    case 'heavyTank': return [unit('heavy-tank', 'Heavy Tank')];
     case 'navy': return [unit('transport', 'Transport'), unit('submarine', 'Submarine')];
     case 'battleship': return [unit('battleship', 'Battleship')];
     case 'destroyer': return [unit('destroyer', 'Destroyer')];
+    case 'airbase': return [building('airbase', 'Airbase')];
+    case 'lightFighter': return [unit('light-fighter', 'Light Fighter')];
+    case 'mediumBomber': return [unit('medium-bomber', 'Medium Bomber')];
+    case 'heavyBomber': return [unit('heavy-bomber', 'Heavy Bomber')];
+    case 'antiAir': return [unit('anti-air', 'Anti-Air')];
+    case 'cruiser': return [unit('cruiser', 'Cruiser')];
   }
 }
 
@@ -157,7 +181,7 @@ export function createTechnologyPanel(
     const definitionFor = (branch: TechnologyBranch): TechnologyLineDefinition =>
       allLines.find((line) => line.technology === branch)!;
     if (selectedTechnologyLevel === 0) {
-      selectedTechnologyLevel = Math.min(8, state.technology.levels[selectedTechnology] + 1);
+      selectedTechnologyLevel = Math.min(technologyLevelCap(selectedTechnology), state.technology.levels[selectedTechnology] + 1);
     }
     const backdrop = technologyBackdropUrl(selectedTechTab);
     techBody.style.setProperty('--ifg-tech-backdrop', backdrop ? `url("${backdrop}")` : 'none');
@@ -177,7 +201,7 @@ export function createTechnologyPanel(
         if (first?.technology) {
           selectedLine = first.id;
           selectedTechnology = first.technology;
-          selectedTechnologyLevel = Math.min(8, state.technology.levels[selectedTechnology] + 1);
+          selectedTechnologyLevel = Math.min(technologyLevelCap(selectedTechnology), state.technology.levels[selectedTechnology] + 1);
         }
         techRenderKey = '';
         renderTechnology(store.get());
@@ -204,7 +228,7 @@ export function createTechnologyPanel(
     tree.classList.toggle('is-future-category', futureCategory);
     const timeline = el('div', 'ifg-tech__timeline');
     timeline.append(el('span', undefined, 'Available technology'));
-    for (let level = 1; level <= 8; level += 1) timeline.append(el('b', undefined, `Level ${level}`));
+    for (let level = 1; level <= TECHNOLOGY_MAX_LEVEL; level += 1) timeline.append(el('b', undefined, `Level ${level}`));
     tree.append(timeline);
 
     for (const line of current.lines) {
@@ -216,7 +240,8 @@ export function createTechnologyPanel(
       const track = el('div', 'ifg-tech__track');
       const branch = line.technology;
       const currentLevel = branch ? state.technology.levels[branch] : 0;
-      for (let candidate = 1; candidate <= 8; candidate += 1) {
+      const maxLevel = line.maxLevel ?? (branch ? technologyLevelCap(branch) : TECHNOLOGY_MAX_LEVEL);
+      for (let candidate = 1; candidate <= maxLevel; candidate += 1) {
         const cell = el('div', 'ifg-tech__cell');
         const node = el('button', 'ifg-tech__node');
         node.type = 'button';

@@ -45,6 +45,7 @@ export class CanvasMapRenderer {
   private readonly ctx: CanvasRenderingContext2D;
   private readonly base = createRaster(1, 1);
   private baseKey = '';
+  private coreTerritoryView = false;
   private staticWorkload = createEmptyRenderWorkload();
   private view?: MapView;
   private viewRevision = -1;
@@ -91,6 +92,12 @@ export class CanvasMapRenderer {
     if (!encodedIds.length) return;
     this.terrain.updateOwnership(encodedIds);
     this.geography.updateBorders(playerId);
+    this.baseKey = '';
+  }
+
+  setCoreBorderOwners(owners: Uint32Array | undefined): void {
+    this.coreTerritoryView = owners !== undefined;
+    this.geography.setCoreBorderOwners(owners);
     this.baseKey = '';
   }
 
@@ -171,8 +178,9 @@ export class CanvasMapRenderer {
     ctx.fillStyle = '#0c1416';
     ctx.fillRect(0, 0, view.width, view.height);
     if (!frame.debugView && this.manifest.world.wrapX && frame.layers.ocean) this.drawPolarWater(ctx, view);
-    const tint = !frame.countryOverlay || !frame.layers.countryTint || frame.mapMode === 'clear' ? 'none'
-      : frame.mapMode === 'diplomacy' ? 'diplomacy' : 'political';
+    const tint = this.coreTerritoryView ? 'political'
+      : !frame.countryOverlay || !frame.layers.countryTint || frame.mapMode === 'clear' ? 'none'
+        : frame.mapMode === 'diplomacy' ? 'diplomacy' : 'political';
     work.visibleChunks.terrain = this.terrain.draw(ctx, view, {
       terrain: frame.layers.terrain, ocean: frame.layers.ocean, waterways: frame.waterways,
       tint, tintAlpha: frame.mapMode === 'balanced' ? 0.30 : frame.mapMode === 'political' ? 0.73 : 0.68,
@@ -189,7 +197,7 @@ export class CanvasMapRenderer {
       work.instances += props.trees + props.roadFurniture;
     }
     work.visibleChunks.borders = this.geography.drawBorders(
-      ctx, view, frame.borders, frame.countryOverlay && frame.layers.countryBorders,
+      ctx, view, frame.borders, this.coreTerritoryView || (frame.countryOverlay && frame.layers.countryBorders),
     );
     this.geography.drawDebugLines(ctx, view, frame.connections, frame.waterwayNetwork);
     if (!frame.debugView && frame.props) {

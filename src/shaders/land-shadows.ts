@@ -1,8 +1,9 @@
+import { aircraftMotionWgsl } from './aircraft-motion';
 import { commonWgsl } from './common';
 import { TROOP_MODEL_SCALE } from './land-animation-constants';
 
 /** Soft contact shadows keep the small models grounded without shadow-map draws. */
-export const landShadowShader = commonWgsl + /* wgsl */ `
+export const landShadowShader = commonWgsl + aircraftMotionWgsl + /* wgsl */ `
 struct Unit { a:vec4f, b:vec4f, c:vec4f, d:vec4f };
 struct Params { count:u32, mode:u32, pad0:u32, pad1:u32 };
 @group(1) @binding(0) var<storage,read> units:array<Unit>;
@@ -19,13 +20,13 @@ struct ShadowOut {
   let corners=array<vec2f,6>(vec2f(-1,-1),vec2f(1,-1),vec2f(-1,1),vec2f(-1,1),vec2f(1,-1),vec2f(1,1));
   let radii=array<vec2f,4>(vec2f(.75,.75),vec2f(2.25,3.7),vec2f(2.9,4.7),vec2f(2.15,2.4));
   let corner=corners[vertex];
-  let ship=kind==5u||kind>=9u;
-  let family=select(select(kind,0u,kind==6u||kind==7u),2u,kind==8u);
+  let ship=kind==5u||(kind>=9u&&kind<=12u);
+  let family=select(select(kind,0u,kind==7u),2u,kind==8u||kind==6u);
   var local=select(corner*radii[min(family,3u)]*${TROOP_MODEL_SCALE},vec2f(corner.x*6.5,corner.y*12.0+9.0),ship);
   // The new silhouettes have different beam and length at the authored map scale.
   let paintedShip = ship;
-  let hulls = array<vec2f,4>(vec2f(2.10,9.1),vec2f(3.20,15.6),vec2f(1.46,12.1),vec2f(1.08,10.4));
-  let hull = hulls[select(0u,clamp(kind,9u,11u)-8u,kind>=9u)];
+  let hulls = array<vec2f,5>(vec2f(2.10,9.1),vec2f(3.20,15.6),vec2f(1.46,12.1),vec2f(1.08,10.4),vec2f(1.96,14.4));
+  let hull = hulls[select(0u,clamp(kind,9u,12u)-8u,kind>=9u)];
   if (paintedShip) {
     local = vec2f(corner.x * hull.x * 4.0, mix(-hull.y,hull.y*3.1,corner.y*.5+.5));
   }
@@ -38,14 +39,18 @@ struct ShadowOut {
   }
   let offset=vec2f(local.x*cos(heading)-local.y*sin(heading),local.x*sin(heading)+local.y*cos(heading));
   let travel=select(0.0,clamp((uniforms.sunTime.w-unit.d.w)/max(.0001,unit.d.z),0.0,1.0),unit.d.z>0.0);
+  let aircraft=kind>=14u&&kind<=16u;
+  let flight=aircraftMotion(u32(unit.b.z),unit.c.y,unit.c.z);
   let center=mix(unit.a.xy,unit.d.xy,travel)+vec2f(f32(i32(instance/params.count)-1)*uniforms.map.x,0);
-  let xz=center+offset;
+  let xz=center+offset+select(vec2f(0),flight.xy,aircraft);
   var output:ShadowOut;
   let seaSurface=.50+oceanWaveHeight(xz,1.0-bankAt(xz/uniforms.map.xy));
   output.position=uniforms.viewProjection*vec4f(xz.x,select(heightAt(xz/uniforms.map.xy)+.035,seaSurface,ship),xz.y,1);
   output.uv=select(corner,local/hull,paintedShip);
   output.alpha=select(.32,0.0,ship)*(1.0-smoothstep(1500.0,1900.0,uniforms.interaction.y))
     *(1.0-mapFog(xz));
+  if(aircraft){output.alpha*=1.0-.52*flight.z;}
+  if(kind==18u){output.alpha=0.0;}
   output.ship=select(select(0.0,1.0,ship),2.0,paintedShip);
   if(ship){output.alpha=select(0.0,.42,(u32(unit.b.z)&2u)!=0u)*(1.0-smoothstep(1500.0,1900.0,uniforms.interaction.y))*(1.0-mapFog(xz));}
   if((u32(unit.b.z)&16u)!=0u){output.alpha*=1.0-smoothstep(3.0,5.0,uniforms.sunTime.w-unit.c.y);}

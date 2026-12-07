@@ -12,7 +12,7 @@ import { commandPayloadSchema, serverMessageSchema } from '../../packages/protoc
 function setup() {
   const ctx = fixture();
   ctx.state.armies.a = army('a', 1, 100, 100, 0, 'infantry', 2);
-  ctx.state.countries[1].technologies = { ...initialTechnologyLevels(), infantry: 3, armored: 2 };
+  ctx.state.countries[1].technologies = { ...initialTechnologyLevels(), infantry: 3, mediumTank: 2 };
   Object.keys(ctx.state.countries[1].stockpile).forEach((key) => { (ctx.state.countries[1].stockpile as unknown as Record<string, number>)[key] = 100_000; });
   return ctx;
 }

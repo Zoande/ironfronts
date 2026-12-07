@@ -23,11 +23,17 @@ export const GAME_PACE = {
       'armored-car': 150,
       'light-tank': 125,
       'medium-tank': 95,
+      'heavy-tank': 68,
       artillery: 55,
       militia: 59.5,
       battleship: 95,
       destroyer: 135,
       submarine: 100,
+      'anti-air': 65,
+      cruiser: 115,
+      'light-fighter': 800,
+      'medium-bomber': 650,
+      'heavy-bomber': 500,
     },
     scale: 1,
     roadMultiplier: 1.35,
@@ -35,9 +41,17 @@ export const GAME_PACE = {
     /** Thirty real minutes at 1x: troops must assemble transport before sailing. */
     navalDwellHours: 0.5,
   },
+  training: {
+    /** Level I infantry in a Level I Barracks takes 15 wall-clock minutes at 2×. */
+    infantryBaseWorkHours: 0.5,
+    landUnitWorkMultiplierByLevel: [0, 1, 3, 6, 12, 24, 48, 96, 160],
+    facilityWorkRateByLevel: [0, 1, 1.5, 2, 3, 4, 6, 10, 16],
+  },
   combat: {
     /** A 1v1 infantry fight lasts roughly 1.5 hours at full readiness. */
     damageScale: 12.5,
+    /** Restore 15% of maximum HP over one real day at the default 6× combat speed. */
+    troopHealingPerHour: 0.025 / 24,
   },
   strategic: {
     phase2FallbackHours: 72,

@@ -1,3 +1,4 @@
+import { CAMPAIGN_MODELS, isAircraftKind } from '../../src/rendering/army-map-presentation';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { LAND_FIRE_PHASE, LAND_FIRE_PERIODS, landMuzzlePosition, nextLandShot } from '../../src/rendering/land-animation';
@@ -11,7 +12,7 @@ function asset(family:string,lod:number) {
 }
 
 describe('campaign assets shared by all graphics presets',()=>{
-  for(const family of ['infantry','militia','armored-car','scout-car','light-tank','tank','artillery','transport','battleship','destroyer','submarine']){
+  for(const family of CAMPAIGN_MODELS){
     it(`${family} has three compatible body meshes and one animation palette`,()=>{
       let previous=Infinity;
       let palette:string[]=[];
@@ -28,7 +29,12 @@ describe('campaign assets shared by all graphics presets',()=>{
         if(!lod){
           palette=names;
           const actions=glb.animations.map((a:{name:string})=>a.name);
-          expect(actions).toEqual(expect.arrayContaining(['Walk','Idle']));
+          if(isAircraftKind(CAMPAIGN_MODELS.indexOf(family))){
+            expect(actions).toEqual(expect.arrayContaining(['Cruise','BankLeft','BankRight']));
+            expect(names).toContain('Undercarriage');
+          } else {
+            expect(actions).toEqual(expect.arrayContaining(family==='airbase'?['Idle']:['Walk','Idle']));
+          }
           if(family==='infantry'||family==='militia'){
             expect(actions).toEqual(expect.arrayContaining(['Deploy','Fire','Reload','Death','Retreat']));
             expect(names).toContain('Muzzle');

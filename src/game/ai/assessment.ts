@@ -170,7 +170,7 @@ export function assess(
   provincesByOwner: ReadonlyMap<number, WorldProvince[]>,
 ): Assessment {
   const { state, world } = session;
-  const armies = armiesByOwner.get(countryId) ?? [];
+  const armies = (armiesByOwner.get(countryId) ?? []).filter(army => !army.air);
   const provinces = provincesByOwner.get(countryId) ?? [];
 
   const enemyIds = new Set<number>();
@@ -184,7 +184,9 @@ export function assess(
   const enemySizes = new Map<number, number>();
   const enemyCapitals = new Set<number>();
   for (const enemyId of enemyIds) {
-    for (const army of armiesByOwner.get(enemyId) ?? []) enemyArmies.push(army);
+    for (const army of armiesByOwner.get(enemyId) ?? []) {
+      if (army.air?.mode !== 'airborne') enemyArmies.push(army);
+    }
     const held = provincesByOwner.get(enemyId) ?? [];
     for (const province of held) enemyProvinces.push(province);
     enemySizes.set(enemyId, held.length);

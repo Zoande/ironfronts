@@ -22,7 +22,9 @@ import { invasionEdgeAllowed, movementEdgeAllowed } from '../movement/policy';
 import { canAiEnterProvince, canAiTakeSeaRoute } from '../ai/invasion-policy';
 import { movementEdgeTravelCost } from '../movement/speed';
 import { combatDomain } from '../naval/transport';
-import { PROVINCE_CAPTURE_RADIUS } from '../combat/constants';
+import { NAVAL_CONTACT_RADIUS, PROVINCE_CAPTURE_RADIUS } from '../combat/constants';
+import { isAirborne } from '../air/state';
+import { issueAerialAttack } from '../air/operations';
 
 function reachableProvinceNode(
   ctx: SimContext, army: ArmyStack, provinceId: number, targetX: number, targetZ: number, maxDistance = Infinity,
@@ -66,9 +68,10 @@ function reachableProvinceNode(
 
 export function issueAttack(ctx: SimContext, command: AttackCommand): CommandResult {
   const army = ctx.state.armies[command.armyId];
+  if (army.air) return issueAerialAttack(ctx, army, command);
   ensureArmyRuntimeState(army);
   const artilleryOnly = army.units.length > 0
-    && army.units.every((group) => unitType(group.typeId).category === 'artillery');
+    && army.units.every((group) => unitType(group.typeId).baseId === 'artillery');
   if (army.upgrade) return {ok:false,reason:'Army is upgrading.'};
   if (command.target.kind === 'province') {
     if (isNativeNavy(army)) return {ok:false,reason:'Fleets cannot capture land. Select an enemy force to bombard.'};
@@ -133,6 +136,9 @@ export function issueAttack(ctx: SimContext, command: AttackCommand): CommandRes
   const contact = computeArmyVisibility(ctx.state, ctx.world, army.ownerCountryId).get(target.id);
   // A contact can be targeted without revealing its detailed composition.
   if (!contact || contact === 'hidden') return { ok: false, reason: 'No valid hostile force.' };
+  const airborne = isAirborne(target);
+  const airRange = airborne ? Math.max(0, ...army.units.map(group => unitType(group.typeId).airRange ?? 0)) : 0;
+  if (airborne && !airRange) return { ok: false, reason: 'This formation cannot attack airborne targets.' };
   if (relationOf(ctx.state, army.ownerCountryId, target.ownerCountryId) === 'allied') {
     return { ok: false, reason: 'That is an allied force.' };
   }
@@ -144,9 +150,23 @@ export function issueAttack(ctx: SimContext, command: AttackCommand): CommandRes
   const required = relationOf(ctx.state, army.ownerCountryId, target.ownerCountryId) === 'war'
     ? [] : [target.ownerCountryId];
   const distance = wrappedDistance(army.x, army.z, target.x, target.z, ctx.world.width);
+  if (airborne) {
+    if (army.transport || army.order || army.battleFrontIds?.length || army.status !== 'idle' && army.status !== 'atSea') {
+      return { ok: false, reason: 'Stop before targeting aircraft.' };
+    }
+    if (distance > airRange) return { ok: false, reason: 'Target is outside Anti-Air range.' };
+    if (required.some(id => !command.confirmedWarCountryIds?.includes(id))) {
+      return { ok: false, reason: 'War declaration required.', requiredWarCountryIds: required };
+    }
+    for (const id of required) declareTreatyWar(ctx.state, army.ownerCountryId, id, ctx.wallTimeMs);
+    army.airDefenseTargetArmyId = target.id;
+    army.navalTargetArmyId = null;
+    if (army.artillery) army.artillery = { targetArmyId: null, manualTarget: false };
+    return { ok: true };
+  }
   if (isNativeNavy(army)) {
     if (required.some((id) => !command.confirmedWarCountryIds?.includes(id))) return {ok:false,reason:'War declaration required.',requiredWarCountryIds:required};
-    const range = fleetAttackRange(army);
+    const range = fleetAttackRange(army, target);
     let result: CommandResult;
     if (distance <= range) {
       army.navalTargetArmyId = target.id; army.order = null; army.navalRoute = [];
@@ -170,13 +190,16 @@ export function issueAttack(ctx: SimContext, command: AttackCommand): CommandRes
     return result;
   }
   if (combatDomain(target) === 'naval') {
-    const range = Math.max(26, ...army.units.map(group=>unitType(group.typeId).engagementRange));
-    if (distance > range) return {ok:false,reason:'Naval target is beyond coastal combat/artillery range.'};
+    const inTransport = army.status === 'atSea' && Boolean(army.transport);
+    const range = inTransport ? NAVAL_CONTACT_RADIUS
+      : Math.max(NAVAL_CONTACT_RADIUS, ...army.units.map(group => unitType(group.typeId).engagementRange));
+    if (distance > range) return {ok:false,reason:inTransport
+      ? 'Naval target is beyond transport combat range.' : 'Naval target is beyond coastal combat/artillery range.'};
     if (required.some((id) => !command.confirmedWarCountryIds?.includes(id))) return {ok:false,reason:'War declaration required.',requiredWarCountryIds:required};
-    if (army.order || army.status !== 'idle') return {ok:false,reason:'Stop before firing at a naval target.'};
+    if (army.order || (army.status !== 'idle' && !inTransport)) return {ok:false,reason:'Stop before firing at a naval target.'};
     for (const id of required) declareTreatyWar(ctx.state, army.ownerCountryId, id, ctx.wallTimeMs);
     army.navalTargetArmyId = target.id;
-    if (army.units.some(group=>unitType(group.typeId).engagementRange > 0)) army.artillery = {targetArmyId:target.id,manualTarget:true};
+    if (!inTransport && army.units.some(group=>unitType(group.typeId).engagementRange > 0)) army.artillery = {targetArmyId:target.id,manualTarget:true};
     return {ok:true};
   }
   if (artilleryOnly) {

@@ -23,6 +23,7 @@ export type AttackTarget =
 export interface AttackCommand {
   readonly type: 'attackArmy';
   readonly enqueue?: boolean;
+  readonly repeat?: boolean;
   readonly countryId: number;
   readonly armyId: string;
   readonly target: AttackTarget;
@@ -35,6 +36,14 @@ export interface RetreatArmyCommand {
   readonly armyId: string;
   readonly x: number;
   readonly z: number;
+}
+export interface PatrolArmyCommand {
+  readonly type: 'patrolArmy';
+  readonly countryId: number;
+  readonly armyId: string;
+  readonly x: number;
+  readonly z: number;
+  readonly confirmedWarCountryIds?: readonly number[];
 }
 
 export type SplitArmyCommand = {
@@ -158,7 +167,7 @@ export interface RespondResourceTradeCommand {
 }
 
 export type GameCommand =
-  | MoveArmyCommand | AttackCommand | RetreatArmyCommand | SplitArmyCommand
+  | MoveArmyCommand | AttackCommand | RetreatArmyCommand | SplitArmyCommand | PatrolArmyCommand
   | { readonly type: 'delayArmies'; readonly countryId: number;
     readonly armies: readonly DelayArmyOrder[]; readonly schedule: DelaySchedule }
   | { readonly type: 'upgradeArmy'; readonly countryId: number; readonly armyId: string; readonly quoteKey: string;

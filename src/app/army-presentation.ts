@@ -12,6 +12,7 @@ import { ArmyMotionInterpolator, type ArmyMotionSample, type ArmyPickEntry } fro
 import { buildBattleAnchors, combatHuddleOffset, groupEngagedByFront } from '../rendering/combat-huddle';
 import { MISSILE_RANGE } from '../game/strike';
 import { NAVAL_CONTACT_RADIUS } from '../game/combat/constants';
+import { AIR_PATROL_RADIUS } from '../game/air/state';
 import type { VisionCircle } from '../rendering/campaign-fog';
 import { wrapX, wrappedDeltaX, wrappedDistance } from '../game/geometry';
 import type { Notify } from './notifications';
@@ -279,7 +280,7 @@ export function createArmyPresentation(
     const ceasefirePairs = new Set((session.state.diplomacy?.treaties ?? [])
       .filter(treaty => treaty.status === 'active' && treatyHasArticle(treaty, 'ceasefire'))
       .map(treaty => relationKey(treaty.fromCountryId, treaty.toCountryId)));
-    const landPositions = new SpatialIndex(armies.filter((army) => army.contact==='visible' && army.composition && army.composition.domain !== 'naval' && army.status!=='retreating'
+    const landPositions = new SpatialIndex(armies.filter((army) => army.contact==='visible' && army.composition && army.composition.domain !== 'naval' && !['airborne','grounded'].includes(army.composition.airMode ?? '') && army.status!=='retreating'
       && !['atSea', 'embarking', 'disembarking'].includes(army.status)), worldWidth);
     const displayedPositions = new Map<string, { x: number; z: number }>();
     const visionCountries = session.state.visionCountryIds;
@@ -355,7 +356,9 @@ export function createArmyPresentation(
       let formation: ReturnType<typeof buildArmyFormation> = [];
       let compositionRows: ReturnType<typeof buildArmyCompositionRows> = [];
       if (identified) {
-        const groups = army.composition?.groups ?? [];
+        const groups = army.composition?.airMode === 'truck'
+          ? [{ typeId: 'airplane-truck', count: army.composition.unitCount, health: army.composition.health }]
+          : army.composition?.groups ?? [];
         const key = armyCompositionKey(groups);
         const cached = armyPresentationCache.get(army.id);
         if (cached && cached.key === key) {
@@ -424,6 +427,15 @@ export function createArmyPresentation(
           writeRangeRing(army.moveOrder.x, army.moveOrder.z, army.artillery.range, undefined, true);
         }
       }
+      if (identified && selected && count + remainingSelected < 1_024 && army.composition?.antiAirRange) {
+        writeRangeRing(armyMotion.x, armyMotion.z, army.composition.antiAirRange, armyMotion, true);
+      }
+      if (identified && selected && army.air?.home && army.composition?.airMode !== 'truck' && count + remainingSelected < 1_024) {
+        writeRangeRing(army.air.home.x, army.air.home.z, army.air.radius, undefined, targetingMode === 'patrol');
+        if (army.air.patrolCenter && count + remainingSelected < 1_024) {
+          writeRangeRing(army.air.patrolCenter.x, army.air.patrolCenter.z, AIR_PATROL_RADIUS, undefined, true);
+        }
+      }
       if (identified && formation.length) {
         const firstModelCursor=modelCursor;
         const target = army.moveOrder;
@@ -438,11 +450,12 @@ export function createArmyPresentation(
         // along the road and eases toward it, so corners are a turn, not a snap.
         const observed=landBombardmentTargets.get(army.id);
         const rangedTargetId=army.own ? army.artillery?.targetArmyId
-          : observed && Date.now()-observed.at<10000 ? observed.target : undefined;
+          : observed && !observed.air && Date.now()-observed.at<10000 ? observed.target : undefined;
         const rangedCandidate=rangedTargetId ? session.state.armies[rangedTargetId] : undefined;
         const rangedTarget=rangedCandidate && canPresentArtilleryFire(army, rangedCandidate, worldWidth)
           && (!army.own || diplomacyRelation(session,rangedCandidate.ownerCountryId)==='war') ? rangedCandidate : undefined;
-        const land = army.composition?.domain !== 'naval' && army.status !== 'atSea';
+        const aircraft = army.composition?.airMode === 'grounded' || army.composition?.airMode === 'airborne';
+        const land = !aircraft && army.composition?.domain !== 'naval' && army.status !== 'atSea';
         const closeCombat = land && army.status === 'engaged';
         const opponent = army.status === 'engaged' ? armies.find((other) =>
           other.contact==='visible' && other.ownerCountryId !== army.ownerCountryId
@@ -576,7 +589,7 @@ export function createArmyPresentation(
               placing=!!work && (!closeCombat || renderer.unitAnimationTime-work.at<deploymentSeconds);
             }
           }
-          if (!land) {
+          if (!land && !aircraft) {
             const placement = renderer.placeNavalModel(group.kind,
               { start: { x, z }, end: { x: targetX, z: targetZ } },
               { start: armyMotion, end: motionTarget },
@@ -602,13 +615,20 @@ export function createArmyPresentation(
           armyModelScratch[modelCursor + 6] = (selected ? 1 : 0)
             | (modelMarching ? 2 : 0)
             | (army.status === 'retreating' ? 4 : 0)
+            | (army.composition?.airMode === 'airborne' ? 128 : 0)
+            | (army.composition?.airMode === 'airborne' && army.status === 'idle' ? 64 : 0)
             | (placing ? 32 : 0) | (!placing && (army.status === 'engaged' || (opponent && !marching)) ? 8 : 0);
-          armyModelScratch[modelCursor + 7] = heading;
+          const flakTarget=group.kind===13 && observed?.air && Date.now()-observed.at<900
+            ? session.state.armies[observed.target] : undefined;
+          if(flakTarget?.contact==='visible'){
+            armyModelScratch[modelCursor+6] |= 8 | 2048;
+            armyModelScratch[modelCursor+7]=Math.atan2(wrappedDeltaX(x,flakTarget.x,worldW),z-flakTarget.z);
+          } else armyModelScratch[modelCursor + 7] = heading;
           const travelled = (landTravel.get(modelKey) ?? 0) + (modelMarching ? Math.min(30, Math.hypot(x-previousX,z-previous.z)) : 0);
           landTravel.set(modelKey, travelled);
           armyModelScratch[modelCursor + 8] = travelled;
           armyModelScratch[modelCursor + 9] = phase;
-          if (group.kind !== 5) {
+          if (!aircraft && group.kind !== 5) {
             landCombatVisuals.set(modelKey, { recordOffset: modelCursor, armyId: army.id, kind: group.kind, x, z, heading, phase,
               hullHeading:isFoot(group.kind)?heading:stationaryHullHeadings.get(army.id)??heading,
               firing:!placing && !modelMarching && (army.status==='engaged'||(!!opponent)),targetArmyId:opponent?.id });
@@ -744,6 +764,17 @@ export function createArmyPresentation(
         writeRangeRing(center[0], center[1], MISSILE_RANGE, undefined, true);
       }
     }
+    for (const [id, buildings] of Object.entries(session.state.provinceBuildings)) {
+      if (modelCursor >= armyModelScratch.length) break;
+      if (!buildings.airbase || !session.ownsProvince(Number(id))) continue;
+      const center = renderer.provinceCenter(Number(id));
+      if (!center) continue;
+      const [x, z] = center;
+      armyModelScratch.set([x, z, packRgb('#a3a99c'), 18, 0, 1, 0, 0.6,
+        0, hashUnit(`airbase:${id}`), 0, 0.6, x, z, 0, 0], modelCursor);
+      modelCursor += 16;
+      modelCount += 1;
+    }
     renderer.setCampaignVision(visionCountries, visionCircles);
     renderer.setArmyMarkers(armyMarkerScratch, count, armyPickScratch, armyModelScratch, modelCount);
     renderer.setSelectedArmyCenter(selectedCenter);
@@ -756,7 +787,7 @@ export function createArmyPresentation(
       if (army.composition?.domain === 'naval' && army.artillery.range <= NAVAL_CONTACT_RADIUS) continue;
       const observed = landBombardmentTargets.get(army.id);
       const targetId = army.own ? army.artillery.targetArmyId
-        : observed && now - observed.at < 2_500 ? observed.target : undefined;
+        : observed && !observed.air && now - observed.at < 2_500 ? observed.target : undefined;
       const target = targetId ? session.state.armies[targetId] : undefined;
       if (!target || (army.own && diplomacyRelation(session, target.ownerCountryId) !== 'war')
         || !canPresentArtilleryFire(army, target, worldWidth)) continue;
@@ -773,7 +804,7 @@ export function createArmyPresentation(
     renderer.setArtilleryTargets(artilleryTargetScratch, targetCount);
   }
   const stationaryHullHeadings=new Map<string,number>();
-  const landBombardmentTargets=new Map<string,{target:string;at:number}>();
+  const landBombardmentTargets=new Map<string,{target:string;at:number;air?:boolean}>();
   const lastArmyLandModels = new Map<string,{records:Float32Array;at:number}>();
   const landCombatVisuals = new Map<string, {
     recordOffset: number; armyId: string; kind: number; x: number; z: number; heading: number; phase: number; hullHeading:number; firing:boolean; targetArmyId?:string;

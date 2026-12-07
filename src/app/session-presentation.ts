@@ -2,7 +2,7 @@ import type { ResourceLine, TechnologyBranch, UiStore } from '../ui/ui-state';
 import type { WorldRenderer } from '../renderer';
 import { RemoteGameSession } from '../client/remote-session';
 import { realSecondsForHours } from '../game/session/simulation-speeds';
-import { initialTechnologyLevels, legacyResearchCovers, researchProjectLabel, TECHNOLOGY_BRANCHES, TECHNOLOGY_HOURS_BY_LEVEL, TECHNOLOGY_LABELS, technologyCost } from '../game/technology';
+import { initialTechnologyLevels, legacyResearchCovers, researchProjectLabel, technologyLevelCap, TECHNOLOGY_BRANCHES, TECHNOLOGY_HOURS_BY_LEVEL, TECHNOLOGY_LABELS, technologyCost } from '../game/technology';
 import { required } from './dom';
 import { createProvinceOwnerPatchCollector } from './province-owner-patches';
 import { createDiplomacyPresentation } from './diplomacy-presentation';
@@ -13,12 +13,14 @@ import type { CampaignLaunch } from './launch-attempt';
 import type { Notify } from './notifications';
 import type { bindCampaignInspector } from './campaign-inspector';
 import { ARMY_INTERPOLATION_DELAY_MS } from '../rendering/army-motion';
+import { TECHNOLOGY_REQUIRED_PHASE } from '../game/technology-branches';
 
 export function bindSessionPresentation(
   renderer: WorldRenderer, session: RemoteGameSession, uiStore: UiStore,
   selection: Selection, presentation: ArmyPresentation, pushNotification: Notify,
   syncDiplomacyView: ReturnType<typeof createDiplomacyPresentation>['syncDiplomacyView'],
   inspector: ReturnType<typeof bindCampaignInspector>, attempt: CampaignLaunch,
+  pickTreatyTerritory: (x: number, y: number) => boolean,
 ): void {
   const attemptListener = { signal: attempt.signal };
   const timeLink = required<HTMLButtonElement>('debug-time-link');
@@ -26,9 +28,11 @@ export function bindSessionPresentation(
   // Player identity -> renderer flag/tint + HUD.
   const player = session.ownCountry;
   const playerIdentity = () => ({
+    id: session.playerCountryId,
     name: session.ownCountry.name,
     color: session.ownCountry.color,
     username: session.state.countries[session.playerCountryId]?.username,
+    power: session.ownCountry.power,
   });
   // The world package contains scenario-start ownership. A continued session
   // must apply its authoritative snapshot before the first rendered frame;
@@ -48,15 +52,17 @@ export function bindSessionPresentation(
   renderer.focusPlayerStart(x, z, distance);
 
   // The selection handler places armed orders and picks armies before province selection.
-  renderer.onMapClick = selection.mapClick;
+  renderer.onMapClick = (x, y, shift) => pickTreatyTerritory(x, y) || selection.mapClick(x, y, shift);
   session.addEventListener('war-confirmation', (event) => {
     const detail = (event as CustomEvent<{
-      countryIds: number[]; respond: (confirmed: boolean) => void; signal?: AbortSignal;
+      countryIds: number[]; reason?: string; respond: (confirmed: boolean) => void; signal?: AbortSignal;
     }>).detail;
     const names = detail.countryIds.map((id) => session.state.countries[id]?.name ?? `Country ${id}`);
+    const crossing = detail.reason?.includes('flight crosses ceasefire');
     void showGameConfirmation(
-      'Declare war?',
-      `This order requires war with ${names.join(', ')}. Declaration and order will be committed together.`,
+      crossing ? 'Cross ceasefire territory?' : 'Declare war?',
+      crossing ? `Flight through ${names.join(', ')} will break the ceasefire and resume hostilities.`
+        : `This order requires war with ${names.join(', ')}. Declaration and order will be committed together.`,
       detail.signal ? AbortSignal.any([attempt.signal, detail.signal]) : attempt.signal,
     ).then(detail.respond);
   }, attemptListener);
@@ -206,17 +212,19 @@ const technologyView = (session: RemoteGameSession) => {
     const affordable = Object.entries(cost).every(([resource, amount]) =>
       stockpile[resource as keyof typeof stockpile] >= (amount ?? 0));
     const covering = slots.find((project) => project && project.targetLevel >= targetLevel && legacyResearchCovers(project, branch));
+    const phase = TECHNOLOGY_REQUIRED_PHASE[branch] ?? 1;
     return {
       level: targetLevel, etaSeconds: realSecondsForHours(TECHNOLOGY_HOURS_BY_LEVEL[targetLevel], speed),
       cost: cost as Partial<Record<'funds' | 'food' | 'metal' | 'oil', number>>, affordable,
-      lockedReason: covering ? `Covered by current ${researchProjectLabel(covering)} research` : undefined,
+      lockedReason: (session.ownCountry.phase ?? 1) < phase ? `Requires Phase ${phase}`
+        : covering ? `Covered by current ${researchProjectLabel(covering)} research` : undefined,
     };
   };
   const levelQuotes = Object.fromEntries(TECHNOLOGY_BRANCHES.map((branch) => [branch,
-    Array.from({ length: 8 }, (_, index) => quoteFor(branch, index + 1)),
+    Array.from({ length: technologyLevelCap(branch) }, (_, index) => quoteFor(branch, index + 1)),
   ])) as unknown as import('../ui/ui-state').TechnologyView['levelQuotes'];
   const quotes = Object.fromEntries(TECHNOLOGY_BRANCHES.map((branch) => {
-    const targetLevel = Math.min(8, levels[branch] + 1);
+    const targetLevel = Math.min(technologyLevelCap(branch), levels[branch] + 1);
     const { level: _level, ...quote } = levelQuotes[branch][targetLevel - 1];
     return [branch, quote];
   })) as import('../ui/ui-state').TechnologyView['quotes'];
@@ -226,7 +234,7 @@ const technologyView = (session: RemoteGameSession) => {
     quotes, levelQuotes,
     slots: slots.map((research) => research ? {
       branch: research.branch,
-      label: research.legacyFacilityUnlock ? researchProjectLabel(research) : undefined,
+      label: research.legacyFacilityUnlock || research.legacyGroundUnlock ? researchProjectLabel(research) : undefined,
       targetLevel: research.targetLevel,
       progress: Math.min(1, research.progressHours / research.totalHours),
       etaSeconds: realSecondsForHours(Math.max(0, research.totalHours - research.progressHours), speed),

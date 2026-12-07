@@ -37,6 +37,7 @@ export class Geography {
   private connections?: Path2D;
   private waterways?: Path2D;
   private playerId = 0;
+  private coreOwners?: Uint32Array;
 
   constructor(
     private readonly manifest: WorldManifest,
@@ -56,6 +57,11 @@ export class Geography {
 
   updateBorders(playerId: number): void {
     this.playerId = playerId;
+    this.borderPaths.fill(undefined);
+  }
+
+  setCoreBorderOwners(owners: Uint32Array | undefined): void {
+    this.coreOwners = owners;
     this.borderPaths.fill(undefined);
   }
 
@@ -267,13 +273,14 @@ export class Geography {
 
   private buildBorderPaths(chunk: number): Borders {
     const { firstInstance, instanceCount } = this.manifest.borderChunks.ranges[chunk];
+    const owners = this.coreOwners ?? this.owners;
     const paths = { province: new Path2D(), coast: new Path2D(), country: new Path2D(), player: new Path2D() };
     for (let i = firstInstance * 8; i < (firstInstance + instanceCount) * 8; i += 8) {
       const a = this.borders[i + 4], b = this.borders[i + 5];
       appendSegment(b ? paths.province : paths.coast, this.borders, i);
-      if (!b || this.owners[a] === this.owners[b]) continue;
+      if ((!b && !this.coreOwners) || owners[a] === owners[b]) continue;
       appendSegment(paths.country, this.borders, i);
-      if (this.owners[a] === this.playerId || this.owners[b] === this.playerId) appendSegment(paths.player, this.borders, i);
+      if (owners[a] === this.playerId || owners[b] === this.playerId) appendSegment(paths.player, this.borders, i);
     }
     return paths;
   }

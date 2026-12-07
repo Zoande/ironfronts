@@ -39,6 +39,10 @@ import {
   transportMaxHp, transportShipCount,
 } from './naval/transport';
 import type { DamageProfile } from './units/unit-types';
+import { airMissionDestination, aircraftRadius } from './air/operations';
+import { provinceById } from './air/bases';
+import { groundedAircraftCombatProfile } from './combat/damage';
+import { airReturnFire } from './air/combat';
 
 export interface ProjectedGroup {
   readonly typeId: string;
@@ -59,6 +63,18 @@ export interface PlayerArmyView {
   readonly own: boolean;
   /** 'visible' or 'contact' — never 'hidden' (those don't project). */
   readonly contact: Exclude<ContactLevel, 'hidden'>;
+  readonly air?: {
+    readonly homeProvinceId?: number;
+    readonly homeName?: string;
+    readonly home?: { x: number; z: number };
+    readonly radius: number;
+    readonly mission?: string;
+    readonly patrolCenter?: { x: number; z: number };
+    readonly repeat?: boolean;
+    readonly refuelRemaining?: number;
+    readonly refuelTotal?: number;
+    readonly lastError?: string;
+  };
   /** Real status for own/visible armies; 'unknown' at contact range. */
   readonly status: ArmyStatus | 'unknown';
   /** Current road-graph node — own armies only. Lets the client tell whether the
@@ -76,7 +92,10 @@ export interface PlayerArmyView {
     readonly inSupply: boolean;
     readonly speed: number;
     readonly groups: readonly ProjectedGroup[];
-    readonly domain: 'land' | 'naval';
+    readonly domain: ReturnType<typeof combatDomain>;
+    readonly airMode?: import('./air/state').AircraftMode;
+    readonly airDefensePerPass?: number;
+    readonly antiAirRange?: number;
     readonly combatProfile?: { readonly attack: DamageProfile; readonly defense: DamageProfile };
     readonly transport?: {
       readonly kind: 'transport'; readonly level: number; readonly shipCount: number;
@@ -152,6 +171,16 @@ function composition(army: ArmyStack): PlayerArmyView['composition'] {
   const domain = combatDomain(army);
   const transport = domain === 'naval' ? army.transport : null;
   const stats = transport ? activeTransportStats(army) : null;
+  const readyAircraft = army.air?.mode === 'grounded' && !army.air.refuelRemaining;
+  const aircraftProfile = readyAircraft ? army.units.reduce((profile, group) => {
+    const type = unitType(group.typeId);
+    for (const key of ['soft', 'light', 'heavy', 'ship', 'submarine', 'aircraft'] as const) {
+      profile.attack[key] += (type.attack[key] ?? 0) * group.count;
+      profile.defense[key] += (type.defense[key] ?? 0) * group.count;
+    }
+    return profile;
+  }, { attack: { soft: 0, light: 0, heavy: 0, ship: 0, submarine: 0, aircraft: 0 },
+    defense: { soft: 0, light: 0, heavy: 0, ship: 0, submarine: 0, aircraft: 0 } }) : null;
   return {
     unitCount: transport ? transportShipCount(transport) : stackUnitCount(army),
     health: transport ? transportHealthFraction(transport) : stackHealthFraction(army),
@@ -161,7 +190,13 @@ function composition(army: ArmyStack): PlayerArmyView['composition'] {
     inSupply: army.inSupply ?? true,
     speed: Math.round((stats?.speed ?? stackBaseSpeed(army)) * supplyEffectiveness(army)),
     domain,
-    combatProfile: stats ? { attack: stats.attack, defense: stats.defense } : undefined,
+    ...(army.air ? { airMode: army.air.mode } : {}),
+    antiAirRange: !army.air && !transport
+      ? Math.max(0, ...army.units.map(group => unitType(group.typeId).airRange ?? 0)) || undefined : undefined,
+    airDefensePerPass: domain === 'air' ? undefined : army.units.reduce((total, group) =>
+      total + (airReturnFire(army, group).aircraft ?? 0) * group.count, 0),
+    combatProfile: stats ? { attack: stats.attack, defense: stats.defense }
+      : aircraftProfile ?? (army.air && domain === 'land' ? groundedAircraftCombatProfile : undefined),
     transport: transport && stats ? {
       kind: 'transport', level: transport.level, shipCount: transportShipCount(transport),
       hp: transportHp(transport), maxHp: transportMaxHp(transport),
@@ -260,6 +295,9 @@ export function projectArmyView(
   const targetContact = rangedFire
     ? (visibility ?? computeArmyVisibility(state, world, viewerCountryId)).get(rangedFire.targetArmyId) : undefined;
   const supplyPlan = own ? armySupplyPlan(army) : null;
+  const air = own ? army.air : undefined;
+  const flightTarget = air && airMissionDestination({ state, world }, army, visibility);
+  const home = air?.homeProvinceId === undefined ? undefined : provinceById(world, air.homeProvinceId);
   return {
     id: army.id,
     name: fullyVisible ? army.name : 'Unidentified force',
@@ -273,9 +311,21 @@ export function projectArmyView(
     graphNodeId: own ? army.graphNodeId : undefined,
     status: fullyVisible ? army.status : 'unknown',
     composition: fullyVisible ? composition(army) : null,
-    moveOrder: own && army.order ? { x: army.order.destX, z: army.order.destZ } : null,
-    moveRoute: [],
-    moveIntent: own && army.order ? army.order.intent : undefined,
+    moveOrder: flightTarget ?? (own && army.order ? { x: army.order.destX, z: army.order.destZ } : null),
+    moveRoute: flightTarget ? [{ x: army.x, z: army.z }, flightTarget] : [],
+    moveIntent: flightTarget ? air?.mission?.kind === 'attack' ? 'attack' : 'move' : own && army.order ? army.order.intent : undefined,
+    air: air ? {
+      homeProvinceId: air.homeProvinceId,
+      homeName: home?.name,
+      home: home ? { x: home.center[0], z: home.center[1] } : undefined,
+      radius: aircraftRadius(army),
+      mission: air.mission?.kind,
+      patrolCenter: air.mission?.kind === 'patrol' ? air.mission.center : undefined,
+      repeat: air.mission?.kind === 'attack' ? air.mission.repeat : air.queued?.kind === 'attack' ? air.queued.repeat : undefined,
+      refuelRemaining: air.refuelRemaining,
+      refuelTotal: air.refuelTotal,
+      lastError: air.lastError,
+    } : undefined,
     suspendedOrder: own && army.suspendedOrder
       ? { x: army.suspendedOrder.destX, z: army.suspendedOrder.destZ, intent: army.suspendedOrder.intent }
       : null,

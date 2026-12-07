@@ -101,12 +101,12 @@ describe('queueBuilding', () => {
     s.provinceBuildings[10] = { barracks: 1, tankPlant: 0, ordnance: 0, missileSite: 0 };
     for (let index = 0; index < PROVINCE_QUEUE_LIMIT - 1; index++) expect(queueBuilding(c, 10, 'barracks', 1).ok).toBe(true);
     expect(queueBuilding(c, 10, 'ordnance', 1).ok).toBe(true);
-    for (let index = 0; index < PROVINCE_QUEUE_LIMIT; index++) expect(queueUnit(c, 10, 'infantry', 1).ok).toBe(true);
+    for (let index = 0; index < PROVINCE_QUEUE_LIMIT; index++) expect(queueUnit(c, 10, 'infantry-l2', 1).ok).toBe(true);
 
     const balance = { ...country.stockpile };
     const nextOrderId = s.nextOrderId;
     expect(queueBuilding(c, 10, 'industry', 1)).toMatchObject({ ok: false, reason: expect.stringMatching(/Construction queue is full/) });
-    expect(queueUnit(c, 10, 'infantry', 1)).toMatchObject({ ok: false, reason: expect.stringMatching(/Training queue is full/) });
+    expect(queueUnit(c, 10, 'infantry-l2', 1)).toMatchObject({ ok: false, reason: expect.stringMatching(/Training queue is full/) });
     expect(country.stockpile).toEqual(balance);
     expect(s.nextOrderId).toBe(nextOrderId);
     expect(s.constructionQueues[10]).toHaveLength(8);
@@ -151,12 +151,12 @@ describe('stepConstruction', () => {
 });
 
 describe('buildableBuildings', () => {
-  it('offers Industry alongside military buildings and gates military upgrades on research', () => {
+  it('offers research-free buildings alongside military buildings and gates military upgrades on research', () => {
     const s = state();
     const c = ctx(s);
-    expect(buildableBuildings(c, 10, 1).sort()).toEqual(['barracks', 'industry', 'ordnance', 'tankPlant']);
+    expect(buildableBuildings(c, 10, 1).sort()).toEqual(['airbase', 'barracks', 'fort', 'industry', 'ordnance', 'recruitmentOffice', 'tankPlant']);
     s.provinceBuildings[10] = { barracks: 1, tankPlant: 1, ordnance: 1, missileSite: 1 };
-    expect(buildableBuildings(c, 10, 1)).toEqual(['industry']);
+    expect(buildableBuildings(c, 10, 1).sort()).toEqual(['airbase', 'fort', 'industry', 'recruitmentOffice']);
   });
 
   it('is empty for a province the country does not own', () => {
@@ -171,7 +171,7 @@ describe('buildOptions', () => {
     s.countries[1].stockpile = { ...emptyStockpile(), funds: 0, stone: 0, metal: 0 };
     const opts = buildOptions(ctx(s), 10, 1);
     expect(opts.map((o) => o.id).sort()).toEqual([
-      'barracks', 'industry', 'missileSite', 'ordnance', 'shipyard', 'tankPlant',
+      'airbase', 'barracks', 'fort', 'industry', 'missileSite', 'ordnance', 'recruitmentOffice', 'shipyard', 'tankPlant',
     ]);
     expect(opts.every((o) => !o.affordable)).toBe(true);
     expect(buildableBuildings(ctx(s), 10, 1)).toEqual([]); // none actually startable
@@ -188,7 +188,7 @@ describe('buildOptions', () => {
 
   it('keeps city-only projects visible with an explanation in the rural catalogue', () => {
     const options = buildOptions(ctx(state(), false), 10, 1);
-    expect(options.filter(option => !option.reason).map(option => option.id)).toEqual(['barracks', 'ordnance']);
+    expect(options.filter(option => !option.reason).map(option => option.id).sort()).toEqual(['airbase', 'barracks', 'fort', 'ordnance', 'recruitmentOffice']);
     expect(options.filter(option => option.reason).every(option => option.reason?.includes('city'))).toBe(true);
   });
 });

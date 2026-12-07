@@ -18,7 +18,9 @@ const attackTargetSchema = z.discriminatedUnion('kind', [
 
 export const commandPayloadSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('moveArmy'), armyId: z.string(), x: z.number().finite(), z: z.number().finite(), confirmedWarCountryIds: confirmedWars, enqueue: z.boolean().optional() }),
-  z.object({ type: z.literal('attackArmy'), armyId: z.string(), target: attackTargetSchema, confirmedWarCountryIds: confirmedWars, enqueue: z.boolean().optional() }),
+  z.object({ type: z.literal('attackArmy'), armyId: z.string(), target: attackTargetSchema, confirmedWarCountryIds: confirmedWars,
+    enqueue: z.boolean().optional(), repeat: z.boolean().optional() }),
+  z.object({ type: z.literal('patrolArmy'), armyId: z.string(), x: z.number().finite(), z: z.number().finite(), confirmedWarCountryIds: confirmedWars }),
   z.object({
     type: z.literal('delayArmies'),
     armies: z.array(z.object({ armyId: z.string().min(1).max(100), orderSerial: z.number().int().nonnegative() }))

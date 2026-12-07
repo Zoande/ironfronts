@@ -22,7 +22,7 @@ Design proposal for the visual overhaul. The first review is one continuous shot
 
 Make the barricade a small shared prop with an incomplete and a finished pose. Give it a fixed world position so it stays behind when the line moves. Reuse an occupied position where appropriate, and release abandoned props after the engagement. A shallow trench lip or ground decal is a later alternative for open ground. Paved streets get the barricade. Setup, effects and props have no gameplay modifiers in this pass.
 
-Begin with militia and infantry preparation, combat, recovery and retreat transitions. Vehicles can settle their suspension, traverse and recoil where the rig supports it, then roll away. Artillery needs a distinct transition between its folded travel silhouette and its parked pose. Author these after the infantry scene reads well. A defeated vehicle can still move under its own power. Reserve the heavy tank as an art family until gameplay has a unit for it.
+Begin with militia and infantry preparation, combat, recovery and retreat transitions. Vehicles can settle their suspension, traverse and recoil where the rig supports it, then roll away. Artillery needs a distinct transition between its folded travel silhouette and its parked pose. Author these after the infantry scene reads well. A defeated vehicle can still move under its own power. The heavy tank now uses its own campaign model.
 
 ## Terrain and scenery
 

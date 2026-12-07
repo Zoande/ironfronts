@@ -13,6 +13,7 @@ export interface GameUiActions {
   openPlayerProfile(countryId: number): void;
   closePlayerProfile(): void;
   sendDiplomaticMessage(countryId: number, body: string): void;
+  treatyTerritory?: import('../treaty-dialog').TreatyTerritoryPicker;
   submitTreaty(command: TreatyCommandPayload): Promise<{ ok: boolean; reason?: string }>;
   declareWar(countryId: number, countryName: string): void;
   diplomacyNow(): number;

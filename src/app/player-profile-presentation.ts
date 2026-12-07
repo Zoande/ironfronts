@@ -51,7 +51,7 @@ export function projectPlayerProfile(session: ProfileSession, countryId: number)
 export function createPlayerProfilePresentation(session: RemoteGameSession, store: UiStore) {
   const close = (): void => store.patch({ playerProfile: null });
   const open = (countryId: number): boolean => {
-    if (store.get().activeSidePanel !== 'diplomacy') return false;
+    if (countryId !== session.playerCountryId && store.get().activeSidePanel !== 'diplomacy') return false;
     const profile = projectPlayerProfile(session, countryId);
     if (!profile) return false;
     store.patch({ playerProfile: profile });

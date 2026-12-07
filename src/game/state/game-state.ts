@@ -39,6 +39,8 @@ export interface ResearchState {
   legacyFleetUnlock?: boolean;
   /** Shared Military Facilities project paid for in a previous version. */
   legacyFacilityUnlock?: boolean;
+  /** Shared ground research paid for before the troop families separated. */
+  legacyGroundUnlock?: 'armored' | 'hybrid';
 }
 
 export interface ResourceShortageState {
@@ -111,11 +113,14 @@ export interface ProvinceBuildings {
   tankPlant: number;
   ordnance: number;
   shipyard?: number;
+  airbase?: number;
   /** Rocket-launch site: accrues strategic warheads and defines the reach a
    *  strike can be aimed within. Additive field — pre-missile v2 saves default
    *  it to 0 on load (see GameSession.restore), no GAME_VERSION bump. */
   missileSite: number;
   industry?: number;
+  recruitmentOffice?: number;
+  fort?: number;
 }
 
 /** One queued building. Same capture rule as a `ProductionOrder`: it belongs to

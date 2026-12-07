@@ -10,6 +10,11 @@ import { projectionSchema, serverMessageSchema } from '../../packages/protocol/s
 import { applyDelta } from '../../src/client/replica-store';
 import { commandPayloadSchema } from '../../packages/protocol/src/client-messages';
 import { BUILDINGS } from '../../src/game/construction';
+import { groupMaxHp, makeGroup } from '../../src/game/units/army';
+import { beginTransportManifestation, damageTransport, endTransportManifestation, transportHp } from '../../src/game/naval/transport';
+import { army } from '../helpers/simulation';
+import { stepCombat } from '../../src/game/combat';
+import { hasPassage } from '../../src/game/diplomacy/treaty-effects';
 
 function tinyWorld(): WorldData {
   const provinces: WorldProvince[] = Array.from({ length: 12 }, (_, id) => ({
@@ -36,6 +41,253 @@ function tinyWorld(): WorldData {
 }
 
 describe('single authoritative game runtime', () => {
+  it('heals continuously at 15% per real day with Combat at 6× and doubles at 12×', () => {
+    const { session } = new GameRuntime(tinyWorld());
+    const infantry = army('wounded', 1, 80, 100, 0, 'infantry', 1);
+    const group = infantry.units[0];
+    group.hp = 40;
+    session.state.armies = { wounded: infantry };
+    const elapsed = { planAi: false };
+
+    session.tick(6, elapsed);
+    expect(group.hp).toBeCloseTo(43.75, 8);
+    session.tick(18, elapsed);
+    expect(group.hp).toBeCloseTo(55, 8);
+
+    session.setSimulationSpeed('combat', 12);
+    session.tick(24, elapsed);
+    expect(group.hp).toBeCloseTo(85, 8);
+    session.tick(24, elapsed);
+    expect(group.hp).toBe(groupMaxHp(group));
+    expect(group.count).toBe(1);
+  });
+
+  it('heals moving armies in owned territory and pauses for allies, right of way, and naval transports', () => {
+    const runtime = new GameRuntime(tinyWorld());
+    const { session } = runtime;
+    const own = army('own', 1, 80, 100, 0, 'infantry', 1);
+    const allied = army('allied', 1, 430, 100, 5, 'infantry', 1);
+    const passage = army('passage', 1, 780, 100, 10, 'infantry', 1);
+    const embarked = army('embarked', 1, 360, 100, 4, 'infantry', 1);
+    session.state.armies = { own, allied, passage, embarked };
+    for (const unit of [own, allied, passage, embarked]) unit.units[0].hp = 50;
+    session.state.relations['1:2'] = 'allied';
+    const proposal = runtime.command(3, { type: 'proposeTreaty', targetCountryId: 1, durationDays: 1,
+      articles: { from: [{ kind: 'rightOfWay' }], to: [{ kind: 'rightOfWay' }] } });
+    expect(proposal.ok).toBe(true);
+    expect(runtime.command(1, { type: 'respondTreaty', action: 'accept', treatyId: proposal.orderId! }).ok).toBe(true);
+    expect(hasPassage(session.state, 1, 3)).toBe(true);
+    beginTransportManifestation(embarked, session.state.countries[1]);
+    embarked.status = 'embarking';
+    expect(runtime.command(1, { type: 'moveArmy', armyId: own.id, x: 290, z: 100 }).ok).toBe(true);
+
+    session.tick(0.005, { planAi: false });
+
+    expect(own.status).toBe('moving');
+    expect(own.x).toBeGreaterThan(80);
+    expect(own.units[0].hp).toBeCloseTo(50.003125, 8);
+    for (const unit of [allied, passage, embarked]) expect(unit.units[0].hp).toBe(50);
+  });
+
+  it('pauses healing when a march crosses allied land between two owned positions in one step', () => {
+    const map = tinyWorld();
+    const world = { ...map, provinceAt: (x: number, z: number) => x > 83 && x < 86 ? 5 : map.provinceAt(x, z) };
+    const runtime = new GameRuntime(world);
+    const { session } = runtime;
+    const infantry = army('wounded', 1, 80, 100, 0, 'infantry', 1);
+    const group = infantry.units[0];
+    group.hp = 50;
+    session.state.armies = { wounded: infantry };
+    session.state.relations['1:2'] = 'allied';
+    expect(runtime.command(1, { type: 'moveArmy', armyId: infantry.id, x: 150, z: 100 }).ok).toBe(true);
+
+    session.tick(0.005, { planAi: false });
+    expect(infantry.x).toBeGreaterThan(86);
+    expect(group.hp).toBe(50);
+
+    session.tick(0.005, { planAi: false });
+    expect(group.hp).toBeCloseTo(50.003125, 8);
+  });
+
+  it.each(['close', 'artillery', 'naval'] as const)('pauses healing for both sides of %s combat', (kind) => {
+    const makeSession = () => {
+      const { session } = new GameRuntime(tinyWorld());
+      const first = army('defender', 1, 360, 100, 4, kind === 'artillery' ? 'artillery' : 'infantry', 1);
+      const x = kind === 'close' ? 361 : kind === 'artillery' ? 430 : 374;
+      const second = army('attacker', 2, x, 100, kind === 'artillery' ? 5 : 4, kind === 'naval' ? 'destroyer' : 'infantry', 1);
+      first.units[0].hp = groupMaxHp(first.units[0]) * 0.9;
+      // End close combat in the same step to catch healing after the front closes.
+      second.units[0].hp = kind === 'close' ? 0.001 : groupMaxHp(second.units[0]) * 0.9;
+      if (kind === 'naval') second.status = 'atSea';
+      session.state.armies = { defender: first, attacker: second };
+      session.state.relations['1:2'] = 'war';
+      return session;
+    };
+    const session = makeSession();
+    const withoutHealing = makeSession();
+    const realHours = 0.005;
+    stepCombat(withoutHealing, realHours * 6);
+    session.tick(realHours, { planAi: false });
+
+    for (const id of ['defender', 'attacker']) {
+      expect(session.state.armies[id]?.units[0].hp).toBe(withoutHealing.state.armies[id]?.units[0].hp);
+    }
+    if (kind === 'close') {
+      const defender = session.state.armies.defender;
+      expect(defender.status).toBe('idle');
+      expect(session.state.armies.attacker).toBeUndefined();
+      const afterCombat = defender.units[0].hp;
+      session.tick(realHours, { planAi: false });
+      expect(defender.units[0].hp).toBeGreaterThan(afterCombat);
+    }
+  });
+
+  it('saves missions and refuelling, redacts foreign flight plans, and resumes repeats without a duplicate pass', () => {
+    const world = tinyWorld();
+    const runtime = new GameRuntime(world);
+    const { state } = runtime.session;
+    Object.assign(state, { economyEnabled: false, fogOfWar: false });
+    expect(runtime.cheatBuild(4, 'airbase', 1).ok).toBe(true);
+    expect(runtime.cheatSpawnUnit(4, 1, 'light-fighter').ok).toBe(true);
+    const wing = Object.values(state.armies).find(army => army.air)!;
+    expect(wing.air).toMatchObject({ mode: 'grounded', homeProvinceId: 4 });
+    const target = army('target', 2, 430, 100, 5, 'infantry', 4);
+    state.armies = { [wing.id]: wing, target };
+    state.relations['1:2'] = 'war';
+    expect(runtime.command(1, { type: 'attackArmy', armyId: wing.id, target: { kind: 'army', armyId: target.id }, repeat: true }).ok).toBe(true);
+    const project = (match: GameRuntime, viewer: number) => projectionSchema.parse(projectFor(
+      match.session.state, match.world, match.session.graph, viewer,
+    ));
+    const owner = project(runtime, 1).armies[wing.id];
+    const other = project(runtime, 2).armies[wing.id];
+    expect(owner.air).toMatchObject({ mission: 'attack', repeat: true, homeProvinceId: 4, radius: 700 });
+    expect(owner.arrival?.remainingMs).toBeGreaterThan(0);
+    expect(other.composition?.airMode).toBe('airborne');
+    expect(other.air).toBeUndefined();
+    expect(other.moveRoute).toEqual([]);
+    expect(other.motion).toBeUndefined();
+
+    const inFlight = new GameRuntime(world, runtime.snapshot());
+    inFlight.session.tick(0.012, { planAi: false });
+    const afterPass = inFlight.session.state.armies.target.units[0].hp;
+    expect(afterPass).toBeCloseTo(335, 1);
+    const landed = inFlight.session.state.armies[wing.id];
+    expect(landed.air).toMatchObject({ mode: 'grounded', queued: { kind: 'attack', repeat: true } });
+    expect(landed.air?.refuelRemaining).toBeGreaterThan(1.9);
+    const reconnected = new GameRuntime(world, inFlight.snapshot());
+    expect(project(reconnected, 1).armies[wing.id].air?.refuelRemaining).toBe(landed.air?.refuelRemaining);
+    reconnected.session.setSimulationSpeed('combat', 12);
+    reconnected.session.tick(0.08, { planAi: false });
+    expect(reconnected.session.state.armies.target.units[0].hp).toBeGreaterThanOrEqual(afterPass);
+    expect(reconnected.session.pendingCombat).toEqual([]);
+    reconnected.session.tick(0.10, { planAi: false });
+    expect(reconnected.session.state.armies.target.units[0].hp).toBeLessThan(335);
+    expect(reconnected.session.pendingCombat.filter(event => event.kind === 'bombardment' && event.weapon === 'air')).toHaveLength(1);
+
+    Object.assign(state, { fogOfWar: true });
+    wing.x = 100;
+    wing.z = 490;
+    expect(project(runtime, 2).armies[wing.id]).toBeUndefined();
+  });
+
+  it('heals grounded aircraft and trucks on owned land but pauses for flight and air combat', () => {
+    const world = tinyWorld();
+    const runtime = new GameRuntime(world);
+    const { session } = runtime;
+    Object.assign(session.state, { economyEnabled: false, fogOfWar: false });
+    runtime.cheatBuild(0, 'airbase', 1);
+    runtime.cheatBuild(5, 'airbase', 1);
+    const ground = army('ground', 1, 80, 100, 0, 'light-fighter', 1);
+    ground.air = { mode: 'grounded', homeProvinceId: 0, refuelRemaining: 2, refuelTotal: 2 };
+    const truck = army('truck', 1, 220, 100, 2, 'light-fighter', 1);
+    truck.air = { mode: 'truck' };
+    const wing = army('wing', 2, 180, 100, 1, 'light-fighter', 1);
+    wing.air = { mode: 'airborne', homeProvinceId: 5, mission: { kind: 'patrol', center: { x: 180, z: 100 } } };
+    for (const army of [ground, truck, wing]) army.units[0].hp = 50;
+    session.state.armies = { ground, truck, wing };
+    session.tick(0.01, { planAi: false });
+    expect(ground.units[0].hp).toBeCloseTo(50.00625, 8);
+    expect(truck.units[0].hp).toBeCloseTo(50.00625, 8);
+    expect(wing.units[0].hp).toBe(50);
+
+    session.state.relations['1:2'] = 'war';
+    const control = new GameRuntime(world, runtime.snapshot());
+    const comparison = control.session.state;
+    const combatants = new Set<string>();
+    stepCombat(control.session, 0.0006, undefined, combatants);
+    session.tick(0.0001, { planAi: false });
+    expect([...combatants]).toEqual(expect.arrayContaining(['ground', 'truck', 'wing']));
+    expect(ground.units[0].hp).toBeCloseTo(comparison.armies.ground.units[0].hp, 10);
+    expect(truck.units[0].hp).toBeCloseTo(comparison.armies.truck.units[0].hp, 10);
+  });
+
+  it('projects private Power from all unit types, current HP, held cities, and gross income', () => {
+    const map = tinyWorld();
+    const world = { ...map, provinces: map.provinces.map(province => (
+      province.id === 5 ? { ...province, urban: false } : province
+    )) };
+    const runtime = new GameRuntime(world);
+    const { state } = runtime.session;
+    state.armies = {};
+    const readScore = () => projectionSchema.parse(runtime.projection(1)).ownCountry!.power!;
+    const baseline = readScore();
+    expect(baseline.territory).toBe(5 * 1200);
+    expect(baseline.military).toBe(0);
+    expect(baseline.economy).toBeGreaterThan(0);
+    expect(baseline.economy).toBeLessThan(baseline.territory);
+
+    const infantry = army('garrison', 1, 80, 100, 0, 'infantry', 2);
+    state.armies.garrison = infantry;
+    const trained = readScore().military;
+    expect(trained).toBeGreaterThan(0);
+    const transport = beginTransportManifestation(infantry, state.countries[1]);
+    infantry.status = 'atSea';
+    expect(readScore().military).toBe(trained);
+    damageTransport(infantry, transportHp(transport) / 2);
+    expect(Math.abs(readScore().military * 2 - trained)).toBeLessThanOrEqual(1);
+    endTransportManifestation(infantry);
+    infantry.status = 'idle';
+    infantry.units = [makeGroup('infantry-l2', 2)];
+    const upgraded = readScore().military;
+    expect(upgraded).toBeGreaterThan(trained);
+    state.armies.fleet = army('fleet', 1, 80, 100, 0, 'submarine', 1);
+    state.armies.fleet.status = 'atSea';
+    expect(readScore().military).toBeGreaterThan(upgraded);
+
+    state.provinceOwners[5] = 1;
+    state.provinceOwners[6] = 1;
+    state.countries[1].income.funds += 100;
+    const after = runtime.projection(1);
+    const before = { ...after, ownCountry: { ...after.ownCountry!, power: baseline } };
+    const wire = serverMessageSchema.parse({ type: 'delta', fromRevision: 1, revision: 2,
+      delta: diffProjection(before, after), events: [] });
+    if (wire.type !== 'delta') throw new Error('Expected Power delta.');
+    const replica = applyDelta(before, wire.delta);
+    const score = projectionSchema.parse(replica).ownCountry!.power!;
+    expect(score.territory).toBe(baseline.territory + 400 + 1200);
+    expect(score.economy).toBe(baseline.economy + 40);
+    expect(score.total).toBe(score.military + score.territory + score.economy);
+    expect(runtime.projection(2).countries[1]).not.toHaveProperty('power');
+  });
+
+  it('publishes the six live defaults and catches up downtime at 1×', () => {
+    const runtime = new GameRuntime(tinyWorld());
+    const live = { movement: 30, training: 2, construction: 7, combat: 6, research: 1, resources: 3 };
+    expect(runtime.projection(1).timeline).toMatchObject({ speed: 1, speeds: live });
+    const country = runtime.session.state.countries[1];
+    const startingFunds = country.stockpileCap!.funds * 0.75;
+    country.stockpile.funds = startingFunds;
+    const restored = new GameRuntime(runtime.world, runtime.snapshot());
+    const clock = restored.session.state.clock;
+    const restoredCountry = restored.session.state.countries[1];
+    expect(restoredCountry.stockpile.funds).toBe(startingFunds);
+    const combatBefore = clock.combatHours ?? clock.gameTimeHours;
+    restored.catchUp(0.5, Date.now());
+    expect(clock.combatHours).toBeCloseTo(combatBefore + 0.5);
+    expect(restoredCountry.stockpile.funds).toBeGreaterThanOrEqual(startingFunds);
+    expect(restored.projection(1).timeline).toMatchObject({ speed: 1, speeds: live });
+  });
+
   it('replicates public market offers and partial removals with private fill history', () => {
     const runtime = new GameRuntime(tinyWorld());
     for (const country of Object.values(runtime.session.state.countries)) delete country.stockpileCap;
@@ -107,6 +359,7 @@ describe('single authoritative game runtime', () => {
 
   it('passes swept contact times through the live runtime before charging combat damage', () => {
     const runtime=new GameRuntime(tinyWorld());
+    runtime.session.setCampaignSpeed(1);
     const state=runtime.session.state;
     state.armies={};Object.assign(state,{fogOfWar:false,economyEnabled:false});
     runtime.cheatSpawnUnit(0,1,'infantry');runtime.cheatSpawnUnit(1,2,'infantry');
@@ -216,6 +469,7 @@ describe('single authoritative game runtime', () => {
 
   it('projects the next movement waypoint with a sim-speed-aware wall-clock ETA', () => {
     const runtime = new GameRuntime(tinyWorld());
+    runtime.session.setCampaignSpeed(1);
     const army = Object.values(runtime.session.state.armies).find((candidate) => candidate.ownerCountryId === 1)!;
     const targetNode = runtime.session.graph.adjacency[army.graphNodeId][0];
     const finalNode = runtime.session.graph.adjacency[targetNode]
@@ -249,6 +503,7 @@ describe('single authoritative game runtime', () => {
 
   it('projects authoritative embark timing at the active simulation speed', () => {
     const runtime = new GameRuntime(tinyWorld());
+    runtime.session.setCampaignSpeed(1);
     const army = Object.values(runtime.session.state.armies).find((candidate) => candidate.ownerCountryId === 1)!;
     const targetNode = runtime.session.graph.adjacency[army.graphNodeId][0];
     army.order = {
@@ -310,6 +565,49 @@ describe('single authoritative game runtime', () => {
     expect(occupied.funds).toBeCloseTo(developed.funds * 0.5);
     expect(occupied.amount).toBeCloseTo(developed.amount * 0.5);
     expect(occupied.manpower).toBeCloseTo(developed.manpower * 0.25);
+  });
+
+  it('builds and restores rural Recruitment Offices and Forts at phase one through level five', () => {
+    const provinceId = 1;
+    const original = tinyWorld();
+    const world = { ...original, provinces: original.provinces.map((province) => (
+      province.id === provinceId ? { ...province, urban: false } : province
+    )) };
+    const runtime = new GameRuntime(world);
+    const state = runtime.session.state;
+    const country = state.countries[1];
+    expect(country.phase).toBe(1);
+    const baseManpower = runtime.projection(1).provinceEconomies![provinceId].manpower;
+    expect(runtime.catalogs.buildings.find((building) => building.id === 'recruitmentOffice')?.tiers).toHaveLength(5);
+    expect(runtime.catalogs.buildings.find((building) => building.id === 'fort')?.tiers).toHaveLength(5);
+
+    for (const [buildingId, realHours] of [
+      ['recruitmentOffice', [1, 2, 4, 8, 16]],
+      ['fort', [0.5, 2, 6, 16, 32]],
+    ] as const) {
+      for (let tier = 1; tier <= 5; tier += 1) {
+        Object.assign(country.stockpile, { funds: 100_000, stone: 100_000, metal: 100_000 });
+        const command = commandPayloadSchema.parse({ type: 'build', provinceId, buildingId });
+        expect(runtime.command(1, command).ok).toBe(true);
+        const queued = projectionSchema.parse(runtime.projection(1)).constructionQueues[provinceId][0];
+        expect(queued.targetTier).toBe(tier);
+        expect(queued.totalWork! / queued.workRate! / runtime.session.simulationSpeeds.construction).toBe(realHours[tier - 1]);
+
+        const elapsed = realHours[tier - 1];
+        runtime.session.tick(elapsed - 1 / 3600, { planAi: false });
+        expect(state.provinceBuildings[provinceId]?.[buildingId] ?? 0).toBe(tier - 1);
+        runtime.session.tick(1.1 / 3600, { planAi: false });
+        expect(state.provinceBuildings[provinceId][buildingId]).toBe(tier);
+      }
+      expect(runtime.command(1, { type: 'build', provinceId, buildingId })).toMatchObject({
+        ok: false, reason: 'Maximum level reached.',
+      });
+    }
+
+    const restored = new GameRuntime(world, runtime.snapshot());
+    const projection = projectionSchema.parse(restored.projection(1));
+    expect(projection.provinceBuildings[provinceId]).toMatchObject({ recruitmentOffice: 5, fort: 5 });
+    expect(projection.provinceEconomies![provinceId].manpower).toBeCloseTo(baseManpower * 8);
   });
 
   it('updates projected storage caps with campaign speed and keeps resource grants within them', () => {

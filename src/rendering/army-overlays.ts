@@ -1,3 +1,4 @@
+import { CAMPAIGN_MODELS, isAircraftKind, isShipKind } from './army-map-presentation';
 import type { QualityLevel } from '../graphics/quality';
 import { ArmyPicker } from '../client/army-picker';
 import type { ArmyPickEntry } from './army-motion';
@@ -44,8 +45,8 @@ export class ArmyOverlays {
   private readonly landUnits: Array<{
     kind: number; family: string; model?: LandModel; layer?: InstanceLayer;
     state: { sourceRevision: number; cameraRevision: number; copyMask?:number }; scratch: Float32Array;
-  }> = ['infantry','armored-car','tank','artillery','transport','militia','light-tank','battleship','destroyer','submarine','scout-car'].map((family,index) => ({
-    family, kind: family === 'scout-car' ? 4 : index >= 5 ? index + 2 : index === 4 ? 5 : index, state: { sourceRevision: -1, cameraRevision: -1 }, scratch: new Float32Array(4096*16),
+  }> = CAMPAIGN_MODELS.map((family, kind) => ({
+    family, kind, state: { sourceRevision: -1, cameraRevision: -1 }, scratch: new Float32Array(4096*16),
   }));
   private static readonly ARMY_MARKER_CAPACITY = 1_024;
   private static readonly ARMY_MODEL_CAPACITY = 4_096;
@@ -229,15 +230,16 @@ export class ArmyOverlays {
           const flags=modelRecords[offset+6];
           if(!(flags&16)) {
             const phase=modelRecords[offset+9];activePhases.add(phase);
-            const state=landStateForFlags(flags);
+            const state=isAircraftKind(modelRecords[offset+3])
+              ? (flags & 64 ? 2 : flags & 128 ? 1 : 0) : landStateForFlags(flags);
             let transition=this.landTransitions.get(phase);
-            if(!transition) transition={state,previous:state,at:elapsed-.4};
+            if(!transition) transition={state,previous:state,at:elapsed-2};
             else if(transition.state!==state)transition={state,previous:transition.state,at:elapsed};
             this.landTransitions.set(phase,transition);
             modelRecords[offset+6]=flags | (transition.previous<<8);
             modelRecords[offset+10]=transition.at;
           } else if(!(flags&16)) modelRecords[offset+10]=elapsed;
-          modelRecords[offset+15]=elapsed;
+          modelRecords[offset+15]=(flags&16) ? modelRecords[offset+10] : elapsed;
         }
         this.device.queue.writeBuffer(
           this.armyModels.buffer, 0,
@@ -289,7 +291,9 @@ export class ArmyOverlays {
       for (const copy of worldCopies(this.world.wrapX)) {
         const copyX=x+(copy-1)*worldWidth;
         const modelKind=this.armyModelSource[sourceOffset+3];
-        const inView=modelKind===5 || modelKind>=9
+        const inView=isAircraftKind(modelKind)
+          ? view.chunkIntersectsView(copyX,z,48)
+          : isShipKind(modelKind)
           ? sphereIntersectsFrustum(view.frustumPlanes,copyX,.35,z,22)
           : view.chunkIntersectsView(copyX,z,12);
         if (inView) {
@@ -330,8 +334,21 @@ export class ArmyOverlays {
   showArmyDestruction(records: Float32Array, elapsed: number): void {
     const copy=records.slice(0,64);
     for(let offset=0;offset<copy.length;offset+=16){
-      copy[offset+6]=16;copy[offset+9]=elapsed;copy[offset+10]=elapsed;
-      copy[offset+12]=copy[offset];copy[offset+13]=copy[offset+1];copy[offset+14]=0;
+      const flags=copy[offset+6];
+      const flying=isAircraftKind(copy[offset+3]) && Boolean(flags&128);
+      if(flying && (flags&64)){
+        const orbit=elapsed*.44+copy[offset+9]*Math.PI*2;
+        copy[offset]+=18*Math.cos(orbit);
+        copy[offset+1]+=18*Math.sin(orbit);
+        copy[offset+7]=orbit+Math.PI;
+        copy[offset+11]=copy[offset+7];
+      }
+      copy[offset+6]=16 | (flying ? 128 : 0);
+      copy[offset+9]=elapsed;
+      copy[offset+10]=elapsed;
+      copy[offset+12]=copy[offset]+(flying ? Math.sin(copy[offset+7])*12 : 0);
+      copy[offset+13]=copy[offset+1]-(flying ? Math.cos(copy[offset+7])*12 : 0);
+      copy[offset+14]=flying ? 2 : 0;
     }
     if(this.landGhosts.length>=32)this.landGhosts.shift();
     this.landGhosts.push({records:copy,until:elapsed+5});

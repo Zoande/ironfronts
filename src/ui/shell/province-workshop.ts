@@ -1,9 +1,8 @@
-import { INDUSTRY_BONUSES } from '../../game/economy/industry';
 import { PROVINCE_QUEUE_LIMIT, provinceQueueLimitReason } from '../../game/province-queue-limit';
 import type { BuildingId } from '../../game/building-ids';
 import type { UnitCategory } from '../../game/units/unit-types';
 import type { ProvinceQueueKind } from '@ironfronts/protocol';
-import { BUILDING_ICON, type CatalogDossier } from '../catalog-dossier';
+import { BUILDING_ICON, buildingBonuses, type CatalogDossier } from '../catalog-dossier';
 import { createCountryFlag } from '../flags';
 import { createIcon, RESOURCE_ICON, type IconName } from '../icons';
 import { catalogueLevel, createRankInsignia } from '../rank-insignia';
@@ -26,12 +25,13 @@ const TABS: ReadonlyArray<{ id: WorkshopTab; label: string; icon: IconName }> = 
   { id: 'armor', label: 'Armour', icon: 'marker-medium-tank' },
   { id: 'artillery', label: 'Artillery', icon: 'marker-artillery' },
   { id: 'naval', label: 'Navy', icon: 'unit-destroyer' },
+  { id: 'air', label: 'Air Force', icon: 'unit-fighter' },
 ];
 
 const FACILITY_GROUPS: ReadonlyArray<{ label: string; ids: readonly BuildingId[] }> = [
-  { label: 'Province economy', ids: ['industry'] },
-  { label: 'Training facilities', ids: ['barracks', 'ordnance', 'tankPlant', 'shipyard'] },
-  { label: 'Strategic infrastructure', ids: ['missileSite'] },
+  { label: 'Province economy', ids: ['industry', 'recruitmentOffice'] },
+  { label: 'Training facilities', ids: ['barracks', 'ordnance', 'tankPlant', 'shipyard', 'airbase'] },
+  { label: 'Strategic infrastructure', ids: ['fort', 'missileSite'] },
 ];
 
 const COST_NAMES = { funds: 'Funds', manpower: 'Manpower', food: 'Food', stone: 'Stone', metal: 'Metal', oil: 'Oil' };
@@ -199,11 +199,11 @@ export function createProvinceWorkshop(
     visual.append(artwork(option.id, option.name, kind), createRankInsignia(tier, 'ifg-workshop__rank'));
     const copy = el('div', 'ifg-workshop__project-copy');
     const level = currentTier && currentTier !== tier ? `Level ${currentTier} → ${tier}` : `Level ${tier}`;
-    const bonus = !trainingOrder && buildingId === 'industry' ? INDUSTRY_BONUSES[tier] : undefined;
+    const bonuses = trainingOrder ? [] : buildingBonuses(buildingId, tier);
     const name = el('h4');
     name.textContent = option.name;
     copy.append(name, el('span', 'ifg-workshop__level', level));
-    if (bonus) copy.append(el('small', 'ifg-workshop__bonus', `+${bonus.resource}% output · +${bonus.funds}% funds`));
+    if (bonuses.length) copy.append(el('small', 'ifg-workshop__bonus', bonuses.join(' · ')));
     if (reason && !province.commandPending) {
       const restriction = el('small', 'ifg-workshop__restriction');
       restriction.textContent = reason;

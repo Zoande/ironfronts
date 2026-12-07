@@ -62,7 +62,7 @@ describe('order failure feedback (#5)', () => {
   });
 
   it('the movement engine distinguishes off-map / separate-landmass / no-route', () => {
-    const mv = readFileSync(path.join(root, 'src/game/movement/orders.ts'), 'utf8');
+    const mv = readFileSync(path.join(root, 'src/game/movement/surface-orders.ts'), 'utf8');
     expect(mv).toContain('off the road network');
     expect(mv).toContain('separate landmass');
   });

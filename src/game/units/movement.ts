@@ -21,6 +21,8 @@ import { GAME_PACE } from '../pacing';
 import { captureAlongRoad, captureProvinceAtArmyPosition, type CaptureEvent } from '../combat/capture';
 import { edgeDistanceAtPoint, edgeIdBetween, edgePolyline, edgePositionFrom } from '../movement/graph';
 import { movementHoursAfterWait, type MovementWallInterval } from '../movement/delay';
+import { isAirborne } from '../air/state';
+import { issueStop } from '../movement/orders';
 export {
   currentMovementLeg, remainingOrderTravelHours, movementEdgeTravelCost,
   ENEMY_LAND_SPEED_MULTIPLIER, type CurrentMovementLeg,
@@ -54,7 +56,8 @@ function mergeArrivedStacks(session: SimContext, arrivedIds: ReadonlySet<string>
     const target = Object.values(session.state.armies).find((other) => other !== army
       && other.ownerCountryId === army.ownerCountryId
       && (armyCamouflageLevel(other) > 0) === (armyCamouflageLevel(army) > 0)
-      && !other.upgrade && isNativeNavy(other) === isNativeNavy(army) && (other.status === 'idle' || isNativeNavy(other)) && !other.order && !other.battleFrontIds?.length && !other.queuedOrders?.length
+      && !other.upgrade && other.air?.mode === army.air?.mode
+      && isNativeNavy(other) === isNativeNavy(army) && (other.status === 'idle' || isNativeNavy(other)) && !other.order && !other.battleFrontIds?.length && !other.queuedOrders?.length
       && ((!isNativeNavy(army) && !army.edge && !other.edge && other.graphNodeId === army.graphNodeId)
         || wrappedDistance(other.x, other.z, army.x, army.z, worldWidth) < MERGE_RADIUS));
     if (target) {
@@ -64,9 +67,22 @@ function mergeArrivedStacks(session: SimContext, arrivedIds: ReadonlySet<string>
   }
 }
 
+function traveledOnlyOwnedLand(
+  { graph, state, world }: SimContext, countryId: number, edgeId: number, from: number, start: number, distance: number,
+): boolean {
+  // Sample the traveled road even when both ends of a step are on owned ground.
+  const samples = Math.ceil(distance / 0.5);
+  for (let i = 1; i <= samples; i++) {
+    const { x, z } = edgePositionFrom(graph, edgeId, from, start + distance * i / samples);
+    if (state.provinceOwners[world.provinceAt(x, z)] !== countryId) return false;
+  }
+  return true;
+}
+
 /** Advance every ordered stack, including explicit timed naval crossings. */
 export function stepMovement(
   session: SimContext, dtHours: number, contactTimes?: Map<string, number>, wallInterval?: MovementWallInterval,
+  healingCandidates?: Set<string>,
 ): CaptureEvent[] {
   const { graph, world } = session;
   const captures: CaptureEvent[] = [];
@@ -80,7 +96,7 @@ export function stepMovement(
   for (const army of Object.values(session.state.armies)) {
     ensureArmyRuntimeState(army);
     const order = army.order;
-    if (army.upgrade || army.status === 'engaged') continue;
+    if (army.upgrade || army.status === 'engaged' || isAirborne(army)) continue;
     const travelHours = order?.wait ? movementHoursAfterWait(order, dtHours, interval) : dtHours;
     if (order?.wait && travelHours <= 0) continue;
     if (isNativeNavy(army)) {
@@ -103,6 +119,12 @@ export function stepMovement(
       visibility = visibilityByCountry.get(army.ownerCountryId)
         ?? computeArmyVisibility(session.state, world, army.ownerCountryId);
       visibilityByCountry.set(army.ownerCountryId, visibility);
+      const target = session.state.armies[order.target.armyId];
+      const contact = visibility.get(order.target.armyId) ?? 'hidden';
+      if (target && contact !== 'hidden' && isAirborne(target)) {
+        issueStop(session, army.id);
+        continue;
+      }
     }
     revalidateOrder(session, army, order, visibility);
     const baseSpeed = stackBaseSpeed(army) * STRATEGIC_MOVEMENT_SCALE
@@ -196,6 +218,10 @@ export function stepMovement(
         contactTimes.set(key, Math.max(contactTimes.get(key) ?? 0, elapsed));
       }
       if (advance <= 1e-9) break;
+      if (healingCandidates?.has(army.id)
+        && !traveledOnlyOwnedLand(session, army.ownerCountryId, edgeId, travelFrom, travelStart, advance)) {
+        healingCandidates.delete(army.id);
+      }
       if (entry && advance >= entry.distance - CONTACT_EPSILON) {
         breakCeasefire(session.state, army.ownerCountryId, entry.owner, session.wallTimeMs ?? Date.now());
       }

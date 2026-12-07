@@ -1,6 +1,8 @@
 /** Province-center capture and capture-side cleanup. */
 
-import { areHostile } from '../diplomacy/treaty-effects';
+import { activeTreaty, areHostile } from '../diplomacy/treaty-effects';
+import { relationOf } from '../game-state';
+import { transferProvinceOwnership } from '../province-ownership';
 import type { SimContext } from '../sim-context';
 import { wrappedDeltaX, wrappedDistance } from '../geometry';
 import { LAND_CONTACT_RADIUS, PROVINCE_CAPTURE_RADIUS } from './constants';
@@ -15,6 +17,7 @@ export interface CaptureEvent {
   readonly provinceId: number;
   readonly fromCountryId: number;
   readonly toCountryId: number;
+  readonly liberatedByCountryId?: number;
 }
 
 interface CaptureCenter { id: number; x: number; z: number }
@@ -30,7 +33,7 @@ function captureCenters(world: WorldData): SpatialIndex<CaptureCenter> {
 }
 
 function canCapture(army: ArmyStack): boolean {
-  return canEnterCloseCombat(army) && army.status !== 'engaged' && army.status !== 'retreating';
+  return !army.air && canEnterCloseCombat(army) && army.status !== 'engaged' && army.status !== 'retreating';
 }
 
 function captureCenter(session: SimContext, army: ArmyStack, center: CaptureCenter): CaptureEvent | null {
@@ -46,11 +49,15 @@ function captureCenter(session: SimContext, army: ArmyStack, center: CaptureCent
     && wrappedDistance(other.x, other.z, center.x, center.z, session.world.width) <= LAND_CONTACT_RADIUS + PROVINCE_CAPTURE_RADIUS
   ));
   if (defended) return null;
-  session.state.provinceOwners[provinceId] = army.ownerCountryId;
-  delete session.state.productionQueues[provinceId];
-  delete session.state.constructionQueues[provinceId];
-  delete session.state.rallyPoints[provinceId];
-  return { provinceId, fromCountryId: owner, toCountryId: army.ownerCountryId };
+  const { state, world } = session;
+  const attacker = army.ownerCountryId;
+  const core = owner > 0 ? world.provinceOwner(provinceId) : 0;
+  const liberated = core > 0 && core !== owner && core !== attacker && state.countries[core]
+    && (relationOf(state, attacker, core) === 'allied' || activeTreaty(state, attacker, core, 'defensivePact'));
+  const recipient = liberated ? core : attacker;
+  transferProvinceOwnership(state, provinceId, recipient);
+  return { provinceId, fromCountryId: owner, toCountryId: recipient,
+    ...(liberated ? { liberatedByCountryId: attacker } : {}) };
 }
 
 export function captureProvinceAtArmyPosition(session: SimContext, army: ArmyStack): CaptureEvent | null {

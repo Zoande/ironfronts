@@ -159,11 +159,14 @@ export function createSelection(
     const targetArmyId = attackArmyAt(clientX, clientY);
     let landTarget: AttackChoice | undefined;
     return (groups?: readonly { typeId: string }[]): AttackChoice => {
-      if (groups?.length && groups.every(group => session.unit(group.typeId)?.domain === 'naval')) {
-        return targetArmyId ? { kind: 'attackArmy', targetArmyId }
-          : { kind: 'invalid', reason: 'Choose an enemy army for this fleet to attack.' };
+      if (targetArmyId && session.army(targetArmyId)?.composition?.airMode === 'airborne') {
+        return { kind: 'attackArmy', targetArmyId };
       }
-      if (groups?.length && groups.every(group => session.unit(group.typeId)?.category === 'artillery')) {
+      if (groups?.length && groups.every(group => ['naval', 'air'].includes(String(session.unit(group.typeId)?.domain)))) {
+        return targetArmyId ? { kind: 'attackArmy', targetArmyId }
+          : { kind: 'invalid', reason: 'Choose a detected hostile formation.' };
+      }
+      if (groups?.length && groups.every(group => session.unit(group.typeId)?.baseId === 'artillery')) {
         return targetArmyId ? { kind: 'attackArmy', targetArmyId }
           : { kind: 'invalid', reason: 'Choose an enemy army within artillery range.' };
       }
@@ -315,6 +318,16 @@ export function createSelection(
     }
     const selectedArmyId = singleArmyId();
     const selected = selectedArmyId ? session.army(selectedArmyId) : null;
+    if (targetingMode === 'patrol' && selectedArmyId && session.ownsArmy(selectedArmyId)) {
+      const ground = renderer.groundPointAt(clientX, clientY);
+      if (!ground) return true;
+      const result = session.orderPatrol(selectedArmyId, ground[0], ground[1]);
+      if (!result.ok) pushNotification('warning', 'Patrol', result.reason);
+      targetingMode = null;
+      refreshSelectedArmy(session);
+      syncArmyMarkers();
+      return true;
+    }
     // 1. Armed destination order -> issue to the clicked ground point. Holding
     //    Shift queues it as a waypoint after the army's current/last-queued
     //    order instead, and keeps the Move command armed for more waypoints —
@@ -327,7 +340,7 @@ export function createSelection(
         ? (() => {
           const ground = renderer.groundPointAt(clientX, clientY);
           return ground ? { kind: 'move' as const, x: ground[0], z: ground[1] }
-            : { kind: 'invalid' as const, reason: 'Choose a destination on land.' };
+            : { kind: 'invalid' as const, reason: 'Choose a destination on the map.' };
         })()
         : attackTargetAt(clientX, clientY)(selected?.composition?.groups);
       if (queued.kind === 'invalid') {
@@ -361,7 +374,7 @@ export function createSelection(
         return true;
       }
     }
-    if (targetingMode === 'attack' && selectedArmyId && session.ownsArmy(selectedArmyId)) {
+    if ((targetingMode === 'attack' || targetingMode === 'repeat-attack') && selectedArmyId && session.ownsArmy(selectedArmyId)) {
       const attack = attackTargetAt(clientX, clientY)(selected?.composition?.groups);
       const targetArmyId = attack.kind === 'attackArmy' ? attack.targetArmyId : null;
       const ground = attack.kind === 'attackProvince' ? [attack.x, attack.z] as const : [0, 0] as const;
@@ -379,7 +392,7 @@ export function createSelection(
       const result = attack.kind === 'invalid'
         ? { ok: false as const, reason: attack.reason }
         : targetArmyId
-          ? session.orderAttackArmy(selectedArmyId, targetArmyId, acknowledgeAttack)
+          ? session.orderAttackArmy(selectedArmyId, targetArmyId, acknowledgeAttack, undefined, targetingMode === 'repeat-attack')
           : session.orderAttackProvince(
             selectedArmyId, provinceId, ground[0], ground[1], acknowledgeAttack,
           );
@@ -561,6 +574,16 @@ export function createSelection(
     if (command === 'attack') {
       if (!owned.some(army => can(army).canAttack)) return;
       targetingMode = 'attack'; awaitingMoveTarget = false; refreshSelectedArmy(session); return;
+    }
+    if ((command === 'patrol' || command === 'repeat-attack') && !multiple) {
+      const wing = owned[0];
+      if (!wing.composition?.airMode || !can(wing).canAttack) return;
+      targetingMode = command;
+      awaitingMoveTarget = false;
+      pushNotification('information', command === 'patrol' ? 'Choose a patrol center' : 'Choose a target for repeated attacks');
+      refreshSelectedArmy(session);
+      syncArmyMarkers();
+      return;
     }
     if (command === 'split' && selectedArmyId) {
       const parentId = selectedArmyId;

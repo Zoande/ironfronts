@@ -24,7 +24,7 @@ describe('multi-army map presentation', () => {
   it('keeps clustered selections distinct, highlights markers and models, and draws both sets of routes and ranges', () => {
     const armies = { a: stack('a', 100, false), b: stack('b', 150, true), c: stack('c', 170, false) };
     const selector = { selectedArmyIds: new Set(['a', 'b']), selectedProvinceId: null, targetingMode: null } as unknown as Selection;
-    const session = { state: { armies, relations: {} }, serverNow: () => 0 } as unknown as RemoteGameSession;
+    const session = { state: { armies, relations: {}, provinceBuildings: {} }, serverNow: () => 0 } as unknown as RemoteGameSession;
     const setArmyMarkers = vi.fn<(markers: Float32Array, count: number, picks: { id: string }[], models: Float32Array, modelCount: number) => void>();
     const setOrderRoutes = vi.fn<(records: Float32Array, count: number) => void>();
     const setSelectedArmyCenter = vi.fn();
@@ -52,7 +52,7 @@ describe('multi-army map presentation', () => {
     a.motion = { targetX: 100, targetZ: 230, durationMs: 3_000, sampledAtEpochMs: 1_000 };
     const selector = { selectedArmyIds: new Set(['a']), selectedProvinceId: null, targetingMode: null } as unknown as Selection;
     let now = 1_400;
-    const session = { state: { armies: { a }, relations: {}, timeline: { sampledAtEpochMs: 1_000 } },
+    const session = { state: { armies: { a }, relations: {}, provinceBuildings: {}, timeline: { sampledAtEpochMs: 1_000 } },
       serverNow: () => now } as unknown as RemoteGameSession;
     const setArmyMarkers = vi.fn<(markers: Float32Array, count: number, picks: { id: string; z: number; remainingMs: number }[],
       models: Float32Array) => void>();

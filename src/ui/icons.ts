@@ -42,6 +42,7 @@ export type IconName =
   | 'treaty-alliance' | 'treaty-defence' | 'treaty-passage' | 'treaty-ceasefire'
   | 'treaty-intelligence' | 'treaty-peace' | 'treaty-seal' | 'treaty-signatory' | 'treaty-warheads'
   | 'unit-militia' | 'unit-infantry' | 'unit-armored-car' | 'unit-light-tank' | 'unit-medium-tank' | 'unit-artillery'
+  | 'unit-anti-air' | 'unit-cruiser'
   | 'unit-commandos' | 'unit-battleship' | 'unit-destroyer' | 'unit-submarine' | 'unit-transport'
   | 'unit-fighter' | 'unit-bomber'
   | 'marker-infantry' | 'marker-armored-car'
@@ -49,7 +50,8 @@ export type IconName =
   | 'stat-health' | 'stat-attack' | 'stat-defence' | 'stat-speed' | 'stat-troops' | 'supply'
   | 'activity-embark' | 'activity-disembark'
   | 'structure-barracks' | 'structure-plant' | 'structure-ordnance' | 'structure-missile' | 'structure-industry'
-  | 'structure-shipyard'
+  | 'structure-recruitment-office' | 'structure-fort'
+  | 'structure-shipyard' | 'structure-airbase'
   | 'stance-attack' | 'stance-attack-defend' | 'stance-defend'
   | 'stance-retreat' | 'stance-defend-retreat'
   | 'note-attacked';
@@ -69,6 +71,8 @@ const ICONS: Record<IconName, IconDef> = {
   'unit-militia': { kind: 'img', value: militiaUrl },
   'unit-commandos': { kind: 'img', value: commandosUrl },
   'unit-battleship': { kind: 'img', value: battleshipUrl },
+  'unit-anti-air': { kind: 'svg', value: svg('anti-air') },
+  'unit-cruiser': { kind: 'svg', value: svg('cruiser') },
   'unit-destroyer': { kind: 'img', value: destroyerUrl },
   'unit-submarine': { kind: 'img', value: submarineUrl },
   'unit-transport': { kind: 'img', value: transportUrl },
@@ -140,9 +144,12 @@ const ICONS: Record<IconName, IconDef> = {
   'structure-barracks': { kind: 'img', value: ironfrontsPng('structure-barracks-icon') },
   'structure-plant': { kind: 'img', value: ironfrontsPng('structure-tank-plant-icon') },
   'structure-ordnance': { kind: 'img', value: ironfrontsPng('structure-ordnance-icon') },
+  'structure-airbase': { kind: 'svg', value: svg('airbase') },
   'structure-shipyard': { kind: 'img', value: ironfrontsPng('structure-shipyard-icon') },
   'structure-missile': { kind: 'img', value: ironfrontsPng('structure-missile-icon') },
   'structure-industry': { kind: 'img', value: ironfrontsPng('structure-industry-icon') },
+  'structure-recruitment-office': { kind: 'img', value: ironfrontsPng('structure-recruitment-office-icon') },
+  'structure-fort': { kind: 'img', value: ironfrontsPng('structure-fort-icon') },
   'stance-attack': { kind: 'img', value: ironfrontsPng('stance-attack') },
   'stance-attack-defend': { kind: 'img', value: ironfrontsPng('stance-attack-defend') },
   'stance-defend': { kind: 'img', value: ironfrontsPng('stance-defend') },

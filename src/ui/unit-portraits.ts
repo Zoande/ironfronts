@@ -18,10 +18,21 @@ const rasterUrls = import.meta.glob('./assets/units/*.png', {
 
 const rasterPortrait = (stem: string): string | undefined => rasterUrls[`./assets/units/${stem}.png`];
 export const unitFamilyId = (typeId: string): string => typeId.replace(/-l[2-8]$/, '');
+const portraitFamily = (typeId: string): string => {
+  const family = unitFamilyId(typeId);
+  if (family === 'light-fighter') return 'fighter';
+  if (family === 'medium-bomber' || family === 'heavy-bomber') return 'bomber';
+  return family === 'heavy-tank' ? 'medium-tank' : family;
+};
 
 /** One-line role note per unit family, shown in the portrait-card tooltip. */
 export const UNIT_ROLE_NOTE: Readonly<Record<string, string>> = {
   militia: 'Territorial infantry. Camouflage equals technology level. Armored cars with sufficient reveal level can detect it. Firing temporarily reveals its position.',
+  'light-fighter': 'Fast interceptor with light ground attack capability.',
+  'medium-bomber': 'Tactical aircraft for unarmored and light targets.',
+  'heavy-bomber': 'Long-range heavy-armor and naval bomber.',
+  'anti-air': 'Ranged anti-air gun. Fires at airborne enemies while stationary.',
+  cruiser: 'Surface warship specializing in fleet air defense.',
   battleship: 'Heavy surface ship with ranged artillery. Strong against destroyers, vulnerable to submarines.',
   destroyer: 'Fast surface escort: reveal level equals technology level. Detects submarines within its vision radius and counters them with depth charges.',
   submarine: 'Concealed torpedo vessel. Holds fire until ordered to attack and returns fire when attacked. Firing temporarily reveals its position.',
@@ -29,12 +40,13 @@ export const UNIT_ROLE_NOTE: Readonly<Record<string, string>> = {
   infantry: 'Cheap line infantry — slow, cheap to replace, holds ground and digs in.',
   'armored-car': 'Fast recon — wide view range, light gun, screens the advance.',
   'light-tank': 'Fast armour — strong against infantry and light targets, mid cost.',
+  'heavy-tank': 'Slow breakthrough armour with high durability and strong anti-armour fire.',
   'medium-tank': 'Frontline armour — expensive, slower, heavy hitter against anything.',
   artillery: 'Ranged support — fires without closing, fragile if caught in the open.',
 };
 
 export function unitPortraitMarkup(typeId: string): string {
-  return portrait(unitFamilyId(typeId)) ?? portrait('_fallback');
+  return portrait(portraitFamily(typeId)) ?? portrait('_fallback');
 }
 
 /**
@@ -48,7 +60,7 @@ export function createUnitPortrait(typeId: string, label: string): HTMLElement {
   frame.className = 'ifg-army-unit__portrait';
   frame.setAttribute('role', 'img');
   frame.setAttribute('aria-label', label);
-  const raster = rasterPortrait(unitFamilyId(typeId));
+  const raster = rasterPortrait(portraitFamily(typeId));
   if (raster) {
     const img = document.createElement('img');
     img.src = raster;

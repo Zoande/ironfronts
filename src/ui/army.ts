@@ -1,4 +1,4 @@
-import { formatDamageRate } from './combat-format';
+import { damagePerMinute, formatDamageRate } from './combat-format';
 /**
  * Army / unit UI components: the map counter and the selected-stack readout.
  *
@@ -76,7 +76,7 @@ export function describeArmy(army: ArmyStackView): Array<[string, string]> {
 }
 
 export type ArmyPanelCommand =
-  | 'upgrade' | 'move' | 'attack' | 'delay' | 'retreat' | 'split' | 'stop' | 'deselect'
+  | 'upgrade' | 'move' | 'attack' | 'repeat-attack' | 'patrol' | 'delay' | 'retreat' | 'split' | 'stop' | 'deselect'
   | 'stance-attack' | 'stance-attack-defend' | 'stance-defend' | 'stance-defend-retreat' | 'stance-retreat';
 
 const STANCE_OPTIONS: ReadonlyArray<{ command: ArmyPanelCommand; icon: IconName; label: string; description: string }> = [
@@ -279,7 +279,10 @@ export function renderSelectedArmyPanel(
 
   const stats = node('section', 'ifg-army-panel__stats');
   const combatSpeed = army.combatSpeed ?? 1;
-  const profileTitle = node('small', 'ifg-army-panel__eyebrow', group ? 'Base Combat Profile Per Hour' : 'Combat Profile Per Hour');
+  const perPass = army.domain === 'air' || (army.airMode === 'grounded' && army.activity !== 'Refuelling');
+  const unitLabel = perPass ? 'per pass' : 'per real minute';
+  const title = perPass ? 'Combat Profile Per Pass' : group ? 'Base Combat Profile Per Minute' : 'Combat Profile Per Minute';
+  const profileTitle = node('small', 'ifg-army-panel__eyebrow', title);
   if (group) bindTooltip(profileTitle, () => ({ title: 'Combined base firepower', description: 'Actual damage depends on each army’s combat and target.' }));
   stats.append(profileTitle);
   const statTable = node('table', 'ifg-army-panel__stat-table');
@@ -298,15 +301,19 @@ export function renderSelectedArmyPanel(
   for (const { label, attack, defense } of topCombatProfileRows(army)) {
     const row = node('tr'); row.append(node('th', undefined, label));
     for (const base of [attack, defense]) {
-      const value = base === undefined ? undefined : base * combatSpeed;
+      const value = base === undefined || perPass ? base : damagePerMinute(base, combatSpeed);
       const cell = node('td', undefined, value === undefined ? '--' : formatDamageRate(value));
-      if (value !== undefined) bindTooltip(cell, () => ({ title: `${value.toLocaleString(undefined, { maximumFractionDigits: 3 })} damage per real hour` }));
+      if (value !== undefined) bindTooltip(cell, () => ({ title: `${value.toLocaleString(undefined, { maximumSignificantDigits: 6 })} damage ${unitLabel}` }));
       row.append(cell);
     }
     statBody.append(row);
   }
   statTable.append(statHead, statBody);
   stats.append(statTable);
+  if (army.airDefensePerPass) {
+    stats.append(node('small', 'ifg-army-panel__eyebrow', `Air return fire ${formatDamageRate(army.airDefensePerPass)} per pass`));
+  }
+  if (army.antiAirRange) stats.append(node('small', 'ifg-army-panel__eyebrow', `Anti-Air range ${army.antiAirRange}`));
   const headerStances = node('div', 'ifg-army-panel__stances');
   headerStances.setAttribute('role', 'group');
   headerStances.setAttribute('aria-label', 'Combat stance');
@@ -397,10 +404,18 @@ export function renderSelectedArmyPanel(
         description: 'Advance to contact against a visible hostile force or province.',
         disabledReason: 'No visible hostile target in range.',
       }),
-      command('Delay', 'cmd-delay', 'delay', army.canDelay === true, army.delayActive === true, {
+      ...(!group && army.airMode && army.airMode !== 'truck' ? [
+        command('Repeat attack', 'cmd-attack', 'repeat-attack', army.canAttack === true, army.targetingMode === 'repeat-attack', {
+          description: 'Attack this target again after each refuelling stop.',
+        }),
+        command('Patrol', 'mode-political', 'patrol', army.canAttack === true, army.targetingMode === 'patrol', {
+          description: 'Patrol a 100-unit radius continuously. Keep the entire patrol within range of the airbase.',
+        }),
+      ] : []),
+      ...(!army.airMode ? [command('Delay', 'cmd-delay', 'delay', army.canDelay === true, army.delayActive === true, {
         description: 'Delay movement or synchronize the arrival of selected armies.',
         disabledReason: army.delayDisabledReason,
-      }),
+      })] : []),
       command('Retreat', 'cmd-retreat', 'retreat', army.canRetreat === true, retreatActive, {
         description: 'Choose a friendly destination away from the enemy line.',
         disabledReason: group ? 'Select a single army to issue a retreat order.' : retreatHint,
@@ -410,8 +425,8 @@ export function renderSelectedArmyPanel(
         disabledReason: group ? 'Select a single army to split it.' : army.delayActive
           ? 'Remove the movement delay before splitting this army.' : 'This force is too small to divide.',
       }),
-      command('Stop', 'cmd-stop', 'stop', army.canStop === true, false, {
-        description: 'Cancel the current movement or order and hold position.',
+      command(army.airMode === 'airborne' ? 'Return' : 'Stop', 'cmd-stop', 'stop', army.canStop === true, false, {
+        description: army.airMode === 'airborne' ? 'Cancel the mission and return to the airbase.' : 'Cancel the current movement or order and hold position.',
         disabledReason: 'No active order to cancel.',
       }),
       command('Upgrade', 'cmd-upgrade', 'upgrade', army.canUpgrade ?? (army.upgradeQuote?.canStart === true && !army.upgrading), false, {
@@ -422,6 +437,10 @@ export function renderSelectedArmyPanel(
   }
 
   const composition = node('section', 'ifg-army-panel__composition');
+  if (army.airHome && army.airMode !== 'truck') {
+    composition.append(node('small', 'ifg-army-panel__eyebrow', `Airbase ${army.airHome} · Range ${army.airRange ?? '—'}`));
+  }
+  if (army.airRepeat) composition.append(node('small', 'ifg-army-panel__eyebrow', 'Repeats after refuelling'));
   const compositionHeader = node('header', 'ifg-army-panel__composition-header');
   compositionHeader.append(node('small', 'ifg-army-panel__eyebrow', 'Composition'), compositionStats);
   composition.append(compositionHeader);
@@ -456,7 +475,10 @@ export function renderSelectedArmyPanel(
       const details = node('span', 'ifg-army-unit__details');
       details.append(node('strong', undefined, group.label));
       if (convoy) details.append(node('small', undefined, `Cargo: ${army.groups.map(item=>`${item.count} × ${item.label}`).join(', ')}`));
-      else details.append(node('small', undefined, `Camo ${group.camouflageLevel ?? 0} · Reveal ${group.revealLevel ?? 0}`));
+      else {
+        const camouflage = (group.camouflageLevel ?? 0) > 0 ? `Camo ${group.camouflageLevel} · ` : '';
+        details.append(node('small', undefined, `${camouflage}Reveal ${group.revealLevel ?? 0}`));
+      }
       const condition = node('span', 'ifg-army-unit__condition');
       condition.dataset.state = health >= 66 ? 'ok' : health >= 33 ? 'worn' : 'spent';
       const conditionFill = node('i');
@@ -549,10 +571,13 @@ export function renderSelectedArmyPanel(
     };
     const outgoing = battle?.outgoingDamagePerGameHour ?? bombardmentRate;
     const incoming = battle?.incomingDamagePerGameHour ?? (bombarding ? 0 : undefined);
-    stat('stat-attack', 'Outgoing damage', outgoing === undefined ? '---' : formatDamageRate(outgoing * combatSpeed),
-      bombarding ? 'HP dealt to the targeted force per real hour.' : 'HP dealt to enemy forces per real hour during this battle.');
-    stat('stat-defence', 'Incoming damage', incoming === undefined ? '---' : formatDamageRate(incoming * combatSpeed),
-      bombarding ? 'Incoming damage from this bombardment.' : 'HP your forces are expected to lose per real hour during this battle.');
+    const rateText = (rate: number | undefined): string => rate === undefined
+      ? '---' : `${formatDamageRate(damagePerMinute(rate, combatSpeed))}/min`;
+    stat('stat-attack', 'Outgoing damage', rateText(outgoing),
+      bombarding ? 'HP dealt to the targeted force per real minute.' : 'HP dealt to enemy forces per real minute during this battle.');
+    stat('stat-defence', 'Incoming damage', rateText(incoming),
+      bombarding ? 'Incoming damage per real minute from this bombardment.'
+        : 'HP your forces are expected to lose per real minute during this battle.');
     stat('stat-speed', 'Estimated resolution', battle?.estimatedRealSeconds == null ? '---' : formatEta(battle.estimatedRealSeconds),
       'Estimated time remaining at the current combat speed.');
     stat('stat-health', 'Friendly losses', battle ? String(roundDisplayedHp(battle.friendlyCasualties)) : '---',

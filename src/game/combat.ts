@@ -16,6 +16,8 @@ import { stanceModifiers } from './combat/stance';
 import { supplyEffectiveness } from './combat/supply';
 import type { CombatEvent } from './combat/events';
 import { areHostile } from './diplomacy/treaty-effects';
+import { fortDefenseMultiplier } from './combat/forts';
+import { stepAerialCombat } from './air/combat';
 export type { CombatEvent } from './combat/events';
 export { COMBAT_FRONTAGE } from './combat/constants';
 export { stepCapture, type CaptureEvent } from './combat/capture';
@@ -36,6 +38,7 @@ export interface CombatRateModifiers {
   readonly protection: number;
   readonly terrain: number;
   readonly devastation: number;
+  readonly fortification: number;
 }
 
 export interface FrontDamageRates {
@@ -63,6 +66,7 @@ function rateModifiers(
   front: BattleFrontState,
   armies: readonly ArmyStack[],
   role: BattleRole,
+  fortification?: (army: ArmyStack) => number,
 ): CombatRateModifiers {
   const frontageUsed = Math.min(COMBAT_FRONTAGE, armies.reduce((sum, army) => sum + stackUnitCount(army), 0));
   const supply = supplyEffectiveness;
@@ -74,6 +78,7 @@ function rateModifiers(
     supply: weightedAverage(armies, supply),
     protection: weightedAverage(armies, (army) => stanceModifiers(army.stance).damageTaken / supply(army)),
     terrain: role === 'defense' ? terrainDefenseMultiplier(session.world, front.x, front.z) : 1,
+    fortification: fortification ? weightedAverage(armies, fortification) : 1,
     devastation: role === 'defense' && isDevastated(session, front.provinceId)
       ? DEVASTATED_DEFENDER_STRENGTH_MULTIPLIER : 1,
   };
@@ -96,13 +101,16 @@ export function calculateFrontDamageRates(
   const devastationMultiplier = isDevastated(session, front.provinceId)
     ? DEVASTATED_DEFENDER_STRENGTH_MULTIPLIER : 1;
   const terrainMultiplier = terrainDefenseMultiplier(session.world, front.x, front.z);
+  const fortification = (army: ArmyStack): number => fortDefenseMultiplier(session, army);
+  const fortificationA = front.sideA.role === 'defense' ? fortification : undefined;
+  const fortificationB = front.sideB.role === 'defense' ? fortification : undefined;
   const sideAToB = scaledDamage(
-    calculateDamage(a, front.sideA.role, b, dtHours),
+    calculateDamage(a, front.sideA.role, b, dtHours, fortificationA),
     (front.sideA.role === 'defense' ? devastationMultiplier : 1)
       * (front.sideB.role === 'defense' ? terrainMultiplier : 1),
   );
   const sideBToA = scaledDamage(
-    calculateDamage(b, front.sideB.role, a, dtHours),
+    calculateDamage(b, front.sideB.role, a, dtHours, fortificationB),
     (front.sideB.role === 'defense' ? devastationMultiplier : 1)
       * (front.sideA.role === 'defense' ? terrainMultiplier : 1),
   );
@@ -115,8 +123,8 @@ export function calculateFrontDamageRates(
     sideBToA,
     sideAOutgoingPerGameHour: total(sideAToB) * perGameHour,
     sideBOutgoingPerGameHour: total(sideBToA) * perGameHour,
-    sideAModifiers: rateModifiers(session, front, a, front.sideA.role),
-    sideBModifiers: rateModifiers(session, front, b, front.sideB.role),
+    sideAModifiers: rateModifiers(session, front, a, front.sideA.role, fortificationA),
+    sideBModifiers: rateModifiers(session, front, b, front.sideB.role, fortificationB),
   };
 }
 
@@ -127,15 +135,30 @@ export function destroyArmy(session: SimContext, armyId: string): void {
 }
 
 /** One fixed authoritative combat pass. All fronts use one pre-damage snapshot. */
-export function stepCombat(session: SimContext, dtHours: number, contactTimes?: ReadonlyMap<string, number>): CombatEvent[] {
+export function stepCombat(
+  session: SimContext, dtHours: number, contactTimes?: ReadonlyMap<string, number>, combatants?: Set<string>,
+): CombatEvent[] {
   initializeState(session);
   const events: CombatEvent[] = [];
+  const readyGroundedAircraft = new Set(Object.values(session.state.armies)
+    .filter(army => army.air?.mode === 'grounded' && !army.air.refuelRemaining && !army.battleFrontIds?.length)
+    .map(army => army.id));
   const joinedAt = detectEngagements(session, events, contactTimes);
   const pending = new Map<string, PendingDamage>();
+  for (const id of readyGroundedAircraft) {
+    const aircraft = session.state.armies[id];
+    if (!aircraft?.battleFrontIds?.length) continue;
+    const front = aircraft.battleFrontIds.map(frontId => session.state.battleFronts[frontId]).find(Boolean);
+    if (!front) continue;
+    const enemies = sideArmies(session, front.sideA.countryId === aircraft.ownerCountryId ? front.sideB : front.sideA);
+    addDamage(pending, calculateDamage([aircraft], 'attack', enemies, 1), aircraft.ownerCountryId);
+    aircraft.air!.mode = 'truck';
+  }
   const activeFronts = Object.values(session.state.battleFronts)
     .filter(front => areHostile(session.state, front.sideA.countryId, front.sideB.countryId));
   for (const front of activeFronts) {
     const times = joinedAt.get(front.id)!;
+    if (combatants) for (const id of times.keys()) combatants.add(id);
     const boundaries = [...new Set([0, dtHours, ...[...times.values()].map((at) => Math.min(dtHours, at))])].sort((a,b) => a-b);
     for (let i=1; i<boundaries.length; i++) {
       const start = boundaries[i-1], hours = boundaries[i]-start;
@@ -148,7 +171,9 @@ export function stepCombat(session: SimContext, dtHours: number, contactTimes?: 
     }
   }
   applyPendingDamage(session.state, pending);
-  const navalFired = stepNavalCombat(session, dtHours, events);
+  const airDefenseFired = stepAerialCombat(session, dtHours, events, combatants);
+  const navalFired = stepNavalCombat(session, dtHours, events, combatants, airDefenseFired);
+  for (const id of airDefenseFired) navalFired.add(id);
   if (session.state.simulationTick % 10 === 0) {
     for (const front of activeFronts) {
       events.push({
@@ -184,7 +209,7 @@ export function stepCombat(session: SimContext, dtHours: number, contactTimes?: 
       });
     }
   }
-  stepArtillery(session, dtHours, events, navalFired);
+  stepArtillery(session, dtHours, events, navalFired, combatants);
   cleanupFronts(session, events);
   return events;
 }

@@ -2,7 +2,7 @@
 import type { SimContext } from '../sim-context';
 import type { ArmyStack } from './army';
 import type { ResourceCost } from './unit-types';
-import { unitType } from './unit-catalog';
+import { unitLevelCap, unitType } from './unit-catalog';
 import { technologyLevels } from '../technology';
 import type { CommandResult } from '../commands/types';
 
@@ -50,13 +50,17 @@ export function armyUpgradeQuote(ctx: Pick<SimContext, 'state'>, army: ArmyStack
   const tech = technologyLevels(country);
   const entries = army.units.flatMap((group) => {
     const type = unitType(group.typeId);
-    const level = tech[type.technology];
+    const level = Math.min(tech[type.technology], unitLevelCap(type.baseId));
     return level > type.level ? [{ typeId: type.id, targetTypeId: `${type.baseId}-l${level}`, count: group.count }] : [];
   });
   const pricing = priceArmyUpgrade(entries);
   const reason = army.upgrade ? 'This army is already upgrading.'
     : !entries.length ? 'All troops are at their highest researched level.'
-    : (army.order || army.battleFrontIds?.length || !['idle', 'atSea'].includes(army.status) || army.transport)
+    : army.air && (army.air.mode !== 'grounded' || army.air.homeProvinceId === undefined
+      || ctx.state.provinceOwners[army.air.homeProvinceId] !== army.ownerCountryId
+      || !ctx.state.provinceBuildings[army.air.homeProvinceId]?.airbase)
+      ? 'Aircraft refits require an operational airbase.'
+    : (army.order || army.air?.queued || army.air?.groundOrder || army.battleFrontIds?.length || !['idle', 'atSea'].includes(army.status) || army.transport)
       ? 'Stop the army and finish combat or transport before upgrading.'
       : !country || !entries.some(entry => canAffordArmyUpgrade(priceArmyUpgrade([{ ...entry, count: 1 }]).cost, country.stockpile))
         ? 'Insufficient resources to upgrade a unit.' : undefined;

@@ -1,0 +1,24 @@
+{
+  "scale": 0.56,
+  "stride": 1,
+  "muzzle": [
+    0,
+    0,
+    0
+  ],
+  "kind": "medium-bomber",
+  "lods": [
+    {
+      "lod": 0,
+      "triangles": 3898
+    },
+    {
+      "lod": 1,
+      "triangles": 1138
+    },
+    {
+      "lod": 2,
+      "triangles": 312
+    }
+  ]
+}

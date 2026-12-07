@@ -15,7 +15,7 @@ function encounter(family:string){
     ...point(n===1?65:135),moveOrder:point(n===1?160:40),moveRoute:[],composition:{domain:'land',unitCount:5,
       groups:[{typeId:family,count:5,health:1}]}
   }])) as unknown as Record<string,ProjectedArmy>;
-  const session={state:{armies,relations:{'1:2':'war'},provinceOwners:{1:1}},serverNow:()=>t*1000};
+  const session={state:{armies,provinceBuildings:{},relations:{'1:2':'war'},provinceOwners:{1:1}},serverNow:()=>t*1000};
   const renderer={manifest:{world:{width:2000}},camera:{distance:100,target:[100,0,100]},
     get unitAnimationTime(){return t;},provinceIdAtWorld:()=>1,provinceCenter:()=>[112,100],
     isWorldPointVisible:()=>true,expandRoadRoute:()=>[],setFieldworks:(_:unknown,n:number)=>{works=n;},

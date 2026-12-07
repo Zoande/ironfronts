@@ -1,9 +1,9 @@
 import { z } from 'zod';
 import type { GameState } from './game-state';
 import { INITIAL_GAME_EPOCH_MS } from '../time';
-import { legacyMilitiaTrainingCost, UNIT_TYPE_BY_ID } from '../units/unit-catalog';
-import { inferLegacyTechnologyLevels } from '../technology';
-import { TECHNOLOGY_BRANCHES } from '../technology-branches';
+import { baseUnitId, legacyTrainingCost, retiredUnitLevel, UNIT_TYPE_BY_ID, unitLevelCap, unitType } from '../units/unit-catalog';
+import { inferLegacyTechnologyLevels, technologyCost } from '../technology';
+import { technologyLevelCap, TECHNOLOGY_BRANCHES } from '../technology-branches';
 import { BUILDING_IDS } from '../building-ids';
 import { qualifyingPhaseFromBuildings } from '../phase';
 import { createTransportManifestation, transportType } from '../naval/transport';
@@ -20,12 +20,32 @@ const positive = number.nonnegative();
 const id = z.number().int().nonnegative();
 const record = <T extends z.ZodType>(schema: T) => z.record(z.string(), schema);
 const point = z.object({ x: number, z: number });
+const airMission = z.discriminatedUnion('kind', [
+  z.object({ kind: z.enum(['transfer', 'return', 'divert']), provinceId: id }),
+  z.object({ kind: z.literal('attack'), targetArmyId: z.string().min(1), repeat: z.boolean() }),
+  z.object({ kind: z.literal('patrol'), center: point }),
+]);
 const resourceKey = z.enum(['funds', 'manpower', 'food', 'stone', 'metal', 'oil']);
 const stockpile = z.object({ funds: positive, manpower: positive, food: positive, stone: positive, metal: positive, oil: positive });
 const signedStockpile = z.object({ funds: number, manpower: number, food: number, stone: number, metal: number, oil: number });
 const legacyEngineer = /^engineer(?:-l[2-8])?$/;
-const unit = z.string().refine(value => UNIT_TYPE_BY_ID.has(value) || legacyEngineer.test(value), 'Unknown unit type');
-const activeUnitId = (id: string): string => legacyEngineer.test(id) ? id.replace('engineer', 'infantry') : id;
+const unit = z.string().refine(value => UNIT_TYPE_BY_ID.has(value)
+  || legacyEngineer.test(value) || retiredUnitLevel(value) !== undefined, 'Unknown unit type');
+function activeUnitId(id: string): string {
+  if (legacyEngineer.test(id)) return id.replace('engineer', 'infantry');
+  if (retiredUnitLevel(id) === undefined) return id;
+  const family = baseUnitId(id);
+  return `${family}-l${unitLevelCap(family)}`;
+}
+
+function migratedGroupHp(oldTypeId: string, typeId: string, hp: number): number {
+  const retiredLevel = retiredUnitLevel(oldTypeId);
+  if (retiredLevel === undefined) return hp / 0.8; // Legacy engineers had 80% of infantry HP.
+  // HP per unit in the saved roster, before mapping the variant to its new cap.
+  const priorBaseHp = baseUnitId(oldTypeId) === 'militia' ? 75 : 90;
+  const priorMaxHp = priorBaseHp * (1 + (retiredLevel - 1) * 0.16);
+  return hp / priorMaxHp * unitType(typeId).maxHp;
+}
 const building = z.enum([...BUILDING_IDS, 'fields', 'quarry', 'mine', 'oilPump']);
 const order = z.object({ path: z.array(id), destX: number, destZ: number, intent: z.enum(['move', 'attack']), edgeProgress: positive,
   serial: id.optional(),
@@ -41,11 +61,15 @@ const order = z.object({ path: z.array(id), destX: number, destZ: number, intent
 const side = z.object({ countryId: id, directionNodeId: id, role: z.enum(['attack', 'defense']), armyIds: z.array(z.string()), entryMaxHpByArmy: record(positive) });
 const queue = z.object({ id: z.string(), ownerCountryId: id, progressWork: positive.optional(), totalWork: number.positive().optional(), progressHours: positive.optional(), totalHours: number.positive().optional(), targetTier: id.optional() });
 const shortage = z.object({ severity: positive.max(100), notifiedThreshold: z.union([z.literal(0), z.literal(25), z.literal(50), z.literal(75)]) });
-const technologyBranch = z.enum([...TECHNOLOGY_BRANCHES, 'training', 'resources', 'resourceBuildings']);
+const technologyBranch = z.enum([...TECHNOLOGY_BRANCHES, 'armored', 'hybrid', 'training', 'resources', 'resourceBuildings']);
 const technologyLevel = id.min(1).max(8);
 const technologyLevelsSchema = z.object({
-  infantry: technologyLevel, training: technologyLevel.optional(), hybrid: technologyLevel, armored: technologyLevel,
+  infantry: technologyLevel, training: technologyLevel.optional(), hybrid: technologyLevel.optional(), armored: technologyLevel.optional(),
+  armoredCar: technologyLevel.optional(), artillery: technologyLevel.optional(), lightTank: technologyLevel.optional(),
+  mediumTank: technologyLevel.optional(), heavyTank: technologyLevel.optional(),
   navy: technologyLevel.optional(), battleship: technologyLevel.optional(), destroyer: technologyLevel.optional(),
+  antiAir: technologyLevel.optional(), cruiser: technologyLevel.optional(),
+  lightFighter: technologyLevel.optional(), mediumBomber: technologyLevel.optional(), heavyBomber: technologyLevel.optional(), airbase: technologyLevel.optional(),
   barracks: technologyLevel.optional(), tankPlant: technologyLevel.optional(),
   ordnance: technologyLevel.optional(), shipyard: technologyLevel.optional(),
 });
@@ -53,6 +77,7 @@ const research = z.object({
   branch: technologyBranch, targetLevel: id.min(2).max(8), progressHours: positive, totalHours: number.positive(),
   legacyFleetUnlock: z.boolean().optional(),
   legacyFacilityUnlock: z.boolean().optional(),
+  legacyGroundUnlock: z.enum(['armored', 'hybrid']).optional(),
 });
 const stateSchema = z.object({ version: z.literal(4), seed: number, scenarioId: z.string(), mode: z.enum(['campaign', 'sandbox']),
   fogOfWar: z.boolean(), economyEnabled: z.boolean(),
@@ -75,14 +100,24 @@ const stateSchema = z.object({ version: z.literal(4), seed: number, scenarioId: 
   simulationTick: id,
   stockpileCapBaseline: z.object({ day: id, average: stockpile }).optional(),
   countries: record(z.object({ id, name: z.string(), color: z.string(), controller: z.enum(['player', 'ai', 'neutral']), stockpile, stockpileCap: stockpile.optional(), income: stockpile, industryCapacity: positive, upkeep: stockpile.optional(), netIncome: signedStockpile.optional(), coverage: z.object({ funds: positive.max(1), food: positive.max(1), metal: positive.max(1), oil: positive.max(1) }).optional(), reserveHours: z.object({ funds: positive.nullable(), food: positive.nullable(), metal: positive.nullable(), oil: positive.nullable() }).optional(), shortages: z.object({ funds: shortage, food: shortage, metal: shortage, oil: shortage }).optional(), warheads: positive.default(0), phase: id.optional(), technologies: technologyLevelsSchema.optional(), research: research.optional(), researchSlots: z.array(research.nullable()).max(2).optional() })),
-  provinceOwners: record(id), provinceBuildings: record(z.object({ barracks: id.max(8), tankPlant: id.max(8), ordnance: id.max(8), missileSite: id.max(8).default(0), industry: id.max(5).optional(), shipyard: id.max(8).optional() })),
+  provinceOwners: record(id), provinceBuildings: record(z.object({
+    barracks: id.max(8), tankPlant: id.max(8), ordnance: id.max(8), missileSite: id.max(8).default(0),
+    industry: id.max(5).optional(), recruitmentOffice: id.max(5).optional(), fort: id.max(5).optional(), shipyard: id.max(8).optional(), airbase: id.max(3).optional(),
+  })),
   productionQueues: record(z.array(queue.extend({ unitTypeId: unit, paidCost: stockpile.partial().optional() }))),
   constructionQueues: record(z.array(queue.extend({ buildingId: building }))), rallyPoints: record(point),
-  armies: record(point.extend({ queuedOrders: z.array(z.discriminatedUnion('kind', [point.extend({kind:z.literal('move')}),
+  armies: record(point.extend({ air: z.object({
+    mode: z.enum(['grounded', 'airborne', 'truck']), homeProvinceId: id.optional(),
+    mission: airMission.optional(), queued: airMission.optional(), refuelRemaining: positive.optional(),
+    refuelTotal: positive.optional(), lastError: z.string().optional(), truckBaseId: id.optional(), stranded: z.boolean().optional(),
+    groundOrder: point.extend({ confirmed: z.array(id) }).optional(),
+  }).optional(),
+  queuedOrders: z.array(z.discriminatedUnion('kind', [point.extend({kind:z.literal('move')}),
   point.extend({kind:z.literal('attackProvince'),provinceId:z.number().int().nonnegative()}),
   z.object({kind:z.literal('attackArmy'),targetArmyId:z.string().min(1)})])).max(32).optional(), queuedOrderError: z.string().nullable().optional(), id: z.string(), ownerCountryId: id, name: z.string(), graphNodeId: id,
     edge: z.object({ from: id, to: id, edgeId: id.optional(), distanceAlongEdge: positive.optional() }).nullable().optional(),
     units: z.array(z.object({ typeId: unit, count: id, hp: positive, experience: positive })), status: z.enum(['idle', 'moving', 'engaged', 'retreating', 'extracting', 'embarking', 'atSea', 'disembarking']).transform(status => status === 'extracting' ? 'idle' : status), order: order.nullable(),
+    airDefenseTargetArmyId: z.string().optional(),
     revealedUntilHours: positive.optional(), navalRoute: z.array(point).max(10000).optional(), navalTargetArmyId: z.string().nullable().optional(),
     upgrade: z.object({ entries: z.array(z.object({typeId: unit, targetTypeId: unit, count: id.positive()})).min(1), totalHours: number.positive(), remainingHours: positive }).nullable().optional(),
     lastGraphNodeId: id.nullable().optional(), suspendedOrder: order.nullable().optional(), battleFrontIds: z.array(z.string()).optional(),
@@ -160,10 +195,32 @@ export function parseGameState(input: unknown, initialEpochMs = INITIAL_GAME_EPO
     country.technologies.tankPlant ??= country.technologies.training ?? 1;
     country.technologies.ordnance ??= country.technologies.training ?? 1;
     country.technologies.shipyard ??= 1;
+    country.technologies.armoredCar = Math.min(
+      country.technologies.armoredCar ?? country.technologies.hybrid ?? 1, technologyLevelCap('armoredCar'),
+    );
+    country.technologies.artillery ??= country.technologies.hybrid ?? 1;
+    country.technologies.lightTank ??= country.technologies.armored ?? 1;
+    country.technologies.mediumTank ??= country.technologies.armored ?? 1;
+    country.technologies.heavyTank ??= 1;
+    country.technologies.antiAir ??= 1;
+    country.technologies.cruiser ??= 1;
+    country.technologies.lightFighter ??= 1;
+    country.technologies.mediumBomber ??= 1;
+    country.technologies.heavyBomber ??= 1;
+    country.technologies.airbase ??= 1;
     delete country.technologies.training;
+    delete country.technologies.hybrid;
+    delete country.technologies.armored;
     const slots = country.researchSlots ?? [country.research ?? null, null];
     const activeSlots = slots.map(project => {
       if (!project || project.branch === 'resources' || project.branch === 'resourceBuildings') return null;
+      if (project.branch === 'armoredCar' && project.targetLevel > technologyLevelCap(project.branch)) {
+        const cost = technologyCost(project.branch, project.targetLevel);
+        for (const resource of resourceKey.options) country.stockpile[resource] += cost[resource] ?? 0;
+        return null;
+      }
+      if (project.branch === 'armored') return { ...project, branch: 'mediumTank' as const, legacyGroundUnlock: project.branch };
+      if (project.branch === 'hybrid') return { ...project, branch: 'artillery' as const, legacyGroundUnlock: project.branch };
       if (project.branch === 'training') return { ...project, branch: 'barracks' as const, legacyFacilityUnlock: true };
       return {
         ...project, branch: project.branch,
@@ -183,17 +240,19 @@ export function parseGameState(input: unknown, initialEpochMs = INITIAL_GAME_EPO
   }
   for (const queue of Object.values(parsed.productionQueues)) {
     for (const order of queue) {
-      order.unitTypeId = activeUnitId(order.unitTypeId);
-      order.paidCost ??= legacyMilitiaTrainingCost(order.unitTypeId);
+      const typeId = activeUnitId(order.unitTypeId);
+      order.paidCost ??= legacyTrainingCost(order.unitTypeId) ?? legacyTrainingCost(typeId);
+      order.unitTypeId = typeId;
     }
   }
   for (const army of Object.values(parsed.armies)) {
-    if (army.units.some(group => legacyEngineer.test(group.typeId))) {
-      const units = new Map(army.units.filter(group => !legacyEngineer.test(group.typeId)).map(group => [group.typeId, group]));
-      for (const group of army.units.filter(entry => legacyEngineer.test(entry.typeId))) {
+    const hadEngineers = army.units.some(group => legacyEngineer.test(group.typeId));
+    const replaced = army.units.filter(group => activeUnitId(group.typeId) !== group.typeId);
+    if (replaced.length) {
+      const units = new Map(army.units.filter(group => !replaced.includes(group)).map(group => [group.typeId, group]));
+      for (const group of replaced) {
         const typeId = activeUnitId(group.typeId);
-        // Engineers had 80% of infantry max HP at the same level.
-        const hp = group.hp / 0.8;
+        const hp = migratedGroupHp(group.typeId, typeId, group.hp);
         const existing = units.get(typeId);
         if (existing) {
           existing.experience = (existing.experience * existing.count + group.experience * group.count) / (existing.count + group.count);
@@ -211,7 +270,14 @@ export function parseGameState(input: unknown, initialEpochMs = INITIAL_GAME_EPO
         }
         army.transport.cargo = [...cargo].map(([cargoTypeId, shipHp]) => ({ cargoTypeId, shipHp }));
       }
-      army.upgrade = null;
+    }
+    if (hadEngineers) army.upgrade = null;
+    else if (army.upgrade) {
+      const entries = army.upgrade.entries.map(entry => ({
+        ...entry, typeId: activeUnitId(entry.typeId), targetTypeId: activeUnitId(entry.targetTypeId),
+      })).filter(entry => entry.typeId !== entry.targetTypeId);
+      if (entries.length) army.upgrade.entries = entries;
+      else army.upgrade = null;
     }
     if (army.supply === undefined && army.supplyStores) {
       const capacity = army.units.reduce((sum, group) => sum + group.count * SUPPLY_CAPACITY_PER_UNIT, 0);
@@ -222,6 +288,13 @@ export function parseGameState(input: unknown, initialEpochMs = INITIAL_GAME_EPO
       if (movement && movement.serial === undefined) movement.serial = parsed.nextOrderId++;
     }
     army.navalCrossing ??= null;
+    const aircraft = army.units.filter(group => UNIT_TYPE_BY_ID.get(group.typeId)?.domain === 'air').length;
+    if (aircraft && aircraft !== army.units.length || army.air && !aircraft) throw new Error('Mixed aircraft and surface army.');
+    if (aircraft && !army.air) army.air = { mode: 'truck' };
+    if (army.air && army.air.mode !== 'truck' && (army.order || army.edge || army.transport || army.navalCrossing
+      || army.status !== 'idle' && army.status !== (army.air.mode === 'airborne' ? 'moving' : 'engaged'))) {
+      throw new Error('Invalid aircraft manifestation.');
+    }
     const native = army.units.every((group) => UNIT_TYPE_BY_ID.get(group.typeId)?.domain === 'naval');
     if (army.units.some((group) => UNIT_TYPE_BY_ID.get(group.typeId)?.domain === 'naval') && !native) throw new Error('Mixed land and naval army.');
     const naval = !native && (army.status === 'embarking' || army.status === 'atSea' || army.status === 'disembarking');

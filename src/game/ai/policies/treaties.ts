@@ -1,6 +1,6 @@
 import type { SimContext } from '../../sim-context';
 import { relationOf, type TradeLeg } from '../../game-state';
-import { AI_TREATY_ACCEPTANCE, packageAcceptance, singleTreatyTerms, treatyAcceptance, treatyArticles, treatyKinds,
+import { AI_TREATY_ACCEPTANCE, isTerritorialArticle, packageAcceptance, singleTreatyTerms, treatyAcceptance, treatyArticles, treatyKinds,
   type Treaty, type TreatyKind, type TreatyTerms } from '../../treaty-rules';
 import { assessDiplomacy, assessTreaty, assessTreatyPackage, type DiplomacyAssessment } from '../../diplomacy/assessment';
 import { pairTreaties } from '../../diplomacy/treaty-effects';
@@ -37,7 +37,7 @@ function decide(ctx: SimContext, intel: DiplomacyAssessment, treaty: Treaty): vo
       if (counter({ durationDays: Math.min(7, durationDays), articles: { from: articles.from, to: smaller } })) return;
     }
     const kinds = treatyKinds(treaty);
-    const transfers = [...articles.from, ...articles.to].some(article => article.kind === 'transfer');
+    const transfers = [...articles.from, ...articles.to].some(article => article.kind === 'transfer' || isTerritorialArticle(article));
     const fallback = !transfers && kinds.length === 1 && kinds[0] !== 'tradeAccord' ? alternative[kinds[0]] : undefined;
     if (fallback && counter(singleTreatyTerms(fallback, 2))) return;
   }

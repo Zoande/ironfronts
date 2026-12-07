@@ -11,9 +11,15 @@ export function canPresentArtilleryFire(
     && wrappedDistance(shooter.x,shooter.z,target.x,target.z,width) <= shooter.artillery.range;
 }
 
-/** Six distinct land families and three native warship families.
- * Kind 5 is the transport manifestation. */
-export type ArmyModelKind = 0 | 1 | 2 | 3 | 4 | 5 | 7 | 8 | 9 | 10 | 11;
+/** Model record IDs are shared with the presenter, GPU and 2D strategic symbols. */
+export const CAMPAIGN_MODELS = [
+  'infantry', 'armored-car', 'tank', 'artillery', 'scout-car', 'transport', 'heavy-tank',
+  'militia', 'light-tank', 'battleship', 'destroyer', 'submarine', 'cruiser', 'anti-air',
+  'light-fighter', 'medium-bomber', 'heavy-bomber', 'airplane-truck', 'airbase',
+] as const;
+export type ArmyModelKind = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17;
+export const isAircraftKind = (kind: number) => kind >= 14 && kind <= 16;
+export const isShipKind = (kind: number) => kind === 5 || (kind >= 9 && kind <= 12);
 
 export interface ProjectedTroopGroup {
   readonly typeId: string;
@@ -35,7 +41,8 @@ export interface ArmyCompositionRow {
 
 /** Index into the strategic counter atlas. Unknown families have no silhouette. */
 export function visualKindForUnit(typeId: string): number {
-  return counterIcons.units.indexOf(typeId.replace(/-l[2-8]$/, ''));
+  const family = typeId.replace(/-l[2-8]$/, '');
+  return counterIcons.units.indexOf(family === 'heavy-tank' ? 'medium-tank' : family);
 }
 
 function modelKindForUnit(typeId: string): ArmyModelKind {
@@ -47,7 +54,14 @@ function modelKindForUnit(typeId: string): ArmyModelKind {
   if (typeId === 'battleship') return 9;
   if (typeId === 'destroyer') return 10;
   if (typeId === 'submarine') return 11;
+  if (typeId === 'cruiser') return 12;
+  if (typeId === 'anti-air') return 13;
+  if (typeId === 'light-fighter') return 14;
+  if (typeId === 'medium-bomber') return 15;
+  if (typeId === 'heavy-bomber') return 16;
+  if (typeId === 'airplane-truck') return 17;
   if (typeId === 'medium-tank') return 2;
+  if (typeId === 'heavy-tank') return 6;
   if (typeId === 'artillery') return 3;
   return 0;
 }
