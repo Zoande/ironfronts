@@ -1,6 +1,6 @@
 import type {
   CommandPayload, PlayerProjection, PresentationCatalogs, ProjectedArmy, QueuedArmyOrder,
-  MarketCommandPayload, ProvinceQueueKind, TreatyCommandPayload,
+  CountryPower, MarketCommandPayload, ProvinceQueueKind, TreatyCommandPayload,
 } from '@ironfronts/protocol';
 import { GameConnection } from './game-connection';
 import type { GameClockReading } from './game-clock';
@@ -34,6 +34,7 @@ function isConnectionFailure(reason: string): boolean {
 interface Stockpile { funds: number; manpower: number; food: number; stone: number; metal: number; oil: number }
 interface OwnCountry {
   id: number; name: string; color: string; controller: string;
+  power?: CountryPower;
   stockpile: Stockpile; income: Stockpile; industryCapacity: number;
   stockpileCap?: Stockpile;
   marketReserved?: Stockpile;

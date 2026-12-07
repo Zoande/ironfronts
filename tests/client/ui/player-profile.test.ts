@@ -66,12 +66,17 @@ describe('player profile data', () => {
     expect(projectPlayerProfile(session, 1)?.development).toMatchObject({ industryCapacity: 1 });
   });
 
-  it('opens only through Diplomacy and updates one profile on authoritative changes', () => {
+  it('opens your own profile from any panel and keeps foreign profiles in Diplomacy', () => {
     const { state, world, graph } = fixture();
-    const session = { state: projectFor(state, world, graph, 1), playerCountryId: 1, fresh: true } as unknown as RemoteGameSession;
+    const projection = projectFor(state, world, graph, 1);
+    const session = { state: projection, ownCountry: projection.ownCountry, playerCountryId: 1, fresh: true } as unknown as RemoteGameSession;
     const store = createUiStore(createInitialState());
     const profile = createPlayerProfilePresentation(session, store);
     expect(profile.open(2)).toBe(false);
+    expect(profile.open(1)).toBe(true);
+    expect(store.get().playerProfile).toMatchObject({ own: true, country: { id: 1 } });
+    expect(store.get().activeSidePanel).toBeNull();
+    profile.close();
     store.patch({ activeSidePanel: 'diplomacy' });
     expect(profile.open(2)).toBe(true);
     expect(profile.open(3)).toBe(true);

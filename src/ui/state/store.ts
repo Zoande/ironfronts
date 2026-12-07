@@ -12,7 +12,7 @@
 import type { FrameRateCap, QualityLevel } from '../../graphics/quality';
 import { initialTechnologyLevels, technologyLevelCap, TECHNOLOGY_BRANCHES, type TechnologyBranch } from '../../game/technology-branches';
 import type { ProvinceBuildings } from '../../game/state/game-state';
-import type { PlayerProjection } from '@ironfronts/protocol';
+import type { CountryPower, PlayerProjection } from '@ironfronts/protocol';
 import type { Treaty, TreatyKind, TreatyQuotes } from '../../game/treaty-rules';
 import type { UnitCategory } from '../../game/units/unit-types';
 import type { PlayerProfileView } from './player-profile';
@@ -24,10 +24,12 @@ export type MapMode = 'balanced' | 'political' | 'diplomacy' | 'clear';
 export type UiPhase = 'lobby' | 'loading' | 'in-game';
 
 export interface PlayerCountry {
+  readonly id: number;
   readonly name: string;
   readonly username?: string;
   /** CSS colour string for the flag swatch. */
   readonly color: string;
+  readonly power?: CountryPower;
 }
 
 export type ResourceId = 'money' | 'manpower' | 'food' | 'stone' | 'metal' | 'oil' | 'warheads';

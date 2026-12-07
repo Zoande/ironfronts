@@ -27,9 +27,11 @@ export function bindSessionPresentation(
   // Player identity -> renderer flag/tint + HUD.
   const player = session.ownCountry;
   const playerIdentity = () => ({
+    id: session.playerCountryId,
     name: session.ownCountry.name,
     color: session.ownCountry.color,
     username: session.state.countries[session.playerCountryId]?.username,
+    power: session.ownCountry.power,
   });
   // The world package contains scenario-start ownership. A continued session
   // must apply its authoritative snapshot before the first rendered frame;

@@ -13,7 +13,7 @@
 import '../game-ui.css';
 import { renderSelectedArmyPanel } from '../army';
 import { damagePerMinute, formatDamageRate } from '../combat-format';
-import { createCountryFlag } from '../flags';
+import { createFlag } from '../flags';
 import { createIcon, type IconName } from '../icons';
 import { createDiplomacyPanel } from '../diplomacy-panel';
 import { createPlayerProfileWindow } from '../player-profile';
@@ -44,6 +44,7 @@ const MAP_MODES: ReadonlyArray<{ mode: MapMode; label: string; icon: IconName }>
   { mode: 'clear', label: 'Terrain', icon: 'mode-terrain' },
 ];
 
+const powerNumberFormat = new Intl.NumberFormat();
 
 export function mountGameUi(store: UiStore, actions: GameUiActions): GameUiHandle {
   const root = el('div', 'ifg');
@@ -69,10 +70,38 @@ export function mountGameUi(store: UiStore, actions: GameUiActions): GameUiHandl
   const topbar = el('header', 'ifg-topbar');
   topbar.setAttribute('aria-label', 'Strategic command bar');
 
-  const countryBlock = el('div', 'ifg-topbar__country');
-  let flagHost = el('span', 'ifg-topbar__flag');
-  const countryName = el('strong', 'ifg-topbar__country-name', 'Unassigned Command');
-  countryBlock.append(flagHost, countryName);
+  const countryBlock = el('button', 'ifg-topbar__country');
+  countryBlock.type = 'button';
+  const flagHost = el('span', 'ifg-topbar__flag');
+  const identity = el('span', 'ifg-topbar__identity');
+  const username = el('strong', 'ifg-topbar__username');
+  const countryName = el('small', 'ifg-topbar__country-name');
+  identity.append(username, countryName);
+  countryBlock.append(flagHost, identity);
+  bindTooltip(countryBlock, () => {
+    const player = store.get().playerCountry;
+    return player ? { title: player.username ?? player.name, description: 'Open your player profile' } : null;
+  }, { showOnClick: false });
+
+  const powerPlate = el('span', 'ifg-topbar__power');
+  powerPlate.tabIndex = 0;
+  powerPlate.setAttribute('role', 'group');
+  const powerDetails = el('span', 'ifg-topbar__power-details');
+  const powerValue = el('b', 'ifg-topbar__power-value', '—');
+  powerDetails.append(el('small', 'ifg-topbar__power-label', 'Power'), powerValue);
+  powerPlate.append(createIcon('stat-attack'), powerDetails);
+  bindTooltip(powerPlate, () => {
+    const score = store.get().playerCountry?.power;
+    if (!score) return null;
+    return {
+      title: 'National power',
+      description: [
+        `${powerNumberFormat.format(score.military)} military`,
+        `${powerNumberFormat.format(score.territory)} territory`,
+        `${powerNumberFormat.format(score.economy)} economy`,
+      ].join(' · '),
+    };
+  });
 
   const resourceStrip = el('div', 'ifg-topbar__resources');
   resourceStrip.setAttribute('role', 'group');
@@ -121,11 +150,19 @@ export function mountGameUi(store: UiStore, actions: GameUiActions): GameUiHandl
   systemButton.append(createIcon('system'));
   systemButton.addEventListener('click', () => actions.togglePause(!store.get().paused));
 
-  topbar.append(countryBlock, resourceStrip, weatherChip, clockBlock, systemButton);
+  topbar.append(countryBlock, powerPlate, resourceStrip, weatherChip, clockBlock, systemButton);
 
   const dock = createCommandDock(actions.navSelect);
 
   let profileTrigger: HTMLElement | null = null;
+  const openProfile = (countryId: number, trigger: HTMLElement): void => {
+    actions.openPlayerProfile(countryId);
+    if (store.get().playerProfile?.country.id === countryId) profileTrigger = trigger;
+  };
+  countryBlock.addEventListener('click', () => {
+    const player = store.get().playerCountry;
+    if (player) openProfile(player.id, countryBlock);
+  });
   const closeProfile = (restoreFocus = true): void => {
     actions.closePlayerProfile();
     const trigger = profileTrigger;
@@ -138,10 +175,7 @@ export function mountGameUi(store: UiStore, actions: GameUiActions): GameUiHandl
   const diplomacyPanel = createDiplomacyPanel({
     close: () => actions.navSelect('diplomacy'),
     selectCountry: actions.selectDiplomacyCountry,
-    openPlayerProfile: (countryId, trigger) => {
-      actions.openPlayerProfile(countryId);
-      if (store.get().playerProfile?.country.id === countryId) profileTrigger = trigger;
-    },
+    openPlayerProfile: openProfile,
     sendMessage: actions.sendDiplomaticMessage,
     submitTreaty: actions.submitTreaty,
     treatyTerritory: actions.treatyTerritory,
@@ -242,6 +276,7 @@ export function mountGameUi(store: UiStore, actions: GameUiActions): GameUiHandl
   let notifyKey = '';
   let armyKey = '';
   let flagKey = '';
+  let displayedPower: number | null | undefined;
   let weatherKey = '';
 
   const render = (state: StrategicUiState): void => {
@@ -249,7 +284,7 @@ export function mountGameUi(store: UiStore, actions: GameUiActions): GameUiHandl
     root.hidden = state.phase !== 'in-game';
     root.dataset.phase = state.phase;
     diplomacyPanel.render(state.activeSidePanel === 'diplomacy', state.diplomacy);
-    playerProfile.render(state.activeSidePanel === 'diplomacy' ? state.playerProfile : null);
+    playerProfile.render(state.playerProfile);
     tradePanel.render(state.activeSidePanel === 'trade', state);
     technologyPanel.render(state);
     dock.render(state.activeSidePanel);
@@ -261,14 +296,23 @@ export function mountGameUi(store: UiStore, actions: GameUiActions): GameUiHandl
 
     // Country identity — real flag, colour standard only as fallback.
     const pc = state.playerCountry;
-    countryName.textContent = pc ? pc.name : 'Unassigned Command';
-    const nextFlagKey = `${pc?.name ?? ''}|${pc?.color ?? ''}|${pc?.username ?? ''}`;
+    const nextFlagKey = JSON.stringify([pc?.id, pc?.name, pc?.color, pc?.username]);
     if (nextFlagKey !== flagKey) {
       flagKey = nextFlagKey;
-      const nextFlag = createCountryFlag(pc?.name ?? null, pc?.color ?? '#8a8f88', 'command', pc?.username);
-      flagHost.replaceWith(nextFlag);
-      nextFlag.classList.add('ifg-topbar__flag');
-      flagHost = nextFlag;
+      flagHost.replaceChildren(createFlag(pc?.name ?? null, pc?.color ?? '#8a8f88', 'command'));
+      const playerName = pc?.username ?? pc?.name ?? 'Unassigned Command';
+      username.textContent = playerName;
+      countryName.hidden = !pc?.username;
+      countryName.textContent = pc?.username ? pc.name : '';
+      countryBlock.disabled = !pc;
+      countryBlock.setAttribute('aria-label', pc ? `Open player profile for ${playerName}` : playerName);
+    }
+    const power = pc?.power?.total ?? null;
+    if (power !== displayedPower) {
+      displayedPower = power;
+      const formatted = power === null ? '—' : powerNumberFormat.format(power);
+      powerValue.textContent = formatted;
+      powerPlate.setAttribute('aria-label', power === null ? 'Power unavailable' : `Power ${formatted}`);
     }
 
     // Resources — icon + value chips.

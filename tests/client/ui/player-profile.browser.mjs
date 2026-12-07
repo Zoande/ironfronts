@@ -42,7 +42,8 @@ try {
       playerCountryId: 1, ownCountry, fresh: true,
     };
     const store = createUiStore(createInitialState({
-      phase: 'in-game', activeSidePanel: 'diplomacy', playerCountry: germany,
+      phase: 'in-game', activeSidePanel: 'diplomacy',
+      playerCountry: { ...germany, power: { total: 219087, military: 158000, territory: 58800, economy: 2287 } },
       diplomacy: {
         viewerCountryId: 1, viewerIdentity: germany, viewerName: 'Germany', countries, selectedCountryId: 2,
         messages: Array.from({ length: 20 }, (_, index) =>
@@ -64,6 +65,30 @@ try {
   });
 
   const profile = page.getByRole('dialog', { name: 'Player Profile' });
+  const topbar = page.getByRole('banner', { name: 'Strategic command bar' });
+  const identity = topbar.getByRole('button', { name: 'Open player profile for WestCommand' });
+  const power = topbar.getByRole('group', { name: 'Power 219,087' });
+  await power.waitFor();
+  await page.evaluate(() => {
+    const { store } = window.profileTest;
+    const player = store.get().playerCountry;
+    store.patch({ playerCountry: { ...player, power: { ...player.power, total: 220087, military: 159000 } } });
+  });
+  await topbar.getByRole('group', { name: 'Power 220,087' }).waitFor();
+  await page.evaluate(() => {
+    const { store } = window.profileTest;
+    const player = store.get().playerCountry;
+    store.patch({ playerCountry: { ...player, power: { ...player.power, total: 219087, military: 158000 } } });
+  });
+  await page.evaluate(() => window.profileTest.store.patch({ activeSidePanel: null }));
+  await identity.locator('.ifg-topbar__flag').click();
+  await profile.getByRole('heading', { name: 'Germany', exact: true }).waitFor();
+  await page.keyboard.press('Escape');
+  assert(await identity.evaluate(node => node === document.activeElement));
+  await identity.getByText('WestCommand', { exact: true }).click();
+  await profile.getByRole('heading', { name: 'Germany', exact: true }).waitFor();
+  await profile.getByRole('button', { name: 'Close player profile' }).click();
+  await page.evaluate(() => window.profileTest.store.patch({ activeSidePanel: 'diplomacy' }));
   const ledger = page.locator('.ifg-dip__country-list');
   const filter = page.getByRole('searchbox');
   const frenchCable = page.getByRole('textbox', { name: 'Message France' });
@@ -136,6 +161,11 @@ try {
   await page.screenshot({ path: 'artifacts/player-profile-own.png' });
   await profile.getByRole('button', { name: 'Close player profile' }).click();
   await page.setViewportSize({ width: 390, height: 800 });
+  const [identityBox, powerBox, resourceBox] = await Promise.all([
+    identity.boundingBox(), power.boundingBox(), topbar.getByRole('group', { name: 'National resources' }).boundingBox(),
+  ]);
+  assert(identityBox.x + identityBox.width <= powerBox.x && powerBox.x + powerBox.width <= 390);
+  assert(powerBox.y + powerBox.height <= resourceBox.y);
   await frenchHeader.click();
   const narrow = await profile.boundingBox();
   assert(narrow.x >= 0 && narrow.x + narrow.width <= 390 && narrow.y + narrow.height <= 800);

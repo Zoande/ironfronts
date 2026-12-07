@@ -67,6 +67,13 @@ export interface ResourceTradeProposal {
   resolvedAtTick?: number;
 }
 
+export interface CountryPower {
+  total: number;
+  military: number;
+  territory: number;
+  economy: number;
+}
+
 export interface CombatRateModifiers {
   frontageUsed: number;
   frontageLimit: number;

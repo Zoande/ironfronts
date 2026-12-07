@@ -10,6 +10,9 @@ import { projectionSchema, serverMessageSchema } from '../../packages/protocol/s
 import { applyDelta } from '../../src/client/replica-store';
 import { commandPayloadSchema } from '../../packages/protocol/src/client-messages';
 import { BUILDINGS } from '../../src/game/construction';
+import { makeGroup } from '../../src/game/units/army';
+import { beginTransportManifestation, damageTransport, endTransportManifestation, transportHp } from '../../src/game/naval/transport';
+import { army } from '../helpers/simulation';
 
 function tinyWorld(): WorldData {
   const provinces: WorldProvince[] = Array.from({ length: 12 }, (_, id) => ({
@@ -36,6 +39,55 @@ function tinyWorld(): WorldData {
 }
 
 describe('single authoritative game runtime', () => {
+  it('projects private Power from all unit types, current HP, held cities, and gross income', () => {
+    const map = tinyWorld();
+    const world = { ...map, provinces: map.provinces.map(province => (
+      province.id === 5 ? { ...province, urban: false } : province
+    )) };
+    const runtime = new GameRuntime(world);
+    const { state } = runtime.session;
+    state.armies = {};
+    const readScore = () => projectionSchema.parse(runtime.projection(1)).ownCountry!.power!;
+    const baseline = readScore();
+    expect(baseline.territory).toBe(5 * 1200);
+    expect(baseline.military).toBe(0);
+    expect(baseline.economy).toBeGreaterThan(0);
+    expect(baseline.economy).toBeLessThan(baseline.territory);
+
+    const infantry = army('garrison', 1, 80, 100, 0, 'infantry', 2);
+    state.armies.garrison = infantry;
+    const trained = readScore().military;
+    expect(trained).toBeGreaterThan(0);
+    const transport = beginTransportManifestation(infantry, state.countries[1]);
+    infantry.status = 'atSea';
+    expect(readScore().military).toBe(trained);
+    damageTransport(infantry, transportHp(transport) / 2);
+    expect(Math.abs(readScore().military * 2 - trained)).toBeLessThanOrEqual(1);
+    endTransportManifestation(infantry);
+    infantry.status = 'idle';
+    infantry.units = [makeGroup('infantry-l2', 2)];
+    const upgraded = readScore().military;
+    expect(upgraded).toBeGreaterThan(trained);
+    state.armies.fleet = army('fleet', 1, 80, 100, 0, 'submarine', 1);
+    state.armies.fleet.status = 'atSea';
+    expect(readScore().military).toBeGreaterThan(upgraded);
+
+    state.provinceOwners[5] = 1;
+    state.provinceOwners[6] = 1;
+    state.countries[1].income.funds += 100;
+    const after = runtime.projection(1);
+    const before = { ...after, ownCountry: { ...after.ownCountry!, power: baseline } };
+    const wire = serverMessageSchema.parse({ type: 'delta', fromRevision: 1, revision: 2,
+      delta: diffProjection(before, after), events: [] });
+    if (wire.type !== 'delta') throw new Error('Expected Power delta.');
+    const replica = applyDelta(before, wire.delta);
+    const score = projectionSchema.parse(replica).ownCountry!.power!;
+    expect(score.territory).toBe(baseline.territory + 400 + 1200);
+    expect(score.economy).toBe(baseline.economy + 40);
+    expect(score.total).toBe(score.military + score.territory + score.economy);
+    expect(runtime.projection(2).countries[1]).not.toHaveProperty('power');
+  });
+
   it('publishes the six live defaults and catches up downtime at 1×', () => {
     const runtime = new GameRuntime(tinyWorld());
     const live = { movement: 30, training: 2, construction: 7, combat: 6, research: 1, resources: 3 };

@@ -145,12 +145,75 @@
   background: rgba(0, 0, 0, 0.6);
 }
 .ifg-topbar__country {
-  display: flex; align-items: center; gap: 10px; flex: none;
-  padding-right: 12px;
-  border-right: 1px solid var(--ifg-rule-soft);
+  display: flex; align-items: center; gap: 9px; flex: 0 1 auto;
+  min-width: 0;
+  padding: 0 12px 0 0;
+  border: 0;
+  color: var(--ifg-text);
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
   height: 100%;
 }
-.ifg-topbar__country-name { font-weight: 700; font-size: 14px; letter-spacing: 0.02em; }
+.ifg .ifg-topbar__country { border-right: 1px solid var(--ifg-rule-soft); }
+.ifg-topbar__country:disabled { cursor: default; }
+.ifg-topbar__country:not(:disabled):hover .ifg-topbar__username { color: var(--ifg-brass-lit); }
+.ifg-topbar__country:focus-visible, .ifg-topbar__power:focus-visible {
+  outline: 1px solid var(--ifg-brass-lit);
+  outline-offset: 2px;
+}
+.ifg-topbar__flag { display: flex; flex: none; }
+.ifg-topbar__identity { display: grid; min-width: 0; max-width: 195px; gap: 2px; }
+.ifg-topbar__username, .ifg-topbar__country-name {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ifg-topbar__username {
+  color: #f6e8c7;
+  font: 700 14px/1.05 var(--ifg-serif);
+  letter-spacing: .02em;
+}
+.ifg-topbar__country-name {
+  color: var(--ifg-dim);
+  font-size: 8px;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: .1em;
+  text-transform: uppercase;
+}
+.ifg-topbar__power {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  flex: none;
+  min-width: 90px;
+  padding: 4px 9px;
+  border: 1px solid #a08857;
+  border-radius: 2px;
+  color: #352b19;
+  background:
+    repeating-linear-gradient(94deg, #3324100d 0 1px, transparent 1px 5px),
+    linear-gradient(160deg, #e0c895 4%, #b59c69 48%, #cbb47f 82%, #9a7f51);
+  box-shadow: inset 0 0 0 1px #ebd8a774, inset 0 -2px 3px #57421c55, 0 2px 3px #0f0d07a3;
+  cursor: help;
+}
+.ifg-topbar__power .ifg-icon {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  color: #4a3b24;
+  filter: drop-shadow(0 1px #ebd4a0);
+}
+.ifg-topbar__power-details { display: grid; gap: 1px; min-width: 0; }
+.ifg-topbar__power-label { font: 800 8px/1 var(--ifg-sans); letter-spacing: .13em; text-transform: uppercase; }
+.ifg-topbar__power-value {
+  color: #221b0f;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  white-space: nowrap;
+}
 
 .ifg-topbar__resources {
   display: flex;
@@ -1615,7 +1678,7 @@
 @media (max-width: 1366px) {
   .ifg-topbar { height: 42px; gap: 12px; }
   .ifg-notify { top: 50px; }
-  .ifg-topbar__country-name { max-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ifg-topbar__identity { max-width: 145px; }
   .ifg-res__value { font-size: 12px; }
   .ifg-card { width: min(420px, calc(100vw - 40px)); }
   .ifg-army-panel { width: min(930px, calc(100vw - 48px)); }
@@ -1624,7 +1687,10 @@
   .ifg-army-panel__report { padding: 12px 13px 2px; }
 }
 @media (max-width: 860px) {
-  .ifg-topbar__country-name { display: none; }
+  .ifg-topbar__country { gap: 6px; padding-right: 7px; }
+  .ifg-topbar__identity { max-width: 100px; }
+  .ifg-topbar__username { font-size: 12px; }
+  .ifg-topbar__power { gap: 5px; min-width: 76px; padding-inline: 5px; }
   .ifg-topbar__resources { gap: 7px; }
   .ifg-army-panel { width: calc(100vw - 24px); height: 244px; max-height: calc(100dvh - 72px); bottom: 12px; }
   .ifg-army-panel__body { grid-template-columns: 130px minmax(270px, 1fr) 200px; }
@@ -2565,17 +2631,18 @@
 @media (max-width: 640px) {
   .ifg-topbar {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 24px auto 32px;
-    grid-template-areas: 'country weather clock system' 'resources resources resources resources';
+    grid-template-columns: minmax(0, 1fr) max-content 22px auto 26px;
+    grid-template-areas: 'country power weather clock system' 'resources resources resources resources resources';
     height: auto;
-    gap: 4px 8px;
-    padding: 4px 8px;
+    gap: 4px 5px;
+    padding: 4px 6px;
   }
-  .ifg-topbar__country { grid-area: country; min-width: 0; padding-right: 0; border-right: 0; }
-  .ifg-topbar__country-name { display: block; min-width: 0; font-size: 11px; }
+  .ifg .ifg-topbar__country { grid-area: country; min-width: 0; padding-right: 0; border-right: 0; }
+  .ifg-topbar__identity { max-width: none; }
+  .ifg-topbar__power { grid-area: power; }
   .ifg-topbar__weather { grid-area: weather; }
-  .ifg-topbar__clock { grid-area: clock; }
-  .ifg-topbar__system { grid-area: system; margin-left: 0; }
+  .ifg-topbar__clock { grid-area: clock; gap: 4px; padding-left: 4px; }
+  .ifg-topbar__system { grid-area: system; margin-left: 0; width: 26px; }
   .ifg-topbar__resources {
     grid-area: resources;
     display: grid;

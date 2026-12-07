@@ -11,6 +11,7 @@ import type { PlayerProjection, PublicCountry } from '@ironfronts/protocol';
 
 import { compactOrderPolyline, orderRouteForClient, rallyRouteForClient, retreatExitsForClient, roadRouteForClient } from './projection-routes';
 import { projectTerritory } from './territorial-profile';
+import { projectNationalPower } from './national-power';
 
 export { bearingLabel, orderRouteForClient, rallyRouteForClient, retreatExitsForClient, roadRouteForClient } from './projection-routes';
 export { diffProjection } from './projection-delta';
@@ -247,6 +248,7 @@ export function projectFor(
     armies,
     ownCountry: own ? {
       id: own.id, name: own.name, color: own.color, controller: own.controller,
+      power: projectNationalPower(state, own.id, owned),
       stockpile: { ...own.stockpile }, income: { ...own.income }, industryCapacity: own.industryCapacity,
       stockpileCap: own.stockpileCap ? { ...own.stockpileCap } : undefined,
       marketReserved: own.marketReserved,

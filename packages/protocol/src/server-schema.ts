@@ -83,6 +83,7 @@ const timeline = z.object({ elapsedSeconds: nonnegative, speed: finite.min(1).ma
   speeds: z.record(z.enum(SIMULATION_SPEED_TRACKS), finite.min(1).max(10_000)).optional(),
   sampledAtEpochMs: finite, generation: integer });
 const ownCountry = z.object({ id: integer, name: z.string(), color: z.string(), controller: z.enum(['player', 'ai', 'neutral']),
+  power: z.object({ total: integer, military: integer, territory: integer, economy: integer }).optional(),
   stockpile, stockpileCap: stockpile.optional(), income: stockpile, industryCapacity: nonnegative, warheads: nonnegative.optional(), phase: integer.optional(),
   marketReserved: stockpile.optional(),
   technologies: z.object({
