@@ -17,7 +17,6 @@ import { supplyEffectiveness } from './combat/supply';
 import type { CombatEvent } from './combat/events';
 import { areHostile } from './diplomacy/treaty-effects';
 import { fortDefenseMultiplier } from './combat/forts';
-import { stepAntiAir } from './combat/anti-air';
 import { stepAerialCombat } from './air/combat';
 export type { CombatEvent } from './combat/events';
 export { COMBAT_FRONTAGE } from './combat/constants';
@@ -160,8 +159,7 @@ export function stepCombat(
     }
   }
   applyPendingDamage(session.state, pending);
-  stepAerialCombat(session, dtHours, events, combatants);
-  const airDefenseFired = stepAntiAir(session, dtHours, events, combatants);
+  const airDefenseFired = stepAerialCombat(session, dtHours, events, combatants);
   const navalFired = stepNavalCombat(session, dtHours, events, combatants, airDefenseFired);
   for (const id of airDefenseFired) navalFired.add(id);
   if (session.state.simulationTick % 10 === 0) {

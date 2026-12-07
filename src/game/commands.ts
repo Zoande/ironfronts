@@ -3,6 +3,7 @@ import { relationOf } from './game-state';
 import { computeArmyVisibility } from './visibility';
 import { isNativeNavy } from './units/army';
 import { unitType } from './units/unit-catalog';
+import { issuePatrol } from './air/operations';
 /** Authoritative gameplay command boundary and ownership gate. */
 
 import { validateRally } from './commands/rally';
@@ -125,7 +126,7 @@ export function applyCommand(ctx: SimContext, command: GameCommand): CommandResu
   }
   const result = applyImmediateCommand(ctx, command);
   if (result.ok && 'armyId' in command
-    && ['moveArmy','attackArmy','stopArmy','retreatArmy','splitArmy'].includes(command.type)) {
+    && ['moveArmy','attackArmy','patrolArmy','stopArmy','retreatArmy','splitArmy'].includes(command.type)) {
     const army = ctx.state.armies[command.armyId];
     if (army) { army.queuedOrders = []; army.queuedOrderError = null; }
   }
@@ -149,6 +150,8 @@ function applyImmediateCommand(ctx: SimContext, command: GameCommand): CommandRe
       );
     case 'attackArmy':
       return issueAttack(ctx, command);
+    case 'patrolArmy':
+      return issuePatrol(ctx, ctx.state.armies[command.armyId], command.x, command.z, command.confirmedWarCountryIds);
     case 'retreatArmy':
       return issueManualRetreat(ctx, command.armyId, command.x, command.z);
     case 'splitArmy':

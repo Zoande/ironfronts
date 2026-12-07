@@ -4,9 +4,12 @@ export type AircraftMode = 'grounded' | 'airborne' | 'truck';
 export type AirPoint = { x: number; z: number };
 export type AirGroundOrder = AirPoint & { confirmed: number[] };
 export type AirMission = { kind: 'transfer' | 'return'; provinceId: number }
-  | { kind: 'attack'; targetArmyId: string; repeat: boolean };
+  | { kind: 'attack'; targetArmyId: string; repeat: boolean }
+  | { kind: 'patrol'; center: AirPoint };
 export const AIRPLANE_TRUCK_SPEED = 100;
 export const AIR_ENGAGEMENT_RADIUS = 15;
+export const AIR_PATROL_RADIUS = 100;
+export const AIR_PATROL_MULTIPLIER = 0.25;
 
 export interface AirFormation {
   mode: AircraftMode;

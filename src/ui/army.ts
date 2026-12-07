@@ -76,7 +76,7 @@ export function describeArmy(army: ArmyStackView): Array<[string, string]> {
 }
 
 export type ArmyPanelCommand =
-  | 'upgrade' | 'move' | 'attack' | 'delay' | 'retreat' | 'split' | 'stop' | 'deselect'
+  | 'upgrade' | 'move' | 'attack' | 'repeat-attack' | 'patrol' | 'delay' | 'retreat' | 'split' | 'stop' | 'deselect'
   | 'stance-attack' | 'stance-attack-defend' | 'stance-defend' | 'stance-defend-retreat' | 'stance-retreat';
 
 const STANCE_OPTIONS: ReadonlyArray<{ command: ArmyPanelCommand; icon: IconName; label: string; description: string }> = [
@@ -397,10 +397,18 @@ export function renderSelectedArmyPanel(
         description: 'Advance to contact against a visible hostile force or province.',
         disabledReason: 'No visible hostile target in range.',
       }),
-      command('Delay', 'cmd-delay', 'delay', army.canDelay === true, army.delayActive === true, {
+      ...(!group && army.airMode && army.airMode !== 'truck' ? [
+        command('Repeat attack', 'cmd-attack', 'repeat-attack', army.canAttack === true, army.targetingMode === 'repeat-attack', {
+          description: 'Attack this target again after each refuelling stop.',
+        }),
+        command('Patrol', 'mode-political', 'patrol', army.canAttack === true, army.targetingMode === 'patrol', {
+          description: 'Patrol a 100-unit radius continuously. Keep the entire patrol within range of the airbase.',
+        }),
+      ] : []),
+      ...(!army.airMode ? [command('Delay', 'cmd-delay', 'delay', army.canDelay === true, army.delayActive === true, {
         description: 'Delay movement or synchronize the arrival of selected armies.',
         disabledReason: army.delayDisabledReason,
-      }),
+      })] : []),
       command('Retreat', 'cmd-retreat', 'retreat', army.canRetreat === true, retreatActive, {
         description: 'Choose a friendly destination away from the enemy line.',
         disabledReason: group ? 'Select a single army to issue a retreat order.' : retreatHint,
@@ -410,8 +418,8 @@ export function renderSelectedArmyPanel(
         disabledReason: group ? 'Select a single army to split it.' : army.delayActive
           ? 'Remove the movement delay before splitting this army.' : 'This force is too small to divide.',
       }),
-      command('Stop', 'cmd-stop', 'stop', army.canStop === true, false, {
-        description: 'Cancel the current movement or order and hold position.',
+      command(army.airMode === 'airborne' ? 'Return' : 'Stop', 'cmd-stop', 'stop', army.canStop === true, false, {
+        description: army.airMode === 'airborne' ? 'Cancel the mission and return to the airbase.' : 'Cancel the current movement or order and hold position.',
         disabledReason: 'No active order to cancel.',
       }),
       command('Upgrade', 'cmd-upgrade', 'upgrade', army.canUpgrade ?? (army.upgradeQuote?.canStart === true && !army.upgrading), false, {
@@ -422,6 +430,7 @@ export function renderSelectedArmyPanel(
   }
 
   const composition = node('section', 'ifg-army-panel__composition');
+  if (army.airHome) composition.append(node('small', 'ifg-army-panel__eyebrow', `Airbase ${army.airHome} · Range ${army.airRange ?? '—'}`));
   const compositionHeader = node('header', 'ifg-army-panel__composition-header');
   compositionHeader.append(node('small', 'ifg-army-panel__eyebrow', 'Composition'), compositionStats);
   composition.append(compositionHeader);

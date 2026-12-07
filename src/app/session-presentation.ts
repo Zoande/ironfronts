@@ -55,12 +55,14 @@ export function bindSessionPresentation(
   renderer.onMapClick = (x, y, shift) => pickTreatyTerritory(x, y) || selection.mapClick(x, y, shift);
   session.addEventListener('war-confirmation', (event) => {
     const detail = (event as CustomEvent<{
-      countryIds: number[]; respond: (confirmed: boolean) => void; signal?: AbortSignal;
+      countryIds: number[]; reason?: string; respond: (confirmed: boolean) => void; signal?: AbortSignal;
     }>).detail;
     const names = detail.countryIds.map((id) => session.state.countries[id]?.name ?? `Country ${id}`);
+    const crossing = detail.reason?.includes('flight crosses ceasefire');
     void showGameConfirmation(
-      'Declare war?',
-      `This order requires war with ${names.join(', ')}. Declaration and order will be committed together.`,
+      crossing ? 'Cross ceasefire territory?' : 'Declare war?',
+      crossing ? `Flight through ${names.join(', ')} will break the ceasefire and resume hostilities.`
+        : `This order requires war with ${names.join(', ')}. Declaration and order will be committed together.`,
       detail.signal ? AbortSignal.any([attempt.signal, detail.signal]) : attempt.signal,
     ).then(detail.respond);
   }, attemptListener);

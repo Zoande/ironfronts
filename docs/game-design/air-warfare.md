@@ -32,3 +32,7 @@ Move uses an Airplane Truck for ordinary land destinations and owned airbases ou
 ## Attack passes
 
 Attack selects a detected hostile formation. An aircraft wing approaches to 15 world units, exchanges one simultaneous pass, then returns to its assigned airbase to refuel. Repeat orders persist across a save and start another pass after refuelling if the target is still eligible. Simultaneous reciprocal attacks exchange one pass total. A defending wing otherwise keeps its flight. Air attacks never join or create a surface combat front. Ordinary air defense and dedicated ranged air defense both apply when an air-defense formation is attacked.
+
+## Patrols
+
+Patrol assigns a 100-unit circle that must fit wholly within the wing's operational radius. Once the wing reaches the center, it stays on station indefinitely and pays the airborne oil rate. Every detected hostile formation inside the circle independently exchanges fire each Combat hour. The patrol attack and ordinary defensive response each use 25% of their single-pass profile. Dedicated ranged air defense applies at its full rate. An Anti-Air formation selects one detected hostile air formation at a time and can separately return fire against any formation that attacks it. Reciprocal patrols apply a single exchange per pair. Neutral and allied formations remain unaffected.

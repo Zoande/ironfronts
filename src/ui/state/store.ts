@@ -302,6 +302,10 @@ export interface ArmyStackView {
   /** World units per game-hour (slowest unit). */
   readonly speed?: number;
   readonly domain?: 'land' | 'naval' | 'air';
+  readonly airMode?: 'airborne' | 'grounded' | 'truck';
+  readonly airRange?: number;
+  readonly airHome?: string;
+  readonly airRepeat?: boolean;
   readonly transportLevel?: number;
   /** Aggregate armor-specific firepower across every surviving troop. */
   readonly attack?: { readonly soft: number; readonly light: number; readonly heavy: number; readonly ship?: number; readonly submarine?: number };
@@ -329,7 +333,7 @@ export interface ArmyStackView {
   /** Which order buttons are currently valid. */
   /** UI is waiting for a map click to set the move destination. */
   readonly awaitingMoveTarget?: boolean;
-  readonly targetingMode?: 'move' | 'attack' | 'retreat' | 'split' | null;
+  readonly targetingMode?: 'move' | 'attack' | 'repeat-attack' | 'patrol' | 'retreat' | 'split' | null;
   readonly upgradeQuote?: import('../../../packages/protocol/src/index').ArmyUpgradeQuote;
   readonly combatSpeed?: number;
   readonly resourceSpeed?: number;

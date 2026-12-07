@@ -6,12 +6,60 @@ import { queueBuilding, stepConstruction } from '../../src/game/construction';
 import { queueUnit, stepProduction, unitProductionWorkRate } from '../../src/game/production';
 import { parseGameState } from '../../src/game/state-schema';
 import { issueMoveOrder } from '../../src/game/movement/orders';
+import { applyCommand } from '../../src/game/commands';
 import { stepAirMovement } from '../../src/game/air/operations';
 import { projectArmyView } from '../../src/game/player-view';
 import { stepMovement } from '../../src/game/units/movement';
 import { army, fixture } from '../helpers/simulation';
 
 describe('air combat domains', () => {
+  it('patrols indefinitely with full coverage of each hostile group and additive dedicated AA', () => {
+    const ctx = fixture();
+    ctx.state.provinceBuildings[10].airbase = 1;
+    const wing = army('wing', 1, 100, 100, 0, 'medium-bomber', 1);
+    wing.air = { mode: 'grounded', homeProvinceId: 10 };
+    const a = army('a', 2, 200, 125, 0, 'infantry', 1);
+    const b = army('b', 2, 240, 100, 0, 'infantry', 1);
+    const gun = army('gun', 2, 290, 100, 0, 'anti-air', 1);
+    const neutral = army('neutral', 3, 240, 110, 0, 'infantry', 1);
+    ctx.state.armies = { wing, a, b, gun, neutral };
+    ctx.state.relations['1:2'] = 'war';
+    const command = { type: 'patrolArmy', countryId: 1, armyId: wing.id, x: 200, z: 100 } as const;
+    expect(applyCommand(ctx, { ...command, x: 1020 }).ok).toBe(false);
+    expect(applyCommand(ctx, command).ok).toBe(true);
+    stepAirMovement(ctx, 0.3, 0.06);
+    stepCombat(ctx, 0.1);
+    expect(a.units[0].hp).toBe(95);
+    expect(b.units[0].hp).toBe(95);
+    expect(neutral.units[0].hp).toBe(100);
+    expect(gun.units[0].hp).toBe(85);
+    expect(wing.units[0].hp).toBeCloseTo(160 - 0.025 * (4 + 4 + 25) - 0.1 * 150);
+    stepAirMovement(ctx, 100, 20);
+    expect(wing.air).toMatchObject({ mode: 'airborne', mission: { kind: 'patrol' } });
+    expect(wing.air.refuelRemaining).toBeUndefined();
+  });
+
+  it('counts opposing patrols once per pair and requires a formation to enter the other patrol', () => {
+    const ctx = fixture();
+    ctx.state.provinceBuildings[10].airbase = 1;
+    ctx.state.provinceOwners[11] = 2;
+    ctx.state.provinceBuildings[11] = { barracks: 0, tankPlant: 0, ordnance: 0, missileSite: 0, airbase: 1 };
+    const a = army('a', 1, 100, 100, 0, 'light-fighter', 1);
+    const b = army('b', 2, 250, 100, 1, 'light-fighter', 1);
+    a.air = { mode: 'airborne', homeProvinceId: 10, mission: { kind: 'patrol', center: { x: 100, z: 100 } } };
+    b.air = { mode: 'airborne', homeProvinceId: 11, mission: { kind: 'patrol', center: { x: 250, z: 100 } } };
+    ctx.state.armies = { a, b };
+    ctx.state.relations['1:2'] = 'war';
+    stepCombat(ctx, 0.1);
+    expect(a.units[0].hp).toBe(100);
+    expect(b.units[0].hp).toBe(100);
+    b.x = 150;
+    b.air.mission = { kind: 'patrol', center: { x: 150, z: 100 } };
+    stepCombat(ctx, 0.1);
+    expect(a.units[0].hp).toBe(97.75);
+    expect(b.units[0].hp).toBe(97.75);
+  });
+
   it('flies one attack pass, receives return fire, and can repeat only after landing and refuelling', () => {
     const ctx = fixture();
     ctx.state.provinceBuildings[10].airbase = 1;

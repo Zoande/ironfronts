@@ -454,7 +454,8 @@ export function mountGameUi(store: UiStore, actions: GameUiActions): GameUiHandl
     // rebuilt the whole panel (portraits included) on every one of those.
     const nextArmyKey = showArmy && army ? [
       armyId, group && JSON.stringify(group.armyIds), army.name, army.identified, army.combat, army.targetingMode ?? '', army.activity,
-      army.stance, army.canUpgrade, group?.mixedStance, group?.canSetStance, group?.shipCount, group?.troopCount,
+      army.stance, army.canUpgrade, army.airMode, army.airHome, army.airRange, army.airRepeat,
+      group?.mixedStance, group?.canSetStance, group?.shipCount, group?.troopCount,
       group && JSON.stringify([group.attack, group.defense]),
       army.country, army.countryColor, army.ownerUsername, army.diplomacyCountryId,
       army.activityKind ?? '', Math.floor((army.activityProgress ?? 0) * 20),

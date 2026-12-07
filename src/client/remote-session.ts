@@ -232,7 +232,7 @@ export class RemoteGameSession extends EventTarget {
         };
         if (group) void group.confirmWar(requiredWarCountryIds).then(respond);
         else this.dispatchEvent(new CustomEvent('war-confirmation', {
-          detail: { countryIds: [...requiredWarCountryIds], respond },
+          detail: { countryIds: [...requiredWarCountryIds], reason, respond },
         }));
       } else {
         this.pendingCommands.delete(id);
@@ -373,12 +373,15 @@ export class RemoteGameSession extends EventTarget {
   }
   orderAttackArmy(
     armyId: string, targetArmyId: string,
-    onAccepted?: () => void, onRejected?: (reason: string) => void,
+    onAccepted?: () => void, onRejected?: (reason: string) => void, repeat?: boolean,
   ) {
     return this.send(
-      { type: 'attackArmy', armyId, target: { kind: 'army', armyId: targetArmyId } },
+      { type: 'attackArmy', armyId, target: { kind: 'army', armyId: targetArmyId }, ...(repeat ? { repeat } : {}) },
       onAccepted, onRejected,
     );
+  }
+  orderPatrol(armyId: string, x: number, z: number) {
+    return this.send({ type: 'patrolArmy', armyId, x, z });
   }
   orderRetreat(armyId: string, x: number, z: number) { return this.send({ type: 'retreatArmy', armyId, x, z }); }
   orderSplit(

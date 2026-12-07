@@ -8,8 +8,13 @@ import { addDamage, applyPendingDamage, calculateDamage, type PendingDamage } fr
 import { removeArmyFromAllFronts } from '../combat/fronts';
 import { revealFiringArmy } from '../combat/targeting';
 import type { CombatEvent } from '../combat/events';
-import { airAttackTarget, returnFlight } from './operations';
-import { isAirborne, AIR_ENGAGEMENT_RADIUS } from './state';
+import { airAttackTarget, returnFlight, withinOperationalRange } from './operations';
+import { isAirborne, AIR_ENGAGEMENT_RADIUS, AIR_PATROL_MULTIPLIER, AIR_PATROL_RADIUS } from './state';
+import { computeArmyVisibility } from '../visibility';
+import { SpatialIndex } from '../spatial-index';
+import { areHostile } from '../diplomacy/treaty-effects';
+import { contactPairKey } from '../combat/contact';
+import { stepAntiAir } from '../combat/anti-air';
 
 export function airReturnFire(army: ArmyStack, group: UnitGroup) {
   const type = unitType(group.typeId);
@@ -18,18 +23,38 @@ export function airReturnFire(army: ArmyStack, group: UnitGroup) {
   return { soft: 0, light: 0, heavy: 0, aircraft: transport?.airDefense ?? (army.air ? 1 : type.airDefense ?? 0) };
 }
 
-export function stepAerialCombat(ctx: SimContext, dt: number, events: CombatEvent[], combatants?: Set<string>): void {
-  if (dt <= 0) return;
-  const attackers = Object.values(ctx.state.armies).filter(army => isAirborne(army) && army.air?.mission?.kind === 'attack');
-  if (!attackers.length) return;
+export function stepAerialCombat(ctx: SimContext, dt: number, events: CombatEvent[], combatants?: Set<string>): Set<string> {
+  const armies = Object.values(ctx.state.armies);
+  const attackers = armies.filter(army => isAirborne(army) && army.air?.mission?.kind === 'attack');
+  const patrols = armies.filter(army => isAirborne(army) && army.air?.mission?.kind === 'patrol' && army.status === 'idle');
+  if (dt <= 0 || !armies.some(isAirborne)) return new Set();
   const pending = new Map<string, PendingDamage>();
+  const defenseFired = stepAntiAir(ctx, dt, events, pending, combatants);
   const completed = new Set<string>();
   const hitBy = new Map<string, number>();
   const targets = new Map<string, ArmyStack>();
+  const vision = new Map<number, ReturnType<typeof computeArmyVisibility>>();
+  function visibleTo(countryId: number) {
+    let seen = vision.get(countryId);
+    if (!seen) {
+      seen = computeArmyVisibility(ctx.state, ctx.world, countryId);
+      vision.set(countryId, seen);
+    }
+    return seen;
+  }
+  function recordExchange(attacker: ArmyStack, target: ArmyStack, show: boolean) {
+    combatants?.add(attacker.id);
+    combatants?.add(target.id);
+    revealFiringArmy(ctx, target);
+    hitBy.set(attacker.id, target.ownerCountryId);
+    hitBy.set(target.id, attacker.ownerCountryId);
+    if (show) events.push({ kind: 'bombardment', attacker: attacker.ownerCountryId, defender: target.ownerCountryId,
+      armyId: attacker.id, targetArmyId: target.id, x: target.x, z: target.z });
+  }
   for (const attacker of attackers) {
     const mission = attacker.air!.mission!;
     if (mission.kind !== 'attack') continue;
-    const target = airAttackTarget(ctx, attacker, mission.targetArmyId);
+    const target = airAttackTarget(ctx, attacker, mission.targetArmyId, visibleTo(attacker.ownerCountryId));
     if (target && wrappedDistance(attacker.x, attacker.z, target.x, target.z, ctx.world.width) <= AIR_ENGAGEMENT_RADIUS + 1e-6) {
       targets.set(attacker.id, target);
     }
@@ -48,13 +73,28 @@ export function stepAerialCombat(ctx: SimContext, dt: number, events: CombatEven
       returnFlight(wing);
       completed.add(wing.id);
     }
-    combatants?.add(attacker.id);
-    combatants?.add(target.id);
-    revealFiringArmy(ctx, target);
-    hitBy.set(attacker.id, target.ownerCountryId);
-    hitBy.set(target.id, attacker.ownerCountryId);
-    events.push({ kind: 'bombardment', attacker: attacker.ownerCountryId, defender: target.ownerCountryId,
-      armyId: attacker.id, targetArmyId: target.id, x: target.x, z: target.z });
+    recordExchange(attacker, target, true);
+  }
+  if (patrols.length) {
+    const index = new SpatialIndex(armies, ctx.world.width);
+    const exchanged = new Set<string>();
+    const hours = dt * AIR_PATROL_MULTIPLIER;
+    for (const patrol of patrols) {
+      const mission = patrol.air?.mission;
+      if (mission?.kind !== 'patrol' || !withinOperationalRange(ctx, patrol, mission.center, AIR_PATROL_RADIUS)) continue;
+      const seen = visibleTo(patrol.ownerCountryId);
+      for (const target of index.query(mission.center.x, mission.center.z, AIR_PATROL_RADIUS)) {
+        const contact = seen.get(target.id);
+        if (!contact || contact === 'hidden' || target.retreat?.protected
+          || !areHostile(ctx.state, patrol.ownerCountryId, target.ownerCountryId)) continue;
+        const pair = contactPairKey(patrol.id, target.id);
+        if (exchanged.has(pair)) continue;
+        exchanged.add(pair);
+        addDamage(pending, calculateDamage([patrol], 'attack', [target], hours), patrol.ownerCountryId);
+        addDamage(pending, calculateDamage([target], 'defense', [patrol], hours, undefined, airReturnFire), target.ownerCountryId);
+        recordExchange(patrol, target, ctx.state.simulationTick % 10 === 0);
+      }
+    }
   }
   applyPendingDamage(ctx.state, pending);
   for (const [id, attacker] of hitBy) {
@@ -64,4 +104,5 @@ export function stepAerialCombat(ctx: SimContext, dt: number, events: CombatEven
     delete ctx.state.armies[id];
     events.push({ kind: 'destroyed', attacker, defender: army.ownerCountryId, armyId: id, x: army.x, z: army.z });
   }
+  return defenseFired;
 }

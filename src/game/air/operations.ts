@@ -1,5 +1,5 @@
 import { operationalAirbase, AIRBASE_REFUEL_HOURS } from './bases';
-import { AIR_ENGAGEMENT_RADIUS, type AirMission, type AirPoint } from './state';
+import { AIR_ENGAGEMENT_RADIUS, AIR_PATROL_RADIUS, type AirMission, type AirPoint } from './state';
 import type { SimContext } from '../sim-context';
 import type { AttackCommand, CommandResult } from '../commands/types';
 import { nearestNode } from '../movement/graph';
@@ -34,6 +34,7 @@ export function airMissionDestination(
     const target = airAttackTarget(ctx, army, mission.targetArmyId, visibility);
     return target && { x: target.x, z: target.z };
   }
+  if (mission.kind === 'patrol') return army.status === 'idle' ? undefined : mission.center;
   const base = operationalAirbase(ctx, army.ownerCountryId, mission.provinceId);
   return base && { x: base.center[0], z: base.center[1] };
 }
@@ -105,6 +106,23 @@ export function issueAerialAttack(ctx: SimContext, army: ArmyStack, command: Att
   if (warRequired) declareTreatyWar(ctx.state, army.ownerCountryId, target.ownerCountryId, ctx.wallTimeMs);
   air.groundOrder = undefined;
   launchFlight(army, { kind: 'attack', targetArmyId: target.id, repeat: command.repeat === true });
+  return { ok: true };
+}
+
+export function issuePatrol(ctx: SimContext, army: ArmyStack, x: number, z: number, confirmed: readonly number[] = []): CommandResult {
+  if (!army.air || army.air.mode === 'truck') return { ok: false, reason: 'Prepare aircraft at an airbase before patrolling.' };
+  if (army.battleFrontIds?.length || army.status === 'engaged') return { ok: false, reason: 'Finish close combat before launch.' };
+  if (!Number.isFinite(x) || !Number.isFinite(z) || x < 0 || x > ctx.world.width || z < 0 || z > ctx.world.height) {
+    return { ok: false, reason: 'Select a patrol center on the map.' };
+  }
+  const center = { x: wrapX(x, ctx.world.width), z };
+  if (!withinOperationalRange(ctx, army, center, AIR_PATROL_RADIUS)) {
+    return { ok: false, reason: 'The entire patrol area must fit within operational range.' };
+  }
+  const warning = flightWarnings(ctx, army, center, confirmed);
+  if (warning) return warning;
+  army.air.groundOrder = undefined;
+  launchFlight(army, { kind: 'patrol', center });
   return { ok: true };
 }
 
@@ -226,6 +244,7 @@ export function stepAirMovement(ctx: SimContext, movementHours: number, combatHo
       if (!air.queued) continue;
       const queued = air.queued;
       const destination = queued.kind === 'attack' ? airAttackTarget(ctx, army, queued.targetArmyId, visibleTo(army))
+        : queued.kind === 'patrol' ? withinOperationalRange(ctx, army, queued.center, AIR_PATROL_RADIUS)
         : operationalAirbase(ctx, army.ownerCountryId, queued.provinceId);
       if (!destination || !operationalAirbase(ctx, army.ownerCountryId, air.homeProvinceId)) {
         air.queued = undefined;
@@ -244,6 +263,14 @@ export function stepAirMovement(ctx: SimContext, movementHours: number, combatHo
       const position = airPositions.get(target.id) ?? target;
       if (wrappedDistance(army.x, army.z, position.x, position.z, ctx.world.width) > AIR_ENGAGEMENT_RADIUS) {
         advanceFlight(ctx, army, position, hours);
+      }
+      continue;
+    }
+    if (air.mission.kind === 'patrol') {
+      if (!withinOperationalRange(ctx, army, air.mission.center, AIR_PATROL_RADIUS)) {
+        returnFlight(army, 'The patrol area is outside operational range.');
+      } else if (advanceFlight(ctx, army, air.mission.center, hours)) {
+        army.status = 'idle';
       }
       continue;
     }

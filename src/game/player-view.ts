@@ -63,9 +63,12 @@ export interface PlayerArmyView {
   readonly contact: Exclude<ContactLevel, 'hidden'>;
   readonly air?: {
     readonly homeProvinceId?: number;
+    readonly homeName?: string;
     readonly home?: { x: number; z: number };
     readonly radius: number;
     readonly mission?: string;
+    readonly patrolCenter?: { x: number; z: number };
+    readonly repeat?: boolean;
     readonly refuelRemaining?: number;
     readonly refuelTotal?: number;
     readonly lastError?: string;
@@ -294,9 +297,12 @@ export function projectArmyView(
     moveIntent: flightTarget ? air?.mission?.kind === 'attack' ? 'attack' : 'move' : own && army.order ? army.order.intent : undefined,
     air: air ? {
       homeProvinceId: air.homeProvinceId,
+      homeName: home?.name,
       home: home ? { x: home.center[0], z: home.center[1] } : undefined,
       radius: aircraftRadius(army),
       mission: air.mission?.kind,
+      patrolCenter: air.mission?.kind === 'patrol' ? air.mission.center : undefined,
+      repeat: air.mission?.kind === 'attack' ? air.mission.repeat : air.queued?.kind === 'attack' ? air.queued.repeat : undefined,
       refuelRemaining: air.refuelRemaining,
       refuelTotal: air.refuelTotal,
       lastError: air.lastError,

@@ -23,6 +23,7 @@ const point = z.object({ x: number, z: number });
 const airMission = z.discriminatedUnion('kind', [
   z.object({ kind: z.enum(['transfer', 'return']), provinceId: id }),
   z.object({ kind: z.literal('attack'), targetArmyId: z.string().min(1), repeat: z.boolean() }),
+  z.object({ kind: z.literal('patrol'), center: point }),
 ]);
 const resourceKey = z.enum(['funds', 'manpower', 'food', 'stone', 'metal', 'oil']);
 const stockpile = z.object({ funds: positive, manpower: positive, food: positive, stone: positive, metal: positive, oil: positive });

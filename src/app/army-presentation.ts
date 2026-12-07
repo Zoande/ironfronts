@@ -420,6 +420,10 @@ export function createArmyPresentation(
           writeRangeRing(army.moveOrder.x, army.moveOrder.z, army.artillery.range, undefined, true);
         }
       }
+      if (identified && selected && army.air?.home && army.composition?.airMode !== 'truck') {
+        writeRangeRing(army.air.home.x, army.air.home.z, army.air.radius, undefined, targetingMode === 'patrol');
+        if (army.air.patrolCenter) writeRangeRing(army.air.patrolCenter.x, army.air.patrolCenter.z, 100, undefined, true);
+      }
       if (identified && formation.length) {
         const firstModelCursor=modelCursor;
         const target = army.moveOrder;

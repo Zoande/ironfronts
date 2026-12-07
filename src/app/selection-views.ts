@@ -8,7 +8,7 @@ import { createCatalogPresentation, type BuildingId, type WorkOrderView } from '
 
 const PORT_TRANSIT_STATUSES = new Set(['embarking', 'disembarking']);
 
-export type TargetingMode = 'move' | 'attack' | 'retreat' | 'split' | 'strike' | null;
+export type TargetingMode = 'move' | 'attack' | 'repeat-attack' | 'patrol' | 'retreat' | 'split' | 'strike' | null;
 
 export function armyCommandAvailability(view: ProjectedArmy, fresh: boolean, targetingMode: TargetingMode, now = Date.now()) {
   const inCloseCombat = view.status === 'engaged' && Boolean(view.battleFronts?.length);
@@ -24,8 +24,8 @@ export function armyCommandAvailability(view: ProjectedArmy, fresh: boolean, tar
         ? 'Issue a movement order first.' : undefined);
   return {
     canMove: ready && !inCloseCombat && view.status !== 'retreating' && !inPortTransit,
-    canAttack: canAct, canSplit: canAct && !embarked && !delayActive && !airborne,
-    canDelay: !delayDisabledReason,
+    canAttack: canAct && view.composition?.airMode !== 'truck', canSplit: canAct && !embarked && !delayActive && !airborne,
+    canDelay: !delayDisabledReason && !view.composition?.airMode,
     delayDisabledReason,
     delayActive,
     canRetreat: ready && view.status === 'engaged' && Boolean(view.legalRetreatExits?.length),
@@ -84,6 +84,7 @@ export function createSelectionViews(session: RemoteGameSession) {
     const airActivity = view.air?.lastError ?? (refuelSeconds !== undefined ? 'Refuelling'
       : comp?.airMode === 'grounded' ? 'Grounded'
       : comp?.airMode === 'truck' && !comp.transport ? `Airplane Truck · ${baseActivity}`
+      : view.air?.mission === 'patrol' ? view.status === 'idle' ? 'On patrol' : 'Flying to patrol'
       : view.air?.mission === 'return' ? 'Returning to airbase' : comp?.airMode === 'airborne' ? 'In flight' : undefined);
     const activity = !session.fresh ? 'Reconnecting ? state may be stale'
       : session.pendingForArmy(view.id) ? 'Order pending confirmation'
@@ -124,10 +125,13 @@ export function createSelectionViews(session: RemoteGameSession) {
       ?? refuelSeconds ?? (arrivalRemainingMs !== undefined ? arrivalRemainingMs / 1_000
         : view.navalPhase ? navalRemainingMs / 1_000
           : view.motion ? movementRemainingMs / 1_000 : undefined);
-    const activityProgress = isWaiting ? 1 - waitRemainingMs / waitDurationMs : view.navalPhase
+    const activityProgress = view.air?.refuelRemaining && view.air.refuelTotal
+      ? 1 - view.air.refuelRemaining / view.air.refuelTotal : isWaiting ? 1 - waitRemainingMs / waitDurationMs : view.navalPhase
       ? Math.min(1, Math.max(0, 1 - navalRemainingMs / Math.max(1, view.navalPhase.durationMs)))
       : battle ? combatProgress : movementProgress;
-    const activityDurationSeconds = isWaiting ? waitDurationMs / 1_000 : view.navalPhase ? view.navalPhase.durationMs / 1_000
+    const activityDurationSeconds = refuelSeconds !== undefined && view.air?.refuelTotal
+      ? realSecondsForHours(view.air.refuelTotal, session.speedFor('combat'))
+      : isWaiting ? waitDurationMs / 1_000 : view.navalPhase ? view.navalPhase.durationMs / 1_000
       : battle?.estimatedRealSeconds !== null && battle?.estimatedRealSeconds !== undefined
         ? battle.estimatedRealSeconds / Math.max(0.0001, 1 - (combatProgress ?? 0))
         : view.motion && movementRemainingMs > 0
@@ -164,6 +168,10 @@ export function createSelectionViews(session: RemoteGameSession) {
       combatSpeed: session.speedFor('combat'),
       resourceSpeed: session.speedFor('resources'),
       domain: comp?.domain,
+      airMode: comp?.airMode,
+      airRange: view.air?.radius,
+      airHome: view.air?.homeName ?? (view.air?.homeProvinceId === undefined ? undefined : `Province ${view.air.homeProvinceId}`),
+      airRepeat: view.air?.repeat,
       transportLevel: comp?.transport?.level,
       attack: scaledManifestationProfile(comp?.combatProfile?.attack)
         ?? aggregateTroopStat(groups, 'attack', gameUnit),
