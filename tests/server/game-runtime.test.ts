@@ -40,11 +40,18 @@ describe('single authoritative game runtime', () => {
     const runtime = new GameRuntime(tinyWorld());
     const live = { movement: 30, training: 2, construction: 7, combat: 6, research: 1, resources: 3 };
     expect(runtime.projection(1).timeline).toMatchObject({ speed: 1, speeds: live });
-    const clock = runtime.session.state.clock;
+    const country = runtime.session.state.countries[1];
+    const startingFunds = country.stockpileCap!.funds * 0.75;
+    country.stockpile.funds = startingFunds;
+    const restored = new GameRuntime(runtime.world, runtime.snapshot());
+    const clock = restored.session.state.clock;
+    const restoredCountry = restored.session.state.countries[1];
+    expect(restoredCountry.stockpile.funds).toBe(startingFunds);
     const combatBefore = clock.combatHours ?? clock.gameTimeHours;
-    runtime.catchUp(0.5, Date.now());
+    restored.catchUp(0.5, Date.now());
     expect(clock.combatHours).toBeCloseTo(combatBefore + 0.5);
-    expect(runtime.projection(1).timeline).toMatchObject({ speed: 1, speeds: live });
+    expect(restoredCountry.stockpile.funds).toBeGreaterThanOrEqual(startingFunds);
+    expect(restored.projection(1).timeline).toMatchObject({ speed: 1, speeds: live });
   });
 
   it('replicates public market offers and partial removals with private fill history', () => {

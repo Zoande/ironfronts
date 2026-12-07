@@ -70,23 +70,29 @@ export class GameSession {
   readonly pendingCaptures: CaptureEvent[] = [];
   readonly pendingCombat: CombatEvent[] = [];
 
-  private constructor(init: InitResult, world: WorldData, campaignSpeed: number) {
+  private constructor(init: InitResult, world: WorldData, campaignSpeed: number, speeds: SimulationSpeeds) {
     this.state = init.state;
     this.graph = init.graph;
     this.world = world;
     this.diagnostics = init.diagnostics;
     this.campaignSpeed = campaignSpeed;
-    this.speeds = uniformSimulationSpeeds(campaignSpeed);
+    this.speeds = speeds;
     this.refreshEconomy();
   }
 
-  static create(selection: ScenarioSelection, world: WorldData, campaignSpeed: number = NORMAL_GAME_SPEED): GameSession {
+  static create(
+    selection: ScenarioSelection, world: WorldData, campaignSpeed: number = NORMAL_GAME_SPEED,
+    speeds = uniformSimulationSpeeds(campaignSpeed),
+  ): GameSession {
     const scenario = scenarioById(selection.scenarioId);
-    return new GameSession(initGameState(selection, scenario, world), world, campaignSpeed);
+    return new GameSession(initGameState(selection, scenario, world), world, campaignSpeed, speeds);
   }
 
   /** Restore a validated plain-data snapshot while rebuilding world-derived graph caches. */
-  static restore(state: GameState, world: WorldData, campaignSpeed: number = NORMAL_GAME_SPEED): GameSession {
+  static restore(
+    state: GameState, world: WorldData, campaignSpeed: number = NORMAL_GAME_SPEED,
+    speeds = uniformSimulationSpeeds(campaignSpeed),
+  ): GameSession {
     const restored = parseGameState(state);
     const scenario = scenarioById(restored.scenarioId);
     const scaffold = initGameState({
@@ -100,7 +106,7 @@ export class GameSession {
     for (const [id, economy] of Object.entries(scaffold.state.provinceEconomies ?? {})) {
       if (!restored.provinceEconomies[Number(id)]?.resource) restored.provinceEconomies[Number(id)] = economy;
     }
-    const session = new GameSession({ ...scaffold, state: restored }, world, campaignSpeed);
+    const session = new GameSession({ ...scaffold, state: restored }, world, campaignSpeed, speeds);
     validateWorldState(session);
     return session;
   }
@@ -115,13 +121,9 @@ export class GameSession {
   get fastestMultiplier(): number { return Math.max(this.campaignSpeed, ...Object.values(this.speeds)); }
 
   setCampaignSpeed(speed: number): void {
-    this.setSimulationSpeeds(speed, uniformSimulationSpeeds(speed));
-  }
-
-  setSimulationSpeeds(campaignSpeed: number, speeds: SimulationSpeeds): void {
-    this.campaignSpeed = campaignSpeed;
-    this.speeds = speeds;
-    refreshStockpileCaps(this.state, speeds.resources);
+    this.campaignSpeed = speed;
+    this.speeds = uniformSimulationSpeeds(speed);
+    refreshStockpileCaps(this.state, speed);
   }
 
   setSimulationSpeed(track: SimulationSpeedTrack, speed: number): void {
@@ -143,17 +145,20 @@ export class GameSession {
   /** Advance the simulation by `dtHours` of game time. Safe to call with
    *  a large dt (e.g. after a stall) — it is accumulated and sub-stepped. */
   tick(
-    dtHours: number, { wallTimeMs = Date.now(), planAi = true, movementWallInterval }: {
-      wallTimeMs?: number; planAi?: boolean; movementWallInterval?: MovementWallInterval;
+    dtHours: number, { wallTimeMs = Date.now(), planAi = true, movementWallInterval, replayRealTime = false }: {
+      wallTimeMs?: number; planAi?: boolean; movementWallInterval?: MovementWallInterval; replayRealTime?: boolean;
     } = {},
   ): void {
     if (!Number.isFinite(dtHours)) throw new Error('Simulation duration must be finite.');
     if (!(dtHours > 0)) return;
-    const maxCampaignStep = MAX_TICK_HOURS * this.campaignSpeed / this.fastestMultiplier;
+    const campaignSpeed = replayRealTime ? 1 : this.campaignSpeed;
+    const speeds = replayRealTime ? uniformSimulationSpeeds(1) : this.speeds;
+    const maxCampaignStep = replayRealTime ? MAX_TICK_HOURS
+      : MAX_TICK_HOURS * campaignSpeed / this.fastestMultiplier;
     this.state.clock.pendingHours = (this.state.clock.pendingHours ?? 0) + dtHours;
     const endEpochMs = movementWallInterval?.endEpochMs ?? wallTimeMs;
     const startEpochMs = movementWallInterval?.startEpochMs
-      ?? endEpochMs - (this.state.clock.pendingHours / this.campaignSpeed)
+      ?? endEpochMs - (this.state.clock.pendingHours / campaignSpeed)
         / GAME_PACE.clock.simulationHoursPerRealSecond * 1_000;
     const msPerHour = (endEpochMs - startEpochMs) / this.state.clock.pendingHours;
     let stepStart = startEpochMs;
@@ -162,7 +167,7 @@ export class GameSession {
       while ((this.state.clock.pendingHours ?? 0) > 1e-12) {
         const stepHours = Math.min(maxCampaignStep, this.state.clock.pendingHours ?? 0);
         const stepEnd = stepStart + stepHours * msPerHour;
-        this.step(stepHours, { startEpochMs: stepStart, endEpochMs: stepEnd });
+        this.step(stepHours, stepHours / campaignSpeed, speeds, { startEpochMs: stepStart, endEpochMs: stepEnd });
         stepStart = stepEnd;
         this.state.clock.pendingHours = Math.max(0, (this.state.clock.pendingHours ?? 0) - stepHours);
       }
@@ -185,15 +190,14 @@ export class GameSession {
     }
   }
 
-  private step(dtHours: number, movementWallInterval: MovementWallInterval): void {
+  private step(dtHours: number, baseHours: number, speeds: SimulationSpeeds, movementWallInterval: MovementWallInterval): void {
     this.state.simulationTick += 1;
     const clock = this.state.clock;
-    const baseHours = dtHours / this.campaignSpeed;
-    const movementHours = baseHours * this.speeds.movement;
-    const combatHours = baseHours * this.speeds.combat;
-    const trainingHours = baseHours * this.speeds.training;
-    const resourceHours = baseHours * this.speeds.resources;
-    const researchHours = baseHours * this.speeds.research;
+    const movementHours = baseHours * speeds.movement;
+    const combatHours = baseHours * speeds.combat;
+    const trainingHours = baseHours * speeds.training;
+    const resourceHours = baseHours * speeds.resources;
+    const researchHours = baseHours * speeds.research;
     clock.combatHours = (clock.combatHours ?? clock.gameTimeHours) + combatHours;
     clock.researchHours = (clock.researchHours ?? clock.gameTimeHours) + researchHours;
     clock.gameTimeHours += dtHours;
@@ -231,7 +235,7 @@ export class GameSession {
       cadence.supplyHours = 0;
       stepSupply(this, elapsedSupplyHours);
     }
-    const completed = stepConstruction(this, baseHours * this.speeds.construction);
+    const completed = stepConstruction(this, baseHours * speeds.construction);
     this.pendingBuildings.push(...completed);
     stepWarheads(this, combatHours);
     stepTechnology(this.state.countries, researchHours);

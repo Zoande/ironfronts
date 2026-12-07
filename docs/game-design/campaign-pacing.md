@@ -1,6 +1,6 @@
 # Campaign pacing and opening economy
 
-The target campaign length is 14 to 21 simulation days, or about 6 hours 43 minutes to 10 hours 5 minutes at the default 50× simulation speed. Daylight follows the separate real-time visual clock.
+The campaign timeline follows real time by default. Movement runs at 30×, training at 2×, construction at 7×, combat at 6×, research at 1× and resources at 3×. Daylight follows the separate real-time visual clock.
 
 Phase II and III become available through military development or at the day 3 and day 7 fallbacks. Military research has two concurrent slots and a full branch takes 176 game hours.
 

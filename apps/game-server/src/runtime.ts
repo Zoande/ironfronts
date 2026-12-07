@@ -23,12 +23,11 @@ export class GameRuntime {
 
   constructor(readonly world: WorldData, snapshot?: GameRuntimeSnapshot) {
     this.session = snapshot
-      ? GameSession.restore(snapshot.state, world, config.simulationSpeed)
+      ? GameSession.restore(snapshot.state, world, config.simulationSpeed, config.simulationSpeeds)
       : GameSession.create({
         scenarioId: config.scenarioId, theater: 'global', startDate: '1 Sep 1939',
         playerCountryId: 0, sandbox: false,
-      }, world, config.simulationSpeed);
-    this.applyConfiguredSpeeds();
+      }, world, config.simulationSpeed, config.simulationSpeeds);
     if (snapshot) {
       for (const [accountId, countryId, username] of snapshot.seats) {
         if (!accountId || this.seatsByAccount.has(accountId) || !this.session.state.countries[countryId] || this.accountsByCountry.has(countryId)) {
@@ -41,18 +40,9 @@ export class GameRuntime {
     }
   }
 
-  private applyConfiguredSpeeds(): void {
-    this.session.setSimulationSpeeds(config.simulationSpeed, config.simulationSpeeds);
-  }
-
   catchUp(hours: number, restartAt: number): void {
-    this.session.setCampaignSpeed(1);
-    try {
-      this.session.tick(hours, { planAi: false, wallTimeMs: restartAt,
-        movementWallInterval: { startEpochMs: restartAt - hours * 3_600_000, endEpochMs: restartAt } });
-    } finally {
-      this.applyConfiguredSpeeds();
-    }
+    this.session.tick(hours, { planAi: false, replayRealTime: true, wallTimeMs: restartAt,
+      movementWallInterval: { startEpochMs: restartAt - hours * 3_600_000, endEpochMs: restartAt } });
   }
 
   tick(hours: number, movementWallInterval?: import('../../../src/game/movement/delay').MovementWallInterval): void {
