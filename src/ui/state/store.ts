@@ -304,12 +304,14 @@ export interface ArmyStackView {
   readonly domain?: 'land' | 'naval' | 'air';
   readonly airMode?: 'airborne' | 'grounded' | 'truck';
   readonly airRange?: number;
+  readonly antiAirRange?: number;
+  readonly airDefensePerPass?: number;
   readonly airHome?: string;
   readonly airRepeat?: boolean;
   readonly transportLevel?: number;
   /** Aggregate armor-specific firepower across every surviving troop. */
-  readonly attack?: { readonly soft: number; readonly light: number; readonly heavy: number; readonly ship?: number; readonly submarine?: number };
-  readonly defense?: { readonly soft: number; readonly light: number; readonly heavy: number; readonly ship?: number; readonly submarine?: number };
+  readonly attack?: { readonly soft: number; readonly light: number; readonly heavy: number; readonly ship?: number; readonly submarine?: number; readonly aircraft?: number };
+  readonly defense?: { readonly soft: number; readonly light: number; readonly heavy: number; readonly ship?: number; readonly submarine?: number; readonly aircraft?: number };
   /** Player-facing current activity, e.g. moving or holding. */
   readonly activity: string;
   /** Compact top-bar activity presentation derived from authoritative status. */

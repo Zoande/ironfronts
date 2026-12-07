@@ -69,13 +69,14 @@ export function createSelectionViews(session: RemoteGameSession) {
       count: 'shipCount' in g ? g.shipCount : g.count,
       health: g.health,
     }));
-    const scaledManifestationProfile = (profile: { soft: number; light: number; heavy: number; ship?: number; submarine?: number } | undefined) =>
+    const scaledManifestationProfile = (profile: { soft: number; light: number; heavy: number; ship?: number; submarine?: number; aircraft?: number } | undefined) =>
       profile ? {
         soft: profile.soft * (comp?.unitCount ?? 0),
         light: profile.light * (comp?.unitCount ?? 0),
         heavy: profile.heavy * (comp?.unitCount ?? 0),
         ship: (profile.ship ?? 0) * (comp?.unitCount ?? 0),
         submarine: (profile.submarine ?? 0) * (comp?.unitCount ?? 0),
+        aircraft: (profile.aircraft ?? 0) * (comp?.unitCount ?? 0),
       } : undefined;
     const baseActivity = [isWaiting ? 'Delayed' : armyActivityLabel(view.status, awaitingMoveTarget, view.own),
       showQueueCount && view.queuedOrders?.length
@@ -85,7 +86,10 @@ export function createSelectionViews(session: RemoteGameSession) {
       : comp?.airMode === 'grounded' ? 'Grounded'
       : comp?.airMode === 'truck' && !comp.transport ? `Airplane Truck · ${baseActivity}`
       : view.air?.mission === 'patrol' ? view.status === 'idle' ? 'On patrol' : 'Flying to patrol'
-      : view.air?.mission === 'return' ? 'Returning to airbase' : comp?.airMode === 'airborne' ? 'In flight' : undefined);
+      : view.air?.mission === 'return' ? 'Returning to airbase'
+      : view.air?.mission === 'divert' ? 'Diverting to an airbase'
+      : view.air?.mission === 'attack' ? 'Flying to attack'
+      : comp?.airMode === 'airborne' ? 'In flight' : undefined);
     const activity = !session.fresh ? 'Reconnecting ? state may be stale'
       : session.pendingForArmy(view.id) ? 'Order pending confirmation'
         : view.queuedOrderError ? `Queue stopped: ${view.queuedOrderError}`
@@ -170,6 +174,8 @@ export function createSelectionViews(session: RemoteGameSession) {
       domain: comp?.domain,
       airMode: comp?.airMode,
       airRange: view.air?.radius,
+      antiAirRange: comp?.antiAirRange,
+      airDefensePerPass: comp?.airDefensePerPass,
       airHome: view.air?.homeName ?? (view.air?.homeProvinceId === undefined ? undefined : `Province ${view.air.homeProvinceId}`),
       airRepeat: view.air?.repeat,
       transportLevel: comp?.transport?.level,

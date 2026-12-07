@@ -41,6 +41,8 @@ import {
 import type { DamageProfile } from './units/unit-types';
 import { airMissionDestination, aircraftRadius } from './air/operations';
 import { provinceById } from './air/bases';
+import { groundedAircraftCombatProfile } from './combat/damage';
+import { airReturnFire } from './air/combat';
 
 export interface ProjectedGroup {
   readonly typeId: string;
@@ -92,6 +94,8 @@ export interface PlayerArmyView {
     readonly groups: readonly ProjectedGroup[];
     readonly domain: ReturnType<typeof combatDomain>;
     readonly airMode?: import('./air/state').AircraftMode;
+    readonly airDefensePerPass?: number;
+    readonly antiAirRange?: number;
     readonly combatProfile?: { readonly attack: DamageProfile; readonly defense: DamageProfile };
     readonly transport?: {
       readonly kind: 'transport'; readonly level: number; readonly shipCount: number;
@@ -177,7 +181,12 @@ function composition(army: ArmyStack): PlayerArmyView['composition'] {
     speed: Math.round((stats?.speed ?? stackBaseSpeed(army)) * supplyEffectiveness(army)),
     domain,
     ...(army.air ? { airMode: army.air.mode } : {}),
-    combatProfile: stats ? { attack: stats.attack, defense: stats.defense } : undefined,
+    antiAirRange: !army.air && !transport
+      ? Math.max(0, ...army.units.map(group => unitType(group.typeId).airRange ?? 0)) || undefined : undefined,
+    airDefensePerPass: domain === 'air' ? undefined : army.units.reduce((total, group) =>
+      total + (airReturnFire(army, group).aircraft ?? 0) * group.count, 0),
+    combatProfile: stats ? { attack: stats.attack, defense: stats.defense }
+      : army.air && domain === 'land' ? groundedAircraftCombatProfile : undefined,
     transport: transport && stats ? {
       kind: 'transport', level: transport.level, shipCount: transportShipCount(transport),
       hp: transportHp(transport), maxHp: transportMaxHp(transport),

@@ -13,6 +13,12 @@
     "transport",
     "commandos",
     "fighter",
-    "bomber"
+    "bomber",
+    "anti-air",
+    "cruiser",
+    "light-fighter",
+    "medium-bomber",
+    "heavy-bomber",
+    "airplane-truck"
   ]
 }

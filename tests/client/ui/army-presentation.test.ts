@@ -41,10 +41,10 @@ describe('selected army presentation', () => {
       { typeId: 'artillery', count: 2 },
     ];
     expect(aggregateTroopStat(groups, 'attack', (id) => catalog[id])).toEqual({
-      soft: 91.8, light: 64.4, heavy: 74.6, ship: 0, submarine: 0,
+      soft: 91.8, light: 64.4, heavy: 74.6, ship: 0, submarine: 0, aircraft: 0,
     });
     expect(aggregateTroopStat(groups, 'defense', (id) => catalog[id])).toEqual({
-      soft: 30, light: 18.6, heavy: 14.7, ship: 0, submarine: 0,
+      soft: 30, light: 18.6, heavy: 14.7, ship: 0, submarine: 0, aircraft: 0,
     });
     expect(aggregateTroopStat(undefined, 'attack', (id) => catalog[id])).toBeUndefined();
   });

@@ -279,7 +279,10 @@ export function renderSelectedArmyPanel(
 
   const stats = node('section', 'ifg-army-panel__stats');
   const combatSpeed = army.combatSpeed ?? 1;
-  const profileTitle = node('small', 'ifg-army-panel__eyebrow', group ? 'Base Combat Profile Per Minute' : 'Combat Profile Per Minute');
+  const perPass = army.domain === 'air';
+  const unitLabel = perPass ? 'per pass' : 'per real minute';
+  const title = perPass ? 'Combat Profile Per Pass' : group ? 'Base Combat Profile Per Minute' : 'Combat Profile Per Minute';
+  const profileTitle = node('small', 'ifg-army-panel__eyebrow', title);
   if (group) bindTooltip(profileTitle, () => ({ title: 'Combined base firepower', description: 'Actual damage depends on each army’s combat and target.' }));
   stats.append(profileTitle);
   const statTable = node('table', 'ifg-army-panel__stat-table');
@@ -298,15 +301,19 @@ export function renderSelectedArmyPanel(
   for (const { label, attack, defense } of topCombatProfileRows(army)) {
     const row = node('tr'); row.append(node('th', undefined, label));
     for (const base of [attack, defense]) {
-      const value = base === undefined ? undefined : damagePerMinute(base, combatSpeed);
+      const value = base === undefined || perPass ? base : damagePerMinute(base, combatSpeed);
       const cell = node('td', undefined, value === undefined ? '--' : formatDamageRate(value));
-      if (value !== undefined) bindTooltip(cell, () => ({ title: `${value.toLocaleString(undefined, { maximumSignificantDigits: 6 })} damage per real minute` }));
+      if (value !== undefined) bindTooltip(cell, () => ({ title: `${value.toLocaleString(undefined, { maximumSignificantDigits: 6 })} damage ${unitLabel}` }));
       row.append(cell);
     }
     statBody.append(row);
   }
   statTable.append(statHead, statBody);
   stats.append(statTable);
+  if (army.airDefensePerPass) {
+    stats.append(node('small', 'ifg-army-panel__eyebrow', `Air return fire ${formatDamageRate(army.airDefensePerPass)} per pass`));
+  }
+  if (army.antiAirRange) stats.append(node('small', 'ifg-army-panel__eyebrow', `Anti-Air range ${army.antiAirRange}`));
   const headerStances = node('div', 'ifg-army-panel__stances');
   headerStances.setAttribute('role', 'group');
   headerStances.setAttribute('aria-label', 'Combat stance');
@@ -430,7 +437,10 @@ export function renderSelectedArmyPanel(
   }
 
   const composition = node('section', 'ifg-army-panel__composition');
-  if (army.airHome) composition.append(node('small', 'ifg-army-panel__eyebrow', `Airbase ${army.airHome} · Range ${army.airRange ?? '—'}`));
+  if (army.airHome && army.airMode !== 'truck') {
+    composition.append(node('small', 'ifg-army-panel__eyebrow', `Airbase ${army.airHome} · Range ${army.airRange ?? '—'}`));
+  }
+  if (army.airRepeat) composition.append(node('small', 'ifg-army-panel__eyebrow', 'Repeats after refuelling'));
   const compositionHeader = node('header', 'ifg-army-panel__composition-header');
   compositionHeader.append(node('small', 'ifg-army-panel__eyebrow', 'Composition'), compositionStats);
   composition.append(compositionHeader);

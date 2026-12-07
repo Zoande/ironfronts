@@ -24,8 +24,10 @@ export interface PendingDamage {
 }
 
 const ARMOR_CLASSES = ['soft', 'light', 'heavy', 'ship', 'submarine', 'aircraft'] as const;
-const GROUND_AIRCRAFT_ATTACK: DamageProfile = { soft: 0, light: 0, heavy: 0 };
-const GROUND_AIRCRAFT_DEFENSE: DamageProfile = { soft: 2, light: 1, heavy: 0 };
+export const groundedAircraftCombatProfile: Readonly<Record<BattleRole, DamageProfile>> = {
+  attack: { soft: 0, light: 0, heavy: 0 },
+  defense: { soft: 2, light: 1, heavy: 0 },
+};
 function groupArmor(army: ArmyStack, group: UnitGroup): ArmorClass {
   const domain = combatDomain(army);
   if (domain === 'naval' && army.transport) return 'ship';
@@ -51,7 +53,7 @@ function armorHealth(armies: readonly ArmyStack[]): Record<ArmorClass, number> {
 function profileFor(army: ArmyStack, role: BattleRole, group: UnitGroup): DamageProfile {
   const transport = combatDomain(army) === 'naval' ? activeTransportStats(army) : null;
   if (!transport && army.air && army.air.mode !== 'airborne') {
-    return role === 'attack' ? GROUND_AIRCRAFT_ATTACK : GROUND_AIRCRAFT_DEFENSE;
+    return groundedAircraftCombatProfile[role];
   }
   const type = transport ?? unitType(group.typeId);
   return role === 'attack' ? type.attack : type.defense;

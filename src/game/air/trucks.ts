@@ -1,8 +1,7 @@
 import type { SimContext } from '../sim-context';
 import type { ArmyStack } from '../units/army';
 import { nearestRoadPosition, type RoadPosition } from '../movement/graph';
-import { issueMoveOrder } from '../movement/orders';
-import { operationalAirbase } from './bases';
+import { issueSurfaceMoveOrder } from '../movement/surface-orders';
 import type { AirGroundOrder } from './state';
 
 export const AIRBASE_ROAD_ACCESS = 100;
@@ -25,12 +24,8 @@ export function startTruckMove(ctx: SimContext, army: ArmyStack, destination: Ai
   if (!road) return { ok: false, reason: 'There is no friendly road near this airbase.' };
   const previous = { ...army };
   placeAircraftTruck(ctx, army, road);
-  const result = issueMoveOrder(ctx, army.id, destination.x, destination.z, 'move', undefined, destination.confirmed,
+  const result = issueSurfaceMoveOrder(ctx, army, destination.x, destination.z, 'move', undefined, destination.confirmed,
     [ctx.state.provinceOwners[ctx.world.provinceAt(destination.x, destination.z)] ?? 0]);
   if (!result.ok) Object.assign(army, previous);
   return result;
-}
-
-export function truckDestinationBase(ctx: SimContext, army: ArmyStack, x: number, z: number) {
-  return operationalAirbase(ctx, army.ownerCountryId, ctx.world.provinceAt(x, z));
 }

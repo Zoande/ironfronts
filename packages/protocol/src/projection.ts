@@ -134,6 +134,8 @@ export interface ProjectedArmy {
     /** Combat/movement domain of the currently manifested unit. */
     domain?: 'land' | 'naval' | 'air';
     airMode?: 'grounded' | 'airborne' | 'truck';
+    airDefensePerPass?: number;
+    antiAirRange?: number;
     combatProfile?: {
       attack: { soft: number; light: number; heavy: number; ship?: number; submarine?: number };
       defense: { soft: number; light: number; heavy: number; ship?: number; submarine?: number };

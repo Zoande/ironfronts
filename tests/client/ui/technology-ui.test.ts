@@ -33,12 +33,15 @@ describe('technology tree presentation', () => {
     expect(css).toContain('.ifg-dossier__card');
   });
 
-  it('enables militia and fleets while retaining future infantry and air lines', () => {
+  it('enables militia, fleet and air lines while retaining future infantry', () => {
     expect(ui).toContain("id: 'militia', technology: 'infantry'");
     expect(ui).toContain("unit('destroyer', 'Destroyer')");
     expect(ui).toContain("unit('submarine', 'Submarine')");
     expect(ui).toContain("id: 'commandos'");
-    expect(ui.match(/comingSoon: true/g)).toHaveLength(3);
+    expect(ui).toContain("unit('light-fighter', 'Light Fighter')");
+    expect(ui).toContain("unit('medium-bomber', 'Medium Bomber')");
+    expect(ui).toContain("unit('heavy-bomber', 'Heavy Bomber')");
+    expect(ui.match(/comingSoon: true/g)).toHaveLength(1);
     expect(ui).not.toContain("id: 'resources'");
     expect(css).toContain('.ifg-tech__coming-soon');
     expect(ui).toContain("icon: 'unit-infantry'");

@@ -134,6 +134,16 @@ fn modelPart(kind: u32, part: u32) -> ModelPart {
       case 4u: { center = vec3f(-0.74, 0.42, 0.0); halfSize = vec3f(0.21, 0.35, 1.51); shade = 0.35; }
       default: { center = vec3f(0.74, 0.42, 0.0); halfSize = vec3f(0.21, 0.35, 1.51); shade = 0.35; }
     }
+  } else if (kind == 18u) {
+    // Airbase placeholder: runway, centerline, hangar and control tower.
+    switch part {
+      case 0u: { center = vec3f(0.0, -0.3, 0.0); halfSize = vec3f(2.2, 0.14, 8.5); shade = 0.37; }
+      case 1u: { center = vec3f(0.0, -0.14, 0.0); halfSize = vec3f(0.09, 0.04, 5.2); shade = 1.10; }
+      case 2u: { center = vec3f(4.0, 0.60, 2.8); halfSize = vec3f(1.43, 0.96, 1.63); shade = 0.68; }
+      case 3u: { center = vec3f(4.0, 1.60, 2.8); halfSize = vec3f(1.53, 0.18, 1.73); shade = 0.51; }
+      case 4u: { center = vec3f(3.35, 0.97, -2.0); halfSize = vec3f(0.48, 1.31, 0.51); shade = 0.75; }
+      default: { center = vec3f(3.35, 2.44, -2.0); halfSize = vec3f(0.78, 0.35, 0.80); shade = 0.94; }
+    }
   } else if (kind >= 14u && kind <= 16u) {
     let size = 1.0 + f32(kind - 14u) * 0.29;
     switch part {
@@ -183,7 +193,9 @@ fn armyModelVertex(@builtin(vertex_index) vertexIndex: u32, @builtin(instance_in
   let motion = smoothstep(0.0, 1.0, (uniforms.sunTime.w - model.c.z) / 0.42);
   var headingDelta = model.b.w - model.c.w;
   headingDelta = headingDelta - 6.2831853 * round(headingDelta / 6.2831853);
-  let heading = model.c.w + headingDelta * motion;
+  let patrolling = (u32(model.b.z) & 64u) != 0u;
+  let orbit = uniforms.sunTime.w * 0.44 + model.c.y * 6.2831853;
+  let heading = select(model.c.w + headingDelta * motion, orbit, patrolling);
   let cosine = cos(heading);
   let sine = sin(heading);
   // Map-scale strategic units: kept deliberately small so roads, towns and the
@@ -217,7 +229,8 @@ fn armyModelVertex(@builtin(vertex_index) vertexIndex: u32, @builtin(instance_in
 
   let rotated = vec3f(local.x * cosine - local.z * sine, local.y, local.x * sine + local.z * cosine);
   let travel = select(0.0, clamp((uniforms.sunTime.w - model.d.w) / max(model.d.z, 0.0001), 0.0, 1.0), model.d.z > 0.0);
-  let centerXZ = mix(model.a.xy, model.d.xy, travel) + vec2f(copyOffset, 0.0);
+  let orbitOffset = select(vec2f(0.0), vec2f(cos(orbit), sin(orbit)) * 18.0, patrolling);
+  let centerXZ = mix(model.a.xy, model.d.xy, travel) + vec2f(copyOffset, 0.0) + orbitOffset;
   // Ships ride the rendered sea surface instead of sampling the seabed.
   let surface = select(heightAt(centerXZ / uniforms.map.xy), 0.35, (kind == 5u || kind == 12u));
   let ground = surface + select(0.0, 17.0, (u32(model.b.z) & 32u) != 0u);
@@ -314,7 +327,7 @@ fn countGlyph(glyph: i32, p: vec2f, offsetX: f32) -> f32 {
 
 @fragment
 fn armyKindCountFragment(input: CountOut) -> @location(0) vec4f {
-  if (input.alpha < 0.01 || abs(input.uv.x) > 0.94 || abs(input.uv.y) > 0.86) { discard; }
+  if (input.count < 1.0 || input.alpha < 0.01 || abs(input.uv.x) > 0.94 || abs(input.uv.y) > 0.86) { discard; }
   let count = i32(clamp(input.count + 0.5, 1.0, 99.0));
   var glyph = 0.0;
   if (count < 10) {

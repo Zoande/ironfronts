@@ -17,16 +17,18 @@ function context(): SimContext {
 }
 
 describe('eight-level building framework', () => {
-  it('gives military buildings eight increasingly expensive and slower levels', () => {
-    for (const building of Object.values(BUILDINGS).filter(building => building.kind === 'military')) {
-      expect(building.tiers).toHaveLength(8);
-      for (let i = 1; i < 8; i += 1) {
+  it('gives military buildings increasingly expensive and slower levels within their research caps', () => {
+    for (const [id, building] of Object.entries(BUILDINGS).filter(([, building]) => building.kind === 'military')) {
+      expect(building.tiers).toHaveLength(id === 'airbase' ? 3 : 8);
+      for (let i = 1; i < building.tiers.length; i += 1) {
         expect(building.tiers[i].work).toBeGreaterThan(building.tiers[i - 1].work);
         expect(Object.values(building.tiers[i].cost).reduce((a, b) => a + (b ?? 0), 0))
           .toBeGreaterThan(Object.values(building.tiers[i - 1].cost).reduce((a, b) => a + (b ?? 0), 0));
       }
-      expect(building.tiers[4].work).toBeGreaterThanOrEqual(42);
-      expect(building.tiers[4].work).toBeLessThanOrEqual(44);
+      if (id !== 'airbase') {
+        expect(building.tiers[4].work).toBeGreaterThanOrEqual(42);
+        expect(building.tiers[4].work).toBeLessThanOrEqual(44);
+      }
     }
   });
 

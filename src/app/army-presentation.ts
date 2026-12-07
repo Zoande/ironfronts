@@ -11,6 +11,7 @@ import { ArmyMotionInterpolator, type ArmyMotionSample, type ArmyPickEntry } fro
 import { buildBattleAnchors, combatHuddleOffset, groupEngagedByFront } from '../rendering/combat-huddle';
 import { MISSILE_RANGE } from '../game/strike';
 import { NAVAL_CONTACT_RADIUS } from '../game/combat/constants';
+import { AIR_PATROL_RADIUS } from '../game/air/state';
 import type { VisionCircle } from '../rendering/campaign-fog';
 import { wrapX, wrappedDeltaX, wrappedDistance } from '../game/geometry';
 import type { Notify } from './notifications';
@@ -420,9 +421,14 @@ export function createArmyPresentation(
           writeRangeRing(army.moveOrder.x, army.moveOrder.z, army.artillery.range, undefined, true);
         }
       }
-      if (identified && selected && army.air?.home && army.composition?.airMode !== 'truck') {
+      if (identified && selected && count + remainingSelected < 1_024 && army.composition?.antiAirRange) {
+        writeRangeRing(armyMotion.x, armyMotion.z, army.composition.antiAirRange, armyMotion, true);
+      }
+      if (identified && selected && army.air?.home && army.composition?.airMode !== 'truck' && count + remainingSelected < 1_024) {
         writeRangeRing(army.air.home.x, army.air.home.z, army.air.radius, undefined, targetingMode === 'patrol');
-        if (army.air.patrolCenter) writeRangeRing(army.air.patrolCenter.x, army.air.patrolCenter.z, 100, undefined, true);
+        if (army.air.patrolCenter && count + remainingSelected < 1_024) {
+          writeRangeRing(army.air.patrolCenter.x, army.air.patrolCenter.z, AIR_PATROL_RADIUS, undefined, true);
+        }
       }
       if (identified && formation.length) {
         const firstModelCursor=modelCursor;
@@ -548,7 +554,8 @@ export function createArmyPresentation(
             | (modelMarching ? 2 : 0)
             | (army.status === 'retreating' ? 4 : 0)
             | (army.status === 'engaged' || (opponent && !marching) ? 8 : 0)
-            | (army.composition?.airMode === 'airborne' ? 32 : 0);
+            | (army.composition?.airMode === 'airborne' ? 32 : 0)
+            | (army.composition?.airMode === 'airborne' && army.status === 'idle' ? 64 : 0);
           armyModelScratch[modelCursor + 7] = heading;
           const phase = hashUnit(modelKey);
           const travelled = (landTravel.get(modelKey) ?? 0) + (modelMarching ? Math.min(30, Math.hypot(x-previousX,z-previous.z)) : 0);
@@ -685,6 +692,17 @@ export function createArmyPresentation(
         if (!center) continue;
         writeRangeRing(center[0], center[1], MISSILE_RANGE, undefined, true);
       }
+    }
+    for (const [id, buildings] of Object.entries(session.state.provinceBuildings)) {
+      if (modelCursor >= armyModelScratch.length) break;
+      if (!buildings.airbase || !session.ownsProvince(Number(id))) continue;
+      const center = renderer.provinceCenter(Number(id));
+      if (!center) continue;
+      const [x, z] = center;
+      armyModelScratch.set([x, z, packRgb('#a3a99c'), 18, 0, 1, 0, 0.6,
+        0, hashUnit(`airbase:${id}`), 0, 0.6, x, z, 0, 0], modelCursor);
+      modelCursor += 16;
+      modelCount += 1;
     }
     renderer.setCampaignVision(visionCountries, visionCircles);
     renderer.setArmyMarkers(armyMarkerScratch, count, armyPickScratch, armyModelScratch, modelCount);

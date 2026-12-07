@@ -6,16 +6,19 @@ const DAMAGE_CLASSES = [
   ['heavy', 'Heavy armor'],
   ['ship', 'Surface ship'],
   ['submarine', 'Submarine'],
+  ['aircraft', 'Aircraft'],
 ] as const;
 
-export function topCombatProfileRows(army: Pick<ArmyStackView, 'attack' | 'defense' | 'identified'>) {
+export function topCombatProfileRows(army: Pick<ArmyStackView, 'attack' | 'defense' | 'identified' | 'domain'>) {
   const attack = army.identified === false ? undefined : army.attack;
   const defense = army.identified === false ? undefined : army.defense;
-  return DAMAGE_CLASSES.map(([key, label]) => ({
+  const rows = DAMAGE_CLASSES.map(([key, label]) => ({
     label,
     attack: attack?.[key],
     defense: defense?.[key],
-  })).sort((a, b) => (
+  }));
+  if (army.domain === 'air') return rows;
+  return rows.sort((a, b) => (
     Math.max(b.attack ?? -1, b.defense ?? -1) - Math.max(a.attack ?? -1, a.defense ?? -1)
   )).slice(0, 3);
 }
@@ -153,17 +156,18 @@ export function aggregateTroopStat(
   groups: readonly ArmyGroupStatSource[] | undefined,
   field: 'attack' | 'defense',
   unit: (typeId: string) => Record<string, unknown>,
-): { soft: number; light: number; heavy: number; ship: number; submarine: number } | undefined {
+): { soft: number; light: number; heavy: number; ship: number; submarine: number; aircraft: number } | undefined {
   if (!groups) return undefined;
   return groups.reduce((total, group) => {
-    const profile = unit(group.typeId)[field] as Partial<Record<'soft' | 'light' | 'heavy' | 'ship' | 'submarine', number>> | undefined;
+    const profile = unit(group.typeId)[field] as Partial<Record<'soft' | 'light' | 'heavy' | 'ship' | 'submarine' | 'aircraft', number>> | undefined;
     total.soft += Number(profile?.soft ?? 0) * group.count;
     total.light += Number(profile?.light ?? 0) * group.count;
     total.heavy += Number(profile?.heavy ?? 0) * group.count;
     total.ship += Number(profile?.ship ?? 0) * group.count;
     total.submarine += Number(profile?.submarine ?? 0) * group.count;
+    total.aircraft += Number(profile?.aircraft ?? 0) * group.count;
     return total;
-  }, { soft: 0, light: 0, heavy: 0, ship: 0, submarine: 0 });
+  }, { soft: 0, light: 0, heavy: 0, ship: 0, submarine: 0, aircraft: 0 });
 }
 
 export function armyActivityLabel(status: string, awaitingMoveTarget: boolean, own: boolean): string {
