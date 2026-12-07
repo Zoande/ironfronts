@@ -160,6 +160,8 @@ export function issueAttack(ctx: SimContext, command: AttackCommand): CommandRes
     }
     for (const id of required) declareTreatyWar(ctx.state, army.ownerCountryId, id, ctx.wallTimeMs);
     army.airDefenseTargetArmyId = target.id;
+    army.navalTargetArmyId = null;
+    if (army.artillery) army.artillery = { targetArmyId: null, manualTarget: false };
     return { ok: true };
   }
   if (isNativeNavy(army)) {

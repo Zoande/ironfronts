@@ -12,6 +12,7 @@ import {
 import { makeGroup, type ArmyStack } from '../../src/game/units/army';
 import { validateWorldState } from '../../src/game/state-invariants';
 import { orderRouteForClient } from '../../apps/game-server/src/projection';
+import { stepAirMovement } from '../../src/game/air/operations';
 import { initialTechnologyLevels } from '../../src/game/technology';
 import { advanceQueuedArmyOrders, applyCommand } from '../../src/game/commands';
 
@@ -195,6 +196,29 @@ describe('naval crossing (embark / at sea / disembark)', () => {
     expect(army.status).toBe('idle');
     expect(army.order).toBeNull();
     expect(army.navalCrossing).toBeNull();
+  });
+
+  it('carries aircraft trucks across a sea crossing and restores the same aircraft at the destination airbase', () => {
+    const wing = seaArmy();
+    wing.air = { mode: 'truck' };
+    wing.units = [makeGroup('light-fighter-l3', 1, 0.75)];
+    wing.units[0].experience = 9;
+    const c = ctx(wing);
+    c.state.provinceOwners[20] = 1;
+    c.state.provinceBuildings[20] = { barracks: 0, tankPlant: 0, ordnance: 0, missileSite: 0, airbase: 1 };
+    const before = structuredClone(wing.units);
+    expect(issueMoveOrder(c, wing.id, 1000, 0).ok).toBe(true);
+    stepMovement(c, 1);
+    stepMovement(c, NAVAL_DWELL_HOURS);
+    expect(wing.transport?.cargo[0].cargoTypeId).toBe('light-fighter-l3');
+    expect(wing.status).toBe('atSea');
+    const restore = { ...c, state: deserializeGameState(serializeGameState(c.state)) };
+    const arrived = restore.state.armies[wing.id];
+    for (let i = 0; i < 100 && arrived.status !== 'idle'; i += 1) stepMovement(restore, 5);
+    expect(arrived.transport).toBeNull();
+    stepAirMovement(restore, 0.1, 0.02);
+    expect(arrived.air).toMatchObject({ mode: 'grounded', homeProvinceId: 20, refuelRemaining: 2 });
+    expect(arrived.units).toEqual(before);
   });
 
   it('keeps convoy orders locked during embarkation and allows a stop and U-turn underway', () => {

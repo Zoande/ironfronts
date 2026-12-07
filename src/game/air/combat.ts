@@ -15,6 +15,7 @@ import { SpatialIndex } from '../spatial-index';
 import { areHostile } from '../diplomacy/treaty-effects';
 import { contactPairKey } from '../combat/contact';
 import { stepAntiAir } from '../combat/anti-air';
+import { fortDefenseMultiplier } from '../combat/forts';
 
 export function airReturnFire(army: ArmyStack, group: UnitGroup) {
   const type = unitType(group.typeId);
@@ -28,6 +29,7 @@ export function stepAerialCombat(ctx: SimContext, dt: number, events: CombatEven
   const attackers = armies.filter(army => isAirborne(army) && army.air?.mission?.kind === 'attack');
   const patrols = armies.filter(army => isAirborne(army) && army.air?.mission?.kind === 'patrol' && army.status === 'idle');
   if (dt <= 0 || !armies.some(isAirborne)) return new Set();
+  const fortifiedReturn = (army: ArmyStack) => fortDefenseMultiplier(ctx, army);
   const pending = new Map<string, PendingDamage>();
   const defenseFired = stepAntiAir(ctx, dt, events, pending, combatants);
   const completed = new Set<string>();
@@ -65,7 +67,7 @@ export function stepAerialCombat(ctx: SimContext, dt: number, events: CombatEven
     const reciprocal = targets.get(target.id) === attacker;
     addDamage(pending, calculateDamage([attacker], 'attack', [target], 1), attacker.ownerCountryId);
     addDamage(pending, calculateDamage([target], reciprocal ? 'attack' : 'defense', [attacker], 1,
-      undefined, reciprocal ? undefined : airReturnFire), target.ownerCountryId);
+      reciprocal ? undefined : fortifiedReturn, reciprocal ? undefined : airReturnFire), target.ownerCountryId);
     for (const wing of reciprocal ? [attacker, target] : [attacker]) {
       const mission = wing.air!.mission!;
       if (mission.kind !== 'attack') continue;
@@ -91,7 +93,7 @@ export function stepAerialCombat(ctx: SimContext, dt: number, events: CombatEven
         if (exchanged.has(pair)) continue;
         exchanged.add(pair);
         addDamage(pending, calculateDamage([patrol], 'attack', [target], hours), patrol.ownerCountryId);
-        addDamage(pending, calculateDamage([target], 'defense', [patrol], hours, undefined, airReturnFire), target.ownerCountryId);
+        addDamage(pending, calculateDamage([target], 'defense', [patrol], hours, fortifiedReturn, airReturnFire), target.ownerCountryId);
         recordExchange(patrol, target, ctx.state.simulationTick % 10 === 0);
       }
     }

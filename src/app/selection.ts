@@ -159,11 +159,14 @@ export function createSelection(
     const targetArmyId = attackArmyAt(clientX, clientY);
     let landTarget: AttackChoice | undefined;
     return (groups?: readonly { typeId: string }[]): AttackChoice => {
+      if (targetArmyId && session.army(targetArmyId)?.composition?.airMode === 'airborne') {
+        return { kind: 'attackArmy', targetArmyId };
+      }
       if (groups?.length && groups.every(group => ['naval', 'air'].includes(String(session.unit(group.typeId)?.domain)))) {
         return targetArmyId ? { kind: 'attackArmy', targetArmyId }
           : { kind: 'invalid', reason: 'Choose a detected hostile formation.' };
       }
-      if (groups?.length && groups.every(group => session.unit(group.typeId)?.category === 'artillery')) {
+      if (groups?.length && groups.every(group => session.unit(group.typeId)?.baseId === 'artillery')) {
         return targetArmyId ? { kind: 'attackArmy', targetArmyId }
           : { kind: 'invalid', reason: 'Choose an enemy army within artillery range.' };
       }

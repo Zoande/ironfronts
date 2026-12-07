@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { stepCapture, stepCombat } from '../../src/game/combat';
 import { issueAttack } from '../../src/game/commands/attack';
+import { areHostile } from '../../src/game/diplomacy/treaty-effects';
 import { combatDomain } from '../../src/game/naval/transport';
 import { queueBuilding, stepConstruction } from '../../src/game/construction';
 import { queueUnit, stepProduction, unitProductionWorkRate } from '../../src/game/production';
@@ -114,6 +115,78 @@ describe('air combat domains', () => {
     expect(wing.air.refuelRemaining).toBeUndefined();
   });
 
+  it('checks ceasefire entry by the patrol center and permits peaceful neutral overflight', () => {
+    const sim = fixture();
+    const ctx = { ...sim, world: { ...sim.world, provinceAt: (x: number) => x >= 280 ? 11 : x >= 160 ? 12 : 10 } };
+    ctx.state.provinceOwners[11] = 2;
+    ctx.state.provinceOwners[12] = 3;
+    ctx.state.provinceBuildings[10].airbase = 1;
+    const wing = army('wing', 1, 100, 100, 0, 'light-fighter', 1);
+    wing.air = { mode: 'grounded', homeProvinceId: 10 };
+    const stop = army('stop', 2, 300, 100, 1, 'infantry', 2);
+    ctx.state.armies = { wing, stop };
+    ctx.state.relations['1:2'] = 'war';
+    const treaty = applyCommand(ctx, { type: 'proposeTreaty', kind: 'ceasefire', countryId: 1, targetCountryId: 2, durationDays: 2 });
+    expect(treaty.ok).toBe(true);
+    expect(applyCommand(ctx, { type: 'respondTreaty', countryId: 2, action: 'accept', treatyId: treaty.orderId! }).ok).toBe(true);
+    const patrol = { type: 'patrolArmy', countryId: 1, armyId: wing.id, x: 240, z: 100 } as const;
+    expect(applyCommand(ctx, patrol).ok).toBe(true);
+    stepAirMovement(ctx, 0.4, 0.08);
+    stepCombat(ctx, 1);
+    expect(stop.units[0].hp).toBe(200);
+    expect(areHostile(ctx.state, 1, 3)).toBe(false);
+    expect(ctx.state.treaties?.[treaty.orderId!].status).toBe('active');
+    expect(applyCommand(ctx, { ...patrol, x: 300 })).toMatchObject({ ok: false, requiredWarCountryIds: [2] });
+    expect(applyCommand(ctx, { ...patrol, x: 300, confirmedWarCountryIds: [2] }).ok).toBe(true);
+    stepAirMovement(ctx, 0.1, 0.02);
+    expect(ctx.state.treaties?.[treaty.orderId!].status).toBe('breached');
+    stepCombat(ctx, 0.1);
+    expect(stop.units[0].hp).toBeLessThan(200);
+  });
+
+  it('lets a fast wing outrun a bomber and leaves both undamaged after the pursuit exits range', () => {
+    const sim = fixture();
+    const provinces = sim.world.provinces.map(p => p.id === 11 ? { ...p, center: [600, 100] as const }
+      : p.id === 13 ? { ...p, center: [1250, 100] as const } : p);
+    const ctx = { ...sim, world: { ...sim.world, width: 3_000, provinces,
+      provinceAt: (x: number) => x < 280 ? 10 : x < 800 ? 11 : 13 } };
+    ctx.state.provinceOwners[11] = ctx.state.provinceOwners[13] = 2;
+    ctx.state.provinceBuildings[10].airbase = 1;
+    ctx.state.provinceBuildings[11] = { barracks: 0, tankPlant: 0, ordnance: 0, missileSite: 0, airbase: 1 };
+    ctx.state.provinceBuildings[13] = { ...ctx.state.provinceBuildings[11] };
+    const bomber = army('bomber', 1, 530, 100, 0, 'medium-bomber', 1);
+    bomber.air = { mode: 'airborne', homeProvinceId: 10 };
+    const fighter = army('fighter', 2, 600, 100, 1, 'light-fighter', 1);
+    fighter.air = { mode: 'grounded', homeProvinceId: 11 };
+    ctx.state.armies = { bomber, fighter };
+    ctx.state.relations['1:2'] = 'war';
+    expect(issueMoveOrder(ctx, fighter.id, 1250, 100).ok).toBe(true);
+    expect(issueAttack(ctx, { type: 'attackArmy', countryId: 1, armyId: bomber.id,
+      target: { kind: 'army', armyId: fighter.id } }).ok).toBe(true);
+    for (let i = 0; i < 160; i += 1) {
+      stepAirMovement(ctx, 0.006, 0.0012);
+      stepCombat(ctx, 0.0012);
+    }
+    expect(fighter.air.homeProvinceId).toBe(13);
+    expect(bomber.air.mission?.kind).toBe('return');
+    expect(bomber.units[0].hp).toBe(160);
+    expect(fighter.units[0].hp).toBe(100);
+  });
+
+  it.each([[100, 12], [180, 4]])('applies Fort air return fire only for a defender at its center (x=%s)', (x, damage) => {
+    const ctx = fixture();
+    ctx.state.provinceBuildings[10].fort = 5;
+    ctx.state.provinceBuildings[11] = { barracks: 0, tankPlant: 0, ordnance: 0, missileSite: 0, airbase: 1 };
+    ctx.state.provinceOwners[11] = 2;
+    ctx.state.relations['1:2'] = 'war';
+    const defender = army('defender', 1, x, 100, 0, 'infantry', 1);
+    const bomber = army('bomber', 2, x, 103, 1, 'medium-bomber', 1);
+    bomber.air = { mode: 'airborne', homeProvinceId: 11, mission: { kind: 'attack', targetArmyId: defender.id, repeat: false } };
+    ctx.state.armies = { defender, bomber };
+    stepCombat(ctx, 0.01);
+    expect(bomber.units[0].hp).toBe(160 - damage);
+  });
+
   it('counts opposing patrols once per pair and requires a formation to enter the other patrol', () => {
     const ctx = fixture();
     ctx.state.provinceBuildings[10].airbase = 1;
@@ -159,6 +232,25 @@ describe('air combat domains', () => {
     const restored = { ...ctx, state: parseGameState(ctx.state) };
     stepAirMovement(restored, 1, 2);
     expect(restored.state.armies.bomber.air).toMatchObject({ mode: 'airborne', mission: { kind: 'attack', repeat: true } });
+  });
+
+  it('keeps ten-aircraft frontage independent across formations', () => {
+    const strike = (formationSizes: number[]) => {
+      const ctx = fixture();
+      ctx.state.provinceBuildings[10].airbase = 1;
+      ctx.state.relations['1:2'] = 'war';
+      const infantry = army('target', 2, 200, 100, 0, 'infantry', 30);
+      ctx.state.armies.target = infantry;
+      for (const [index, count] of formationSizes.entries()) {
+        const wing = army(`wing-${index}`, 1, 200, 110, 0, 'light-fighter', count);
+        wing.air = { mode: 'airborne', homeProvinceId: 10, mission: { kind: 'attack', targetArmyId: infantry.id, repeat: false } };
+        ctx.state.armies[wing.id] = wing;
+      }
+      stepCombat(ctx, 0.01);
+      return 3000 - infantry.units[0].hp;
+    };
+    expect(strike([20])).toBeCloseTo(65 * Math.sqrt(10));
+    expect(strike([10, 10])).toBeCloseTo(2 * strike([20]));
   });
 
   it('resolves reciprocal interception once and preserves a defender’s unrelated flight', () => {
@@ -324,8 +416,8 @@ describe('air combat domains', () => {
   });
 
   it('merges a transfer into an idle wing at the destination and preserves refuelling and HP', () => {
-    const ctx = fixture();
-    ctx.world.provinceAt = (x) => x < 200 ? 10 : 11;
+    const sim = fixture();
+    const ctx = { ...sim, world: { ...sim.world, provinceAt: (x: number) => x < 200 ? 10 : 11 } };
     ctx.state.provinceBuildings[10].airbase = 1;
     ctx.state.provinceBuildings[11] = { barracks: 0, tankPlant: 0, ordnance: 0, missileSite: 0, airbase: 2 };
     const transferring = army('transferring', 1, 100, 100, 0, 'light-fighter', 1);

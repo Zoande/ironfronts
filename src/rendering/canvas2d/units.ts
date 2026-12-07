@@ -29,7 +29,32 @@ function formationSymbol(ctx: CanvasRenderingContext2D, kind: number): void {
     ctx.arc(0, 0, 2.6, 0, Math.PI * 2);
     ctx.fill();
     return;
-  } else if (kind === 5 || kind >= 9) {
+  } else if (kind >= 14 && kind <= 16) {
+    ctx.moveTo(0, -6);
+    ctx.lineTo(0, 5);
+    ctx.moveTo(-6, 2);
+    ctx.lineTo(0, -1);
+    ctx.lineTo(6, 2);
+    ctx.moveTo(-3, 5);
+    ctx.lineTo(3, 5);
+    for (let engine = 1; engine <= kind - 14; engine += 1) {
+      ctx.moveTo(-2 * engine, -1);
+      ctx.lineTo(-2 * engine, 3);
+      ctx.moveTo(2 * engine, -1);
+      ctx.lineTo(2 * engine, 3);
+    }
+  } else if (kind === 13) {
+    ctx.moveTo(-5, 3);
+    ctx.lineTo(5, 3);
+    ctx.moveTo(-1, 3);
+    ctx.lineTo(4, -4);
+  } else if (kind === 17) {
+    ctx.rect(-6, -3, 8, 5);
+    ctx.rect(2, -2, 4, 4);
+  } else if (kind === 18) {
+    ctx.rect(-2, -7, 4, 14);
+    ctx.rect(3, -1, 5, 6);
+  } else if (kind === 5 || (kind >= 9 && kind <= 12)) {
     ctx.moveTo(-6, -2);
     ctx.lineTo(-3, 3);
     ctx.lineTo(3, 3);
@@ -358,8 +383,11 @@ export class UnitMap {
       for (let i = 0; i < this.models.length; i += MODEL_STRIDE) {
         const duration = this.models[i + 14];
         const fraction = duration > 0 ? Math.min(1, Math.max(0, (elapsed - this.markerTime) / duration)) : 0;
-        const x = normalizeX(this.models[i] + (this.models[i + 12] - this.models[i]) * fraction, this.world) + offset;
-        const z = this.models[i + 1] + (this.models[i + 13] - this.models[i + 1]) * fraction;
+        const orbit = elapsed * 0.44 + this.models[i + 9] * Math.PI * 2;
+        const radius = this.models[i + 6] & 64 ? 18 : 0;
+        const x = normalizeX(this.models[i] + (this.models[i + 12] - this.models[i]) * fraction
+          + Math.cos(orbit) * radius, this.world) + offset;
+        const z = this.models[i + 1] + (this.models[i + 13] - this.models[i + 1]) * fraction + Math.sin(orbit) * radius;
         if (!view.visible(x, z, 10)) continue;
         const [px, py] = view.point(x, z);
         ctx.save();

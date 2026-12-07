@@ -72,7 +72,8 @@ describe('single authoritative game runtime', () => {
     session.state.armies = { own, allied, passage, embarked };
     for (const unit of [own, allied, passage, embarked]) unit.units[0].hp = 50;
     session.state.relations['1:2'] = 'allied';
-    const proposal = runtime.command(3, { type: 'proposeTreaty', kind: 'rightOfWay', targetCountryId: 1, durationDays: 1 });
+    const proposal = runtime.command(3, { type: 'proposeTreaty', targetCountryId: 1, durationDays: 1,
+      articles: { from: [{ kind: 'rightOfWay' }], to: [{ kind: 'rightOfWay' }] } });
     expect(proposal.ok).toBe(true);
     expect(runtime.command(1, { type: 'respondTreaty', action: 'accept', treatyId: proposal.orderId! }).ok).toBe(true);
     expect(hasPassage(session.state, 1, 3)).toBe(true);
@@ -139,6 +140,85 @@ describe('single authoritative game runtime', () => {
       session.tick(realHours, { planAi: false });
       expect(defender.units[0].hp).toBeGreaterThan(afterCombat);
     }
+  });
+
+  it('saves missions and refuelling, redacts foreign flight plans, and resumes repeats without a duplicate pass', () => {
+    const world = tinyWorld();
+    const runtime = new GameRuntime(world);
+    const { state } = runtime.session;
+    Object.assign(state, { economyEnabled: false, fogOfWar: false });
+    expect(runtime.cheatBuild(4, 'airbase', 1).ok).toBe(true);
+    expect(runtime.cheatSpawnUnit(4, 1, 'light-fighter').ok).toBe(true);
+    const wing = Object.values(state.armies).find(army => army.air)!;
+    expect(wing.air).toMatchObject({ mode: 'grounded', homeProvinceId: 4 });
+    const target = army('target', 2, 430, 100, 5, 'infantry', 4);
+    state.armies = { [wing.id]: wing, target };
+    state.relations['1:2'] = 'war';
+    expect(runtime.command(1, { type: 'attackArmy', armyId: wing.id, target: { kind: 'army', armyId: target.id }, repeat: true }).ok).toBe(true);
+    const project = (match: GameRuntime, viewer: number) => projectionSchema.parse(projectFor(
+      match.session.state, match.world, match.session.graph, viewer,
+    ));
+    const owner = project(runtime, 1).armies[wing.id];
+    const other = project(runtime, 2).armies[wing.id];
+    expect(owner.air).toMatchObject({ mission: 'attack', repeat: true, homeProvinceId: 4, radius: 700 });
+    expect(owner.arrival?.remainingMs).toBeGreaterThan(0);
+    expect(other.composition?.airMode).toBe('airborne');
+    expect(other.air).toBeUndefined();
+    expect(other.moveRoute).toEqual([]);
+    expect(other.motion).toBeUndefined();
+
+    const inFlight = new GameRuntime(world, runtime.snapshot());
+    inFlight.session.tick(0.012, { planAi: false });
+    const afterPass = inFlight.session.state.armies.target.units[0].hp;
+    expect(afterPass).toBeCloseTo(335, 1);
+    const landed = inFlight.session.state.armies[wing.id];
+    expect(landed.air).toMatchObject({ mode: 'grounded', queued: { kind: 'attack', repeat: true } });
+    expect(landed.air?.refuelRemaining).toBeGreaterThan(1.9);
+    const reconnected = new GameRuntime(world, inFlight.snapshot());
+    expect(project(reconnected, 1).armies[wing.id].air?.refuelRemaining).toBe(landed.air?.refuelRemaining);
+    reconnected.session.setSimulationSpeed('combat', 12);
+    reconnected.session.tick(0.08, { planAi: false });
+    expect(reconnected.session.state.armies.target.units[0].hp).toBeGreaterThanOrEqual(afterPass);
+    expect(reconnected.session.pendingCombat).toEqual([]);
+    reconnected.session.tick(0.10, { planAi: false });
+    expect(reconnected.session.state.armies.target.units[0].hp).toBeLessThan(335);
+    expect(reconnected.session.pendingCombat.filter(event => event.kind === 'bombardment' && event.weapon === 'air')).toHaveLength(1);
+
+    Object.assign(state, { fogOfWar: true });
+    wing.x = 100;
+    wing.z = 490;
+    expect(project(runtime, 2).armies[wing.id]).toBeUndefined();
+  });
+
+  it('heals grounded aircraft and trucks on owned land but pauses for flight and air combat', () => {
+    const world = tinyWorld();
+    const runtime = new GameRuntime(world);
+    const { session } = runtime;
+    Object.assign(session.state, { economyEnabled: false, fogOfWar: false });
+    runtime.cheatBuild(0, 'airbase', 1);
+    runtime.cheatBuild(5, 'airbase', 1);
+    const ground = army('ground', 1, 80, 100, 0, 'light-fighter', 1);
+    ground.air = { mode: 'grounded', homeProvinceId: 0, refuelRemaining: 2, refuelTotal: 2 };
+    const truck = army('truck', 1, 220, 100, 2, 'light-fighter', 1);
+    truck.air = { mode: 'truck' };
+    const wing = army('wing', 2, 180, 100, 1, 'light-fighter', 1);
+    wing.air = { mode: 'airborne', homeProvinceId: 5, mission: { kind: 'patrol', center: { x: 180, z: 100 } } };
+    for (const army of [ground, truck, wing]) army.units[0].hp = 50;
+    session.state.armies = { ground, truck, wing };
+    session.tick(0.01, { planAi: false });
+    expect(ground.units[0].hp).toBeCloseTo(50.00625, 8);
+    expect(truck.units[0].hp).toBeCloseTo(50.00625, 8);
+    expect(wing.units[0].hp).toBe(50);
+
+    session.state.relations['1:2'] = 'war';
+    const control = new GameRuntime(world, runtime.snapshot());
+    const comparison = control.session.state;
+    const combatants = new Set<string>();
+    stepCombat(control.session, 0.0006, undefined, combatants);
+    session.tick(0.0001, { planAi: false });
+    expect([...combatants]).toEqual(expect.arrayContaining(['ground', 'truck', 'wing']));
+    expect(ground.units[0].hp).toBeCloseTo(comparison.armies.ground.units[0].hp, 10);
+    expect(truck.units[0].hp).toBeCloseTo(comparison.armies.truck.units[0].hp, 10);
   });
 
   it('projects private Power from all unit types, current HP, held cities, and gross income', () => {
