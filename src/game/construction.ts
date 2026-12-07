@@ -17,10 +17,10 @@ interface BuildingDef {
   readonly buildWork: number;
   readonly buildTimeHours: number;
 }
-const definition = (label: string, kind: BuildingDef['kind'], firstFive: readonly TierRecipe[]): BuildingDef => {
-  const tiers = [...firstFive];
+const definition = (label: string, kind: BuildingDef['kind'], recipes: readonly TierRecipe[]): BuildingDef => {
+  const tiers = [...recipes];
   const growth = [1.45, 1.7, 2] as const;
-  for (const factor of kind === 'military' ? growth : []) {
+  for (const factor of kind === 'military' && tiers.length === 5 ? growth : []) {
     const previous = tiers.at(-1)!;
     tiers.push({
       work: Math.round(previous.work * factor),
@@ -50,6 +50,11 @@ export const BUILDINGS: Record<BuildingId, BuildingDef> = {
     { work: 12, cost: { funds: 2500, stone: 450, metal: 350 } }, { work: 17, cost: { funds: 3600, stone: 675, metal: 525 } },
     { work: 23, cost: { funds: 5200, stone: 950, metal: 750 } }, { work: 31, cost: { funds: 7500, stone: 1400, metal: 1100 } },
     { work: 43, cost: { funds: 10500, stone: 2000, metal: 1600 } },
+  ]),
+  airbase: definition('Airbase', 'military', [
+    { work: 7, cost: { funds: 2500, stone: 500, metal: 200 } },
+    { work: 21, cost: { funds: 5000, stone: 1000, metal: 450 } },
+    { work: 56, cost: { funds: 10000, stone: 2500, metal: 1000 } },
   ]),
   missileSite: definition('Missile Site', 'military', [
     { work: 27, cost: { funds: 5000, stone: 900, metal: 900 } }, { work: 30, cost: { funds: 7200, stone: 1300, metal: 1300 } },

@@ -28,6 +28,7 @@ const FACILITY_DESCRIPTIONS: Record<FacilityId, string> = {
   tankPlant: 'Unlocks faster Tank Plants for armored cars and tanks.',
   ordnance: 'Unlocks faster Ordnance Workshops and higher-tier Missile Sites.',
   shipyard: 'Unlocks faster Shipyards in coastal cities.',
+  airbase: 'Improves aircraft training and refuelling from Phase II.',
 };
 
 interface TechnologyLineDefinition {
@@ -71,8 +72,9 @@ const TECHNOLOGY_CATEGORIES: ReadonlyArray<{
     { id: 'submarines', technology: 'navy', label: 'Submarine Service', shortLabel: 'Submarines', icon: 'unit-submarine', description: 'Concealed torpedo boats. Destroyers reveal submarines of equal or lower camouflage level.' },
   ] },
   { id: 'airforce', label: 'Air Force', icon: 'unit-fighter', lines: [
-    { id: 'fighters', label: 'Fighter Command', shortLabel: 'Fighters', icon: 'unit-fighter', description: 'Future air-superiority aircraft and doctrine.', comingSoon: true },
-    { id: 'bombers', label: 'Bomber Command', shortLabel: 'Bombers', icon: 'unit-bomber', description: 'Future strategic and tactical strike aircraft.', comingSoon: true },
+    { id: 'light-fighter', technology: 'lightFighter', label: 'Light Fighters', shortLabel: 'Fighters', icon: 'unit-fighter', description: 'Fast aircraft for air superiority and interception.' },
+    { id: 'medium-bomber', technology: 'mediumBomber', label: 'Medium Bombers', shortLabel: 'Medium Bombers', icon: 'unit-bomber', description: 'Tactical aircraft effective against infantry and light armor.' },
+    { id: 'heavy-bomber', technology: 'heavyBomber', label: 'Heavy Bombers', shortLabel: 'Heavy Bombers', icon: 'unit-bomber', description: 'Long-range aircraft for heavy armor and naval targets.' },
   ] },
 ];
 
@@ -84,6 +86,10 @@ function technologyLevelUnlockText(branch: TechnologyBranch, level: number): str
   if (branch === 'cruiser') return `Cruiser Level ${level}. Requires Phase II. ${shipyard}`;
   if (branch === 'antiAir') return `Anti-Air Level ${level}. Requires an Ordnance Workshop.`;
   if (branch === 'navy') return `Transport and Submarine Level ${level}, with submarine camouflage ${level}. ${shipyard}`;
+  if (branch === 'airbase') return `Airbase Level ${level}. Requires Phase II.`;
+  if (branch === 'lightFighter' || branch === 'mediumBomber' || branch === 'heavyBomber') {
+    return `${TECHNOLOGY_LABELS[branch]} Level ${level}. Requires an Airbase and Phase ${branch === 'heavyBomber' ? 'III' : 'II'}.`;
+  }
   if (level === 1) return 'Baseline — always available.';
   switch (branch) {
     case 'infantry':
@@ -121,6 +127,10 @@ function technologyUnlocks(branch: TechnologyBranch, level: number): readonly Te
     case 'navy': return [unit('transport', 'Transport'), unit('submarine', 'Submarine')];
     case 'battleship': return [unit('battleship', 'Battleship')];
     case 'destroyer': return [unit('destroyer', 'Destroyer')];
+    case 'airbase': return [building('airbase', 'Airbase')];
+    case 'lightFighter': return [unit('light-fighter', 'Light Fighter')];
+    case 'mediumBomber': return [unit('medium-bomber', 'Medium Bomber')];
+    case 'heavyBomber': return [unit('heavy-bomber', 'Heavy Bomber')];
     case 'antiAir': return [unit('anti-air', 'Anti-Air')];
     case 'cruiser': return [unit('cruiser', 'Cruiser')];
   }

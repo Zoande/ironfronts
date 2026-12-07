@@ -212,6 +212,17 @@ const AIR_DEFENSE: Readonly<Record<string, number>> = {
   'heavy-tank': 8, artillery: 2, submarine: 1, destroyer: 12, battleship: 15, 'anti-air': 25, cruiser: 30,
 };
 
+function aircraft(
+  id: string, name: string, technology: UnitType['technology'], maxHp: number, speed: number,
+  operationalRadius: number, attack: DamageProfile, cost: UnitType['buildCost'], work: number,
+): UnitType {
+  return { ...infantry, id, baseId: id, name, technology, maxHp, speed, operationalRadius, attack, defense: attack,
+    domain: 'air', category: 'air', armorClass: 'aircraft', icon: `unit-${id}`, requiredBuilding: 'airbase',
+    buildCost: cost, cost, buildWork: work, buildTimeHours: work, engagementRange: 0,
+    visionInner: 170, visionOuter: 340, upkeep: { fundsPerHour: work * 1.6, oilPerHour: work * .7, metalPerHour: work * .12 },
+    stackPriority: 25 + work };
+}
+
 const BASE_UNIT_TYPES: readonly UnitType[] = [
   ...LAND_UNIT_TYPES.map((unit) => unit.id === 'armored-car' ? { ...unit, revealLevel: 1 } : unit),
   { ...infantry, id: 'militia', baseId: 'militia', name: 'Militia', icon: 'unit-militia',
@@ -230,6 +241,15 @@ const BASE_UNIT_TYPES: readonly UnitType[] = [
     upkeep: { fundsPerHour: 1.5, foodPerHour: .35, metalPerHour: .2, oilPerHour: .15 } },
   { ...vessel('cruiser', 'Cruiser', 450, 115, 110, CRUISER_PROFILE,
       { funds: 3800, manpower: 65, metal: 450, oil: 135 }, 4.5), airRange: 110, airDamage: 180 },
+  aircraft('light-fighter', 'Light Fighter', 'lightFighter', 100, 800, 700,
+    { soft: 65, light: 40, heavy: 15, ship: 15, submarine: 0, aircraft: 90 },
+    { funds: 1800, metal: 180, oil: 100, manpower: 20 }, 2.5),
+  aircraft('medium-bomber', 'Medium Bomber', 'mediumBomber', 160, 650, 950,
+    { soft: 200, light: 180, heavy: 140, ship: 100, submarine: 30, aircraft: 50 },
+    { funds: 3200, metal: 350, oil: 200, manpower: 30 }, 4),
+  aircraft('heavy-bomber', 'Heavy Bomber', 'heavyBomber', 230, 500, 1300,
+    { soft: 100, light: 220, heavy: 300, ship: 250, submarine: 20, aircraft: 35 },
+    { funds: 5000, metal: 550, oil: 350, manpower: 45 }, 6),
   vessel('submarine', 'Submarine', 170, GAME_PACE.movement.unitWorldUnitsPerHour.submarine, 0, damagePerHour(1.2, .8, .5, 30, 8),
     { funds: 2100, manpower: 30, metal: 220, oil: 70 }, 3),
 ];
@@ -244,7 +264,7 @@ export const UNIT_TYPES: readonly UnitType[] = BASE_UNIT_TYPES.flatMap((base) =>
     const hpFactor = 1 + statStep * 0.16;
     const damageFactor = DAMAGE_MULTIPLIER[level];
     const upkeepFactor = 1 + statStep * 0.2;
-    const work = base.domain === 'naval'
+    const work = base.domain === 'naval' || base.domain === 'air'
       ? scaled(base.buildWork, 1 + statStep * statStep * .4)
       : base.buildWork * GAME_PACE.training.landUnitWorkMultiplierByLevel[level];
     const buildCost = leveledTrainingCost(base.buildCost, level);

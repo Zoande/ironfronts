@@ -1,5 +1,6 @@
 import type { CountryState, GameState, Stockpile, UpkeepResource } from '../game-state';
 import { emptyStockpile } from '../game-state';
+import { isAirborne } from '../air/state';
 import { unitType } from '../units/unit-catalog';
 
 export const UPKEEP_RESOURCES: readonly UpkeepResource[] = ['funds', 'food', 'metal', 'oil'];
@@ -29,7 +30,7 @@ export function computeUpkeep(state: GameState): Map<number, Stockpile> {
       line.funds += group.count * (upkeep.fundsPerHour ?? 0);
       line.food += group.count * (upkeep.foodPerHour ?? 0);
       line.metal += group.count * (upkeep.metalPerHour ?? 0);
-      line.oil += group.count * (upkeep.oilPerHour ?? 0);
+      line.oil += group.count * (upkeep.oilPerHour ?? 0) * (isAirborne(army) ? 2 : 1);
     }
   }
   return result;

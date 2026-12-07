@@ -55,7 +55,8 @@ function mergeArrivedStacks(session: SimContext, arrivedIds: ReadonlySet<string>
     const target = Object.values(session.state.armies).find((other) => other !== army
       && other.ownerCountryId === army.ownerCountryId
       && (armyCamouflageLevel(other) > 0) === (armyCamouflageLevel(army) > 0)
-      && !other.upgrade && isNativeNavy(other) === isNativeNavy(army) && (other.status === 'idle' || isNativeNavy(other)) && !other.order && !other.battleFrontIds?.length && !other.queuedOrders?.length
+      && !other.upgrade && other.air?.mode === army.air?.mode
+      && isNativeNavy(other) === isNativeNavy(army) && (other.status === 'idle' || isNativeNavy(other)) && !other.order && !other.battleFrontIds?.length && !other.queuedOrders?.length
       && ((!isNativeNavy(army) && !army.edge && !other.edge && other.graphNodeId === army.graphNodeId)
         || wrappedDistance(other.x, other.z, army.x, army.z, worldWidth) < MERGE_RADIUS));
     if (target) {

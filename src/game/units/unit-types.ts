@@ -13,7 +13,7 @@
 import type { FacilityId } from '../building-ids';
 import type { UnitTechnologyBranch } from '../technology-branches';
 
-export type UnitCategory = 'infantry' | 'recon' | 'armor' | 'artillery' | 'naval';
+export type UnitCategory = 'infantry' | 'recon' | 'armor' | 'artillery' | 'naval' | 'air';
 
 /** Coarse armour bucket used by the combat table. */
 export type ArmorClass = 'soft' | 'light' | 'heavy' | 'ship' | 'submarine' | 'aircraft';
@@ -52,7 +52,8 @@ export interface UnitType {
   readonly baseId: string;
   readonly level: number;
   readonly technology: UnitTechnologyBranch;
-  readonly domain?: 'land' | 'naval';
+  readonly domain?: 'land' | 'naval' | 'air';
+  readonly operationalRadius?: number;
   readonly camouflageLevel?: number;
   readonly revealLevel?: number;
   readonly name: string;

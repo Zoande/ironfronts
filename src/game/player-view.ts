@@ -77,6 +77,7 @@ export interface PlayerArmyView {
     readonly speed: number;
     readonly groups: readonly ProjectedGroup[];
     readonly domain: ReturnType<typeof combatDomain>;
+    readonly airMode?: import('./air/state').AircraftMode;
     readonly combatProfile?: { readonly attack: DamageProfile; readonly defense: DamageProfile };
     readonly transport?: {
       readonly kind: 'transport'; readonly level: number; readonly shipCount: number;
@@ -161,6 +162,7 @@ function composition(army: ArmyStack): PlayerArmyView['composition'] {
     inSupply: army.inSupply ?? true,
     speed: Math.round((stats?.speed ?? stackBaseSpeed(army)) * supplyEffectiveness(army)),
     domain,
+    ...(army.air ? { airMode: army.air.mode } : {}),
     combatProfile: stats ? { attack: stats.attack, defense: stats.defense } : undefined,
     transport: transport && stats ? {
       kind: 'transport', level: transport.level, shipCount: transportShipCount(transport),

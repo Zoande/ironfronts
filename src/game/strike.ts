@@ -129,6 +129,7 @@ export function issueStrike(ctx: SimContext, command: StrikeCommand): CommandRes
     if (buildings.shipyard) buildings.shipyard -= 1;
     buildings.missileSite = Math.max(0, buildings.missileSite - 1);
     if (buildings.fort) buildings.fort -= 1;
+    if (buildings.airbase) buildings.airbase -= 1;
   }
   const construction = ctx.state.constructionQueues[provinceId];
   if (construction) {

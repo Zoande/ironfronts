@@ -33,6 +33,7 @@ export const BUILDING_REQUIRED_PHASE: Record<MilitaryBuildingId, number> = {
   tankPlant: 2,
   ordnance: 2,
   shipyard: 2,
+  airbase: 2,
   missileSite: 3,
 };
 
@@ -50,7 +51,7 @@ export function qualifyingPhaseFromBuildings(state: GameState, countryId: number
   let hasMissileSite = false;
   for (const [provinceId, buildings] of Object.entries(state.provinceBuildings)) {
     if (state.provinceOwners[Number(provinceId)] !== countryId) continue;
-    if (buildings.tankPlant > 0 || buildings.ordnance > 0 || (buildings.shipyard ?? 0) > 0) hasIndustrial = true;
+    if (buildings.tankPlant > 0 || buildings.ordnance > 0 || (buildings.shipyard ?? 0) > 0 || (buildings.airbase ?? 0) > 0) hasIndustrial = true;
     if (buildings.missileSite > 0) hasMissileSite = true;
   }
   if (hasMissileSite) return 3;

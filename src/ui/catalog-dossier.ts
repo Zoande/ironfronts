@@ -14,7 +14,7 @@ type CatalogRecord = Record<string, unknown>;
 
 export const BUILDING_ICON: Record<BuildingId, IconName> = {
   barracks: 'structure-barracks', tankPlant: 'structure-plant', ordnance: 'structure-ordnance',
-  shipyard: 'structure-shipyard',
+  shipyard: 'structure-shipyard', airbase: 'structure-airbase',
   missileSite: 'structure-missile', industry: 'structure-industry',
   recruitmentOffice: 'structure-recruitment-office', fort: 'structure-fort',
 };
@@ -23,6 +23,7 @@ const BUILDING_DESCRIPTION: Record<BuildingId, string> = {
   barracks: 'Trains infantry and militia. Higher tiers train them faster.',
   tankPlant: 'Produces reconnaissance vehicles and tanks in cities. Higher tiers train them faster.',
   ordnance: 'Trains artillery faster at higher tiers. Ordnance research also caps Missile Site upgrades.',
+  airbase: 'Trains and refuels aircraft. Higher levels speed up both services. Can be built in any owned province from Phase II.',
   shipyard: 'Builds battleships, destroyers and submarines faster at higher tiers. Requires a city with navigable sea access.',
   missileSite: 'Stores strategic warheads and enables long-range strikes.',
   industry: 'Increases local funds and resource production in cities, up to level 5.',
@@ -30,6 +31,7 @@ const BUILDING_DESCRIPTION: Record<BuildingId, string> = {
   fort: 'Boosts defensive fire from land armies positioned at the center of the province they control. From level 3, stationary garrisons appear as unidentified contacts until scouts identify them or the garrison fires.',
 };
 const BUILDING_UNLOCKS: Partial<Record<BuildingId, readonly [string, string][]>> = {
+  airbase: [['light-fighter', 'Light Fighter'], ['medium-bomber', 'Medium Bomber'], ['heavy-bomber', 'Heavy Bomber']],
   barracks: [['infantry', 'Infantry'], ['militia', 'Militia']],
   tankPlant: [['armored-car', 'Armored car'], ['light-tank', 'Light tank'], ['medium-tank', 'Medium tank'], ['heavy-tank', 'Heavy tank']],
   ordnance: [['artillery', 'Artillery'], ['anti-air', 'Anti-Air']],
@@ -153,13 +155,19 @@ export function createCatalogDossier(
     if (data.airRange) overview.append(stat('Anti-air range', String(data.airRange)),
       stat('Anti-air damage /min', formatDamageRate(damagePerMinute(n(data, 'airDamage'), speedFor('combat')))));
     const combat = document.createElement('table'); combat.className = 'ifg-dossier__combat';
-    combat.innerHTML = '<thead><tr><th>Target</th><th>Attack /min</th><th>Defence /min</th></tr></thead>';
+    const aerial = data.domain === 'air';
+    combat.innerHTML = aerial
+      ? '<thead><tr><th>Target</th><th>Attack per pass</th><th>Defence per pass</th></tr></thead>'
+      : '<thead><tr><th>Target</th><th>Attack /min</th><th>Defence /min</th></tr></thead>';
+    if (aerial) overview.append(stat('Operational radius', String(data.operationalRadius)));
     const tbody = document.createElement('tbody');
     const combatSpeed = speedFor('combat');
-    for (const [key, label] of [['soft', 'Unarmored'], ['light', 'Light armor'], ['heavy', 'Heavy armor'], ['ship', 'Surface ship'], ['submarine', 'Submarine']] as const) {
+    const targets = [['soft', 'Unarmored'], ['light', 'Light armor'], ['heavy', 'Heavy armor'], ['ship', 'Surface ship'], ['submarine', 'Submarine']];
+    if (aerial) targets.push(['aircraft', 'Aircraft']);
+    for (const [key, label] of targets) {
       const tr = document.createElement('tr');
-      const attackRate = formatDamageRate(damagePerMinute(attack[key] ?? 0, combatSpeed));
-      const defenseRate = formatDamageRate(damagePerMinute(defense[key] ?? 0, combatSpeed));
+      const attackRate = formatDamageRate(aerial ? attack[key] ?? 0 : damagePerMinute(attack[key] ?? 0, combatSpeed));
+      const defenseRate = formatDamageRate(aerial ? defense[key] ?? 0 : damagePerMinute(defense[key] ?? 0, combatSpeed));
       tr.append(Object.assign(document.createElement('th'), { textContent: label }),
         Object.assign(document.createElement('td'), { textContent: attackRate }),
         Object.assign(document.createElement('td'), { textContent: defenseRate }));

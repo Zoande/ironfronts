@@ -8,3 +8,19 @@ Airborne formations occupy a separate combat domain. Surface weapons can fire on
 | Cruiser | 450 | 115 | 90 / 75 / 70 / 150 / 125 | 110 | 180 | 3,800 | 450 | 135 | 65 |
 
 Anti-Air trains at Ordnance Workshops. Cruisers build at Shipyards. Both research branches reach Level VIII. These models are procedural placeholders.
+
+## Aircraft and bases
+
+Aircraft completing production wait grounded at their own Airbase. Airbases are available in any owned province from Phase II. Facility research caps Airbase upgrades at III. Airbases offer unrestricted parking capacity. Fighter and Medium Bomber research is available from Phase II. Heavy Bomber research begins in Phase III. Each aircraft branch reaches Level VIII.
+
+| Airbase level | Work hours | Funds | Stone | Metal | Training rate | Refuel time at 6× Combat |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| I | 7 | 2,500 | 500 | 200 | 1× | 20 min |
+| II | 21 | 5,000 | 1,000 | 450 | 1.5× | 12 min |
+| III | 56 | 10,000 | 2,500 | 1,000 | 2× | 8 min |
+
+| Level I | HP | Speed | Radius | Attack per pass (soft/light/heavy/ship/sub/aircraft) | Funds | Metal | Oil | Manpower |
+| --- | ---: | ---: | ---: | --- | ---: | ---: | ---: | ---: |
+| Light Fighter | 100 | 800 | 700 | 65 / 40 / 15 / 15 / 0 / 90 | 1,800 | 180 | 100 | 20 |
+| Medium Bomber | 160 | 650 | 950 | 200 / 180 / 140 / 100 / 30 / 50 | 3,200 | 350 | 200 | 30 |
+| Heavy Bomber | 230 | 500 | 1,300 | 100 / 220 / 300 / 250 / 20 / 35 | 5,000 | 550 | 350 | 45 |

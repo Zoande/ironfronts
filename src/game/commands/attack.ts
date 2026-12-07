@@ -67,6 +67,7 @@ function reachableProvinceNode(
 
 export function issueAttack(ctx: SimContext, command: AttackCommand): CommandResult {
   const army = ctx.state.armies[command.armyId];
+  if (army.air) return { ok: false, reason: 'This formation needs an air operation order.' };
   ensureArmyRuntimeState(army);
   const artilleryOnly = army.units.length > 0
     && army.units.every((group) => unitType(group.typeId).baseId === 'artillery');

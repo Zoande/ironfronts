@@ -20,12 +20,19 @@ const rasterPortrait = (stem: string): string | undefined => rasterUrls[`./asset
 export const unitFamilyId = (typeId: string): string => typeId.replace(/-l[2-8]$/, '');
 const portraitFamily = (typeId: string): string => {
   const family = unitFamilyId(typeId);
+  if (family === 'light-fighter') return 'fighter';
+  if (family === 'medium-bomber' || family === 'heavy-bomber') return 'bomber';
   return family === 'heavy-tank' ? 'medium-tank' : family;
 };
 
 /** One-line role note per unit family, shown in the portrait-card tooltip. */
 export const UNIT_ROLE_NOTE: Readonly<Record<string, string>> = {
   militia: 'Territorial infantry. Camouflage equals technology level. Armored cars with sufficient reveal level can detect it. Firing temporarily reveals its position.',
+  'light-fighter': 'Fast interceptor with light ground attack capability.',
+  'medium-bomber': 'Tactical aircraft for unarmored and light targets.',
+  'heavy-bomber': 'Long-range heavy-armor and naval bomber.',
+  'anti-air': 'Ranged anti-air gun. Fires at airborne enemies while stationary.',
+  cruiser: 'Surface warship specializing in fleet air defense.',
   battleship: 'Heavy surface ship with ranged artillery. Strong against destroyers, vulnerable to submarines.',
   destroyer: 'Fast surface escort: reveal level equals technology level. Detects submarines within its vision radius and counters them with depth charges.',
   submarine: 'Concealed torpedo vessel. Holds fire until ordered to attack and returns fire when attacked. Firing temporarily reveals its position.',

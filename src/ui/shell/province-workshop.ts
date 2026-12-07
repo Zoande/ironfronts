@@ -25,11 +25,12 @@ const TABS: ReadonlyArray<{ id: WorkshopTab; label: string; icon: IconName }> = 
   { id: 'armor', label: 'Armour', icon: 'marker-medium-tank' },
   { id: 'artillery', label: 'Artillery', icon: 'marker-artillery' },
   { id: 'naval', label: 'Navy', icon: 'unit-destroyer' },
+  { id: 'air', label: 'Air Force', icon: 'unit-fighter' },
 ];
 
 const FACILITY_GROUPS: ReadonlyArray<{ label: string; ids: readonly BuildingId[] }> = [
   { label: 'Province economy', ids: ['industry', 'recruitmentOffice'] },
-  { label: 'Training facilities', ids: ['barracks', 'ordnance', 'tankPlant', 'shipyard'] },
+  { label: 'Training facilities', ids: ['barracks', 'ordnance', 'tankPlant', 'shipyard', 'airbase'] },
   { label: 'Strategic infrastructure', ids: ['fort', 'missileSite'] },
 ];
 

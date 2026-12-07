@@ -45,6 +45,7 @@ export function issueSplit(ctx: SimContext, command: SplitArmyCommand): CommandR
   }
   ensureArmyRuntimeState(parent);
   if (parent.upgrade) return {ok:false,reason:'Army is upgrading.'};
+  if (parent.air?.mode === 'airborne') return { ok: false, reason: 'Land the formation before splitting.' };
   if (parent.status === 'engaged' || parent.status === 'retreating') {
     return { ok: false, reason: 'Cannot split during close combat or retreat.' };
   }
@@ -66,6 +67,7 @@ export function issueSplit(ctx: SimContext, command: SplitArmyCommand): CommandR
     edge: isNativeNavy(parent) ? null : occupiedEdge(ctx, parent),
     lastGraphNodeId: parent.lastGraphNodeId ?? null,
     units: groups,
+    ...(parent.air ? { air: { ...parent.air } } : {}),
     supplyCapacity: childCapacity,
     supply: childCapacity * inheritedSupplyFraction,
     status: isNativeNavy(parent) ? 'atSea' : 'idle',

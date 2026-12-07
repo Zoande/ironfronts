@@ -24,7 +24,7 @@ const country = z.object({
 });
 const buildings = z.object({
   barracks: integer.max(8), tankPlant: integer.max(8), ordnance: integer.max(8), missileSite: integer.max(8),
-  industry: integer.max(5).optional(), recruitmentOffice: integer.max(5).optional(), fort: integer.max(5).optional(), shipyard: integer.max(8).optional(),
+  industry: integer.max(5).optional(), recruitmentOffice: integer.max(5).optional(), fort: integer.max(5).optional(), shipyard: integer.max(8).optional(), airbase: integer.max(3).optional(),
 });
 const queue = z.object({ id: z.string(), ownerCountryId: integer, progressWork: nonnegative.optional(), totalWork: finite.positive().optional(), progressHours: nonnegative.optional(), totalHours: finite.positive().optional(), targetTier: integer.optional(), workRate: nonnegative.optional() });
 const unitQueue = queue.extend({ unitTypeId: z.string() });
@@ -49,6 +49,7 @@ const army = point.extend({ queuedOrders: z.array(z.discriminatedUnion('kind', [
     stance: z.enum(['attack', 'attack-defend', 'defend', 'defend-retreat', 'retreat']), inSupply: z.boolean(), speed: nonnegative,
     groups: z.array(z.object({ typeId: z.string(), count: integer, health: nonnegative.max(1) })),
     domain: z.enum(['land', 'naval', 'air']).optional(),
+    airMode: z.enum(['grounded', 'airborne', 'truck']).optional(),
     combatProfile: z.object({ attack: z.object({ soft: nonnegative, light: nonnegative, heavy: nonnegative, ship: nonnegative.optional(), submarine: nonnegative.optional() }), defense: z.object({ soft: nonnegative, light: nonnegative, heavy: nonnegative, ship: nonnegative.optional(), submarine: nonnegative.optional() }) }).optional(),
     transport: z.object({ kind: z.literal('transport'), level: integer.min(1).max(8), shipCount: integer,
       hp: nonnegative, maxHp: nonnegative, health: nonnegative.max(1),
@@ -92,6 +93,7 @@ const ownCountry = z.object({ id: integer, name: z.string(), color: z.string(), 
     mediumTank: technologyLevel, heavyTank: technologyLevel,
     battleship: technologyLevel.optional(), destroyer: technologyLevel.optional(),
     antiAir: technologyLevel.optional(), cruiser: technologyLevel.optional(),
+    lightFighter: technologyLevel.optional(), mediumBomber: technologyLevel.optional(), heavyBomber: technologyLevel.optional(), airbase: technologyLevel.optional(),
     barracks: technologyLevel, tankPlant: technologyLevel, ordnance: technologyLevel, shipyard: technologyLevel,
   }).optional(),
   researchSlots: z.array(z.object({
@@ -139,9 +141,9 @@ const delta = z.object({ changed: projectionSchema.pick({ simulationTick: true, 
   redactions: z.array(z.string()) });
 const profile = z.object({ soft: nonnegative, light: nonnegative, heavy: nonnegative, ship: nonnegative.optional(), submarine: nonnegative.optional(), aircraft: nonnegative.optional() });
 const cost = stockpile.partial();
-const catalogs = z.object({ units: z.array(z.object({ id: z.string(), baseId: z.string(), level: technologyLevel, technology: z.enum(UNIT_TECHNOLOGY_BRANCHES), name: z.string(), category: z.enum(['infantry', 'recon', 'armor', 'artillery', 'naval']),
-  domain: z.enum(['land','naval']).optional(), camouflageLevel: integer.max(8).optional(), revealLevel: integer.max(8).optional(), armorClass: z.enum(['soft', 'light', 'heavy', 'ship', 'submarine']), icon: z.string(), maxHp: finite.positive(), speed: nonnegative, attack: profile, defense: profile,
-  visionOuter: nonnegative, visionInner: nonnegative, engagementRange: nonnegative, airDefense: nonnegative.optional(), airRange: nonnegative.optional(), airDamage: nonnegative.optional(), buildCost: cost, buildWork: finite.positive(), upkeep: z.record(z.string(), nonnegative), cost, buildTimeHours: finite.positive(), requiredBuilding: buildingId, stackPriority: finite })),
+const catalogs = z.object({ units: z.array(z.object({ id: z.string(), baseId: z.string(), level: technologyLevel, technology: z.enum(UNIT_TECHNOLOGY_BRANCHES), name: z.string(), category: z.enum(['infantry', 'recon', 'armor', 'artillery', 'naval', 'air']),
+  domain: z.enum(['land','naval','air']).optional(), camouflageLevel: integer.max(8).optional(), revealLevel: integer.max(8).optional(), armorClass: z.enum(['soft', 'light', 'heavy', 'ship', 'submarine', 'aircraft']), icon: z.string(), maxHp: finite.positive(), speed: nonnegative, attack: profile, defense: profile,
+  visionOuter: nonnegative, visionInner: nonnegative, engagementRange: nonnegative, airDefense: nonnegative.optional(), airRange: nonnegative.optional(), airDamage: nonnegative.optional(), operationalRadius: nonnegative.optional(), buildCost: cost, buildWork: finite.positive(), upkeep: z.record(z.string(), nonnegative), cost, buildTimeHours: finite.positive(), requiredBuilding: buildingId, stackPriority: finite })),
   buildings: z.array(z.object({ id: buildingId, label: z.string(), kind: z.enum(['military', 'industry', 'recruitment', 'fortification']), tiers: z.array(z.unknown()), cost, buildWork: finite.positive(), buildTimeHours: finite.positive() })) });
 const eventBase = { id: z.string(), message: z.string().optional() };
 const locatedEvent = { ...eventBase, x: finite, z: finite };

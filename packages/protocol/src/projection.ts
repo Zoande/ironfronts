@@ -131,6 +131,7 @@ export interface ProjectedArmy {
     groups: ReadonlyArray<{ typeId: string; count: number; health: number }>;
     /** Combat/movement domain of the currently manifested unit. */
     domain?: 'land' | 'naval' | 'air';
+    airMode?: 'grounded' | 'airborne' | 'truck';
     combatProfile?: {
       attack: { soft: number; light: number; heavy: number; ship?: number; submarine?: number };
       defense: { soft: number; light: number; heavy: number; ship?: number; submarine?: number };

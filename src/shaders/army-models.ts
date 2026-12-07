@@ -125,6 +125,16 @@ fn modelPart(kind: u32, part: u32) -> ModelPart {
       case 4u: { center = vec3f(-0.88, 0.40, 0.0); halfSize = vec3f(0.22, 0.39, 0.48); shade = 0.34; }
       default: { center = vec3f(0.88, 0.40, 0.0); halfSize = vec3f(0.22, 0.39, 0.48); shade = 0.34; }
     }
+  } else if (kind >= 14u && kind <= 16u) {
+    let size = 1.0 + f32(kind - 14u) * 0.29;
+    switch part {
+      case 0u: { center = vec3f(0.0, 0.85, 0.0); halfSize = vec3f(0.36, 0.28, 2.08) * size; shade = 0.87; }
+      case 1u: { center = vec3f(0.0, 0.78, -0.22); halfSize = vec3f(2.30, 0.09, 0.53) * size; shade = 0.70; }
+      case 2u: { center = vec3f(0.0, 0.93, 1.50 * size); halfSize = vec3f(0.88, 0.09, 0.34) * size; shade = 0.73; }
+      case 3u: { center = vec3f(0.0, 1.20, 1.47 * size); halfSize = vec3f(0.07, 0.37, 0.35) * size; shade = 0.81; }
+      case 4u: { center = vec3f(select(0.0, -0.94 * size, kind > 14u), 0.91, -0.86); halfSize = vec3f(0.21, 0.23, 0.55); shade = 0.46; }
+      default: { center = vec3f(select(0.0, 0.94 * size, kind > 14u), 0.89, -0.91); halfSize = vec3f(0.22, 0.24, 0.54); shade = 0.46; }
+    }
   } else {
     // Naval transport placeholder: long dark hull, raised deckhouse, bridge,
     // bow and two funnels. It intentionally uses the same six-cube budget as

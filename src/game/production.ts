@@ -155,7 +155,7 @@ export function stepProduction(session: SimContext, dtHours: number): UnitComple
     // Rally point: march the fresh unit (or the idle stack it joined) toward it.
     const rally = session.state.rallyPoints[provinceId];
     const army = session.state.armies[armyId];
-    if (rally && army && !army.order && (army.status === 'idle' || (isNativeNavy(army) && army.status === 'atSea'))) {
+    if (rally && army && !army.air && !army.order && (army.status === 'idle' || (isNativeNavy(army) && army.status === 'atSea'))) {
       issueMoveOrder(session, armyId, rally.x, rally.z, 'move');
     }
   }
@@ -179,15 +179,16 @@ function spawnUnit(
   // in the wrong place entirely.
   const node = nearestNode(session.graph, cx, cz);
   const fleet = unitType(unitTypeId).domain === 'naval';
+  const aircraft = unitType(unitTypeId).domain === 'air';
   const launch = fleet ? shipyardLaunchPoint(world, provinceId) : null;
   if (fleet && !launch) throw new Error('Queued warship lost its navigable launch.');
-  const nx = launch?.x ?? (node >= 0 ? session.graph.nodeX[node] : cx);
-  const nz = launch?.z ?? (node >= 0 ? session.graph.nodeZ[node] : cz);
+  const nx = aircraft ? cx : launch?.x ?? (node >= 0 ? session.graph.nodeX[node] : cx);
+  const nz = aircraft ? cz : launch?.z ?? (node >= 0 ? session.graph.nodeZ[node] : cz);
 
   // Auto-stack onto a friendly idle army already at that node.
   const existing = Object.values(session.state.armies)
     .filter((a) => !a.upgrade && a.ownerCountryId === ownerCountryId
-      && isNativeNavy(a) === fleet
+      && (aircraft ? a.air?.mode === 'grounded' && a.air.homeProvinceId === provinceId : !a.air && isNativeNavy(a) === fleet)
       && (armyCamouflageLevel(a) > 0) === ((unitType(unitTypeId).camouflageLevel ?? 0) > 0) && (fleet ? wrappedDistance(a.x, a.z, nx, nz, world.width) < 26 : armyAtNode(session, a, node) && a.graphNodeId === node) && !a.order
       && a.status !== 'engaged' && a.status !== 'retreating')
     .sort((a, b) => {
@@ -217,6 +218,7 @@ function spawnUnit(
     z: nz,
     graphNodeId: node >= 0 ? node : 0,
     units: [group],
+    ...(aircraft ? { air: { mode: 'grounded' as const, homeProvinceId: provinceId } } : {}),
     status: fleet ? 'atSea' : 'idle',
     order: null,
 

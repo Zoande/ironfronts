@@ -113,6 +113,7 @@ export interface ProvinceBuildings {
   tankPlant: number;
   ordnance: number;
   shipyard?: number;
+  airbase?: number;
   /** Rocket-launch site: accrues strategic warheads and defines the reach a
    *  strike can be aimed within. Additive field — pre-missile v2 saves default
    *  it to 0 on load (see GameSession.restore), no GAME_VERSION bump. */

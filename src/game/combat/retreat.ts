@@ -55,7 +55,7 @@ function legalFirstNodes(session: SimContext, army: ArmyStack, front: BattleFron
 
 export function legalRetreatPaths(session: SimContext, armyId: string): RetreatPath[] {
   const army = session.state.armies[armyId];
-  if (!army || army.status !== 'engaged') return [];
+  if (!army || army.status !== 'engaged' || army.air?.mode === 'grounded') return [];
   const front = army.battleFrontIds?.map((id) => session.state.battleFronts[id]).find(Boolean);
   if (!front) return [];
   // Retreat selection is directional: commands and map highlights are keyed by
@@ -137,6 +137,7 @@ export function autoRetreat(session: SimContext, front: BattleFrontState, side: 
   if (!belowRetreatThreshold) return false;
   let retreated = false;
   for (const army of armies) {
+    if (army.air?.mode === 'grounded') continue;
     const route = retreatPaths(session, army, legalFirstNodes(session, army, front))[0];
     if (!route) continue;
     removeArmyFromAllFronts(session, army.id);

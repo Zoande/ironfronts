@@ -70,6 +70,7 @@ export function issueMoveOrder(
 ): MoveOrderResult {
   const army = session.state.armies[armyId];
   if (!army) return { ok: false, reason: 'No such army.' };
+  if (army.air && army.air.mode !== 'truck') return { ok: false, reason: 'This formation needs an air operation order.' };
   ensureArmyRuntimeState(army);
   if (army.upgrade) return { ok: false, reason: 'Army is upgrading.' };
   army.battleFrontIds = army.battleFrontIds!.filter((frontId) => {

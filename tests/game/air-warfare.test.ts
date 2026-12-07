@@ -2,9 +2,34 @@ import { describe, expect, it } from 'vitest';
 import { stepCapture, stepCombat } from '../../src/game/combat';
 import { issueAttack } from '../../src/game/commands/attack';
 import { combatDomain } from '../../src/game/naval/transport';
+import { queueBuilding, stepConstruction } from '../../src/game/construction';
+import { queueUnit, stepProduction, unitProductionWorkRate } from '../../src/game/production';
+import { parseGameState } from '../../src/game/state-schema';
 import { army, fixture } from '../helpers/simulation';
 
 describe('air combat domains', () => {
+  it('builds rural airbases from Phase II and trains aircraft into a separate grounded formation', () => {
+    const sim = fixture();
+    const ctx = { ...sim, world: { ...sim.world, provinces: sim.world.provinces.map(province => ({ ...province, urban: false })) } };
+    const country = ctx.state.countries[1];
+    Object.assign(country.stockpile, { funds: 25000, stone: 5000, metal: 3000, oil: 1000, manpower: 500 });
+    expect(queueBuilding(ctx, 10, 'airbase', 1).ok).toBe(false);
+    country.phase = 2;
+    expect(queueBuilding(ctx, 10, 'airbase', 1).ok).toBe(true);
+    expect(stepConstruction(ctx, 7)).toMatchObject([{ buildingId: 'airbase' }]);
+    ctx.state.armies.land = army('land', 1);
+    expect(queueUnit(ctx, 10, 'heavy-bomber', 1).ok).toBe(false);
+    expect(queueUnit(ctx, 10, 'light-fighter', 1).ok).toBe(true);
+    const [finished] = stepProduction(ctx, 2.5);
+    expect(ctx.state.armies[finished.armyId]).toMatchObject({
+      air: { mode: 'grounded', homeProvinceId: 10 }, units: [{ typeId: 'light-fighter', count: 1, hp: 100 }],
+    });
+    expect(ctx.state.armies.land.units).toHaveLength(1);
+    expect(parseGameState(ctx.state).armies[finished.armyId].air).toEqual({ mode: 'grounded', homeProvinceId: 10 });
+    ctx.state.provinceBuildings[10].airbase = 3;
+    expect(unitProductionWorkRate(ctx, 10, 'light-fighter')).toBe(2);
+  });
+
   it('keeps flights out of surface close combat and ordinary bombardment', () => {
     const ctx = fixture();
     const wing = army('wing', 1);
