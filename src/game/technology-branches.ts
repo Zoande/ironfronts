@@ -1,11 +1,14 @@
 import { FACILITY_IDS } from './building-ids';
 
-export const UNIT_TECHNOLOGY_BRANCHES = ['infantry', 'hybrid', 'armored', 'navy', 'battleship', 'destroyer'] as const;
+export const UNIT_TECHNOLOGY_BRANCHES = ['infantry', 'armoredCar', 'artillery', 'lightTank', 'mediumTank', 'heavyTank', 'navy', 'battleship', 'destroyer'] as const;
 export const TECHNOLOGY_BRANCHES = [...UNIT_TECHNOLOGY_BRANCHES, ...FACILITY_IDS] as const;
 export type UnitTechnologyBranch = (typeof UNIT_TECHNOLOGY_BRANCHES)[number];
 export type TechnologyBranch = (typeof TECHNOLOGY_BRANCHES)[number];
 export type TechnologyLevels = Record<TechnologyBranch, number>;
 
 export function initialTechnologyLevels(): TechnologyLevels {
-  return { infantry: 1, hybrid: 1, armored: 1, navy: 1, battleship: 1, destroyer: 1, barracks: 1, tankPlant: 1, ordnance: 1, shipyard: 1 };
+  return {
+    infantry: 1, armoredCar: 1, artillery: 1, lightTank: 1, mediumTank: 1, heavyTank: 1,
+    navy: 1, battleship: 1, destroyer: 1, barracks: 1, tankPlant: 1, ordnance: 1, shipyard: 1,
+  };
 }

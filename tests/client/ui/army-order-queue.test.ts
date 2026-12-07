@@ -30,7 +30,7 @@ function setup() {
   state.armies.enemy = army('enemy', 2, 500, 100, nodeAt(500, 100), 'infantry', 1);
   state.relations['1:2'] = 'war';
   state.provinceOwners[13] = 2;
-  state.countries[1].technologies = { ...initialTechnologyLevels(), infantry: 2, hybrid: 2 };
+  state.countries[1].technologies = { ...initialTechnologyLevels(), infantry: 2, artillery: 2 };
   for (const resource of ['funds', 'food', 'metal', 'oil'] as const) state.countries[1].stockpile[resource] = 10_000;
   const hits: Record<number, string[]> = { 10: ['a'], 20: ['b'], 30: ['c'], 40: ['enemy'], 45: ['a', 'enemy'] };
   const submitArmyCommands = vi.fn(async (commands: readonly GroupArmyCommand[]) =>

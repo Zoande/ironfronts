@@ -75,6 +75,16 @@ fn modelPart(kind: u32, part: u32) -> ModelPart {
       case 4u: { center = vec3f(1.44, 0.48, 0.0); halfSize = vec3f(0.32, 0.38, 1.80); shade = 0.26; }
       default: { center = vec3f(0.0, 2.02, 0.12); halfSize = vec3f(0.32, 0.16, 0.32); shade = 1.0; }
     }
+  } else if (kind == 6u) {
+    // Heavy Tank placeholder: hull, turret, barrel and two tracks.
+    switch part {
+      case 0u: { center = vec3f(0.0, 0.9, 0.0); halfSize = vec3f(1.6, 0.6, 2.25); shade = 0.62; }
+      case 1u: { center = vec3f(0.0, 1.75, 0.1); halfSize = vec3f(1.1, 0.45, 1.15); shade = 0.88; }
+      case 2u: { center = vec3f(0.0, 1.8, -1.85); halfSize = vec3f(0.19, 0.19, 1.35); shade = 0.34; }
+      case 3u: { center = vec3f(-1.75, 0.48, 0.0); halfSize = vec3f(0.37, 0.44, 2.1); shade = 0.26; }
+      case 4u: { center = vec3f(1.75, 0.48, 0.0); halfSize = vec3f(0.37, 0.44, 2.1); shade = 0.26; }
+      default: { halfSize = vec3f(0.0); }
+    }
   } else if (kind == 4u) {
     // Light tank: identical silhouette to kind 1 (armored cars still use that
     // one) — split out so the light tank can be targeted independently of the
@@ -126,7 +136,7 @@ fn armyModelVertex(@builtin(vertex_index) vertexIndex: u32, @builtin(instance_in
   let model = armyModels[instanceIndex % armyModelParams.count];
   let copyOffset = f32(i32(copyIndex) - 1) * uniforms.map.x;
   let sourceKind = u32(model.a.w + 0.5);
-  let kind = select(select(select(min(sourceKind,5u),0u,sourceKind==6u||sourceKind==7u),2u,sourceKind==8u),5u,sourceKind>=9u);
+  let kind = select(select(select(sourceKind, 0u, sourceKind == 7u), 2u, sourceKind == 8u), 5u, sourceKind >= 9u);
   let partIndex = vertexIndex / 36u;
   let cube = cubePoint(vertexIndex % 36u);
   let part = modelPart(kind, partIndex);

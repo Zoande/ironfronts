@@ -83,13 +83,16 @@ const ownCountry = z.object({ id: integer, name: z.string(), color: z.string(), 
   stockpile, stockpileCap: stockpile.optional(), income: stockpile, industryCapacity: nonnegative, warheads: nonnegative.optional(), phase: integer.optional(),
   marketReserved: stockpile.optional(),
   technologies: z.object({
-    infantry: technologyLevel, hybrid: technologyLevel, armored: technologyLevel, navy: technologyLevel,
+    infantry: technologyLevel, navy: technologyLevel,
+    armoredCar: technologyLevel, artillery: technologyLevel, lightTank: technologyLevel,
+    mediumTank: technologyLevel, heavyTank: technologyLevel,
     battleship: technologyLevel.optional(), destroyer: technologyLevel.optional(),
     barracks: technologyLevel, tankPlant: technologyLevel, ordnance: technologyLevel, shipyard: technologyLevel,
   }).optional(),
   researchSlots: z.array(z.object({
     branch: z.enum(TECHNOLOGY_BRANCHES), targetLevel: integer.min(2).max(8),
     progressHours: nonnegative, totalHours: finite.positive(), legacyFleetUnlock: z.boolean().optional(), legacyFacilityUnlock: z.boolean().optional(),
+    legacyGroundUnlock: z.enum(['armored', 'hybrid']).optional(),
   }).nullable()).max(2).optional(),
   upkeep: stockpile.optional(), netIncome: stockpile.optional(), coverage: z.record(z.string(), nonnegative).optional(),
   reserveHours: z.record(z.string(), nonnegative.nullable()).optional(), shortages: z.record(z.string(), z.object({ severity: nonnegative, notifiedThreshold: nonnegative })).optional() });

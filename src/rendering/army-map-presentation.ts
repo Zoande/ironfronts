@@ -11,9 +11,9 @@ export function canPresentArtilleryFire(
     && wrappedDistance(shooter.x,shooter.z,target.x,target.z,width) <= shooter.artillery.range;
 }
 
-/** Six distinct land families and three native warship families.
+/** Seven distinct land families and three native warship families.
  * Kind 5 is the transport manifestation. */
-export type ArmyModelKind = 0 | 1 | 2 | 3 | 5 | 7 | 8 | 9 | 10 | 11;
+export type ArmyModelKind = 0 | 1 | 2 | 3 | 5 | 6 | 7 | 8 | 9 | 10 | 11;
 
 export interface ProjectedTroopGroup {
   readonly typeId: string;
@@ -35,7 +35,8 @@ export interface ArmyCompositionRow {
 
 /** Index into the strategic counter atlas. Unknown families have no silhouette. */
 export function visualKindForUnit(typeId: string): number {
-  return counterIcons.units.indexOf(typeId.replace(/-l[2-8]$/, ''));
+  const family = typeId.replace(/-l[2-8]$/, '');
+  return counterIcons.units.indexOf(family === 'heavy-tank' ? 'medium-tank' : family);
 }
 
 function modelKindForUnit(typeId: string): ArmyModelKind {
@@ -47,6 +48,7 @@ function modelKindForUnit(typeId: string): ArmyModelKind {
   if (typeId === 'destroyer') return 10;
   if (typeId === 'submarine') return 11;
   if (typeId === 'medium-tank') return 2;
+  if (typeId === 'heavy-tank') return 6;
   if (typeId === 'artillery') return 3;
   return 0;
 }

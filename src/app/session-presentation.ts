@@ -226,7 +226,7 @@ const technologyView = (session: RemoteGameSession) => {
     quotes, levelQuotes,
     slots: slots.map((research) => research ? {
       branch: research.branch,
-      label: research.legacyFacilityUnlock ? researchProjectLabel(research) : undefined,
+      label: research.legacyFacilityUnlock || research.legacyGroundUnlock ? researchProjectLabel(research) : undefined,
       targetLevel: research.targetLevel,
       progress: Math.min(1, research.progressHours / research.totalHours),
       etaSeconds: realSecondsForHours(Math.max(0, research.totalHours - research.progressHours), speed),

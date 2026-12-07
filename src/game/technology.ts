@@ -15,8 +15,11 @@ export const TECHNOLOGY_LABELS: Record<TechnologyBranch, string> = {
   tankPlant: 'Tank Plant',
   ordnance: 'Ordnance Workshop',
   shipyard: 'Shipyard',
-  hybrid: 'Mobile Support',
-  armored: 'Armored Warfare',
+  armoredCar: 'Armored Cars',
+  artillery: 'Artillery',
+  lightTank: 'Light Tanks',
+  mediumTank: 'Medium Tanks',
+  heavyTank: 'Heavy Tanks',
   navy: 'Naval Logistics',
   battleship: 'Battleships',
   destroyer: 'Destroyers',
@@ -39,7 +42,7 @@ const BASE_RESEARCH_COST_BY_LEVEL: ReadonlyArray<Partial<Stockpile>> = [
 const BRANCH_COST_MULTIPLIER: Record<TechnologyBranch, number> = {
   infantry: 1,
   barracks: .4, tankPlant: .5, ordnance: .55, shipyard: .6,
-  hybrid: 1.2, armored: 1.35,
+  armoredCar: 1.2, artillery: 1.2, lightTank: 1.35, mediumTank: 1.35, heavyTank: 1.35,
   navy: 1.25,
   battleship: 1.25,
   destroyer: 1.25,
@@ -61,7 +64,7 @@ export function inferLegacyTechnologyLevels(state: GameState, countryId: number)
     if (state.provinceOwners[provinceId] !== countryId) continue;
     for (const facility of FACILITY_IDS) levels[facility] = Math.max(levels[facility], buildings[facility] ?? 0);
     levels.ordnance = Math.max(levels.ordnance, buildings.missileSite);
-    if (buildings.missileSite > 0) levels.hybrid = TECHNOLOGY_MAX_LEVEL;
+    if (buildings.missileSite > 0) levels.artillery = TECHNOLOGY_MAX_LEVEL;
   }
 
   for (const army of Object.values(state.armies)) {
@@ -97,11 +100,16 @@ function canAfford(stockpile: Stockpile, cost: Partial<Stockpile>): boolean {
 
 export function legacyResearchCovers(project: ResearchState, branch: TechnologyBranch): boolean {
   return (project.legacyFleetUnlock === true && (branch === 'battleship' || branch === 'destroyer'))
+    || (project.legacyGroundUnlock === 'armored' && (branch === 'lightTank' || branch === 'mediumTank'))
+    || (project.legacyGroundUnlock === 'hybrid' && (branch === 'armoredCar' || branch === 'artillery'))
     || (project.legacyFacilityUnlock === true && (branch === 'barracks' || branch === 'tankPlant' || branch === 'ordnance'));
 }
 
 export function researchProjectLabel(project: ResearchState): string {
-  return project.legacyFacilityUnlock ? 'Military Facilities' : TECHNOLOGY_LABELS[project.branch];
+  if (project.legacyFacilityUnlock) return 'Military Facilities';
+  if (project.legacyGroundUnlock === 'armored') return 'Armored Warfare';
+  if (project.legacyGroundUnlock === 'hybrid') return 'Mobile Support';
+  return TECHNOLOGY_LABELS[project.branch];
 }
 
 export function startResearch(country: CountryState | undefined, branch: TechnologyBranch): CommandResult {

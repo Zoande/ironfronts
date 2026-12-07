@@ -10,7 +10,7 @@
  */
 
 import type { FrameRateCap, QualityLevel } from '../../graphics/quality';
-import { initialTechnologyLevels, TECHNOLOGY_BRANCHES, type TechnologyBranch, type UnitTechnologyBranch } from '../../game/technology-branches';
+import { initialTechnologyLevels, TECHNOLOGY_BRANCHES, type TechnologyBranch } from '../../game/technology-branches';
 import type { ProvinceBuildings } from '../../game/state/game-state';
 import type { PlayerProjection } from '@ironfronts/protocol';
 import type { Treaty, TreatyKind, TreatyQuotes } from '../../game/treaty-rules';
@@ -142,7 +142,7 @@ export type NavId =
 
 export type SidePanelId = 'diplomacy' | 'research' | 'trade';
 /** Tabs include future presentation-only services that have no server branch yet. */
-export type TechnologyCategory = Exclude<UnitTechnologyBranch, 'battleship' | 'destroyer'> | 'training' | 'airforce';
+export type TechnologyCategory = 'infantry' | 'hybrid' | 'armored' | 'navy' | 'training' | 'airforce';
 
 interface TechnologyQuote {
   readonly etaSeconds: number;

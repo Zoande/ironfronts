@@ -14,8 +14,8 @@ describe('technology progression', () => {
     expect(startResearch(country, 'infantry')).toMatchObject({ ok: true });
     expect(country.researchSlots?.[0]).toMatchObject({ branch: 'infantry', targetLevel: 2, totalHours: 6 });
     expect(country.stockpile.funds).toBe(10_000 - infantryCost.funds!);
-    expect(startResearch(country, 'armored')).toMatchObject({ ok: true });
-    expect(country.researchSlots?.[1]).toMatchObject({ branch: 'armored', targetLevel: 2 });
+    expect(startResearch(country, 'mediumTank')).toMatchObject({ ok: true });
+    expect(country.researchSlots?.[1]).toMatchObject({ branch: 'mediumTank', targetLevel: 2 });
     expect(startResearch(country, 'barracks')).toMatchObject({ ok: false, reason: 'Both research slots are occupied.' });
   });
 
@@ -89,8 +89,8 @@ describe('technology progression', () => {
     expect(inferLegacyTechnologyLevels(ctx.state, 1)).toEqual({
       ...initialTechnologyLevels(),
       barracks: 5, tankPlant: 3, ordnance: 2,
-      hybrid: 8,
-      armored: 6,
+      artillery: 8,
+      mediumTank: 6,
     });
   });
 
@@ -122,6 +122,30 @@ describe('technology progression', () => {
     expect(startResearch(country, 'tankPlant').ok).toBe(false);
     stepTechnology(restored.countries, 1);
     expect(country.technologies).toMatchObject({ barracks: 3, tankPlant: 3, ordnance: 3, shipyard: 1 });
+  });
+
+  it('keeps independent ground research and carries shared projects through consecutive saves', () => {
+    const ctx = fixture();
+    Object.assign(ctx.state.countries[1], {
+      technologies: { infantry: 1, armored: 3, hybrid: 4 },
+      researchSlots: [
+        { branch: 'armored', targetLevel: 4, progressHours: 9, totalHours: 16 },
+        { branch: 'hybrid', targetLevel: 5, progressHours: 20, totalHours: 24 },
+      ],
+    });
+    const country = parseGameState(parseGameState(ctx.state)).countries[1];
+    expect(country.technologies).toMatchObject({
+      lightTank: 3, mediumTank: 3, heavyTank: 1, armoredCar: 4, artillery: 4,
+    });
+    expect(startResearch(country, 'lightTank').ok).toBe(false);
+    stepTechnology({ 1: country }, 7);
+    expect(country.technologies).toMatchObject({
+      lightTank: 4, mediumTank: 4, heavyTank: 1, armoredCar: 5, artillery: 5,
+    });
+    Object.assign(country.stockpile, { funds: 10_000, food: 10_000, metal: 10_000, oil: 10_000 });
+    expect(startResearch(country, 'lightTank').ok).toBe(true);
+    stepTechnology({ 1: country }, 24);
+    expect(country.technologies).toMatchObject({ lightTank: 5, mediumTank: 4, heavyTank: 1 });
   });
 
   it('carries shared naval levels and paid research forward when restoring a campaign', () => {

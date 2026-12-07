@@ -25,7 +25,7 @@ const BUILDING_DESCRIPTION: Record<BuildingId, string> = {
 };
 const BUILDING_UNLOCKS: Partial<Record<BuildingId, readonly [string, string][]>> = {
   barracks: [['infantry', 'Infantry'], ['militia', 'Militia']],
-  tankPlant: [['armored-car', 'Armored car'], ['light-tank', 'Light tank'], ['medium-tank', 'Medium tank']],
+  tankPlant: [['armored-car', 'Armored car'], ['light-tank', 'Light tank'], ['medium-tank', 'Medium tank'], ['heavy-tank', 'Heavy tank']],
   ordnance: [['artillery', 'Artillery']],
   shipyard: [['battleship', 'Battleship'], ['destroyer', 'Destroyer'], ['submarine', 'Submarine']],
 };

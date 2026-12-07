@@ -42,6 +42,9 @@ describe('technology tree presentation', () => {
     expect(ui).not.toContain("id: 'resources'");
     expect(css).toContain('.ifg-tech__coming-soon');
     expect(ui).toContain("icon: 'unit-infantry'");
-    expect(ui).toContain("shortLabel: 'Mobile Support', icon: 'unit-armored-car'");
+    for (const [family, branch] of [
+      ['armored-car', 'armoredCar'], ['artillery', 'artillery'], ['light-tank', 'lightTank'],
+      ['medium-tank', 'mediumTank'], ['heavy-tank', 'heavyTank'],
+    ]) expect(ui).toContain(`id: '${family}', technology: '${branch}'`);
   });
 });

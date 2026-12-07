@@ -41,10 +41,12 @@ const order = z.object({ path: z.array(id), destX: number, destZ: number, intent
 const side = z.object({ countryId: id, directionNodeId: id, role: z.enum(['attack', 'defense']), armyIds: z.array(z.string()), entryMaxHpByArmy: record(positive) });
 const queue = z.object({ id: z.string(), ownerCountryId: id, progressWork: positive.optional(), totalWork: number.positive().optional(), progressHours: positive.optional(), totalHours: number.positive().optional(), targetTier: id.optional() });
 const shortage = z.object({ severity: positive.max(100), notifiedThreshold: z.union([z.literal(0), z.literal(25), z.literal(50), z.literal(75)]) });
-const technologyBranch = z.enum([...TECHNOLOGY_BRANCHES, 'training', 'resources', 'resourceBuildings']);
+const technologyBranch = z.enum([...TECHNOLOGY_BRANCHES, 'armored', 'hybrid', 'training', 'resources', 'resourceBuildings']);
 const technologyLevel = id.min(1).max(8);
 const technologyLevelsSchema = z.object({
-  infantry: technologyLevel, training: technologyLevel.optional(), hybrid: technologyLevel, armored: technologyLevel,
+  infantry: technologyLevel, training: technologyLevel.optional(), hybrid: technologyLevel.optional(), armored: technologyLevel.optional(),
+  armoredCar: technologyLevel.optional(), artillery: technologyLevel.optional(), lightTank: technologyLevel.optional(),
+  mediumTank: technologyLevel.optional(), heavyTank: technologyLevel.optional(),
   navy: technologyLevel.optional(), battleship: technologyLevel.optional(), destroyer: technologyLevel.optional(),
   barracks: technologyLevel.optional(), tankPlant: technologyLevel.optional(),
   ordnance: technologyLevel.optional(), shipyard: technologyLevel.optional(),
@@ -53,6 +55,7 @@ const research = z.object({
   branch: technologyBranch, targetLevel: id.min(2).max(8), progressHours: positive, totalHours: number.positive(),
   legacyFleetUnlock: z.boolean().optional(),
   legacyFacilityUnlock: z.boolean().optional(),
+  legacyGroundUnlock: z.enum(['armored', 'hybrid']).optional(),
 });
 const stateSchema = z.object({ version: z.literal(4), seed: number, scenarioId: z.string(), mode: z.enum(['campaign', 'sandbox']),
   fogOfWar: z.boolean(), economyEnabled: z.boolean(),
@@ -160,10 +163,19 @@ export function parseGameState(input: unknown, initialEpochMs = INITIAL_GAME_EPO
     country.technologies.tankPlant ??= country.technologies.training ?? 1;
     country.technologies.ordnance ??= country.technologies.training ?? 1;
     country.technologies.shipyard ??= 1;
+    country.technologies.armoredCar ??= country.technologies.hybrid ?? 1;
+    country.technologies.artillery ??= country.technologies.hybrid ?? 1;
+    country.technologies.lightTank ??= country.technologies.armored ?? 1;
+    country.technologies.mediumTank ??= country.technologies.armored ?? 1;
+    country.technologies.heavyTank ??= 1;
     delete country.technologies.training;
+    delete country.technologies.hybrid;
+    delete country.technologies.armored;
     const slots = country.researchSlots ?? [country.research ?? null, null];
     const activeSlots = slots.map(project => {
       if (!project || project.branch === 'resources' || project.branch === 'resourceBuildings') return null;
+      if (project.branch === 'armored') return { ...project, branch: 'mediumTank' as const, legacyGroundUnlock: project.branch };
+      if (project.branch === 'hybrid') return { ...project, branch: 'artillery' as const, legacyGroundUnlock: project.branch };
       if (project.branch === 'training') return { ...project, branch: 'barracks' as const, legacyFacilityUnlock: true };
       return {
         ...project, branch: project.branch,

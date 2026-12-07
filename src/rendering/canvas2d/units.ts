@@ -15,7 +15,9 @@ function color(packed: number): string {
 
 function formationSymbol(ctx: CanvasRenderingContext2D, kind: number): void {
   ctx.beginPath();
-  if (kind === 2 || kind === 8) {
+  if (kind === 6) {
+    ctx.rect(-7, -3.5, 14, 7);
+  } else if (kind === 2 || kind === 8) {
     ctx.ellipse(0, 0, 6, 3.2, 0, 0, Math.PI * 2);
   } else if (kind === 1) {
     ctx.ellipse(0, -1, 5, 2.7, 0, 0, Math.PI * 2);

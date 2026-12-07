@@ -52,10 +52,13 @@ const TECHNOLOGY_CATEGORIES: ReadonlyArray<{
     icon: BUILDING_ICON[id], description: FACILITY_DESCRIPTIONS[id],
   })) },
   { id: 'hybrid', label: 'Support', icon: 'unit-armored-car', lines: [
-    { id: 'hybrid', technology: 'hybrid', label: 'Mobile Support', shortLabel: 'Mobile Support', icon: 'unit-armored-car', description: 'Coordinates reconnaissance vehicles and artillery support.' },
+    { id: 'armored-car', technology: 'armoredCar', label: 'Armored Cars', shortLabel: 'Armored Cars', icon: 'unit-armored-car', description: 'Improves fast reconnaissance vehicles and their detection of concealed units.' },
+    { id: 'artillery', technology: 'artillery', label: 'Artillery', shortLabel: 'Artillery', icon: 'unit-artillery', description: 'Improves ranged bombardment and unlocks Missile Sites at Level 8.' },
   ] },
   { id: 'armored', label: 'Armored', icon: 'unit-medium-tank', lines: [
-    { id: 'armored', technology: 'armored', label: 'Armored Warfare', shortLabel: 'Armor', icon: 'unit-medium-tank', description: 'Improves tank protection, engines and heavy firepower.' },
+    { id: 'light-tank', technology: 'lightTank', label: 'Light Tanks', shortLabel: 'Light Tanks', icon: 'unit-light-tank', description: 'Develops fast tanks for mobile operations.' },
+    { id: 'medium-tank', technology: 'mediumTank', label: 'Medium Tanks', shortLabel: 'Medium Tanks', icon: 'unit-medium-tank', description: 'Develops frontline tanks with balanced mobility and firepower.' },
+    { id: 'heavy-tank', technology: 'heavyTank', label: 'Heavy Tanks', shortLabel: 'Heavy Tanks', icon: 'unit-medium-tank', description: 'Develops slow tanks with thick armor and stronger anti-armor fire.' },
   ] },
   { id: 'navy', label: 'Navy', icon: 'unit-battleship', lines: [
     { id: 'transport-service', technology: 'navy', label: 'Naval Logistics', shortLabel: 'Transports', icon: 'unit-transport', description: 'Improves the temporary transport fleet used by embarked land armies.' },
@@ -87,12 +90,14 @@ function technologyLevelUnlockText(branch: TechnologyBranch, level: number): str
       return `Infantry & Militia Level ${level} (militia camouflage ${level}) — also needs Barracks Tier ${level}.`;
     case 'barracks': case 'tankPlant': case 'ordnance': case 'shipyard':
       return `Unlocks Level ${level} ${TECHNOLOGY_LABELS[branch]} construction.`;
-    case 'hybrid':
+    case 'armoredCar':
+      return `Armored Car Level ${level} with reveal level ${level}. Requires a Level ${level} Tank Plant.`;
+    case 'artillery':
       return level === 8
-        ? 'Armored Car & Artillery Level 8, and the Missile Site (strategic warheads).'
-        : `Armored Car & Artillery Level ${level} — also needs Tank Plant/Ordnance Tier ${level}.`;
-    case 'armored':
-      return `Light & Medium Tank Level ${level} — also needs Tank Plant Tier ${level}.`;
+        ? 'Artillery Level 8 and the Missile Site. Artillery requires a Level 8 Ordnance Workshop.'
+        : `Artillery Level ${level}. Requires a Level ${level} Ordnance Workshop.`;
+    case 'lightTank': case 'mediumTank': case 'heavyTank':
+      return `${TECHNOLOGY_LABELS[branch]} Level ${level}. Requires a Level ${level} Tank Plant.`;
   }
 }
 
@@ -104,8 +109,11 @@ function technologyUnlocks(branch: TechnologyBranch, level: number): readonly Te
   switch (branch) {
     case 'infantry': return [unit('infantry', 'Infantry'), unit('militia', 'Militia')];
     case 'barracks': case 'tankPlant': case 'ordnance': case 'shipyard': return [building(branch, TECHNOLOGY_LABELS[branch])];
-    case 'hybrid': return [unit('armored-car', 'Armored car'), unit('artillery', 'Artillery'), ...(level === 8 ? [building('missileSite', 'Missile site', 1)] : [])];
-    case 'armored': return [unit('light-tank', 'Light tank'), unit('medium-tank', 'Medium tank')];
+    case 'armoredCar': return [unit('armored-car', 'Armored Car')];
+    case 'artillery': return [unit('artillery', 'Artillery'), ...(level === 8 ? [building('missileSite', 'Missile Site', 1)] : [])];
+    case 'lightTank': return [unit('light-tank', 'Light Tank')];
+    case 'mediumTank': return [unit('medium-tank', 'Medium Tank')];
+    case 'heavyTank': return [unit('heavy-tank', 'Heavy Tank')];
     case 'navy': return [unit('transport', 'Transport'), unit('submarine', 'Submarine')];
     case 'battleship': return [unit('battleship', 'Battleship')];
     case 'destroyer': return [unit('destroyer', 'Destroyer')];

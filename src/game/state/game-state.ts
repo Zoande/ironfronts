@@ -39,6 +39,8 @@ export interface ResearchState {
   legacyFleetUnlock?: boolean;
   /** Shared Military Facilities project paid for in a previous version. */
   legacyFacilityUnlock?: boolean;
+  /** Shared ground research paid for before the troop families separated. */
+  legacyGroundUnlock?: 'armored' | 'hybrid';
 }
 
 export interface ResourceShortageState {

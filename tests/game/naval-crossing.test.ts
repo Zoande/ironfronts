@@ -12,6 +12,7 @@ import {
 import { makeGroup, type ArmyStack } from '../../src/game/units/army';
 import { validateWorldState } from '../../src/game/state-invariants';
 import { orderRouteForClient } from '../../apps/game-server/src/projection';
+import { initialTechnologyLevels } from '../../src/game/technology';
 import { applyCommand } from '../../src/game/commands';
 
 /** Stride-8 connection record helper: [x1,y1,x2,y2,medium,0,0,0]. */
@@ -214,8 +215,7 @@ describe('naval crossing (embark / at sea / disembark)', () => {
     const army = seaArmy();
     const c = ctx(army);
     c.state.countries[1].technologies = {
-      infantry: 1, hybrid: 1, armored: 1, navy: 3, battleship: 1, destroyer: 1,
-      barracks: 1, tankPlant: 1, ordnance: 1, shipyard: 1,
+      ...initialTechnologyLevels(), navy: 3,
     };
     issueMoveOrder(c, 'a1', 1000, 0);
     stepMovement(c, 1);

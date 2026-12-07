@@ -23,6 +23,7 @@ export const GAME_PACE = {
       'armored-car': 150,
       'light-tank': 125,
       'medium-tank': 95,
+      'heavy-tank': 68,
       artillery: 55,
       militia: 59.5,
       battleship: 95,

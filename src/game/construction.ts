@@ -100,8 +100,8 @@ function eligibility(ctx: SimContext, provinceId: number, buildingId: BuildingId
   }
   if (buildingId !== 'industry') {
     const technology = technologyLevels(ctx.state.countries[countryId]);
-    if (buildingId === 'missileSite' && targetTier === 1 && technology.hybrid < 8) {
-      return { id: buildingId, targetTier, affordable: false, reason: 'Requires Mobile Support Level 8.' };
+    if (buildingId === 'missileSite' && targetTier === 1 && technology.artillery < 8) {
+      return { id: buildingId, targetTier, affordable: false, reason: 'Requires Artillery Level 8.' };
     }
     const branch = buildingId === 'missileSite' ? 'ordnance' : buildingId;
     if (targetTier > technology[branch]) {

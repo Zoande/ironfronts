@@ -1,11 +1,12 @@
 /**
- * The first playable roster. Six data-driven types, no more.
+ * The land roster and its production and combat balance.
  *
  * Tuning intent:
  *  - Infantry: cheap, slow, holds ground.
- * *  - Armored Car: fast scout, big view range, light punch.
+ *  - Armored Car: fast scout, big view range, light punch.
  *  - Light Tank: fast armour, strong vs infantry/light, mid cost.
  *  - Medium Tank: expensive frontline armour, slower, heavy metal/oil use.
+ *  - Heavy Tank: slow, expensive heavy armour with strong anti-armour fire.
  *  - Artillery: slow ranged support (engagementRange > 0).
  *
  * Speeds are world-units per authoritative simulation hour. Their shared 1x
@@ -52,7 +53,7 @@ const LAND_UNIT_TYPES: readonly UnitType[] = [
   },
   {
     id: 'armored-car',
-    baseId: 'armored-car', level: 1, technology: 'hybrid',
+    baseId: 'armored-car', level: 1, technology: 'armoredCar',
     name: 'Armored Car',
     category: 'recon',
     armorClass: 'light',
@@ -74,7 +75,7 @@ const LAND_UNIT_TYPES: readonly UnitType[] = [
   },
   {
     id: 'light-tank',
-    baseId: 'light-tank', level: 1, technology: 'armored',
+    baseId: 'light-tank', level: 1, technology: 'lightTank',
     name: 'Light Tank',
     category: 'armor',
     armorClass: 'light',
@@ -96,7 +97,7 @@ const LAND_UNIT_TYPES: readonly UnitType[] = [
   },
   {
     id: 'medium-tank',
-    baseId: 'medium-tank', level: 1, technology: 'armored',
+    baseId: 'medium-tank', level: 1, technology: 'mediumTank',
     name: 'Medium Tank',
     category: 'armor',
     armorClass: 'heavy',
@@ -117,8 +118,30 @@ const LAND_UNIT_TYPES: readonly UnitType[] = [
     stackPriority: 70,
   },
   {
+    id: 'heavy-tank',
+    baseId: 'heavy-tank', level: 1, technology: 'heavyTank',
+    name: 'Heavy Tank',
+    category: 'armor',
+    armorClass: 'heavy',
+    icon: 'unit-medium-tank',
+    maxHp: 240,
+    speed: GAME_PACE.movement.unitWorldUnitsPerHour['heavy-tank'],
+    attack: damagePerHour(31, 28, 21),
+    defense: damagePerHour(28, 25, 20),
+    visionOuter: 185,
+    visionInner: 90,
+    engagementRange: 0,
+    buildCost: { funds: 3000, manpower: 55, metal: 390, oil: 160 },
+    buildWork: 1.75,
+    upkeep: { fundsPerHour: 5, metalPerHour: 0.5, oilPerHour: 3 },
+    cost: { funds: 3000, manpower: 55, metal: 390, oil: 160 },
+    buildTimeHours: 1.75,
+    requiredBuilding: 'tankPlant',
+    stackPriority: 90,
+  },
+  {
     id: 'artillery',
-    baseId: 'artillery', level: 1, technology: 'hybrid',
+    baseId: 'artillery', level: 1, technology: 'artillery',
     name: 'Artillery',
     category: 'artillery',
     armorClass: 'soft',

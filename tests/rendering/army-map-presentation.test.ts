@@ -50,8 +50,9 @@ describe('army map presentation LOD data', () => {
     expect(canPresentArtilleryFire(source,{...target,status:'atSea'},1000)).toBe(true);
     expect(canPresentArtilleryFire(source,{...target,composition:{domain:'naval'}},1000)).toBe(true);
   });
-  it('assigns every playable unit and transport its own counter silhouette at every level', () => {
-    const families = [...BASE_UNIT_IDS, 'transport'];
+  it('assigns counter silhouettes at every level and shares the tank icon for the heavy placeholder', () => {
+    const families = [...BASE_UNIT_IDS.filter(id => id !== 'heavy-tank'), 'transport'];
+    expect(visualKindForUnit('heavy-tank-l8')).toBe(visualKindForUnit('medium-tank'));
     const kinds = families.map(visualKindForUnit);
     expect(new Set(kinds).size).toBe(families.length);
     for (const id of families) {
@@ -96,7 +97,7 @@ describe('army map presentation LOD data', () => {
 
   it('uses distinct models for the full land and naval rosters', () => {
     const groups = (ids:string[]) => ids.map(typeId=>({typeId,count:1,health:1}));
-    expect(new Set(buildArmyFormation(groups(['infantry','militia','armored-car','light-tank','medium-tank','artillery'])).map(model=>model.kind)).size).toBe(6);
+    expect(new Set(buildArmyFormation(groups(['infantry','militia','armored-car','light-tank','medium-tank','heavy-tank','artillery'])).map(model=>model.kind)).size).toBe(7);
     expect(buildArmyFormation(groups(['battleship','destroyer','submarine'])).map(model=>model.kind)).toEqual(expect.arrayContaining([9,10,11]));
   });
 
