@@ -57,8 +57,10 @@ export class GameRuntime {
       cityCounts.set(owner, (cityCounts.get(owner) ?? 0) + 1);
     }
     const aliveCountryIds = new Set(Object.values(this.session.state.provinceOwners));
+    const map = this.world.campaignMap;
     return {
       gameId: config.gameId,
+      ...(map ? { campaignMap: { url: config.worldPublicUrl + '/' + map.file, width: map.width, height: map.height, sha256: map.sha256 } } : {}),
       name: config.gameName,
       gameVersion: config.gameVersion,
       protocolVersion: PROTOCOL_VERSION,

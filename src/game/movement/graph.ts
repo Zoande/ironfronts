@@ -34,6 +34,7 @@ export interface LandGraph {
   readonly nodeCount: number;
   readonly width: number;
   readonly height: number;
+  readonly wrapX?: boolean;
   readonly seaAdjacency: readonly number[][];
   readonly seaEdgeCost: readonly number[][];
 }
@@ -66,7 +67,7 @@ export function buildLandGraph(
   width: number,
   height: number,
   canonical?: CanonicalRoadNetwork,
-  world?: Pick<WorldData, 'provinces' | 'provinceAt'>,
+  world?: Pick<WorldData, 'provinces' | 'provinceAt' | 'wrapX' | 'authoredMovement'>,
 ): LandGraph {
   if (canonical) {
     if (canonical.version !== 1) throw new Error(`Unsupported canonical road version: ${canonical.version}`);
@@ -84,7 +85,11 @@ export function buildLandGraph(
       }
     }
   }
-  const xs: number[] = canonical?.nodes.map((node) => wrapX(node.x, width)) ?? [];
+  const wraps = world?.wrapX !== false;
+  const xAt = (x: number) => wraps ? wrapX(x, width) : x;
+  const delta = (a: number, b: number) => wraps ? wrappedDeltaX(a, b, width) : b - a;
+  const authored = world?.authoredMovement === true;
+  const xs: number[] = canonical?.nodes.map((node) => xAt(node.x)) ?? [];
   const zs: number[] = canonical?.nodes.map((node) => node.z) ?? [];
   const adjacency: number[][] = xs.map(() => []);
   const edgeCost: number[][] = xs.map(() => []);
@@ -95,7 +100,7 @@ export function buildLandGraph(
   const centerlineValues: number[] = canonical ? Array.from(canonical.centerlines) : [];
 
   const cellKey = (x: number, z: number): number => (
-    Math.round(wrapX(x, width) / GRAPH_CELL) * 1_000_000 + Math.round(z / GRAPH_CELL)
+    Math.round(xAt(x) / GRAPH_CELL) * 1_000_000 + Math.round(z / GRAPH_CELL)
   );
   const idByKey = new Map<number, number>();
   for (let id = 0; id < xs.length; id += 1) if (!idByKey.has(cellKey(xs[id], zs[id]))) {
@@ -103,12 +108,24 @@ export function buildLandGraph(
   }
   const appendNode = (x: number, z: number): number => {
     const id = xs.length;
-    xs.push(wrapX(x, width)); zs.push(z);
+    xs.push(xAt(x)); zs.push(z);
     adjacency.push([]); edgeCost.push([]); adjacencyEdgeId.push([]);
     seaAdjacency.push([]); seaEdgeCost.push([]);
     return id;
   };
-  const getNode = (x: number, z: number): number => {
+  const bySourceId = new Map(canonical?.nodes.map((node) => [node.sourceNodeId, node.id]));
+  const getNode = (x: number, z: number, sourceId: number): number => {
+    if (authored) {
+      if (!Number.isInteger(sourceId) || sourceId < 0) throw new Error('Invalid authored movement node ID');
+      const existing = bySourceId.get(sourceId);
+      if (existing !== undefined) {
+        if (xs[existing] !== xAt(x) || zs[existing] !== z) throw new Error('Authored node coordinates disagree');
+        return existing;
+      }
+      const appended = appendNode(x, z);
+      bySourceId.set(sourceId, appended);
+      return appended;
+    }
     const key = cellKey(x, z);
     const found = idByKey.get(key);
     if (found !== undefined) return found;
@@ -145,11 +162,13 @@ export function buildLandGraph(
 
   for (let offset = 0; offset + CONNECTION_STRIDE <= connections.length; offset += CONNECTION_STRIDE) {
     const medium = connections[offset + 4];
-    if (medium !== MEDIUM_SEA && (!canonical && medium !== MEDIUM_LAND)) continue;
-    const a = getNode(connections[offset], connections[offset + 1]);
-    const b = getNode(connections[offset + 2], connections[offset + 3]);
+    if (authored) {
+      if (medium !== MEDIUM_SEA && !(medium === MEDIUM_LAND && connections[offset + 5] === 2)) continue;
+    } else if (medium !== MEDIUM_SEA && (!canonical && medium !== MEDIUM_LAND)) continue;
+    const a = getNode(connections[offset], connections[offset + 1], connections[offset + 6]);
+    const b = getNode(connections[offset + 2], connections[offset + 3], connections[offset + 7]);
     if (a === b) continue;
-    const length = wrappedDistance(xs[a], zs[a], xs[b], zs[b], width) || GRAPH_CELL;
+    const length = Math.hypot(delta(xs[a], xs[b]), zs[a] - zs[b]) || GRAPH_CELL;
     if (medium === MEDIUM_SEA) {
       linkSea(a, b, length);
     } else {
@@ -163,7 +182,7 @@ export function buildLandGraph(
     }
   }
 
-  if (canonical && world) {
+  if (canonical && world && !authored) {
     // Coastal terrain adaptation can shift a road endpoint off the displayed
     // center. Append short local approaches without renumbering saved roads.
     const nearby = new SpatialIndex(xs.map((x, id) => ({ id, x, z: zs[id] })), width);
@@ -195,8 +214,20 @@ export function buildLandGraph(
   return {
     nodeX: Float64Array.from(xs), nodeZ: Float64Array.from(zs), adjacency, edgeCost,
     adjacencyEdgeId, edges, centerlines: Float32Array.from(centerlineValues), component,
-    componentSize, nodeCount: xs.length, width, height, seaAdjacency, seaEdgeCost,
+    componentSize, nodeCount: xs.length, width, height, wrapX: wraps, seaAdjacency, seaEdgeCost,
   };
+}
+
+function graphDelta(graph: LandGraph, from: number, to: number) {
+  return graph.wrapX === false ? to - from : wrappedDeltaX(from, to, graph.width);
+}
+
+function graphX(graph: LandGraph, x: number) {
+  return graph.wrapX === false ? x : wrapX(x, graph.width);
+}
+
+function graphDistance(graph: LandGraph, ax: number, az: number, bx: number, bz: number) {
+  return Math.hypot(graphDelta(graph, ax, bx), bz - az);
 }
 
 export function edgeIdBetween(graph: LandGraph, from: number, to: number): number {
@@ -221,14 +252,10 @@ export function edgePosition(
   if (!edge) {
     const pair = syntheticPair(graph, edgeId);
     if (!pair) return { x: NaN, z: NaN };
-    const length = wrappedDistance(
-      graph.nodeX[pair.from], graph.nodeZ[pair.from], graph.nodeX[pair.to], graph.nodeZ[pair.to], graph.width,
-    );
+    const length = graphDistance(graph, graph.nodeX[pair.from], graph.nodeZ[pair.from], graph.nodeX[pair.to], graph.nodeZ[pair.to]);
     const t = length > 0 ? Math.max(0, Math.min(1, distanceFromEdgeStart / length)) : 0;
-    let dx = graph.nodeX[pair.to] - graph.nodeX[pair.from];
-    if (dx > graph.width / 2) dx -= graph.width;
-    else if (dx < -graph.width / 2) dx += graph.width;
-    return { x: wrapX(graph.nodeX[pair.from] + dx * t, graph.width),
+    const dx = graphDelta(graph, graph.nodeX[pair.from], graph.nodeX[pair.to]);
+    return { x: graphX(graph, graph.nodeX[pair.from] + dx * t),
       z: graph.nodeZ[pair.from] + (graph.nodeZ[pair.to] - graph.nodeZ[pair.from]) * t };
   }
   let remaining = Math.max(0, Math.min(edge.length, distanceFromEdgeStart));
@@ -237,14 +264,12 @@ export function edgePosition(
   for (let i = 1; i < edge.pointCount; i += 1) {
     let bx = graph.centerlines[(edge.pointOffset + i) * 2];
     const bz = graph.centerlines[(edge.pointOffset + i) * 2 + 1];
-    let dx = bx - ax;
-    if (dx > graph.width / 2) dx -= graph.width;
-    else if (dx < -graph.width / 2) dx += graph.width;
+    const dx = graphDelta(graph, ax, bx);
     bx = ax + dx;
     const length = Math.hypot(dx, bz - az);
     if (remaining <= length || i === edge.pointCount - 1) {
       const t = length > 0 ? Math.min(1, remaining / length) : 0;
-      return { x: wrapX(ax + dx * t, graph.width), z: az + (bz - az) * t };
+      return { x: graphX(graph, ax + dx * t), z: az + (bz - az) * t };
     }
     remaining -= length;
     ax = bx; az = bz;
@@ -257,9 +282,7 @@ export function edgePositionFrom(
 ): { x: number; z: number } {
   const edge = graph.edges?.[edgeId];
   const pair = edge ?? syntheticPair(graph, edgeId);
-  const length = edge?.length ?? (pair ? wrappedDistance(
-    graph.nodeX[pair.from], graph.nodeZ[pair.from], graph.nodeX[pair.to], graph.nodeZ[pair.to], graph.width,
-  ) : 0);
+  const length = edge?.length ?? (pair ? graphDistance(graph, graph.nodeX[pair.from], graph.nodeZ[pair.from], graph.nodeX[pair.to], graph.nodeZ[pair.to]) : 0);
   const canonicalDistance = pair?.from === from ? distanceAlongEdge : length - distanceAlongEdge;
   return edgePosition(graph, edgeId, canonicalDistance);
 }
@@ -273,7 +296,7 @@ export function edgePolyline(
     if (!pair) return [];
     const points = from === pair.from ? [pair.from, pair.to] : [pair.to, pair.from];
     const result = points.map((node) => ({ x: graph.nodeX[node], z: graph.nodeZ[node] }));
-    const length = wrappedDistance(result[0].x, result[0].z, result[1].x, result[1].z, graph.width);
+    const length = graphDistance(graph, result[0].x, result[0].z, result[1].x, result[1].z);
     const start = Math.max(0, Math.min(length, startDistance));
     const end = Math.max(start, Math.min(length, endDistance));
     return [edgePositionFrom(graph, edgeId, from, start), edgePositionFrom(graph, edgeId, from, end)];
@@ -289,21 +312,21 @@ export function edgePolyline(
   const start = edgePositionFrom(graph, edgeId, from, startDistance);
   let consumed = 0, index = 1;
   while (index < points.length) {
-    const segment = wrappedDistance(points[index - 1].x, points[index - 1].z, points[index].x, points[index].z, graph.width);
+    const segment = graphDistance(graph, points[index - 1].x, points[index - 1].z, points[index].x, points[index].z);
     if (consumed + segment >= startDistance - 1e-6) break;
     consumed += segment; index += 1;
   }
   const result = [start];
   let distance = consumed;
   for (let i = index; i < points.length; i += 1) {
-    const segment = wrappedDistance(points[i - 1].x, points[i - 1].z, points[i].x, points[i].z, graph.width);
+    const segment = graphDistance(graph, points[i - 1].x, points[i - 1].z, points[i].x, points[i].z);
     if (distance + segment >= clippedEnd - 1e-6) break;
     result.push(points[i]);
     distance += segment;
   }
   const end = edgePositionFrom(graph, edgeId, from, clippedEnd);
   const last = result[result.length - 1];
-  if (wrappedDistance(last.x, last.z, end.x, end.z, graph.width) > 1e-6) result.push(end);
+  if (graphDistance(graph, last.x, last.z, end.x, end.z) > 1e-6) result.push(end);
   return result;
 }
 
@@ -334,16 +357,12 @@ export function nearestRoadPosition(
     let consumed = 0;
     for (let i = 1; i < points.length; i += 1) {
       const a = points[i - 1];
-      let dx = points[i].x - a.x;
-      if (dx > graph.width / 2) dx -= graph.width;
-      else if (dx < -graph.width / 2) dx += graph.width;
-      let px = x - a.x;
-      if (px > graph.width / 2) px -= graph.width;
-      else if (px < -graph.width / 2) px += graph.width;
+      const dx = graphDelta(graph, a.x, points[i].x);
+      const px = graphDelta(graph, a.x, x);
       const dz = points[i].z - a.z;
       const lengthSq = dx * dx + dz * dz;
       const t = lengthSq > 0 ? Math.max(0, Math.min(1, (px * dx + (z - a.z) * dz) / lengthSq)) : 0;
-      const worldX = wrapX(a.x + dx * t, graph.width);
+      const worldX = graphX(graph, a.x + dx * t);
       const worldZ = a.z + dz * t;
       const errorSq = (px - dx * t) ** 2 + (z - worldZ) ** 2;
       if (errorSq < bestErrorSq && (!accept || accept(worldX, worldZ))) {
@@ -366,12 +385,8 @@ export function edgeDistanceAtPoint(
   let bestDistance = 0, bestError = Infinity, consumed = 0;
   for (let i = 1; i < points.length; i += 1) {
     const a = points[i - 1];
-    let dx = points[i].x - a.x;
-    if (dx > graph.width / 2) dx -= graph.width;
-    else if (dx < -graph.width / 2) dx += graph.width;
-    let px = x - a.x;
-    if (px > graph.width / 2) px -= graph.width;
-    else if (px < -graph.width / 2) px += graph.width;
+    const dx = graphDelta(graph, a.x, points[i].x);
+    const px = graphDelta(graph, a.x, x);
     const dz = points[i].z - a.z;
     const lengthSq = dx * dx + dz * dz;
     const t = lengthSq > 0 ? Math.max(0, Math.min(1, (px * dx + (z - a.z) * dz) / lengthSq)) : 0;
@@ -389,9 +404,7 @@ export function nearestNode(
   let bestDistSq = maxDistance * maxDistance;
   for (let id = 0; id < graph.nodeCount; id += 1) {
     if (restrictComponent >= 0 && graph.component[id] !== restrictComponent) continue;
-    let dx = graph.nodeX[id] - x;
-    if (dx > graph.width / 2) dx -= graph.width;
-    else if (dx < -graph.width / 2) dx += graph.width;
+    const dx = graphDelta(graph, x, graph.nodeX[id]);
     const dz = graph.nodeZ[id] - z;
     const distSq = dx * dx + dz * dz;
     if (distSq < bestDistSq) { bestDistSq = distSq; best = id; }

@@ -1,2 +1,4 @@
 # Generated data files must stay LF so byte-identical drift checks pass on Windows.
 src/game/data/*.generated.ts text eol=lf
+material/campaigns/**/mapmaker-manifest.json text eol=lf
+material/campaigns/**/*.gz binary

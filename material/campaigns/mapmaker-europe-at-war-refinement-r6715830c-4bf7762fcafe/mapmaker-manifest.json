@@ -1,0 +1,108 @@
+{
+  "fieldWidth": 2048,
+  "files": {
+    "geometry/province_polygons_decoded.json": "a4f14dd849981c5154688b559e623dddccc46c33acae263433172c8adc2dc7ce",
+    "geometry/terrain_marker_positions.json": "52becd44b4eea846e2655f22fc0507d4fde71be1aa495875c498aa111cf8b73e",
+    "metadata/countries.json": "f3abae282e80246334e5c4b7721367246ac1ff0aeb9ae02935b13204355bb7bf",
+    "metadata/initial_ownership.json": "f80962b633bf1164e16117a26e22c3e648e47cb9cc298016df379c0e88d13a9b",
+    "metadata/map_metadata.json": "bbdfa8fb070c2451bd9f984cb9486c1a8b51807628cd4199b1c8bae3c33bab0d",
+    "metadata/provinces.json": "e3aa03986193ae431bff750397b017053125ca94ee53c17885577608c737aa3e",
+    "metadata/resource-potential.json": "90f2f31a65a6fb4a4eeb38c5e71f7ae3ceb7e7826580e217d55b30c5ec9366c3",
+    "movement/authored-routes.json": "f5a4edecfe0b6d17a370ad22a8fef7f8c5d6f66692fb9ff0af63936ac940de24",
+    "movement/connection_segments.json": "09f1ec75d516b1ed813f15f76f2f85f10371a566feb43621396fc0f98a94c7f8",
+    "movement/network_nodes.json": "934c7425b97e01e6e3edbc432c28e0fac1d5ada086f3d39c616f944955f7e795",
+    "topology/logical_border_segments.json": "f8eebfa8c8b71b8dbaa6ded24b47393a2f5e60bac1a3e9578982b3e2d91c8f7e",
+    "topology/province_adjacency.json": "5d8e789958df5d9b4b7defdbaa5a1bfda122de5f2972711aaea3389a9daf3440"
+  },
+  "height": 3950,
+  "idWidth": 4096,
+  "mapId": "mapmaker-europe-at-war-refinement-r6715830c-4bf7762fcafe",
+  "provinceCount": 634,
+  "seed": 19482,
+  "sourceHash": "4bf7762fcafeafe643c0c6541b215df8b9d2daaa9457eb6916f8857b48751158",
+  "sources": [
+    {
+      "attribution": "Made with Natural Earth",
+      "id": "natural-earth-land",
+      "rights": "Public Domain (Natural Earth terms of use)",
+      "sha256": "1ac90796408bc6ad6911d69448485d3c4dbf2190370080368a09976e1c9f7416",
+      "uri": "https://raw.githubusercontent.com/nvkelso/natural-earth-vector/v5.1.2/geojson/ne_10m_land.geojson",
+      "version": "5.1.2"
+    },
+    {
+      "attribution": "Made with Natural Earth",
+      "id": "natural-earth-coastline",
+      "rights": "Public Domain (Natural Earth terms of use)",
+      "sha256": "6f75ae0e0de157b14946e2255eb1f5486d9a13819032e26d4610852d296788f6",
+      "uri": "https://raw.githubusercontent.com/nvkelso/natural-earth-vector/v5.1.2/geojson/ne_10m_coastline.geojson",
+      "version": "5.1.2"
+    },
+    {
+      "attribution": "Made with Natural Earth",
+      "id": "natural-earth-lakes",
+      "rights": "Public Domain (Natural Earth terms of use)",
+      "sha256": "2d036f53dedec578001c5c30c2959ee7d4eebc1306900fa4367c49929ec8f2d9",
+      "uri": "https://raw.githubusercontent.com/nvkelso/natural-earth-vector/v5.1.2/geojson/ne_10m_lakes.geojson",
+      "version": "5.1.2"
+    },
+    {
+      "attribution": "Made with Natural Earth",
+      "id": "natural-earth-rivers",
+      "rights": "Public Domain (Natural Earth terms of use)",
+      "sha256": "bb854a900ecbd3b408df46d5e16e3e0f974ba55993f9d8b5c26e855273c0905a",
+      "uri": "https://raw.githubusercontent.com/nvkelso/natural-earth-vector/v5.1.2/geojson/ne_10m_rivers_lake_centerlines.geojson",
+      "version": "5.1.2"
+    },
+    {
+      "attribution": "Made with Natural Earth",
+      "id": "natural-earth-places",
+      "rights": "Public Domain (Natural Earth terms of use)",
+      "sha256": "9b8e3de09048ef00dfc70357dbb9fa324493f214b5e0ae4daf1aa79a8d10116b",
+      "uri": "https://raw.githubusercontent.com/nvkelso/natural-earth-vector/v5.1.2/geojson/ne_10m_populated_places.geojson",
+      "version": "5.1.2"
+    },
+    {
+      "attribution": "Made with Natural Earth",
+      "id": "natural-earth-minor-islands",
+      "rights": "Public Domain (Natural Earth terms of use)",
+      "sha256": "8c933ca7a4760256bdc46408355706e39764b0fa01c160c28888b90b4faec29f",
+      "uri": "https://raw.githubusercontent.com/nvkelso/natural-earth-vector/v5.1.2/geojson/ne_10m_minor_islands.geojson",
+      "version": "5.1.2"
+    },
+    {
+      "attribution": "NOAA National Geophysical Data Center (Amante and Eakins, 2009), via NOAA CoastWatch ERDDAP",
+      "id": "earth-relief",
+      "rights": "NOAA ERDDAP permits free use and redistribution; navigation excluded",
+      "sha256": "986dfe3ea12d9d8dd63ec96b4fa3eb68f4d853d60ae75623c65f7f60a184cdd5",
+      "uri": "https://coastwatch.pfeg.noaa.gov/erddap/griddap/etopo180.csv?altitude%5B%2819%29%3A24%3A%2877.5%29%5D%5B%28-97%29%3A24%3A%2895%29%5D",
+      "version": "ETOPO1 ice surface, 24 arc-minute sample"
+    },
+    {
+      "attribution": "Paul Wessel (University of Hawaii) and Walter H. F. Smith (NOAA)",
+      "id": "gshhg-turkish-straits",
+      "rights": "LGPL-3.0-or-later; see GSHHG notice",
+      "sha256": "4ed5c3490287e1dae72124deaa25b84bffb8bca2ff842014c227209f672196f2",
+      "uri": "https://www.soest.hawaii.edu/pwessel/gshhg/gshhg-shp-2.3.7.zip",
+      "version": "GSHHG 2.3.7 full resolution level 1 crop"
+    },
+    {
+      "attribution": "Paul Wessel (University of Hawaii) and Walter H. F. Smith (NOAA)",
+      "id": "gshhg-bermuda",
+      "rights": "LGPL-3.0-or-later; see GSHHG notice",
+      "sha256": "dc7b691fccf0f8055b02cb8d7526b14571e3f7d8beae105f7d65f2c80524432c",
+      "uri": "https://www.soest.hawaii.edu/pwessel/gshhg/gshhg-shp-2.3.7.zip",
+      "version": "GSHHG 2.3.7 full resolution level 1 crop"
+    },
+    {
+      "attribution": "Paul Wessel (University of Hawaii) and Walter H. F. Smith (NOAA)",
+      "id": "gshhg-corfu-strait",
+      "rights": "LGPL-3.0-or-later; see GSHHG notice",
+      "sha256": "4c51689fa6e8ba502d4c05fcf066e65515d875c4a78c63a3ffd3dec181bf4db3",
+      "uri": "https://www.soest.hawaii.edu/pwessel/gshhg/gshhg-shp-2.3.7.zip",
+      "version": "GSHHG 2.3.7 full resolution level 1 crop"
+    }
+  ],
+  "version": 1,
+  "width": 5935,
+  "wrapX": false
+}

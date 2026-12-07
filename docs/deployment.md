@@ -22,9 +22,10 @@ npm ci
 npm run build
 ```
 
-The root build regenerates `public/world` and `public/europe`, checks client
-TypeScript, and builds the two Vite HTML entries and static assets into
-`dist`. The public build uses the public lockfile.
+The root build compiles the pinned Mapmaker campaigns into `.mapmaker/campaigns/world` and
+`.mapmaker/campaigns/europe`, checks client TypeScript, and publishes them to `dist/world` and
+`dist/europe` with the other Vite assets. The public build uses the public lockfile. Local, CI and Cloudflare Pages builds compile the checked-in exports offline after dependency installation.
+Use `npm run regenerate:maps` to reproduce the exports from upstream sources. [Map packages and reproducibility](world-generator/mapmaker-packages.md)
 
 Use `npm run build:backend` for the Node and root type checks after the
 [private backend install](private-backend-install.md).
@@ -50,15 +51,17 @@ AUTH_DATABASE_PATH=/var/lib/ironfronts/auth.sqlite
 
 AUTH_INTERNAL_ORIGIN=http://127.0.0.1:3001
 GAME_PORT=3002
-WORLD_DIRECTORY=/srv/ironfronts/world-at-war-2
-WORLD_PUBLIC_URL=https://cdn.example.com/world-at-war-2
-GAME_DATA_PATH=/var/lib/ironfronts/game.json
+WORLD_DIRECTORY=/srv/ironfronts/world-<release-id>
+WORLD_PUBLIC_URL=https://cdn.example.com/world-<release-id>
+DATA_DIRECTORY=/var/lib/ironfronts
 
 TICKET_SECRET=<long random value shared by auth and game services>
 INTERNAL_SERVICE_SECRET=<different long random value shared by auth and game services>
 ```
 
 For Europe, run a separate game process with `MAP_KIND=europe`, its own game save, and its own generated package. Its default port is 3003. Point the auth service's `EUROPE_INTERNAL_URL` and `EUROPE_PUBLIC_WS_URL` to that process and its public WSS route. Give each campaign a separate public WebSocket address. The game service always receives the upgrade on `/v2/game`.
+
+New-map saves and ticket replay stores use each compiled package hash in the filename. Campaign IDs and ticket audiences stay stable. Existing country seats belong to their original save, and the generated maps start fresh. Keep the legacy packages and their existing saves together for rollback. To select the legacy build locally, use `IRONFRONTS_MAPS=legacy` when building the client and running both game processes. In a deployment with explicit asset URLs and directories, roll back each matching server and static package together with its original save configuration.
 
 Build the client with `VITE_AUTH_URL` set to the public auth API origin/base. If the auth API is reverse-proxied under the same public origin, that same-origin URL simplifies cookies and CORS.
 
@@ -71,7 +74,7 @@ A typical single-origin layout is:
 | Public route | Backend |
 |---|---|
 | `/`, `/login.html`, compiled assets | Static `dist` |
-| `/world/*` or versioned CDN URL | Generated world package |
+| `/world/*`, `/europe/*`, or their versioned CDN URLs | Generated campaign packages |
 | `/v1/auth/*`, `/v1/profile`, `/v2/game` HTTP, `/v2/game/join`, `/v2/game/connect` | Auth server |
 | WebSocket upgrade `/v2/game` | Game server |
 

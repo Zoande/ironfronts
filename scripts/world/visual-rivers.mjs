@@ -272,9 +272,45 @@ function neighborMaskValue(expansionWorld, stepWorld) {
   return clamp(VISUAL_RIVER_THRESHOLD / Math.max(0.0001, 2 - desired), 0, 1);
 }
 
+function paintAuthoredRivers(rivers, field, provinceIds, exclusion, width, height, worldWidth, worldHeight, wrapX, radius) {
+  const dx = worldWidth / width, dy = worldHeight / height;
+  const cols = Math.ceil(radius / dx), rows = Math.ceil(radius / dy);
+  let painted = 0;
+  for (const river of rivers) {
+    if (river.kind !== 'river') continue;
+    if (!Array.isArray(river.points) || river.points.length < 2 || river.points.some(point =>
+      !Array.isArray(point) || point.length !== 2 || !point.every(Number.isFinite)
+        || point[0] < 0 || point[1] < 0 || point[0] > worldWidth || point[1] > worldHeight)) {
+      throw new Error('Invalid authored visual river ' + river.id);
+    }
+    for (let leg = 1; leg < river.points.length; leg++) {
+      const [ax, ay] = river.points[leg - 1], [bx, by] = river.points[leg];
+      let horizontal = bx - ax;
+      if (wrapX && Math.abs(horizontal) > worldWidth / 2) horizontal -= Math.sign(horizontal) * worldWidth;
+      const vertical = by - ay;
+      const steps = Math.max(1, Math.ceil(Math.hypot(horizontal, vertical) / (Math.min(dx, dy) * 0.4)));
+      for (let step = 0; step <= steps; step++) {
+        const x = ax + horizontal * step / steps, y = ay + vertical * step / steps;
+        const centerX = Math.floor(x / dx), centerY = Math.floor(y / dy);
+        for (let row = Math.max(0, centerY - rows); row <= Math.min(height - 1, centerY + rows); row++) {
+          for (let col = centerX - cols; col <= centerX + cols; col++) {
+            if (!wrapX && (col < 0 || col >= width)) continue;
+            const cell = row * width + wrap(col, width);
+            if (!provinceIds[cell] || exclusion[cell] || field[cell] === 255) continue;
+            if (Math.hypot((col + 0.5) * dx - x, (row + 0.5) * dy - y) > radius) continue;
+            field[cell] = 255;
+            painted++;
+          }
+        }
+      }
+    }
+  }
+  return painted;
+}
+
 export function buildVisualRiverField({
   provinceIds, movementMask, networkData, connectionData, width, height, worldWidth, worldHeight,
-  wrapX = true, shorelineTerrain,
+  wrapX = true, shorelineTerrain, inferChannels = true, authoredRivers = [],
 }) {
   const started = performance.now();
   const pixelWidth = worldWidth / width;
@@ -288,7 +324,7 @@ export function buildVisualRiverField({
   let rawCandidatePixels = 0;
   let minimumDetectedWidth = Infinity;
   let maximumDetectedWidth = 0;
-  for (let y = 0; y < height; y += 1) {
+  for (let y = 0; inferChannels && y < height; y += 1) {
     for (let x = 0; x < width; x += 1) {
       const index = y * width + x;
       if (provinceIds[index] !== 0 || exclusion[index]) continue;
@@ -320,6 +356,10 @@ export function buildVisualRiverField({
   });
   const mask = new Uint8Array(provinceIds.length);
   const clearance = new Uint8Array(provinceIds.length);
+  const authoredWidth = Math.max(3.2, Math.min(pixelWidth, pixelHeight) * 1.5);
+  const authoredRiverPixels = paintAuthoredRivers(authoredRivers, mask, provinceIds, exclusion,
+    width, height, worldWidth, worldHeight, wrapX, authoredWidth / 2);
+  if (authoredRiverPixels) clearance.set(mask);
   let centerPixels = 0;
   let widenedLandPixels = 0;
   let maximumExpansion = 0;
@@ -355,9 +395,11 @@ export function buildVisualRiverField({
     mask,
     clearance,
     report: {
-      source: 'province-zero narrow-channel topology (no movement semantics)',
-      method: shorelineTerrain ? 'opposing-bank channels with open-water flank classification' : 'opposing-bank minimum-width expansion',
-      minimumRenderedWidth: MINIMUM_VISUAL_RIVER_WIDTH,
+      source: inferChannels ? 'province-zero narrow-channel topology (no movement semantics)' : 'authored map water topology',
+      method: !inferChannels ? 'authored river corridors' : shorelineTerrain
+        ? 'opposing-bank channels with open-water flank classification' : 'opposing-bank minimum-width expansion',
+      authoredRiverPixels,
+      minimumRenderedWidth: inferChannels ? MINIMUM_VISUAL_RIVER_WIDTH : authoredWidth,
       shaderThreshold: VISUAL_RIVER_THRESHOLD,
       texelSize: averageTexelSize,
       minimumComponentPixels: MINIMUM_COMPONENT_PIXELS,

@@ -11,6 +11,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { chromium } from 'playwright-core';
 import { WebSocket } from 'ws';
 import { AuthStore } from '../../apps/auth-server/src/auth-store.ts';
+import { config } from '../../apps/game-server/src/config.ts';
 import { GamePersistence } from '../../apps/game-server/src/persistence.ts';
 import { GameRuntime } from '../../apps/game-server/src/runtime.ts';
 import { loadWorld } from '../../apps/game-server/src/world-loader.ts';
@@ -90,7 +91,7 @@ function seedLegacy() {
 }
 
 async function seedLegacySeat() {
-  const { world, hash } = await loadWorld('public/world');
+  const { world, hash } = await loadWorld(config.worldDirectory);
   const runtime = new GameRuntime(world);
   const [countryId, adminCountry] = runtime.session.diagnostics.eligibleCountryIds;
   assert.equal(runtime.join(accountId, countryId).ok, true);
@@ -148,7 +149,8 @@ try {
   const world = 'http://127.0.0.1:' + worldPort;
   const europe = 'http://127.0.0.1:' + europePort;
   const args = ['--import', 'tsx', 'apps/game-server/src/main.ts'];
-  const base = { CLIENT_ORIGIN: origin, AUTH_INTERNAL_ORIGIN: api, TICKET_SECRET: ticketSecret, INTERNAL_SERVICE_SECRET: internalSecret };
+  const base = { CLIENT_ORIGIN: origin, AUTH_INTERNAL_ORIGIN: api, TICKET_SECRET: ticketSecret,
+    INTERNAL_SERVICE_SECRET: internalSecret, IRONFRONTS_MAPS: process.env.IRONFRONTS_MAPS ?? '' };
   const worldProcess = start(args, { ...base, GAME_PORT: String(worldPort), GAME_DATA_PATH: worldSave });
   const europeProcess = start(args, {
     ...base, GAME_PORT: String(europePort), GAME_DATA_PATH: join(dir, 'europe.json'), MAP_KIND: 'europe',
@@ -161,7 +163,9 @@ try {
     GAME_PUBLIC_WS_URL: world.replace('http', 'ws') + '/v2/game',
     EUROPE_PUBLIC_WS_URL: europe.replace('http', 'ws') + '/v2/game',
   });
-  const ui = start(['node_modules/vite/bin/vite.js', '--host', '127.0.0.1', '--port', String(uiPort), '--strictPort'], { VITE_AUTH_URL: api });
+  const ui = start(['node_modules/vite/bin/vite.js', '--host', '127.0.0.1', '--port', String(uiPort), '--strictPort'], {
+    VITE_AUTH_URL: api, IRONFRONTS_MAPS: base.IRONFRONTS_MAPS,
+  });
   await Promise.all([
     ready(world + '/health', worldProcess), ready(europe + '/health', europeProcess),
     ready(api + '/health', authProcess), ready(origin + '/login.html', ui),

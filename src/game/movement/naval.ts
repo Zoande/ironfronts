@@ -124,9 +124,9 @@ export function stepNavalCrossing(
     const targetZ = finalSeaLeg && !crossing.returningToAnchor
       ? (order.seaDestination?.z ?? session.graph.nodeZ[crossing.toNodeId])
       : session.graph.nodeZ[crossing.toNodeId];
-    const remaining = wrappedDistance(
-      army.x, army.z, targetX, targetZ, session.world.width,
-    );
+    const wraps = session.world.wrapX !== false;
+    const remaining = wraps ? wrappedDistance(army.x, army.z, targetX, targetZ, session.world.width)
+      : Math.hypot(targetX - army.x, targetZ - army.z);
     // A ship is neither its slowest piece of cargo nor a road vehicle.
     const advance = (activeTransportStats(army)?.speed ?? 0) * dtHours * STRATEGIC_MOVEMENT_SCALE;
     if (remaining <= 1e-9 || advance >= remaining) {
@@ -160,10 +160,10 @@ export function stepNavalCrossing(
     } else {
       const ratio = advance / remaining;
       let dx = targetX - army.x;
-      if (dx > session.world.width / 2) dx -= session.world.width;
-      else if (dx < -session.world.width / 2) dx += session.world.width;
-      army.x = ((army.x + dx * ratio) % session.world.width + session.world.width)
-        % session.world.width;
+      if (wraps && dx > session.world.width / 2) dx -= session.world.width;
+      else if (wraps && dx < -session.world.width / 2) dx += session.world.width;
+      army.x += dx * ratio;
+      if (wraps) army.x = ((army.x % session.world.width) + session.world.width) % session.world.width;
       army.z += (targetZ - army.z) * ratio;
       order.edgeProgress += advance;
     }

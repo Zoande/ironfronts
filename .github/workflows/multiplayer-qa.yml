@@ -48,9 +48,7 @@ jobs:
       - run: npm ci
       # Real world geography is required by many gameplay and rendering tests.
       - name: Generate both world campaign fixtures
-        run: |
-          npm run build:world
-          npm run build:europe
+        run: npm run build:legacy-maps
       - name: Check public TypeScript, scripts and module boundaries
         run: |
           npx tsc -p tsconfig.frontend.json
