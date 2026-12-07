@@ -77,7 +77,10 @@ it('keeps grounded planes, airborne patrol and the truck representation distinct
   Object.assign(armies[2].composition!,{groups:[{typeId:'infantry',count:5,health:1}]});
   const aircraft=armies[1];
   function mode(airMode:'grounded'|'airborne'|'truck'){
-    Object.assign(aircraft.composition!,{airMode,domain:airMode==='airborne'?'air':'land'});
+    Object.assign(aircraft.composition!,{
+      airMode, domain:airMode==='airborne'?'air':'land',
+      groups:[{typeId:'light-fighter',count:5,health:1,...(airMode==='truck'?{truck:true}:{})}],
+    });
   }
   mode('grounded');
   const parked=tick(0,20,'moving').models.filter(model=>model[3]===14);
@@ -94,4 +97,12 @@ it('keeps grounded planes, airborne patrol and the truck representation distinct
   const trucks=tick(.8,8,'moving').models.filter(model=>model[3]===17);
   expect(trucks).toHaveLength(4);
   expect(trucks.every(model=>!(model[6]&128))).toBe(true);
+  Object.assign(aircraft.composition!,{airMode:undefined,groups:[
+    {typeId:'light-fighter',count:2,health:1,truck:true},
+    {typeId:'militia',count:3,health:1},
+  ]});
+  const mixed=tick(1,2,'engaged').models;
+  expect(mixed.some(model=>model[3]===7)).toBe(true);
+  expect(mixed.some(model=>model[3]===17)).toBe(true);
+  expect(mixed.filter(model=>model[3]===17).every(model=>(model[6] & (8|32|128))===0)).toBe(true);
 });

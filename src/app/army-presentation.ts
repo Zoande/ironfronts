@@ -617,7 +617,7 @@ export function createArmyPresentation(
             | (army.status === 'retreating' ? 4 : 0)
             | (army.composition?.airMode === 'airborne' ? 128 : 0)
             | (army.composition?.airMode === 'airborne' && army.status === 'idle' ? 64 : 0)
-            | (placing ? 32 : 0) | (!placing && (army.status === 'engaged' || (opponent && !marching)) ? 8 : 0);
+            | (placing ? 32 : 0) | (group.kind!==17 && !placing && (army.status === 'engaged' || (opponent && !marching)) ? 8 : 0);
           const flakTarget=group.kind===13 && observed?.air && Date.now()-observed.at<900
             ? session.state.armies[observed.target] : undefined;
           if(flakTarget?.contact==='visible'){
@@ -648,7 +648,7 @@ export function createArmyPresentation(
           if (!aircraft && group.kind !== 5) {
             landCombatVisuals.set(modelKey, { recordOffset: modelCursor, armyId: army.id, kind: group.kind, x, z, heading, phase,
               hullHeading:isFoot(group.kind)?heading:stationaryHullHeadings.get(army.id)??heading,
-              firing:!placing && !modelMarching && (army.status==='engaged'||(!!opponent)),targetArmyId:opponent?.id });
+              firing:group.kind!==17 && !placing && !modelMarching && (army.status==='engaged'||(!!opponent)),targetArmyId:opponent?.id });
           }
           armyModelScratch[modelCursor + 10] = 0;
           // Facing before this update — the shader eases from it to slot +7 over
