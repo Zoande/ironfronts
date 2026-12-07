@@ -1,10 +1,10 @@
-import { access, copyFile, cp, mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { access, copyFile, cp, mkdir, readFile, realpath, rename, rm, rmdir, stat, writeFile } from 'node:fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildInfrastructure } from './build-infrastructure.mjs';
 import { auditLandConnections } from '../infrastructure/segment-audit.mjs';
-import { FIELD_HEIGHT, FIELD_WIDTH, ID_HEIGHT, ID_WIDTH, SEED, WORLD_HEIGHT, WORLD_WIDTH } from '../world/config.mjs';
+import { FIELD_HEIGHT, FIELD_WIDTH, GENERATED_MAP, ID_HEIGHT, ID_WIDTH, SEED, WORLD_HEIGHT, WORLD_WIDTH } from '../world/config.mjs';
 import { blurField, clamp, distanceToValue } from '../world/raster.mjs';
 import { writeTypedArtifact } from '../world/artifact-writer.mjs';
 import { buildBorders, buildConnections, chunkInstanceRecords, chunkLineRecords } from '../world/chunk-packing.mjs';
@@ -19,15 +19,16 @@ import { alignBordersToRivers } from '../world/border-river-alignment.mjs';
 import { carveProfileBeds, carveRiverTerrain, buildTerrainTopology, promoteRiverChannelsToTerrain } from '../world/river-overlay-terrain.mjs';
 import { solveRiverProfiles } from '../world/river-profiles.mjs';
 import { buildBakedTerrainAlbedo, buildNavigationField, buildTerrainNormals } from '../world/terrain-precompute.mjs';
-import { fillProvincePolygon, readMaterialJson } from '../world/source-data.mjs';
+import { fillGeneratedPolygon, fillProvincePolygon, readMaterialJson } from '../world/source-data.mjs';
 import { buildPoliticalPalette } from '../world/political-palette.mjs';
-import { generateCampaignMap } from './generate-campaign-map.mjs';
+import { CAMPAIGN_MAP_WIDTH, generateCampaignMap } from './generate-campaign-map.mjs';
+import { readGeneratedMaterial } from '../world/mapmaker-source.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const EUROPE = process.env.MAP_KIND === 'europe';
-const MATERIAL = path.join(ROOT, 'material', ...(EUROPE ? ['europe'] : []));
-const PUBLIC = path.join(ROOT, 'public');
-const PACKAGE_NAME = EUROPE ? 'europe' : 'world';
+const MATERIAL = GENERATED_MAP?.root ?? path.join(ROOT, 'material', ...(EUROPE ? ['europe'] : []));
+const PUBLIC = path.join(ROOT, ...(GENERATED_MAP ? ['.mapmaker', 'worlds'] : ['public']));
+const PACKAGE_NAME = GENERATED_MAP?.manifest.mapId ?? (EUROPE ? 'europe' : 'world');
 const FINAL_OUTPUT = path.join(PUBLIC, PACKAGE_NAME);
 const OUTPUT = path.join(PUBLIC, `.${PACKAGE_NAME}-staging-${process.pid}`);
 const BACKUP_OUTPUT = path.join(PUBLIC, `.${PACKAGE_NAME}-previous`);
@@ -82,7 +83,7 @@ async function validateStagedWorld() {
     if (!info.isFile() || info.size === 0) throw new Error(`Generated world asset is empty: ${name}`);
   }
   const manifest = JSON.parse(await readFile(path.join(OUTPUT, 'world.json'), 'utf8'));
-  if (manifest.counts?.provinces !== (EUROPE ? 634 : 3_303)) throw new Error('Generated world manifest failed province-count validation');
+  if (manifest.counts?.provinces !== (GENERATED_MAP?.manifest.provinceCount ?? (EUROPE ? 634 : 3_303))) throw new Error('Generated world manifest failed province-count validation');
 }
 
 async function promoteStagedDirectory(finalDir, backupDir) {
@@ -137,24 +138,35 @@ const visualCodes = new Map([
   ['Arctic', 8],
 ]);
 
-async function compileMap(output, hydrology) {
+async function compileMap(output, hydrology, presentationOnly = false) {
   await mkdir(output, { recursive: true });
+  const wrapX = GENERATED_MAP?.manifest.wrapX ?? (!hydrology || !EUROPE);
+  const generated = GENERATED_MAP ? await readGeneratedMaterial(GENERATED_MAP) : null;
+  const material = name => generated ? generated.get(name) : readMaterialJson(MATERIAL, name);
+  const authoredRoutes = generated?.get('movement/authored-routes.json');
+  const resourcePotential = generated?.get('metadata/resource-potential.json');
   const [geometry, metadata, markers, borderData, connectionData, networkData, mapMetadata,
     countryData, ownershipData, provinceAdjacencyData] = await Promise.all([
-    readMaterialJson(MATERIAL, 'geometry/province_polygons_decoded.json'),
-    readMaterialJson(MATERIAL, 'metadata/provinces.json'),
-    readMaterialJson(MATERIAL, 'geometry/terrain_marker_positions.json'),
-    readMaterialJson(MATERIAL, 'topology/logical_border_segments.json'),
-    readMaterialJson(MATERIAL, 'movement/connection_segments.json'),
-    readMaterialJson(MATERIAL, 'movement/network_nodes.json'),
-    readMaterialJson(MATERIAL, 'metadata/map_metadata.json'),
-    readMaterialJson(MATERIAL, 'metadata/countries.json'),
-    readMaterialJson(MATERIAL, 'metadata/initial_ownership.json'),
-    readMaterialJson(MATERIAL, 'topology/province_adjacency.json'),
+    material('geometry/province_polygons_decoded.json'),
+    material('metadata/provinces.json'),
+    material('geometry/terrain_marker_positions.json'),
+    material('topology/logical_border_segments.json'),
+    material('movement/connection_segments.json'),
+    material('movement/network_nodes.json'),
+    material('metadata/map_metadata.json'),
+    material('metadata/countries.json'),
+    material('metadata/initial_ownership.json'),
+    material('topology/province_adjacency.json'),
   ]);
 
   if (geometry.provinces.length !== mapMetadata.province_count || metadata.provinces.length !== mapMetadata.province_count) {
     throw new Error('Province count differs from map metadata');
+  }
+
+  if (GENERATED_MAP && (mapMetadata.map_id !== PACKAGE_NAME || mapMetadata.width !== WORLD_WIDTH
+      || mapMetadata.height !== WORLD_HEIGHT || mapMetadata.province_count !== GENERATED_MAP.manifest.provinceCount
+      || authoredRoutes?.version !== 1 || resourcePotential?.version !== 1)) {
+    throw new Error('Generated material does not match the compiled package configuration');
   }
 
   console.log(`Rasterizing ${geometry.provinces.length} provinces at ${ID_WIDTH}x${ID_HEIGHT}…`);
@@ -162,7 +174,11 @@ async function compileMap(output, hydrology) {
   const geometryById = new Map();
   for (const province of geometry.provinces) {
     geometryById.set(province.province_id, province);
-    for (const component of province.components) fillProvincePolygon(provinceIds, component, province.province_id + 1);
+    if (GENERATED_MAP) {
+      for (const polygon of province.polygons) fillGeneratedPolygon(provinceIds, polygon, province.province_id + 1);
+    } else {
+      for (const component of province.components) fillProvincePolygon(provinceIds, component, province.province_id + 1);
+    }
   }
   const metadataById = new Map(metadata.provinces.map((province) => [province.province_id, province]));
   const maximumProvinceId = Math.max(...metadata.provinces.map((province) => province.province_id));
@@ -239,7 +255,7 @@ async function compileMap(output, hydrology) {
     worldWidth: WORLD_WIDTH, worldHeight: WORLD_HEIGHT,
   });
   console.log(`Legacy connection audit: ${suppressedLandConnections.size} land segments cross water; their canonical dotted roads remain traversable.`);
-  const connections = buildConnections(connectionData, suppressedLandConnections);
+  const connections = buildConnections(connectionData, suppressedLandConnections, Boolean(GENERATED_MAP));
 
   // The first pass supplies the exclusion mask used to distinguish authored
   // movement rivers from visual-only topology channels.
@@ -251,8 +267,9 @@ async function compileMap(output, hydrology) {
   console.log('Expanding narrow visual-only river channels...');
   const visualRivers = buildVisualRiverField({
     provinceIds, movementMask: preliminaryWaterways.mask, networkData, connectionData, width: ID_WIDTH, height: ID_HEIGHT,
-    worldWidth: WORLD_WIDTH, worldHeight: WORLD_HEIGHT, wrapX: !hydrology || !EUROPE,
-    shorelineTerrain: hydrology ? { heights, width: FIELD_WIDTH, height: FIELD_HEIGHT } : undefined,
+    inferChannels: !GENERATED_MAP, authoredRivers: authoredRoutes?.waterways, wrapX,
+    worldWidth: WORLD_WIDTH, worldHeight: WORLD_HEIGHT,
+    shorelineTerrain: hydrology && !GENERATED_MAP ? { heights, width: FIELD_WIDTH, height: FIELD_HEIGHT } : undefined,
   });
   console.log('Restoring river channels as intact overlay terrain...');
   const riverTerrain = promoteRiverChannelsToTerrain({
@@ -290,11 +307,11 @@ async function compileMap(output, hydrology) {
     riverProfiles = solveRiverProfiles({
       provinceIds, movementMask: preliminaryWaterways.mask, visualMask: visualRivers.mask,
       heights, heightWidth: FIELD_WIDTH, heightHeight: FIELD_HEIGHT, width: ID_WIDTH, height: ID_HEIGHT,
-      worldWidth: WORLD_WIDTH, worldHeight: WORLD_HEIGHT, wrapX: !EUROPE,
+      worldWidth: WORLD_WIDTH, worldHeight: WORLD_HEIGHT, wrapX,
     });
     topographyReport.riverProfiles = riverProfiles.report;
     topographyReport.riverCarving = carveProfileBeds({
-      ...riverTerrainOptions, profiles: riverProfiles, wrapX: !EUROPE, terrainTopology, riverMask,
+      ...riverTerrainOptions, profiles: riverProfiles, wrapX, terrainTopology, riverMask,
     });
   } else {
     topographyReport.riverCarving = carveRiverTerrain({
@@ -350,7 +367,7 @@ async function compileMap(output, hydrology) {
 
   console.log('Compiling direct province-center roads and city placement...');
   const infrastructure = buildInfrastructure({
-    borderData, connectionData, networkData, provinces: metadata.provinces, heights, landField,
+    borderData, connectionData, networkData, provinces: metadata.provinces, heights, landField, authoredRoutes,
     fieldWidth: FIELD_WIDTH, fieldHeight: FIELD_HEIGHT, roadFieldWidth: ID_WIDTH, roadFieldHeight: ID_HEIGHT,
     worldWidth: WORLD_WIDTH, worldHeight: WORLD_HEIGHT,
   });
@@ -424,9 +441,11 @@ async function compileMap(output, hydrology) {
 
   const manifest = {
     version: 13,
-    source: { mapId: mapMetadata.map_id, mapVersion: mapMetadata.map_version },
+    source: { mapId: mapMetadata.map_id, mapVersion: mapMetadata.map_version,
+      ...(GENERATED_MAP ? { mapmaker: GENERATED_MAP.manifest.sourceHash } : {}),
+    },
     generatedSeed: SEED,
-    world: { width: WORLD_WIDTH, height: WORLD_HEIGHT, overlapX: mapMetadata.overlap_x, wrapX: !EUROPE },
+    world: { width: WORLD_WIDTH, height: WORLD_HEIGHT, overlapX: mapMetadata.overlap_x, wrapX: GENERATED_MAP ? GENERATED_MAP.manifest.wrapX : !EUROPE },
     fields: {
       height: { url: 'height.f32', width: FIELD_WIDTH, height: FIELD_HEIGHT, format: 'r32float' },
       surface: { url: 'surface.rgba8', width: FIELD_WIDTH, height: FIELD_HEIGHT, format: 'rgba8uint' },
@@ -458,7 +477,7 @@ async function compileMap(output, hydrology) {
     },
     terrain: {
       chunksX: 32, chunksY: 16, gridResolution: 49, maxHeight,
-      ...(hydrology && { shorelineChunks: findShorelineChunks(terrainTopology, riverMask, ID_WIDTH, ID_HEIGHT, 32, 16, !EUROPE) }),
+      ...(hydrology && { shorelineChunks: findShorelineChunks(terrainTopology, riverMask, ID_WIDTH, ID_HEIGHT, 32, 16, wrapX) }),
     },
     infrastructureChunks: { ...infrastructure.chunkRanges, waterways: waterways.chunkRanges },
     borderChunks: {
@@ -475,6 +494,12 @@ async function compileMap(output, hydrology) {
     sidecars: {
       provinceDetails: { url: 'province-details.json', version: provinceDetails.version },
       roadNetwork: { url: 'road-network.json', version: infrastructure.roadNetwork.version },
+      ...(generated ? {
+        resourcePotential: { url: 'resource-potential.json', version: 1 },
+        authoredRoutes: { url: 'authored-routes.json', version: 1 },
+        campaignMap: { url: 'campaign-country-ids.u16', width: CAMPAIGN_MAP_WIDTH,
+          height: Math.round(CAMPAIGN_MAP_WIDTH * ID_HEIGHT / ID_WIDTH), version: 1 },
+      } : {}),
     },
     politics: {
       owners: { url: 'province-owners.u32', count: provinceOwners.length, stride: 1 },
@@ -534,13 +559,17 @@ async function compileMap(output, hydrology) {
     'road-centerlines.f32': infrastructure.roadCenterlines,
   };
   await Promise.all([
-    ...Object.entries(hydrology ? renderArtifacts : { ...renderArtifacts, ...gameplayArtifacts }).map(
+    ...Object.entries(presentationOnly ? renderArtifacts : { ...renderArtifacts, ...gameplayArtifacts }).map(
       ([name, data]) => writeTypedArtifact(output, name, data),
     ),
     writeFile(path.join(output, 'world-generation-report.json'), `${JSON.stringify(worldGenerationReport, null, 2)}\n`),
-    ...(!hydrology ? [
+    ...(!presentationOnly ? [
       writeFile(path.join(output, 'province-details.json'), `${JSON.stringify(provinceDetails)}\n`),
       writeFile(path.join(output, 'road-network.json'), `${JSON.stringify(infrastructure.roadNetwork)}\n`),
+    ] : []),
+    ...(generated ? [
+      writeFile(path.join(output, 'resource-potential.json'), JSON.stringify(resourcePotential) + '\n'),
+      writeFile(path.join(output, 'authored-routes.json'), JSON.stringify(authoredRoutes) + '\n'),
     ] : []),
     writeFile(path.join(output, 'world.json'), `${JSON.stringify(manifest)}\n`),
   ]);
@@ -548,6 +577,25 @@ async function compileMap(output, hydrology) {
 }
 
 async function main() {
+  if (GENERATED_MAP) {
+    if (HYDROLOGY_ONLY) throw new Error('Generated packages already include the water presentation.');
+    await mkdir(PUBLIC, { recursive: true });
+    if (await realpath(PUBLIC) !== PUBLIC) throw new Error('Generated world output must resolve within the isolated build root');
+    if (await exists(FINAL_OUTPUT)) throw new Error('Generated package already exists: ' + FINAL_OUTPUT);
+    await mkdir(OUTPUT);
+    await compileMap(OUTPUT, true);
+    await generateCampaignMap(OUTPUT, path.join(OUTPUT, 'campaign-country-ids.u16'));
+    await validateStagedWorld();
+    await mkdir(FINAL_OUTPUT);
+    try {
+      await renameWorldDirectory(OUTPUT, FINAL_OUTPUT);
+    } catch (error) {
+      await rmdir(FINAL_OUTPUT).catch(() => undefined);
+      throw error;
+    }
+    console.log('Isolated package: ' + FINAL_OUTPUT);
+    return;
+  }
   const finalDir = HYDROLOGY_ONLY ? path.join(FINAL_OUTPUT, 'hydrology') : FINAL_OUTPUT;
   const backupDir = HYDROLOGY_ONLY ? path.join(FINAL_OUTPUT, '.hydrology-previous') : BACKUP_OUTPUT;
   for (const target of [finalDir, OUTPUT, backupDir]) assertManagedOutput(target);
@@ -555,7 +603,7 @@ async function main() {
   await rm(OUTPUT, { recursive: true, force: true });
   if (HYDROLOGY_ONLY) {
     const campaign = JSON.parse(await readFile(path.join(FINAL_OUTPUT, 'world.json'), 'utf8'));
-    await compileMap(OUTPUT, true);
+    await compileMap(OUTPUT, true, true);
     const scene = JSON.parse(await readFile(path.join(OUTPUT, 'world.json'), 'utf8'));
     if (scene.version !== campaign.version || scene.source.mapId !== campaign.source.mapId
       || scene.source.mapVersion !== campaign.source.mapVersion || scene.generatedSeed !== campaign.generatedSeed) {
@@ -567,7 +615,7 @@ async function main() {
   await compileMap(OUTPUT, false);
   // The campaign identity includes its original fields and manifest. Publish
   // the new render scene alongside them so active campaigns can load it.
-  await compileMap(path.join(OUTPUT, 'hydrology'), true);
+  await compileMap(path.join(OUTPUT, 'hydrology'), true, true);
   await validateStagedWorld();
   await promoteStagedDirectory(finalDir, backupDir);
   await generateCampaignMap(FINAL_OUTPUT, path.join(PUBLIC, 'menu', `campaign-${PACKAGE_NAME}-ids.u16`));
@@ -575,8 +623,8 @@ async function main() {
 }
 
 main().catch(async (error) => {
-  // Keep a finished stage available if Windows delays its publication.
-  if (!await exists(path.join(OUTPUT, 'world.json'))) {
+  // Keep a finished legacy stage available if Windows delays its publication.
+  if (GENERATED_MAP || !await exists(path.join(OUTPUT, 'world.json'))) {
     await rm(OUTPUT, { recursive: true, force: true }).catch(() => undefined);
   }
   console.error(error);

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { WgslReflect } from 'wgsl_reflect/wgsl_reflect.module.js';
 import { create, globals } from 'webgpu';
+import { createInstanceLayer } from '../../src/rendering/instance-layer';
 import { artilleryTargetShader } from '../../src/shaders/artillery-targets';
 import {
   armyMarkerShader, armyModelShader, cityLightShader, combatEffectShader, countryLabelShader, landModelShader, landShadowShader, infrastructureShader, lineShader, mapMarkerShader, polarCapShader, propShader,
@@ -324,6 +325,10 @@ describe('WGSL programs', () => {
       { binding: 1, visibility: GPUShaderStage.VERTEX, buffer: { type: 'uniform' } },
       { binding: 2, visibility: GPUShaderStage.VERTEX, buffer: { type: 'read-only-storage' } },
     ] });
+    device.pushErrorScope('validation');
+    const emptyProps = createInstanceLayer(device, 'empty props', new ArrayBuffer(0), 0, 3, layer, true);
+    expect(await device.popErrorScope()).toBeNull();
+    expect(emptyProps.count).toBe(0);
     const labelLayer = device.createBindGroupLayout({ entries: [
       { binding: 0, visibility: GPUShaderStage.VERTEX, buffer: { type: 'read-only-storage' } },
       { binding: 1, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'float' } },

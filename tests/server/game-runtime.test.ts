@@ -133,6 +133,27 @@ describe('single authoritative game runtime', () => {
     expect(runtime.seat('account-a')).toBe(1);
   });
 
+  it('spawns authored-map city garrisons across a country’s separate islands', () => {
+    const provinces: WorldProvince[] = [100, 160, 220, 1_000, 1_060].map((x, id) => ({
+      id, center: [x, 100], terrainId: 4, population: 10_000 - id, coastal: true, urban: true,
+    }));
+    const world: WorldData = {
+      width: 2_000, height: 500, wrapX: false, authoredMovement: true, provinces,
+      countries: [{ id: 1, name: 'Island Republic', color: '#aa0000', capitalProvinceId: 0 }],
+      provinceOwner: (id) => provinces[id] ? 1 : 0,
+      provinceAt: (x, z) => provinces.findIndex(({ center }) => Math.hypot(center[0] - x, center[1] - z) < 20),
+      terrainClassAt: () => 4,
+      connections: Float32Array.from([
+        100, 100, 160, 100, 1, 2, 0, 1,
+        160, 100, 220, 100, 1, 2, 1, 2,
+        1_000, 100, 1_060, 100, 1, 2, 3, 4,
+      ]),
+    };
+    const runtime = new GameRuntime(world);
+    const armies = Object.values(runtime.session.state.armies);
+    expect(armies.map(({ x, z }) => world.provinceAt(x, z))).toEqual([0, 1, 2, 3]);
+  });
+
   it('projects private state per viewer and emits change-only removals/redactions', () => {
     const runtime = new GameRuntime(tinyWorld());
     const before = projectFor(runtime.session.state, runtime.world, runtime.session.graph, 1);

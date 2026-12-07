@@ -18,7 +18,7 @@ export async function launchCheckPage(viewport = { width: 1600, height: 1000 }) 
       '--enable-unsafe-swiftshader',
       '--enable-features=Vulkan',
       '--use-angle=swiftshader',
-      '--disable-vulkan-surface',
+      ...(process.env.IRONFRONTS_VULKAN_SURFACE === 'true' ? [] : ['--disable-vulkan-surface']),
     ] : ['--enable-unsafe-webgpu'],
   });
   const page = await browser.newPage({ viewport, deviceScaleFactor: 1 });

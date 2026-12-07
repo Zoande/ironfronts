@@ -54,12 +54,14 @@ export function chunkLineRecords(source) {
 // `medium` byte at offset 4 is left untouched so the runtime graph builder
 // registers the identical node sequence; the audit result rides in offset 5,
 // which `buildLandGraph` reads to skip linking that edge.
-export function buildConnections(connectionData, suppressedLandIndices = new Set()) {
+export function buildConnections(connectionData, suppressedLandIndices = new Set(), authored = false) {
   const records = [];
   connectionData.segments.forEach((edge, index) => {
     const land = edge.medium === 'land' ? 1 : 0;
-    const suppressed = land && suppressedLandIndices.has(index) ? 1 : 0;
-    records.push(edge.x1, edge.y1, edge.x2, edge.y2, land, suppressed, 0, 0);
+    let flag = land && suppressedLandIndices.has(index) ? 1 : 0;
+    if (authored && edge.edge_kind === 'port-approach') flag = 2;
+    if (authored && edge.edge_kind === 'port-transition') flag = 3;
+    records.push(edge.x1, edge.y1, edge.x2, edge.y2, land, flag, authored ? edge.node_a : 0, authored ? edge.node_b : 0);
   });
   return new Float32Array(records);
 }
