@@ -93,7 +93,10 @@ const stateSchema = z.object({ version: z.literal(4), seed: number, scenarioId: 
   simulationTick: id,
   stockpileCapBaseline: z.object({ day: id, average: stockpile }).optional(),
   countries: record(z.object({ id, name: z.string(), color: z.string(), controller: z.enum(['player', 'ai', 'neutral']), stockpile, stockpileCap: stockpile.optional(), income: stockpile, industryCapacity: positive, upkeep: stockpile.optional(), netIncome: signedStockpile.optional(), coverage: z.object({ funds: positive.max(1), food: positive.max(1), metal: positive.max(1), oil: positive.max(1) }).optional(), reserveHours: z.object({ funds: positive.nullable(), food: positive.nullable(), metal: positive.nullable(), oil: positive.nullable() }).optional(), shortages: z.object({ funds: shortage, food: shortage, metal: shortage, oil: shortage }).optional(), warheads: positive.default(0), phase: id.optional(), technologies: technologyLevelsSchema.optional(), research: research.optional(), researchSlots: z.array(research.nullable()).max(2).optional() })),
-  provinceOwners: record(id), provinceBuildings: record(z.object({ barracks: id.max(8), tankPlant: id.max(8), ordnance: id.max(8), missileSite: id.max(8).default(0), industry: id.max(5).optional(), shipyard: id.max(8).optional() })),
+  provinceOwners: record(id), provinceBuildings: record(z.object({
+    barracks: id.max(8), tankPlant: id.max(8), ordnance: id.max(8), missileSite: id.max(8).default(0),
+    industry: id.max(5).optional(), recruitmentOffice: id.max(5).optional(), fort: id.max(5).optional(), shipyard: id.max(8).optional(),
+  })),
   productionQueues: record(z.array(queue.extend({ unitTypeId: unit, paidCost: stockpile.partial().optional() }))),
   constructionQueues: record(z.array(queue.extend({ buildingId: building }))), rallyPoints: record(point),
   armies: record(point.extend({ queuedOrders: z.array(z.discriminatedUnion('kind', [point.extend({kind:z.literal('move')}),

@@ -118,6 +118,8 @@ export interface ProvinceBuildings {
    *  it to 0 on load (see GameSession.restore), no GAME_VERSION bump. */
   missileSite: number;
   industry?: number;
+  recruitmentOffice?: number;
+  fort?: number;
 }
 
 /** One queued building. Same capture rule as a `ProductionOrder`: it belongs to

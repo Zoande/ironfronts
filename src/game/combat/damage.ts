@@ -55,6 +55,7 @@ function profileFor(army: ArmyStack, role: BattleRole, group: UnitGroup): Damage
  */
 export function calculateDamage(
   attackers: readonly ArmyStack[], role: BattleRole, defenders: readonly ArmyStack[], dtHours: number,
+  fortification?: (army: ArmyStack) => number,
 ): Array<{ ref: GroupRef; amount: number }> {
   const hp = armorHealth(defenders);
   const total = ARMOR_CLASSES.reduce((sum, armor) => sum + hp[armor], 0);
@@ -81,10 +82,10 @@ export function calculateDamage(
     }
   }
   for (const army of attackers) {
+    const outputFactor = stanceModifiers(army.stance).attackOutput * supplyEffectiveness(army) * (fortification?.(army) ?? 1);
     for (const group of army.units) {
       const pool = pooledByType.get(group.typeId)!;
       const health = pool.maxHp > 0 ? Math.max(MIN_COMBAT_EFFECTIVENESS, Math.min(1, pool.hp / pool.maxHp)) : 0;
-      const outputFactor = stanceModifiers(army.stance).attackOutput * supplyEffectiveness(army);
       const profile = profileFor(army, role, group);
       const score = health * outputFactor * (
         ARMOR_CLASSES.reduce((sum, armor) => sum + (profile[armor] ?? 0) * ratio[armor], 0)

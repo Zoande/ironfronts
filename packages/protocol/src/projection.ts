@@ -76,6 +76,7 @@ export interface CombatRateModifiers {
   protection: number;
   terrain: number;
   devastation: number;
+  fortification: number;
 }
 
 export type QueuedArmyOrder =

@@ -151,12 +151,12 @@ describe('stepConstruction', () => {
 });
 
 describe('buildableBuildings', () => {
-  it('offers Industry alongside military buildings and gates military upgrades on research', () => {
+  it('offers research-free buildings alongside military buildings and gates military upgrades on research', () => {
     const s = state();
     const c = ctx(s);
-    expect(buildableBuildings(c, 10, 1).sort()).toEqual(['barracks', 'industry', 'ordnance', 'tankPlant']);
+    expect(buildableBuildings(c, 10, 1).sort()).toEqual(['barracks', 'fort', 'industry', 'ordnance', 'recruitmentOffice', 'tankPlant']);
     s.provinceBuildings[10] = { barracks: 1, tankPlant: 1, ordnance: 1, missileSite: 1 };
-    expect(buildableBuildings(c, 10, 1)).toEqual(['industry']);
+    expect(buildableBuildings(c, 10, 1).sort()).toEqual(['fort', 'industry', 'recruitmentOffice']);
   });
 
   it('is empty for a province the country does not own', () => {
@@ -171,7 +171,7 @@ describe('buildOptions', () => {
     s.countries[1].stockpile = { ...emptyStockpile(), funds: 0, stone: 0, metal: 0 };
     const opts = buildOptions(ctx(s), 10, 1);
     expect(opts.map((o) => o.id).sort()).toEqual([
-      'barracks', 'industry', 'missileSite', 'ordnance', 'shipyard', 'tankPlant',
+      'barracks', 'fort', 'industry', 'missileSite', 'ordnance', 'recruitmentOffice', 'shipyard', 'tankPlant',
     ]);
     expect(opts.every((o) => !o.affordable)).toBe(true);
     expect(buildableBuildings(ctx(s), 10, 1)).toEqual([]); // none actually startable
@@ -188,7 +188,7 @@ describe('buildOptions', () => {
 
   it('keeps city-only projects visible with an explanation in the rural catalogue', () => {
     const options = buildOptions(ctx(state(), false), 10, 1);
-    expect(options.filter(option => !option.reason).map(option => option.id)).toEqual(['barracks', 'ordnance']);
+    expect(options.filter(option => !option.reason).map(option => option.id).sort()).toEqual(['barracks', 'fort', 'ordnance', 'recruitmentOffice']);
     expect(options.filter(option => option.reason).every(option => option.reason?.includes('city'))).toBe(true);
   });
 });

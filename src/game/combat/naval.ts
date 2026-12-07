@@ -10,6 +10,7 @@ import { NAVAL_CONTACT_RADIUS } from './constants';
 import { mayInitiateCombat, revealFiringArmy } from './targeting';
 import { addDamage, applyPendingDamage, calculateDamage, type PendingDamage } from './damage';
 import type { CombatEvent } from './events';
+import { fortDefenseMultiplier } from './forts';
 
 export function stepNavalCombat(ctx: SimContext, dtHours: number, events: CombatEvent[]): Set<string> {
   const armies = Object.values(ctx.state.armies);
@@ -51,7 +52,9 @@ export function stepNavalCombat(ctx: SimContext, dtHours: number, events: Combat
   const pending = new Map<string, PendingDamage>();
   const fired = new Set<string>();
   for (const [army, target] of targets) {
-    const damage = calculateDamage([army], army.order?.intent === 'attack' || army.navalTargetArmyId === target.id ? 'attack' : 'defense', [target], dtHours);
+    const role = army.order?.intent === 'attack' || army.navalTargetArmyId === target.id ? 'attack' : 'defense';
+    const damage = calculateDamage([army], role, [target], dtHours,
+      role === 'defense' ? (defender) => fortDefenseMultiplier(ctx, defender) : undefined);
     if (!damage.some((entry) => entry.amount > 0)) continue;
     army.navalCombatTargetArmyId = target.id;
     addDamage(pending, damage, army.ownerCountryId);

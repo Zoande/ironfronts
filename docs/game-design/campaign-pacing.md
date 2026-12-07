@@ -30,9 +30,9 @@ The market lists buy and sell offers from commanders and automated national econ
 
 Occupied provinces produce 50% of their funds and resource output and 25% of their manpower. These rates apply until the original owner recaptures the province. The province panel shows gross output per real day. The top bar shows net income per real hour, with gross production and upkeep in the tooltip.
 
-Industry can be built in owned cities. It increases local resource and funds output while manpower follows the province's base rate. Each level requires more materials and work.
+Industry can be built in owned cities and increases local resource and funds output. Base manpower production is 40% lower across all provinces, preserving the original distribution. A Recruitment Office multiplies the reduced local rate, including in occupied provinces.
 
-Barracks and Ordnance Workshops can be built in any owned province. Tank Plants and Missile Sites require a city. Shipyards require a city with navigable sea access. Training and construction each hold up to eight orders per province, including the active job.
+Barracks, Ordnance Workshops, Recruitment Offices, and Forts can be built in any owned province. Tank Plants and Missile Sites require a city. Shipyards require a city with navigable sea access. Training and construction each hold up to eight orders per province, including the active job.
 
 | Industry level | Resource bonus | Funds bonus | Construction time |
 | --- | ---: | ---: | ---: |
@@ -41,6 +41,16 @@ Barracks and Ordnance Workshops can be built in any owned province. Tank Plants 
 | III | +115% | +135% | 36 game hours |
 | IV | +240% | +260% | 72 game hours |
 | V | +500% | +500% | 144 game hours |
+
+Recruitment Offices and Forts each have five levels available without research. Forts increase the defensive fire of land armies fighting in a province they control. At levels III–V, a stationary garrison appears as an unidentified contact under normal observation. A scout with the matching reveal level can identify it, and firing temporarily reveals it.
+
+| Level | Recruitment Office manpower | Fort defensive fire | Fort camouflage | Fort build time at 7× | Fort funds | Fort stone | Fort metal |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| I | 2× | +10% | — | 30 min | 500 | 260 | 0 |
+| II | 3× | +30% | — | 2 h | 1,500 | 700 | 100 |
+| III | 4× | +50% | 1 | 6 h | 4,500 | 1,800 | 650 |
+| IV | 5× | +100% | 2 | 16 h | 12,500 | 4,200 | 2,400 |
+| V | 8× | +200% | 3 | 32 h | 30,000 | 8,500 | 6,500 |
 
 The Technology panel governs military facilities, unit tiers, refits, and naval logistics. The Train tab shows the highest researched level of each unit. A finished facility can train it at any facility level. Facility levels I–VIII train at 1×, 1.5×, 2×, 3×, 4×, 6×, 10× and 16× respectively. Level I Infantry in a Level I Barracks is the 15-minute baseline at the default 2× training speed. Apply the unit’s work multiplier and divide by the facility’s speed boost. Level VIII Infantry takes 40 hours in a Level I Barracks and 2 hours 30 minutes in a Level VIII Barracks. Industry is available in Build without research. The Train and Build workshop shows both current jobs and previews the upcoming entries in each queue.
 

@@ -6,6 +6,8 @@ import { realSecondsForHours, type SimulationSpeedTrack } from '../game/session/
 import { formatEta } from './shell/dom';
 import { transportType } from '../game/naval/transport';
 import type { BuildingId } from '../game/building-ids';
+import { FORT_CAMOUFLAGE_LEVELS, FORT_DEFENSE_MULTIPLIERS, RECRUITMENT_MANPOWER_MULTIPLIERS } from '../game/building-effects';
+import { INDUSTRY_BONUSES } from '../game/economy/industry';
 import { bindWindowDrag } from './window-drag';
 
 type CatalogRecord = Record<string, unknown>;
@@ -14,6 +16,7 @@ export const BUILDING_ICON: Record<BuildingId, IconName> = {
   barracks: 'structure-barracks', tankPlant: 'structure-plant', ordnance: 'structure-ordnance',
   shipyard: 'structure-shipyard',
   missileSite: 'structure-missile', industry: 'structure-industry',
+  recruitmentOffice: 'structure-recruitment-office', fort: 'structure-fort',
 };
 
 const BUILDING_DESCRIPTION: Record<BuildingId, string> = {
@@ -23,6 +26,8 @@ const BUILDING_DESCRIPTION: Record<BuildingId, string> = {
   shipyard: 'Builds battleships, destroyers and submarines faster at higher tiers. Requires a city with navigable sea access.',
   missileSite: 'Stores strategic warheads and enables long-range strikes.',
   industry: 'Increases local funds and resource production in cities, up to level 5.',
+  recruitmentOffice: 'Increases local manpower production. Available in any owned province without research.',
+  fort: 'Boosts defensive fire from land armies fighting in a province they control. From level 3, stationary garrisons appear as unidentified contacts until scouts identify them or the garrison fires.',
 };
 const BUILDING_UNLOCKS: Partial<Record<BuildingId, readonly [string, string][]>> = {
   barracks: [['infantry', 'Infantry'], ['militia', 'Militia']],
@@ -30,6 +35,22 @@ const BUILDING_UNLOCKS: Partial<Record<BuildingId, readonly [string, string][]>>
   ordnance: [['artillery', 'Artillery']],
   shipyard: [['battleship', 'Battleship'], ['destroyer', 'Destroyer'], ['submarine', 'Submarine']],
 };
+
+export function buildingBonuses(id: BuildingId, tier: number): string[] {
+  if (id === 'industry') {
+    const bonus = INDUSTRY_BONUSES[tier];
+    return bonus ? [`+${bonus.resource}% output`, `+${bonus.funds}% funds`] : [];
+  }
+  if (id === 'recruitmentOffice') {
+    return [`×${RECRUITMENT_MANPOWER_MULTIPLIERS[tier] ?? 1} local manpower`];
+  }
+  if (id === 'fort') {
+    const bonus = Math.round(((FORT_DEFENSE_MULTIPLIERS[tier] ?? 1) - 1) * 100);
+    const camo = FORT_CAMOUFLAGE_LEVELS[tier] ?? 0;
+    return [`+${bonus}% defensive fire`, ...(camo ? [`Camo level ${camo}`] : [])];
+  }
+  return [];
+}
 
 function n(record: CatalogRecord, key: string): number { return Number(record[key] ?? 0); }
 function object(record: CatalogRecord, key: string): Record<string, number> {
@@ -160,18 +181,22 @@ export function createCatalogDossier(
     const overview = document.createElement('div'); overview.className = 'ifg-dossier__stats';
     const buildHours = Number(tier.work ?? data.buildWork ?? 0);
     overview.append(stat('Type', String(data.kind ?? 'structure')), stat('Level', String(level)),
-      stat('Construction time', formatEta(realSecondsForHours(buildHours, speedFor('construction')))),
-      stat('Status', 'Functional when complete'));
+      stat('Construction time', formatEta(realSecondsForHours(buildHours, speedFor('construction')))));
     const unlockGrid = document.createElement('div'); unlockGrid.className = 'ifg-dossier__unlocks';
     for (const [family, label] of BUILDING_UNLOCKS[id] ?? []) {
       const tile = document.createElement('button'); tile.type = 'button';
       tile.append(createUnitPortrait(family, label), Object.assign(document.createElement('b'), { textContent: label }));
       tile.onclick = () => openUnit(family); unlockGrid.append(tile);
     }
-    if (!unlockGrid.childElementCount) unlockGrid.append(Object.assign(document.createElement('p'), { textContent: data.kind === 'resource' ? `Increases ${name.toLowerCase()} output at this tier.` : 'Provides its strategic capability when complete.' }));
+    const bonuses = buildingBonuses(id, level);
+    const capability = document.createElement('p');
+    capability.textContent = bonuses.join(' · ');
     body.replaceChildren(hero(createIcon(BUILDING_ICON[id] ?? 'industry'), name, `Structure · Level ${level}`, level),
       section('Description', Object.assign(document.createElement('p'), { textContent: BUILDING_DESCRIPTION[id] ?? 'A strategic provincial structure.' })),
-      section('Attributes', overview), section(BUILDING_UNLOCKS[id] ? 'Trains' : 'Capability', unlockGrid), section('Construction cost', costs(tier.cost ?? object(data, 'cost'))));
+      section('Attributes', overview),
+      ...(unlockGrid.childElementCount ? [section('Trains', unlockGrid)] : []),
+      ...(bonuses.length ? [section('Level bonuses', capability)] : []),
+      section('Construction cost', costs(tier.cost ?? object(data, 'cost'))));
     overlay.hidden = false;
     presentedSpeeds = speedKey();
     reopen = () => openBuilding(rawId, explicitLevel);

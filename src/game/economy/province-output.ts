@@ -4,10 +4,12 @@ import { deterministicResourceNoise, generateResourcePotential } from './resourc
 import { PHYSICAL_RESOURCES } from './resources';
 import { INDUSTRY_BONUSES } from './industry';
 import { computeUpkeep } from './shortages';
+import { RECRUITMENT_MANPOWER_MULTIPLIERS } from '../building-effects';
 
 const OPENING_OUTPUT_FLOOR: Readonly<Record<PhysicalResource, number>> = {
   food: 12, stone: 14, metal: 10, oil: 8,
 };
+const BASE_MANPOWER_OUTPUT_MULTIPLIER = 0.6;
 
 /** Match each country's production to its geography, with one site per resource
  * where it has enough provinces. Opening floors are baked into the map once. */
@@ -77,10 +79,12 @@ export function provinceHourlyOutput(state: GameState, world: WorldData, provinc
   const owner = state.provinceOwners[provinceId];
   const originalOwner = world.provinceOwner(provinceId);
   const occupied = originalOwner !== 0 && originalOwner !== owner;
-  const bonus = INDUSTRY_BONUSES[state.provinceBuildings[provinceId]?.industry ?? 0] ?? INDUSTRY_BONUSES[0];
+  const buildings = state.provinceBuildings[provinceId];
+  const bonus = INDUSTRY_BONUSES[buildings?.industry ?? 0] ?? INDUSTRY_BONUSES[0];
+  const recruitment = RECRUITMENT_MANPOWER_MULTIPLIERS[buildings?.recruitmentOffice ?? 0] ?? 1;
   const economicFactor = occupied ? 0.5 : 1;
   output.funds = economy.baseProduction.funds * (1 + bonus.funds / 100) * economicFactor;
-  output.manpower = economy.baseProduction.manpower * (occupied ? 0.25 : 1);
+  output.manpower = economy.baseProduction.manpower * BASE_MANPOWER_OUTPUT_MULTIPLIER * recruitment * (occupied ? 0.25 : 1);
   output[economy.resource] = economy.baseProduction[economy.resource] * (1 + bonus.resource / 100) * economicFactor;
   return output;
 }

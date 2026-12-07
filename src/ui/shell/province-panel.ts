@@ -27,6 +27,8 @@ const FACILITY_CHIPS: ReadonlyArray<{
   { key: 'shipyard', label: 'Shipyard' },
   { key: 'missileSite', label: 'Missile site' },
   { key: 'industry', label: 'Industry' },
+  { key: 'recruitmentOffice', label: 'Recruitment Office' },
+  { key: 'fort', label: 'Fort' },
 ];
 
 /** Use the same facility artwork in the picker, queue, and dossier. */

@@ -244,7 +244,7 @@ export class GameSession {
     stepArmyUpgrades(this, trainingHours);
     for (const cap of stepCapture(this)) this.pendingCaptures.push(cap);
     if (this.state.economyEnabled && (this.pendingCaptures.length > captureCount
-      || completed.some(building => building.buildingId === 'industry'))) {
+      || completed.some(building => building.buildingId === 'industry' || building.buildingId === 'recruitmentOffice'))) {
       this.refreshEconomy();
     }
   }

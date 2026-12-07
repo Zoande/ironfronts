@@ -1,4 +1,4 @@
-/** Data-driven military construction and provincial industry. */
+/** Data-driven provincial building construction. */
 import type { SimContext } from './sim-context';
 import type { ConstructionOrder, ProvinceBuildings, Stockpile } from './game-state';
 import type { BuildingId } from './building-ids';
@@ -10,7 +10,7 @@ import { provinceQueueLimitReason } from './province-queue-limit';
 interface TierRecipe { readonly cost: Partial<Stockpile>; readonly work: number }
 interface BuildingDef {
   readonly label: string;
-  readonly kind: 'military' | 'industry';
+  readonly kind: 'military' | 'industry' | 'recruitment' | 'fortification';
   readonly tiers: readonly TierRecipe[];
   /** Tier-I aliases retained for existing presentation consumers. */
   readonly cost: Partial<Stockpile>;
@@ -63,6 +63,20 @@ export const BUILDINGS: Record<BuildingId, BuildingDef> = {
     { work: 72, cost: { funds: 10500, stone: 2400, metal: 1250, oil: 250 } },
     { work: 144, cost: { funds: 24000, stone: 5500, metal: 3200, oil: 650 } },
   ]),
+  recruitmentOffice: definition('Recruitment Office', 'recruitment', [
+    { work: 7, cost: { funds: 500, stone: 100 } },
+    { work: 14, cost: { funds: 1200, stone: 250 } },
+    { work: 28, cost: { funds: 2800, stone: 500, metal: 100 } },
+    { work: 56, cost: { funds: 6500, stone: 1000, metal: 250 } },
+    { work: 112, cost: { funds: 15000, stone: 2200, metal: 600 } },
+  ]),
+  fort: definition('Fort', 'fortification', [
+    { work: 3.5, cost: { funds: 500, stone: 260 } },
+    { work: 14, cost: { funds: 1500, stone: 700, metal: 100 } },
+    { work: 42, cost: { funds: 4500, stone: 1800, metal: 650 } },
+    { work: 112, cost: { funds: 12500, stone: 4200, metal: 2400 } },
+    { work: 224, cost: { funds: 30000, stone: 8500, metal: 6500 } },
+  ]),
 };
 
 const EMPTY_BUILDINGS: ProvinceBuildings = { barracks: 0, tankPlant: 0, ordnance: 0, missileSite: 0 };
@@ -95,10 +109,10 @@ function eligibility(ctx: SimContext, provinceId: number, buildingId: BuildingId
   if (buildingId === 'shipyard' && (!urban || !shipyardLaunchPoint(ctx.world, provinceId))) {
     return { id: buildingId, targetTier, affordable: false, reason: 'Shipyards require a city with navigable sea access.' };
   }
-  if (!urban && buildingId !== 'barracks' && buildingId !== 'ordnance') {
+  if (!urban && (buildingId === 'tankPlant' || buildingId === 'missileSite' || buildingId === 'industry')) {
     return { id: buildingId, targetTier, affordable: false, reason: `${def.label} can only be built in a city.` };
   }
-  if (buildingId !== 'industry') {
+  if (buildingId !== 'industry' && buildingId !== 'recruitmentOffice' && buildingId !== 'fort') {
     const technology = technologyLevels(ctx.state.countries[countryId]);
     if (buildingId === 'missileSite' && targetTier === 1 && technology.artillery < 8) {
       return { id: buildingId, targetTier, affordable: false, reason: 'Requires Artillery Level 8.' };
@@ -166,7 +180,7 @@ export function stepConstruction(ctx: SimContext, dtHours: number): BuildingComp
       const buildings = (ctx.state.provinceBuildings[provinceId] ??= { ...EMPTY_BUILDINGS });
       buildings[buildingId] = active.targetTier ?? 1;
       done.push({ provinceId, buildingId, ownerCountryId: active.ownerCountryId,
-        ...(buildingId === 'industry' ? { targetTier: active.targetTier } : {}) });
+        ...(BUILDINGS[buildingId].kind !== 'military' ? { targetTier: active.targetTier } : {}) });
     }
     if (!queue.length) delete ctx.state.constructionQueues[provinceId];
   }

@@ -47,6 +47,7 @@ export interface BattleFrontPresentationSource {
     readonly protection: number;
     readonly terrain: number;
     readonly devastation: number;
+    readonly fortification: number;
   };
   readonly enemyModifiers?: {
     readonly frontageUsed: number;
@@ -57,6 +58,7 @@ export interface BattleFrontPresentationSource {
     readonly protection: number;
     readonly terrain: number;
     readonly devastation: number;
+    readonly fortification: number;
   };
 }
 
@@ -141,6 +143,8 @@ export function summarizeBattleFronts(
       `Protection ${factor(average((front) => front.friendlyModifiers.protection))}`,
       `Terrain ${factor(average((front) => front.friendlyModifiers.terrain))}`,
       `Devastation ${factor(average((front) => front.friendlyModifiers.devastation))}`,
+      ...(fronts.some((front) => front.friendlyModifiers.fortification > 1)
+        ? [`Fortification ${factor(average((front) => front.friendlyModifiers.fortification))}`] : []),
     ],
   };
 }

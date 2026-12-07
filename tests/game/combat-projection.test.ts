@@ -127,4 +127,32 @@ describe('authoritative combat projection', () => {
       protection: 0.8,
     });
   });
+
+  it.each([[1, 1.1], [2, 1.3], [3, 1.5], [4, 2], [5, 3]])(
+    'applies level %i Fort damage to the defending side only',
+    (level, multiplier) => {
+      const original = context();
+      const ctx = { ...original, world: { ...original.world, provinceAt: () => 1 } };
+      ctx.state.provinceOwners[1] = 2;
+      const buildings = { barracks: 0, tankPlant: 0, ordnance: 0, missileSite: 0, fort: 0 };
+      ctx.state.provinceBuildings[1] = buildings;
+      stepCombat(ctx, 0);
+      const view = () => projectArmyView(ctx.state, ctx.world, 1, 'attackers')!.battleFronts![0];
+      const baseline = view();
+      buildings.fort = level;
+
+      const projected = view();
+      expect(projected.outgoingDamagePerGameHour).toBeCloseTo(baseline.outgoingDamagePerGameHour);
+      expect(projected.incomingDamagePerGameHour).toBeCloseTo(baseline.incomingDamagePerGameHour * multiplier);
+      expect(projected.enemyModifiers?.fortification).toBe(multiplier);
+
+      const before = stackHp(ctx.state.armies.attackers);
+      stepCombat(ctx, 0.01);
+      expect(before - stackHp(ctx.state.armies.attackers)).toBeCloseTo(projected.incomingDamagePerGameHour * 0.01);
+      const fortifiedRate = view().incomingDamagePerGameHour;
+      ctx.state.provinceOwners[1] = 1;
+      expect(view().incomingDamagePerGameHour).toBeCloseTo(fortifiedRate / multiplier);
+      expect(view().friendlyModifiers.fortification).toBe(1);
+    },
+  );
 });

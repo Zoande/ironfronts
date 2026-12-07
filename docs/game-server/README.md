@@ -22,7 +22,7 @@ The default process listens on `127.0.0.1:3002`, loads authoritative world data 
 
 ## Stable contracts
 
-- Gameplay protocol version: `12`
+- Gameplay protocol version: `13`
 - World at War uses campaign ID `world-at-war-2` and ruleset `world-at-war@4`.
 - Europe at War uses campaign ID `europe-at-war-1` and ruleset `europe-at-war@1`.
 - Save envelope format and runtime snapshot version: `2`; contained game state version: `4`

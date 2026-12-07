@@ -16,6 +16,7 @@ import { stanceModifiers } from './combat/stance';
 import { supplyEffectiveness } from './combat/supply';
 import type { CombatEvent } from './combat/events';
 import { areHostile } from './diplomacy/treaty-effects';
+import { fortDefenseMultiplier } from './combat/forts';
 export type { CombatEvent } from './combat/events';
 export { COMBAT_FRONTAGE } from './combat/constants';
 export { stepCapture, type CaptureEvent } from './combat/capture';
@@ -36,6 +37,7 @@ export interface CombatRateModifiers {
   readonly protection: number;
   readonly terrain: number;
   readonly devastation: number;
+  readonly fortification: number;
 }
 
 export interface FrontDamageRates {
@@ -63,6 +65,7 @@ function rateModifiers(
   front: BattleFrontState,
   armies: readonly ArmyStack[],
   role: BattleRole,
+  fortification?: (army: ArmyStack) => number,
 ): CombatRateModifiers {
   const frontageUsed = Math.min(COMBAT_FRONTAGE, armies.reduce((sum, army) => sum + stackUnitCount(army), 0));
   const supply = supplyEffectiveness;
@@ -74,6 +77,7 @@ function rateModifiers(
     supply: weightedAverage(armies, supply),
     protection: weightedAverage(armies, (army) => stanceModifiers(army.stance).damageTaken / supply(army)),
     terrain: role === 'defense' ? terrainDefenseMultiplier(session.world, front.x, front.z) : 1,
+    fortification: fortification ? weightedAverage(armies, fortification) : 1,
     devastation: role === 'defense' && isDevastated(session, front.provinceId)
       ? DEVASTATED_DEFENDER_STRENGTH_MULTIPLIER : 1,
   };
@@ -96,13 +100,16 @@ export function calculateFrontDamageRates(
   const devastationMultiplier = isDevastated(session, front.provinceId)
     ? DEVASTATED_DEFENDER_STRENGTH_MULTIPLIER : 1;
   const terrainMultiplier = terrainDefenseMultiplier(session.world, front.x, front.z);
+  const fortification = (army: ArmyStack): number => fortDefenseMultiplier(session, army);
+  const fortificationA = front.sideA.role === 'defense' ? fortification : undefined;
+  const fortificationB = front.sideB.role === 'defense' ? fortification : undefined;
   const sideAToB = scaledDamage(
-    calculateDamage(a, front.sideA.role, b, dtHours),
+    calculateDamage(a, front.sideA.role, b, dtHours, fortificationA),
     (front.sideA.role === 'defense' ? devastationMultiplier : 1)
       * (front.sideB.role === 'defense' ? terrainMultiplier : 1),
   );
   const sideBToA = scaledDamage(
-    calculateDamage(b, front.sideB.role, a, dtHours),
+    calculateDamage(b, front.sideB.role, a, dtHours, fortificationB),
     (front.sideB.role === 'defense' ? devastationMultiplier : 1)
       * (front.sideA.role === 'defense' ? terrainMultiplier : 1),
   );
@@ -115,8 +122,8 @@ export function calculateFrontDamageRates(
     sideBToA,
     sideAOutgoingPerGameHour: total(sideAToB) * perGameHour,
     sideBOutgoingPerGameHour: total(sideBToA) * perGameHour,
-    sideAModifiers: rateModifiers(session, front, a, front.sideA.role),
-    sideBModifiers: rateModifiers(session, front, b, front.sideB.role),
+    sideAModifiers: rateModifiers(session, front, a, front.sideA.role, fortificationA),
+    sideBModifiers: rateModifiers(session, front, b, front.sideB.role, fortificationB),
   };
 }
 

@@ -3,6 +3,7 @@ import { computeArmyVisibility, foreignDetailVisible } from '../../src/game/visi
 import { GAME_STATE_VERSION, emptyStockpile, type GameState } from '../../src/game/game-state';
 import type { WorldData } from '../../src/game/world-data';
 import { makeGroup, type ArmyStack } from '../../src/game/units/army';
+import { revealFiringArmy } from '../../src/game/combat/targeting';
 
 function army(id: string, owner: number, x: number, z: number, typeId = 'infantry'): ArmyStack {
   return {
@@ -93,6 +94,34 @@ describe('fog of war visibility', () => {
     visibility = computeArmyVisibility(s, owned, 1);
     expect(visibility.get('e')).toBe('visible');
     expect(visibility.get('m')).toBe('hidden');
+  });
+
+  it('partially conceals stationary garrisons at levels III–V until matching scouts or gunfire reveal them', () => {
+    const scout = army('p', 1, 0, 0);
+    const garrison = army('g', 2, 20, 0);
+    const s = state(true, [scout, garrison]);
+    const fortified: WorldData = { ...world, provinceAt: (x) => x >= 10 ? 2 : 1 };
+    s.provinceOwners = { 1: 1, 2: 2 };
+    const buildings = { barracks: 0, tankPlant: 0, ordnance: 0, missileSite: 0, fort: 2 };
+    s.provinceBuildings[2] = buildings;
+    const contact = () => computeArmyVisibility(s, fortified, 1).get('g');
+
+    expect(contact()).toBe('visible');
+    for (const tier of [3, 4, 5]) {
+      buildings.fort = tier;
+      scout.units = [makeGroup('infantry', 1)];
+      expect(contact()).toBe('contact');
+      scout.units = [makeGroup(tier === 3 ? 'armored-car' : `armored-car-l${tier - 2}`, 1)];
+      expect(contact()).toBe('visible');
+    }
+
+    scout.units = [makeGroup('infantry', 1)];
+    garrison.status = 'moving';
+    expect(contact()).toBe('visible');
+    garrison.status = 'idle';
+    expect(contact()).toBe('contact');
+    revealFiringArmy({ state: s, world: fortified }, garrison);
+    expect(contact()).toBe('visible');
   });
 
   it('foreignDetailVisible: own always, others only without fog', () => {

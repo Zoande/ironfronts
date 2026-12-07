@@ -56,14 +56,14 @@ describe('selected army presentation', () => {
         reinforcementCount: 1, outgoingDamagePerGameHour: 12, incomingDamagePerGameHour: 5,
         friendlyCasualties: 20, enemyCasualties: 30, estimatedGameHours: 2.5, estimatedRealSeconds: 9_000,
         friendlyModifiers: { frontageUsed: 5, frontageLimit: 10, coordination: 0.45,
-          stanceOutput: 1.25, supply: 1, protection: 1, terrain: 1, devastation: 1 },
+          stanceOutput: 1.25, supply: 1, protection: 1, terrain: 1, devastation: 1, fortification: 1 },
       },
       {
         role: 'defense', friendlyHp: 40, friendlyBaselineHp: 50, enemyHp: 20, enemyBaselineHp: 40,
         reinforcementCount: 2, outgoingDamagePerGameHour: 8, incomingDamagePerGameHour: 7,
         friendlyCasualties: 10, enemyCasualties: 20, estimatedGameHours: 3, estimatedRealSeconds: 10_800,
         friendlyModifiers: { frontageUsed: 3, frontageLimit: 10, coordination: 0.6,
-          stanceOutput: 1, supply: 0.6, protection: 0.8, terrain: 0.7, devastation: 0.4 },
+          stanceOutput: 1, supply: 0.6, protection: 0.8, terrain: 0.7, devastation: 0.4, fortification: 1 },
       },
     ]);
     expect(summary).toEqual({

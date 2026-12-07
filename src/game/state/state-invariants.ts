@@ -6,7 +6,7 @@ import { wrappedDistance } from '../geometry';
 import { edgeDistanceAtPoint, edgeIdBetween, edgePosition, edgePositionFrom } from '../movement/graph';
 import { transportType } from '../naval/transport';
 import { unitType } from '../units/unit-catalog';
-import { INDUSTRY_BONUSES } from '../economy/industry';
+import { BUILDINGS } from '../construction';
 import { PHYSICAL_RESOURCES } from '../economy/resources';
 
 /** Validate references after rebuilding immutable world indexes. */
@@ -168,9 +168,12 @@ export function validateWorldState(ctx: SimContext): void {
     if (!provinceIds.has(Number(provinceIdText))) throw new Error('Invalid building province.');
   }
   for (const queue of Object.values(state.constructionQueues)) {
-    if (queue.some(order => order.buildingId === 'industry'
-      && ((order.targetTier ?? 1) < 1 || (order.targetTier ?? 1) >= INDUSTRY_BONUSES.length))) {
-      throw new Error('Invalid Industry upgrade.');
+    for (const order of queue) {
+      const { buildingId, targetTier = 1 } = order;
+      const definition = BUILDINGS[buildingId as keyof typeof BUILDINGS];
+      if (definition && (targetTier < 1 || targetTier > definition.tiers.length)) {
+        throw new Error(`Invalid ${definition.label} upgrade.`);
+      }
     }
   }
   for (const [provinceIdText, economy] of Object.entries(state.provinceEconomies ?? {})) {

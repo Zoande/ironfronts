@@ -333,6 +333,49 @@ describe('single authoritative game runtime', () => {
     expect(occupied.manpower).toBeCloseTo(developed.manpower * 0.25);
   });
 
+  it('builds and restores rural Recruitment Offices and Forts at phase one through level five', () => {
+    const provinceId = 1;
+    const original = tinyWorld();
+    const world = { ...original, provinces: original.provinces.map((province) => (
+      province.id === provinceId ? { ...province, urban: false } : province
+    )) };
+    const runtime = new GameRuntime(world);
+    const state = runtime.session.state;
+    const country = state.countries[1];
+    expect(country.phase).toBe(1);
+    const baseManpower = runtime.projection(1).provinceEconomies![provinceId].manpower;
+    expect(runtime.catalogs.buildings.find((building) => building.id === 'recruitmentOffice')?.tiers).toHaveLength(5);
+    expect(runtime.catalogs.buildings.find((building) => building.id === 'fort')?.tiers).toHaveLength(5);
+
+    for (const [buildingId, realHours] of [
+      ['recruitmentOffice', [1, 2, 4, 8, 16]],
+      ['fort', [0.5, 2, 6, 16, 32]],
+    ] as const) {
+      for (let tier = 1; tier <= 5; tier += 1) {
+        Object.assign(country.stockpile, { funds: 100_000, stone: 100_000, metal: 100_000 });
+        const command = commandPayloadSchema.parse({ type: 'build', provinceId, buildingId });
+        expect(runtime.command(1, command).ok).toBe(true);
+        const queued = projectionSchema.parse(runtime.projection(1)).constructionQueues[provinceId][0];
+        expect(queued.targetTier).toBe(tier);
+        expect(queued.totalWork! / queued.workRate! / runtime.session.simulationSpeeds.construction).toBe(realHours[tier - 1]);
+
+        const elapsed = realHours[tier - 1];
+        runtime.session.tick(elapsed - 1 / 3600, { planAi: false });
+        expect(state.provinceBuildings[provinceId]?.[buildingId] ?? 0).toBe(tier - 1);
+        runtime.session.tick(1.1 / 3600, { planAi: false });
+        expect(state.provinceBuildings[provinceId][buildingId]).toBe(tier);
+      }
+      expect(runtime.command(1, { type: 'build', provinceId, buildingId })).toMatchObject({
+        ok: false, reason: 'Maximum level reached.',
+      });
+    }
+
+    const restored = new GameRuntime(world, runtime.snapshot());
+    const projection = projectionSchema.parse(restored.projection(1));
+    expect(projection.provinceBuildings[provinceId]).toMatchObject({ recruitmentOffice: 5, fort: 5 });
+    expect(projection.provinceEconomies![provinceId].manpower).toBeCloseTo(baseManpower * 8);
+  });
+
   it('updates projected storage caps with campaign speed and keeps resource grants within them', () => {
     const runtime = new GameRuntime(tinyWorld());
     const country = runtime.session.state.countries[1];

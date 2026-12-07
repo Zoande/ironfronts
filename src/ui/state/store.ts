@@ -364,11 +364,11 @@ export interface ArmyStackView {
     estimatedGameHours: number | null; estimatedRealSeconds: number | null;
     friendlyModifiers: {
       frontageUsed: number; frontageLimit: number; coordination: number;
-      stanceOutput: number; supply: number; protection: number; terrain: number; devastation: number;
+      stanceOutput: number; supply: number; protection: number; terrain: number; devastation: number; fortification: number;
     };
     enemyModifiers: {
       frontageUsed: number; frontageLimit: number; coordination: number;
-      stanceOutput: number; supply: number; protection: number; terrain: number; devastation: number;
+      stanceOutput: number; supply: number; protection: number; terrain: number; devastation: number; fortification: number;
     };
   }>;
   readonly artillery?: {
