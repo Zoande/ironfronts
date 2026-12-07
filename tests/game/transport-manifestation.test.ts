@@ -14,8 +14,8 @@ function mixedArmy(): ArmyStack {
 }
 
 describe('transport manifestation', () => {
-  it('defines a complete Level 1-8 progression beginning at 10 HP per ship', () => {
-    expect(transportType(1).maxHp).toBe(10);
+  it('defines a complete Level 1-8 progression beginning at 100 HP per ship', () => {
+    expect(transportType(1).maxHp).toBe(100);
     for (let level = 2; level <= 8; level += 1) {
       expect(transportType(level).maxHp).toBeGreaterThan(transportType(level - 1).maxHp);
       expect(transportType(level).speed).toBeGreaterThan(transportType(level - 1).speed);
@@ -27,10 +27,10 @@ describe('transport manifestation', () => {
     army.transport = createTransportManifestation(army, 1);
 
     expect(army.units.map((group) => group.hp)).toEqual([100, 190]);
-    expect(army.transport.cargo[0].shipHp).toEqual([5, 5]);
-    expect(army.transport.cargo[1].shipHp).toEqual([10]);
-    expect(transportHp(army.transport)).toBe(20);
-    expect(transportMaxHp(army.transport)).toBe(30);
+    expect(army.transport.cargo[0].shipHp).toEqual([50, 50]);
+    expect(army.transport.cargo[1].shipHp).toEqual([100]);
+    expect(transportHp(army.transport)).toBe(200);
+    expect(transportMaxHp(army.transport)).toBe(300);
     expect(transportHealthFraction(army.transport)).toBeCloseTo(2 / 3);
   });
 
@@ -39,12 +39,12 @@ describe('transport manifestation', () => {
     army.transport = createTransportManifestation(army, 1);
 
     // One half-health infantry transport sinks; the other cargo groups are untouched.
-    expect(damageTransportCargo(army, 'infantry', 5)).toBe(0);
+    expect(damageTransportCargo(army, 'infantry', 50)).toBe(0);
     expect(army.units.find((group) => group.typeId === 'infantry')).toMatchObject({ count: 1, hp: 50 });
     expect(army.units.find((group) => group.typeId === 'medium-tank')).toMatchObject({ count: 1, hp: 190 });
 
     // A half-strength surviving tank transport maps back to 50% of 190 land HP.
-    expect(damageTransportCargo(army, 'medium-tank', 5)).toBe(0);
+    expect(damageTransportCargo(army, 'medium-tank', 50)).toBe(0);
     expect(army.units.find((group) => group.typeId === 'medium-tank')?.hp).toBeCloseTo(95);
     endTransportManifestation(army);
     expect(army.transport).toBeNull();

@@ -126,7 +126,7 @@ const stateSchema = z.object({ version: z.literal(4), seed: number, scenarioId: 
     artillery: z.object({ targetArmyId: z.string().nullable(), manualTarget: z.boolean() }).optional(),
     navalCrossing: z.object({ fromNodeId: id, toNodeId: id, hoursRemaining: positive,
       returningToAnchor: z.boolean().optional() }).nullable().default(null),
-    transport: z.object({ kind: z.literal('transport'), level: id.min(1).max(8), cargo: z.array(z.object({
+    transport: z.object({ kind: z.literal('transport'), hpScale: z.literal(10).optional(), level: id.min(1).max(8), cargo: z.array(z.object({
       cargoTypeId: unit, shipHp: z.array(number.positive()),
     })) }).nullable().optional(),
     stance: z.enum(['attack', 'attack-defend', 'defend', 'defend-retreat', 'retreat']).optional(),
@@ -314,6 +314,10 @@ export function parseGameState(input: unknown, initialEpochMs = INITIAL_GAME_EPO
       types.add(group.typeId);
     }
     if (army.transport) {
+      if (!army.transport.hpScale) {
+        for (const cargo of army.transport.cargo) cargo.shipHp = cargo.shipHp.map(hp => hp * 10);
+        army.transport.hpScale = 10;
+      }
       const stats = transportType(army.transport.level);
       const cargoTypes = new Set<string>();
       const landByType = new Map(army.units.map((group) => [group.typeId, group]));

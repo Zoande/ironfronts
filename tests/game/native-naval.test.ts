@@ -3,7 +3,7 @@ import { fixture, army } from '../helpers/simulation';
 import { initialTechnologyLevels, stepTechnology } from '../../src/game/technology';
 import { BUILDINGS, queueBuilding, stepConstruction } from '../../src/game/construction';
 import { unitType, UNIT_TYPES } from '../../src/game/units/unit-catalog';
-import { makeGroup } from '../../src/game/units/army';
+import { armyCamouflageLevel, makeGroup } from '../../src/game/units/army';
 import { computeArmyVisibility } from '../../src/game/visibility';
 import { stepCombat } from '../../src/game/combat';
 import { applyCommand } from '../../src/game/commands';
@@ -121,8 +121,8 @@ describe('native fleet and stealth rules', () => {
     const c=setup();const transport=army('t',2,720,100,0,'medium-tank',1);transport.transport=createTransportManifestation(transport,1);transport.status='atSea';
     c.state.armies.t=transport;c.state.armies.d=ship('d',1,700,'destroyer');
     stepCombat(c,.02);
-    expect(transportHp(transport.transport!)).toBeCloseTo(10-unitType('destroyer').defense.ship!*.02);
-    expect(transport.units[0].hp).toBeCloseTo(transportHp(transport.transport!)/10*190);
+    expect(transportHp(transport.transport!)).toBeCloseTo(100-unitType('destroyer').defense.ship!*.02);
+    expect(transport.units[0].hp).toBeCloseTo(transportHp(transport.transport!)/100*190);
   });
 
   it('keeps reserved transport hulls coherent when artillery hits troops during embarkation', () => {
@@ -132,7 +132,7 @@ describe('native fleet and stealth rules', () => {
     c.state.armies.t=embarking;c.state.armies.b=ship('b',1,700,'battleship');
     stepCombat(c,.01);
     expect(embarking.units[0].hp).toBeLessThan(100);
-    expect(transportHp(embarking.transport!)).toBeCloseTo(embarking.units[0].hp/10);
+    expect(transportHp(embarking.transport!)).toBeCloseTo(embarking.units[0].hp);
     expect(()=>parseGameState(c.state)).not.toThrow();
   });
 
@@ -149,33 +149,35 @@ describe('native fleet and stealth rules', () => {
     expect(applyCommand(c,{type:'moveArmy',countryId:1,armyId:'d',x:950,z:100}).ok).toBe(false);
   });
 
-  it('keeps concealed submarines separate on arrival while surface escorts can join battleships', () => {
+  it('merges colocated submarines and surface warships after they stop', () => {
     const c=setup();c.state.armies.b=ship('b',1,700,'battleship');c.state.armies.s=ship('s',1,720,'submarine');
     expect(applyCommand(c,{type:'moveArmy',countryId:1,armyId:'s',x:700,z:100}).ok).toBe(true);
     stepMovement(c,1);
-    expect(Object.keys(c.state.armies)).toHaveLength(2);
+    expect(Object.keys(c.state.armies)).toHaveLength(1);
     c.state.armies.d=ship('d',1,720,'destroyer');
     expect(applyCommand(c,{type:'moveArmy',countryId:1,armyId:'d',x:700,z:100}).ok).toBe(true);
     stepMovement(c,1);
-    expect(Object.keys(c.state.armies)).toHaveLength(2);
-    expect(c.state.armies.b.units.map(g=>g.typeId)).toContain('destroyer');
+    expect(Object.keys(c.state.armies)).toHaveLength(1);
+    expect(c.state.armies.b.units.map(g=>g.typeId)).toEqual(['battleship', 'submarine', 'destroyer']);
+    expect(armyCamouflageLevel(c.state.armies.b)).toBe(0);
   });
 
-  it('keeps militia concealed instead of automatically merging it into visible infantry', () => {
+  it('reveals militia when it joins a colocated visible infantry formation', () => {
     const c=fixture();c.state.armies.i=army('i',1,300,100,1,'infantry',1);c.state.armies.m=army('m',1,100,100,0,'militia',1);
     expect(applyCommand(c,{type:'moveArmy',countryId:1,armyId:'m',x:300,z:100}).ok).toBe(true);
     stepMovement(c,10);
-    expect(Object.keys(c.state.armies)).toHaveLength(2);
-    expect(c.state.armies.m.units[0].typeId).toBe('militia');
+    expect(Object.keys(c.state.armies)).toHaveLength(1);
+    expect(c.state.armies.i.units.map(g => g.typeId)).toEqual(['infantry', 'militia']);
+    expect(armyCamouflageLevel(c.state.armies.i)).toBe(0);
   });
 
-  it('launches a newly produced submarine separately from an existing surface fleet', () => {
+  it('joins a newly produced submarine to the fleet at the same launch point', () => {
     const c=setup();c.state.provinceBuildings[10].shipyard=1;
     for(const key of Object.keys(c.state.countries[1].stockpile)) (c.state.countries[1].stockpile as unknown as Record<string,number>)[key]=100000;
     expect(queueUnit(c,10,'battleship',1).ok).toBe(true);stepProduction(c,7);
     expect(queueUnit(c,10,'submarine',1).ok).toBe(true);stepProduction(c,4);
-    expect(Object.keys(c.state.armies)).toHaveLength(2);
-    expect(Object.values(c.state.armies).every(a=>a.units.length===1)).toBe(true);
+    expect(Object.keys(c.state.armies)).toHaveLength(1);
+    expect(Object.values(c.state.armies)[0].units).toHaveLength(2);
   });
 
   it('requires a finished coastal Shipyard to train warships and launches them into water', () => {

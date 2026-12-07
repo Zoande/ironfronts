@@ -41,12 +41,13 @@ export interface TransportCargoGroup {
 
 export interface TransportManifestation {
   readonly kind: 'transport';
+  readonly hpScale?: 10;
   /** Snapshotted when embarkation begins; never changes during the crossing. */
   readonly level: number;
   cargo: TransportCargoGroup[];
 }
 
-const TRANSPORT_MAX_HP = [0, 10, 12, 14, 16, 19, 22, 26, 30] as const;
+const TRANSPORT_MAX_HP = [0, 100, 120, 140, 160, 190, 220, 260, 300] as const;
 const TRANSPORT_SPEED = [0, 100, 104, 108, 112, 117, 122, 128, 135] as const;
 
 /** Level 1-8 transport technology. Transports are fragile surface vessels with
@@ -87,6 +88,7 @@ export function createTransportManifestation(
   const stats = transportType(level);
   return {
     kind: 'transport',
+    hpScale: 10,
     level: stats.level,
     cargo: army.units.filter((group) => group.count > 0 && group.hp > 0).map((group) => {
       const landMaxHp = group.count * unitType(group.typeId).maxHp;

@@ -189,7 +189,7 @@ describe('technology progression', () => {
     expect(restored.countries[1].technologies).toMatchObject({ infantry: 8, armoredCar: 5 });
     expect(restored.countries[1].researchSlots).toEqual([null, null]);
     expect(restored.armies.convoy.units).toEqual([{ typeId: 'militia-l4', count: 3, hp: 222, experience: 5 }]);
-    expect(restored.armies.convoy.transport?.cargo).toEqual([{ cargoTypeId: 'militia-l4', shipHp: [10, 5, 5] }]);
+    expect(restored.armies.convoy.transport?.cargo).toEqual([{ cargoTypeId: 'militia-l4', shipHp: [100, 50, 50] }]);
     expect(restored.armies.recon.upgrade).toMatchObject({ remainingHours: 3, entries: [
       { typeId: 'armored-car-l2', targetTypeId: 'armored-car-l5', count: 1 },
     ] });
