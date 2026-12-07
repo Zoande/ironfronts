@@ -103,7 +103,7 @@ describe('technology progression', () => {
     expect(inferLegacyTechnologyLevels(ctx.state, 1)).toEqual({
       ...initialTechnologyLevels(),
       barracks: 5, tankPlant: 3, ordnance: 2,
-      artillery: 8,
+      artillery: 8, armoredCar: 8,
       mediumTank: 6,
     });
   });

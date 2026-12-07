@@ -64,7 +64,11 @@ export function inferLegacyTechnologyLevels(state: GameState, countryId: number)
     if (state.provinceOwners[provinceId] !== countryId) continue;
     for (const facility of FACILITY_IDS) levels[facility] = Math.max(levels[facility], buildings[facility] ?? 0);
     levels.ordnance = Math.max(levels.ordnance, buildings.missileSite);
-    if (buildings.missileSite > 0) levels.artillery = TECHNOLOGY_MAX_LEVEL;
+    if (buildings.missileSite > 0) {
+      // A legacy Missile Site required the shared Mobile Support research.
+      levels.artillery = TECHNOLOGY_MAX_LEVEL;
+      levels.armoredCar = TECHNOLOGY_MAX_LEVEL;
+    }
   }
 
   for (const army of Object.values(state.armies)) {

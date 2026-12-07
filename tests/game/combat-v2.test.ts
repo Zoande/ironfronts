@@ -63,6 +63,7 @@ describe('v2 continuous combat', () => {
       ['armored-car', rate(6.6, 4.2, 2.1), rate(7.7, 4.9, 2.45)],
       ['light-tank', rate(16.8, 14.7, 9.8), rate(14.4, 12.6, 8.4)],
       ['medium-tank', rate(26.4, 23.1, 15.4), rate(24, 21, 14)],
+      ['heavy-tank', rate(31, 28, 21), rate(28, 25, 20)],
       ['artillery', rate(29.9, 23.4, 32.5), rate(3.45, 2.7, 3.75)],
     ]);
   });

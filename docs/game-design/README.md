@@ -5,3 +5,6 @@ These pages describe campaign pacing and selected unit/system behavior. Authorit
 - [Army orders, selection, and scheduling](army-orders.md)
 - [Campaign pacing and opening economy](campaign-pacing.md)
 - [Naval units, concealment, and refits](naval-units-and-refits.md)
+- [Unit balance table](unit-balance.csv)
+
+The table covers all eight levels of each trainable unit and transport. Damage, return fire, movement, and upkeep are base rates for their respective simulation clocks. At the live defaults, multiply those rates by 6× for combat, 30× for movement, and 3× for resources before applying game modifiers. Training columns show wall-clock hours at the default 2× and each facility level. Transport hulls form automatically when troops embark, so their production cost and training time are blank. Shared research is paid once per branch and level.
