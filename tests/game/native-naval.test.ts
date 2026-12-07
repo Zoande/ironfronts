@@ -126,6 +126,34 @@ describe('native fleet and stealth rules', () => {
     expect(transport.units[0].hp).toBeCloseTo(transportHp(transport.transport!)/100*190);
   });
 
+  it.each([[3, 7, 3], [15, 5, 10]])(
+    'keeps %i battleships and %i transports in the target pool while using the best firing line',
+    (battleships, transports, firingBattleships) => {
+      const ctx = setup();
+      const fleet = army('fleet', 1, 700, 100, 0, 'infantry', transports);
+      fleet.status = 'atSea';
+      fleet.transport = createTransportManifestation(fleet, 1);
+      const battleLine = makeGroup('battleship', battleships);
+      fleet.units.push(battleLine);
+      const enemy = ship('enemy', 2, 720, 'battleship');
+      fleet.navalTargetArmyId = enemy.id;
+      ctx.state.armies = { fleet, enemy };
+      const battleship = unitType('battleship');
+      const battleshipHp = battleLine.hp;
+      const transportsHp = transportHp(fleet.transport);
+      const hp = battleshipHp + transportsHp;
+      const hours = 0.01;
+
+      stepCombat(ctx, hours);
+
+      expect(battleship.maxHp - enemy.units[0].hp).toBeCloseTo(
+        battleship.attack.ship! * Math.sqrt(firingBattleships) * hours,
+      );
+      expect(battleshipHp - battleLine.hp).toBeCloseTo(battleship.defense.ship! * hours * battleshipHp / hp);
+      expect(transportsHp - transportHp(fleet.transport)).toBeCloseTo(battleship.defense.ship! * hours * transportsHp / hp);
+    },
+  );
+
   it('keeps reserved transport hulls coherent when artillery hits troops during embarkation', () => {
     const c=setup();const embarking=army('t',2,590,100,0,'infantry',1);
     embarking.transport=createTransportManifestation(embarking,1);embarking.status='embarking';

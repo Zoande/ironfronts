@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { stepCombat } from '../../src/game/combat';
 import { issueAttack } from '../../src/game/commands/attack';
 import { COMBAT_DAMAGE_SCALE } from '../../src/game/combat/constants';
+import { calculateFrontageDamage } from '../../src/game/combat/damage';
 import { GAME_STATE_VERSION, emptyStockpile, type GameState } from '../../src/game/game-state';
 import { buildLandGraph } from '../../src/game/movement/graph';
 import type { SimContext } from '../../src/game/sim-context';
@@ -99,6 +100,36 @@ describe('v2 continuous combat', () => {
     expect(ctx.state.relations).toEqual({});
     expect(ctx.state.armies.a.status).toBe('idle');
     expect(ctx.state.armies.b.status).toBe('idle');
+  });
+
+  it('finds a stronger firing line beyond a weaker intermediate size', () => {
+    const strong = army('strong', 1, 'infantry', 1);
+    const support = army('support', 1, 'militia', 1);
+    const target = army('target', 2, 'infantry', 10);
+    const fire = () => calculateFrontageDamage([strong, support], 'attack', [target], 1, undefined,
+      (shooter) => ({ soft: shooter === strong ? 100 : 40 }));
+
+    expect(fire()).toMatchObject({ frontageUsed: 1, damage: [{ amount: 100 }] });
+    support.units[0].count = 2;
+    support.units[0].hp *= 2;
+    const result = fire();
+    expect(result.frontageUsed).toBe(3);
+    expect(result.damage[0].amount).toBeCloseTo(180 / Math.sqrt(3));
+  });
+
+  it('uses the targets’ actual protection when deciding whether support adds damage', () => {
+    const infantry = army('infantry', 1, 'infantry', 1);
+    const support = army('support', 1, 'artillery', 1);
+    const garrison = army('garrison', 2, 'infantry', 1);
+    garrison.stance = 'defend';
+    const tank = army('tank', 2, 'heavy-tank', 1);
+    tank.units[0].hp = 100;
+
+    const result = calculateFrontageDamage([infantry, support], 'attack', [garrison, tank], 1, undefined,
+      (shooter) => shooter === infantry ? { soft: 100 } : { heavy: 40 });
+
+    expect(result.frontageUsed).toBe(2);
+    expect(result.damage.reduce((sum, hit) => sum + hit.amount, 0)).toBeCloseTo(60 / Math.sqrt(2));
   });
 
   it('applies continuous ranged artillery damage without a cooldown', () => {

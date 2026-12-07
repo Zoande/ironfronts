@@ -1,6 +1,6 @@
 # Campaign balance review
 
-The first change I recommend is correcting combat frontage. In the current simulation, adding transports to a battleship escort cuts its outgoing fire by 45%. After that, I would adjust militia training and playtest a slower late-game surface damage curve. The new aircraft curve and Naval Bomber are live on development. The other changes below are proposals.
+The frontage correction resolves the convoy firepower loss found in this review. The next balance proposals are militia training and a slower late-game surface damage curve.
 
 Benchmarks use the default Combat 6×, Training 2× and Resources 3× settings. Land and sea duels start with full health and supply. Land duels start in contact on open terrain unless specified. Naval duels start in contact with both sides ordered to attack. Air tests include ordinary return fire, any dedicated air defense on the target, and a return to base between sorties. These are isolated engine runs. Reinforcements, prolonged resource shortages, evasion and player reactions can change live outcomes.
 
@@ -8,7 +8,7 @@ Benchmarks use the default Combat 6×, Training 2× and Resources 3× settings. 
 
 | Scenario | Result |
 | --- | --- |
-| Three battleships firing on battleships | 39.0 HP per real minute on their own, 21.4 with seven transports in the fleet |
+| Three battleships firing on battleships | 39.0 HP per real minute on their own or with seven transports in the fleet |
 | One Level I Infantry against one Level I Infantry on open terrain | 15.38 minutes to eliminate one side |
 | One Level VIII Infantry against one Level VIII Infantry on open terrain | 5.43 minutes |
 | Ten Infantry against ten Infantry on open terrain | 41.73 minutes at Level I, 14.75 at Level VIII |
@@ -23,11 +23,11 @@ Benchmarks use the default Combat 6×, Training 2× and Resources 3× settings. 
 
 The Cruiser leaves the Naval Bomber at about 148 of 360 HP after five passes. The Battleship leaves it at about 239 HP after seven. Test mixed cruiser screens and fighter cover next, including wings travelling near the limit of their operational radius. Solo vessel results give each fleet role a baseline for those tests.
 
-## 1. Fix frontage before retuning the roster
+## 1. Combat frontage
 
-The engine sorts up to ten firing units by expected contribution and divides their combined output by the square root of the number selected. Low-output transports or support troops can occupy firing slots and increase that penalty even when their added fire is negligible. The same effect can penalize a mixed army on land or in the air.
+The engine ranks eligible units by their expected damage against the target formation. It checks every firing line of up to ten units and chooses the highest combined output after dividing by the square root of the number firing. Stopping at the first lower result could miss a later improvement from several support units together.
 
-Choose the number of firing units that gives the highest effective output against the current target. Evaluate the top one, top two and so on up to ten under the existing frontage formula. Units outside the firing line still contribute their HP and can take losses. Three battleships should contribute at least their original output when transports join them. Ten identical guns should keep their current coordination factor. Confirm both conditions before drawing conclusions about individual warships.
+In the convoy check, three battleships with seven transports went from 21.43 to 38.97 HP per real minute, matching the three battleships alone. Fifteen battleships with five transports still dealt 71.15 HP per minute, the same as ten battleships. Return fire was distributed across both the warship and transport pools. The equal-strength land, naval, and air benchmarks kept the same pacing.
 
 ## 2. Give ground fights a longer response window
 
