@@ -4,7 +4,8 @@ import type { SimContext } from '../sim-context';
 import type { AttackCommand, CommandResult } from '../commands/types';
 import { nearestNode } from '../movement/graph';
 import { wrapX, wrappedDeltaX, wrappedDistance } from '../geometry';
-import { mergeStacks, stackBaseSpeed, type ArmyStack } from '../units/army';
+import { stackBaseSpeed, type ArmyStack } from '../units/army';
+import { mergeFormationAt } from '../units/formation-merging';
 import { unitType } from '../units/unit-catalog';
 import { firstCeasefireEntry } from '../diplomacy/ceasefire-movement';
 import { breakCeasefire, declareTreatyWar, warDeclarationBlock } from '../diplomacy/war';
@@ -184,23 +185,6 @@ export function landAt(ctx: SimContext, army: ArmyStack, provinceId: number, x: 
   army.status = 'idle';
 }
 
-/** Transfers merge with an idle wing under the same arrival rules as surface moves. */
-function mergeTransferredWing(ctx: SimContext, army: ArmyStack): void {
-  if (army.air?.queued || army.air?.groundOrder || army.queuedOrders?.length) return;
-  const target = Object.values(ctx.state.armies).find(other => other !== army && other.ownerCountryId === army.ownerCountryId
-    && other.air?.mode === 'grounded' && other.air.homeProvinceId === army.air?.homeProvinceId
-    && other.status === 'idle' && !other.upgrade && !other.battleFrontIds?.length
-    && !other.air.queued && !other.air.groundOrder && !other.queuedOrders?.length);
-  if (!target?.air) return;
-  mergeStacks(target, army);
-  const remaining = army.air?.refuelRemaining ?? 0;
-  if (remaining > (target.air.refuelRemaining ?? 0)) {
-    target.air.refuelRemaining = remaining;
-    target.air.refuelTotal = army.air?.refuelTotal;
-  }
-  delete ctx.state.armies[army.id];
-}
-
 function advanceFlight(ctx: SimContext, army: ArmyStack, target: AirPoint, hours: number): boolean {
   const dx = wrappedDeltaX(army.x, target.x, ctx.world.width);
   const dz = target.z - army.z;
@@ -309,6 +293,6 @@ export function stepAirMovement(ctx: SimContext, movementHours: number, combatHo
     }
   }
   for (const army of transferred) {
-    if (ctx.state.armies[army.id]) mergeTransferredWing(ctx, army);
+    if (ctx.state.armies[army.id]) mergeFormationAt(ctx, army);
   }
 }

@@ -1,10 +1,10 @@
-import { armyCamouflageLevel, isNativeNavy } from './army';
+import { isNativeNavy } from './army';
 import { stepFleetMovement } from '../naval/navigation';
 import { LAND_CONTACT_RADIUS } from '../combat/constants';
 import { supplyEffectiveness } from '../combat/supply';
 import { SpatialIndex } from '../spatial-index';
 import type { SimContext } from '../sim-context';
-import { ensureArmyRuntimeState, mergeStacks, stackBaseSpeed } from './army';
+import { ensureArmyRuntimeState, stackBaseSpeed } from './army';
 import { armyAtNode, leadingEdgeValid } from '../movement/position';
 import { sweptContact } from '../movement/contact';
 import { armiesInContact, canEnterCloseCombat, CONTACT_EPSILON, contactPairKey } from '../combat/contact';
@@ -23,6 +23,7 @@ import { edgeDistanceAtPoint, edgeIdBetween, edgePolyline, edgePositionFrom } fr
 import { movementHoursAfterWait, type MovementWallInterval } from '../movement/delay';
 import { isAirborne } from '../air/state';
 import { issueStop } from '../movement/orders';
+import { mergeCoLocatedFormations, mergeFormationAt } from './formation-merging';
 export {
   currentMovementLeg, remainingOrderTravelHours, movementEdgeTravelCost,
   ENEMY_LAND_SPEED_MULTIPLIER, type CurrentMovementLeg,
@@ -40,32 +41,7 @@ export { NAVAL_DWELL_HOURS } from '../movement/naval';
 // will never use.
 const EMPTY_VISIBILITY: ReturnType<typeof computeArmyVisibility> = new Map();
 
-// Same graph node is the common case, but a stack that just finished moving
-// can land a few world units short of/past the exact node position (the last
-// movement step snaps to distance, not to the node) while another idle stack
-// sits right on it — visually on top of each other but on technically
-// different nodes, and previously never merging.
-const MERGE_RADIUS = 26;
 const RETREAT_CLEARANCE = 26;
-
-function mergeArrivedStacks(session: SimContext, arrivedIds: ReadonlySet<string>): void {
-  const worldWidth = session.world.width;
-  for (const armyId of arrivedIds) {
-    const army = session.state.armies[armyId];
-    if (!army || army.upgrade || (army.status !== 'idle' && !isNativeNavy(army)) || army.order || army.battleFrontIds?.length || army.queuedOrders?.length) continue;
-    const target = Object.values(session.state.armies).find((other) => other !== army
-      && other.ownerCountryId === army.ownerCountryId
-      && (armyCamouflageLevel(other) > 0) === (armyCamouflageLevel(army) > 0)
-      && !other.upgrade && other.air?.mode === army.air?.mode
-      && isNativeNavy(other) === isNativeNavy(army) && (other.status === 'idle' || isNativeNavy(other)) && !other.order && !other.battleFrontIds?.length && !other.queuedOrders?.length
-      && ((!isNativeNavy(army) && !army.edge && !other.edge && other.graphNodeId === army.graphNodeId)
-        || wrappedDistance(other.x, other.z, army.x, army.z, worldWidth) < MERGE_RADIUS));
-    if (target) {
-      mergeStacks(target, army);
-      delete session.state.armies[army.id];
-    }
-  }
-}
 
 function traveledOnlyOwnedLand(
   { graph, state, world }: SimContext, countryId: number, edgeId: number, from: number, start: number, distance: number,
@@ -85,9 +61,10 @@ export function stepMovement(
   healingCandidates?: Set<string>,
 ): CaptureEvent[] {
   const { graph, world } = session;
+  mergeCoLocatedFormations(session);
   const captures: CaptureEvent[] = [];
+  const arrived = new Set<string>();
   const positions = new SpatialIndex(Object.values(session.state.armies), world.width);
-  const arrivedIds = new Set<string>();
   const visibilityByCountry = new Map<number, ReturnType<typeof computeArmyVisibility>>();
   const endEpochMs = session.wallTimeMs ?? Date.now();
   const interval = wallInterval ?? {
@@ -101,7 +78,7 @@ export function stepMovement(
     if (order?.wait && travelHours <= 0) continue;
     if (isNativeNavy(army)) {
       stepFleetMovement(session, army, travelHours);
-      if (order && !army.order && !army.navalTargetArmyId) arrivedIds.add(army.id);
+      if (order && !army.order) arrived.add(army.id);
       positions.update(army);
       continue;
     }
@@ -109,8 +86,8 @@ export function stepMovement(
     if (isNavalStatus(army.status)) {
       const previousOwner = hasCeasefire(session.state, army.ownerCountryId) ? ownerAt(session, army) : undefined;
       stepNavalCrossing(session, army, order, travelHours);
+      if (!army.order) arrived.add(army.id);
       if (previousOwner !== undefined) breachOnTerritorialArrival(session, army.ownerCountryId, previousOwner, army);
-      if (!army.order) arrivedIds.add(army.id);
       positions.update(army);
       continue;
     }
@@ -290,10 +267,13 @@ export function stepMovement(
       }
       army.order = null;
       army.status = 'idle';
+      arrived.add(army.id);
       army.retreat = null;
-      arrivedIds.add(army.id);
     }
   }
-  mergeArrivedStacks(session, arrivedIds);
+  for (const id of arrived) {
+    const army = session.state.armies[id];
+    if (army) mergeFormationAt(session, army);
+  }
   return captures;
 }

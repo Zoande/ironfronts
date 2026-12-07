@@ -64,7 +64,9 @@ describe('gameplay vertical slice', () => {
     expect(Number.isFinite(pid)).toBe(true);
     void plantProvince;
 
-    const armiesBefore = Object.keys(s.state.armies).length;
+    const tanksBefore = Object.values(s.state.armies).filter(army => army.ownerCountryId === SPAIN)
+      .flatMap(army => army.units).filter(group => group.typeId === 'light-tank')
+      .reduce((count, group) => count + group.count, 0);
     const fundsBefore = s.state.countries[SPAIN].stockpile.funds;
     const order = s.produce(SPAIN, pid, 'light-tank');
     expect(order.ok).toBe(true);
@@ -73,9 +75,9 @@ describe('gameplay vertical slice', () => {
     // Tier-1 light tanks require one work-hour at a tier-1 plant.
     s.tick(1.01);
     const armiesAfter = Object.values(s.state.armies).filter((a) => a.ownerCountryId === SPAIN);
-    const hasLightTank = armiesAfter.some((a) => a.units.some((g) => g.typeId === 'light-tank'));
-    expect(hasLightTank).toBe(true);
-    expect(Object.keys(s.state.armies).length).toBeGreaterThanOrEqual(armiesBefore);
+    const tanksAfter = armiesAfter.flatMap(army => army.units).filter(group => group.typeId === 'light-tank')
+      .reduce((count, group) => count + group.count, 0);
+    expect(tanksAfter).toBe(tanksBefore + 1);
   });
 
   it('hostile stacks at the same node fight and one is destroyed; capture flips ownership', () => {
@@ -150,8 +152,7 @@ describe('gameplay vertical slice', () => {
     expect(survivor).toBeDefined();
     expect(stackUnitCount(survivor)).toBe(3 + moverUnits); // it absorbed the mover's units
 
-    // Sanity: two idle friendly stacks that never move do NOT merge on their own
-    // (the merge is an arrival event, not a proximity sweep).
+    // Already stationary armies at the same position also merge.
     const s2 = spainSession();
     const a2 = Object.values(s2.state.armies).find((a) => a.ownerCountryId === SPAIN)!;
     s2.state.armies['sp-twin'] = {
@@ -161,21 +162,18 @@ describe('gameplay vertical slice', () => {
       status: 'idle', order: null,
     };
     s2.tick(6 / 1800);
-    expect(s2.state.armies['sp-twin']).toBeDefined();
+    expect(s2.state.armies['sp-twin']).toBeUndefined();
     expect(s2.state.armies[a2.id]).toBeDefined();
   }, 30_000);
 
-  it('a stack still merges into a resident one a few world units off the same node', () => {
+  it('keeps formations separate when they stop at different positions', () => {
     const s = spainSession();
     const mover = Object.values(s.state.armies).find((a) => a.ownerCountryId === SPAIN)!;
     const restNode = s.graph.adjacency[mover.graphNodeId][0];
     expect(restNode).toBeGreaterThanOrEqual(0);
-    // Deliberately mismatched graphNodeId so only proximity, not node
-    // equality, can trigger the merge — resident sits a few world units off
-    // the node the mover will land exactly on.
     s.state.armies['sp-rest'] = {
       id: 'sp-rest', ownerCountryId: SPAIN, name: 'Garrison',
-      x: s.graph.nodeX[restNode] + 8, z: s.graph.nodeZ[restNode] + 8, graphNodeId: restNode + 1_000_000,
+      x: s.graph.nodeX[restNode] + 8, z: s.graph.nodeZ[restNode] + 8, graphNodeId: restNode,
       units: [{ typeId: 'infantry', count: 3, hp: 300, experience: 0 }],
       status: 'idle', order: null,
     };
@@ -187,10 +185,10 @@ describe('gameplay vertical slice', () => {
     expect(eta).not.toBeNull();
     s.tick(eta! + 0.01);
 
-    expect(s.state.armies[mover.id]).toBeUndefined();
+    expect(stackUnitCount(s.state.armies[mover.id])).toBe(moverUnits);
     const survivor = s.state.armies['sp-rest'];
     expect(survivor).toBeDefined();
-    expect(stackUnitCount(survivor)).toBe(3 + moverUnits);
+    expect(stackUnitCount(survivor)).toBe(3);
   }, 30_000);
 
   it('a move order revalidation leaves no stack marching in place with an empty path', () => {

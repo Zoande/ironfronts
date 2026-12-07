@@ -1,6 +1,6 @@
 import {
   navalLaunchPoint, shipyardLaunchPoint, GameSession, UNIT_TYPES, BUILDINGS, nearestNode, unitType,
-  setWeatherMode, updateRealWeather, fitsStockpile,
+  setWeatherMode, updateRealWeather, fitsStockpile, mergeFormationAt,
   type GameCommand, type GameState, type WorldData,
 } from '@ironfronts/game-core';
 import {
@@ -220,6 +220,7 @@ export class GameRuntime {
       artillery: { targetArmyId: null, manualTarget: false }, navalCrossing: null, transport: null,
       stance: 'attack-defend', inSupply: true,
     };
+    mergeFormationAt(this.session, this.session.state.armies[id]);
     this.session.refreshDerivedState();
     return { ok: true, message: `${definition.name} spawned for country ${countryId} in province ${provinceId}.` };
   }

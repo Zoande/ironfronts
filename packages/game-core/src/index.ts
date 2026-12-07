@@ -70,3 +70,5 @@ export {
 export { armyUpgradeQuote } from '../../../src/game/units/upgrades';
 
 export { navalLaunchPoint, shipyardLaunchPoint } from '../../../src/game/naval/navigation';
+
+export { mergeFormationAt } from '../../../src/game/units/formation-merging';
