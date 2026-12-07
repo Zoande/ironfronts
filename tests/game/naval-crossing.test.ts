@@ -53,7 +53,7 @@ function seaArmy(): ArmyStack {
 
 function ctx(army: ArmyStack): SimContext {
   const state: GameState = {
-    version: GAME_STATE_VERSION, seed: 1, scenarioId: 'OP-1939-01', mode: 'campaign',
+    version: GAME_STATE_VERSION, aircraftBalanceVersion: 1, seed: 1, scenarioId: 'OP-1939-01', mode: 'campaign',
     fogOfWar: false, economyEnabled: false,
     clock: { gameTimeHours: 0, startDate: 'x' }, simulationTick: 0,
     countries: {

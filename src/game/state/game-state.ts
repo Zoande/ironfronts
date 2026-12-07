@@ -262,6 +262,7 @@ export interface WorldWeather {
 
 export interface GameState {
   readonly version: number;
+  readonly aircraftBalanceVersion?: 1;
   readonly seed: number;
   readonly scenarioId: string;
   readonly mode: 'campaign' | 'sandbox';

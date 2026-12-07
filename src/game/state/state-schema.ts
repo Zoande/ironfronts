@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import type { GameState } from './game-state';
 import { INITIAL_GAME_EPOCH_MS } from '../time';
-import { baseUnitId, legacyTrainingCost, retiredUnitLevel, UNIT_TYPE_BY_ID, unitLevelCap, unitType } from '../units/unit-catalog';
+import { baseUnitId, legacyAircraftMaxHp, legacyTrainingCost, retiredUnitLevel, UNIT_TYPE_BY_ID, unitLevelCap, unitType } from '../units/unit-catalog';
 import { inferLegacyTechnologyLevels, technologyCost } from '../technology';
 import { technologyLevelCap, TECHNOLOGY_BRANCHES } from '../technology-branches';
 import { BUILDING_IDS } from '../building-ids';
@@ -79,7 +79,7 @@ const research = z.object({
   legacyFacilityUnlock: z.boolean().optional(),
   legacyGroundUnlock: z.enum(['armored', 'hybrid']).optional(),
 });
-const stateSchema = z.object({ version: z.literal(4), seed: number, scenarioId: z.string(), mode: z.enum(['campaign', 'sandbox']),
+const stateSchema = z.object({ version: z.literal(4), aircraftBalanceVersion: z.literal(1).optional(), seed: number, scenarioId: z.string(), mode: z.enum(['campaign', 'sandbox']),
   fogOfWar: z.boolean(), economyEnabled: z.boolean(),
   clock: z.object({
     gameTimeHours: positive, startDate: z.string(),
@@ -158,6 +158,7 @@ const stateSchema = z.object({ version: z.literal(4), seed: number, scenarioId: 
 /** V4 is a deliberate reset; older snapshots are rejected by the ruleset gate. */
 export function parseGameState(input: unknown, initialEpochMs = INITIAL_GAME_EPOCH_MS): GameState {
   const parsed = stateSchema.parse(input);
+  const migrateAircraft = parsed.aircraftBalanceVersion === undefined;
   parsed.combatRecords ??= { countries: {}, startedAtTick: parsed.simulationTick };
   parsed.clock.initialEpochMs ??= initialEpochMs;
   parsed.clock.generation ??= 0;
@@ -244,6 +245,13 @@ export function parseGameState(input: unknown, initialEpochMs = INITIAL_GAME_EPO
       const typeId = activeUnitId(order.unitTypeId);
       order.paidCost ??= legacyTrainingCost(order.unitTypeId) ?? legacyTrainingCost(typeId);
       order.unitTypeId = typeId;
+      const type = unitType(typeId);
+      if (migrateAircraft && type.domain === 'air' && legacyAircraftMaxHp(type.baseId, type.level) !== undefined) {
+        const previousWork = order.totalWork ?? order.totalHours ?? type.buildWork;
+        const progressFraction = (order.progressWork ?? order.progressHours ?? 0) / previousWork;
+        order.totalWork = type.buildWork;
+        order.progressWork = Math.min(1, progressFraction) * type.buildWork;
+      }
     }
   }
   for (const army of Object.values(parsed.armies)) {
@@ -285,6 +293,11 @@ export function parseGameState(input: unknown, initialEpochMs = INITIAL_GAME_EPO
       army.supply = Math.min(capacity, Object.values(army.supplyStores).reduce((sum, value) => sum + value, 0));
     }
     delete army.supplyStores;
+    if (migrateAircraft) for (const group of army.units) {
+      const type = unitType(group.typeId);
+      const oldMaxHp = legacyAircraftMaxHp(type.baseId, type.level);
+      if (oldMaxHp !== undefined) group.hp *= type.maxHp / oldMaxHp;
+    }
     for (const movement of [army.order, army.suspendedOrder]) {
       if (movement && movement.serial === undefined) movement.serial = parsed.nextOrderId++;
     }
@@ -349,7 +362,7 @@ export function parseGameState(input: unknown, initialEpochMs = INITIAL_GAME_EPO
   for (const [key, order] of Object.entries(parsed.market?.orders ?? {})) {
     if (key !== order.id || !parsed.countries[order.countryId]) throw new Error('Invalid market order ownership.');
   }
-  const state = { ...parsed, version: 4 } as GameState;
+  const state = { ...parsed, version: 4, aircraftBalanceVersion: 1 } as GameState;
   rebuildMarketReservations(state);
   migrateLegacyTreaties(state);
   return state;

@@ -187,6 +187,23 @@ const RESOURCE_COST_MULTIPLIER = [0, 1, 1.25, 1.5, 1.75, 2, 2.5, 3.25, 4] as con
 const MANPOWER_COST_MULTIPLIER = [0, 1, 1.04, 1.08, 1.12, 1.16, 1.2, 1.25, 1.3] as const;
 const DAMAGE_MULTIPLIER = [0, 1, 1.5, 2, 2.5, 3.25, 4, 5, 6] as const;
 
+const AIR_DAMAGE_MULTIPLIER = [0, 1, 1.15, 1.3, 1.45, 1.65, 1.8, 2, 2.2] as const;
+const DEDICATED_AA_MULTIPLIER = [0, 1, 1.25, 1.5, 1.75, 2, 2.3, 2.65, 3] as const;
+const AIR_HP_MULTIPLIER = [0, 1, 1.3, 1.65, 2, 2.4, 2.8, 3.2, 3.6] as const;
+const AIR_SPEED_MULTIPLIER = [0, 1, 1.04, 1.08, 1.12, 1.17, 1.22, 1.27, 1.32] as const;
+const AIR_RANGE_MULTIPLIER = [0, 1, 1.05, 1.1, 1.15, 1.2, 1.25, 1.3, 1.35] as const;
+const AIR_WORK_MULTIPLIER = [0, 1, 1.5, 2, 3, 4, 5, 6.5, 8] as const;
+
+/** Convert existing wings to the current maximum HP without restoring damage. */
+export function legacyAircraftMaxHp(baseId: string, level: number): number | undefined {
+  const priorBaseHp: Readonly<Record<string, number>> = {
+    'light-fighter': 100, 'medium-bomber': 160, 'heavy-bomber': 230,
+  };
+  const maxHp = priorBaseHp[baseId];
+  return maxHp === undefined ? undefined : scaled(maxHp, 1 + (level - 1) * 0.16);
+}
+
+
 function leveledTrainingCost(baseCost: ResourceCost, level: number): ResourceCost {
   const cost = scaleRecord(baseCost, RESOURCE_COST_MULTIPLIER[level]);
   return baseCost.manpower === undefined ? cost
@@ -241,14 +258,14 @@ const BASE_UNIT_TYPES: readonly UnitType[] = [
     upkeep: { fundsPerHour: 1.5, foodPerHour: .35, metalPerHour: .2, oilPerHour: .15 } },
   { ...vessel('cruiser', 'Cruiser', 450, GAME_PACE.movement.unitWorldUnitsPerHour.cruiser, 110, CRUISER_PROFILE,
       { funds: 3800, manpower: 65, metal: 450, oil: 135 }, 4.5), airRange: 110, airDamage: 180 },
-  aircraft('light-fighter', 'Light Fighter', 'lightFighter', 100, GAME_PACE.movement.unitWorldUnitsPerHour['light-fighter'], 700,
-    { soft: 65, light: 40, heavy: 15, ship: 15, submarine: 0, aircraft: 90 },
+  aircraft('light-fighter', 'Light Fighter', 'lightFighter', 65, GAME_PACE.movement.unitWorldUnitsPerHour['light-fighter'], 700,
+    { soft: 22, light: 14, heavy: 6, ship: 6, submarine: 0, aircraft: 42 },
     { funds: 1800, metal: 180, oil: 100, manpower: 20 }, 2.5),
-  aircraft('medium-bomber', 'Medium Bomber', 'mediumBomber', 160, GAME_PACE.movement.unitWorldUnitsPerHour['medium-bomber'], 950,
-    { soft: 200, light: 180, heavy: 140, ship: 100, submarine: 30, aircraft: 50 },
+  aircraft('medium-bomber', 'Medium Bomber', 'mediumBomber', 90, GAME_PACE.movement.unitWorldUnitsPerHour['medium-bomber'], 950,
+    { soft: 40, light: 38, heavy: 26, ship: 18, submarine: 4, aircraft: 18 },
     { funds: 3200, metal: 350, oil: 200, manpower: 30 }, 4),
-  aircraft('heavy-bomber', 'Heavy Bomber', 'heavyBomber', 230, GAME_PACE.movement.unitWorldUnitsPerHour['heavy-bomber'], 1300,
-    { soft: 100, light: 220, heavy: 300, ship: 250, submarine: 20, aircraft: 35 },
+  aircraft('heavy-bomber', 'Heavy Bomber', 'heavyBomber', 125, GAME_PACE.movement.unitWorldUnitsPerHour['heavy-bomber'], 1300,
+    { soft: 28, light: 80, heavy: 110, ship: 65, submarine: 5, aircraft: 12 },
     { funds: 5000, metal: 550, oil: 350, manpower: 45 }, 6),
   vessel('submarine', 'Submarine', 170, GAME_PACE.movement.unitWorldUnitsPerHour.submarine, 0, damagePerHour(1.2, .8, .5, 30, 8),
     { funds: 2100, manpower: 30, metal: 220, oil: 70 }, 3),
@@ -261,12 +278,15 @@ export const UNIT_TYPES: readonly UnitType[] = BASE_UNIT_TYPES.flatMap((base) =>
     const airDefense = AIR_DEFENSE[base.id];
     if (level === 1) return { ...base, airDefense };
     const statStep = level - 1;
-    const hpFactor = 1 + statStep * 0.16;
-    const damageFactor = DAMAGE_MULTIPLIER[level];
+    const aircraft = base.domain === 'air';
+    const hpFactor = aircraft ? AIR_HP_MULTIPLIER[level] : 1 + statStep * 0.16;
+    const speedFactor = aircraft ? AIR_SPEED_MULTIPLIER[level] : 1 + statStep * 0.025;
+    const damageFactor = aircraft ? AIR_DAMAGE_MULTIPLIER[level] : DAMAGE_MULTIPLIER[level];
     const upkeepFactor = 1 + statStep * 0.2;
-    const work = base.domain === 'naval' || base.domain === 'air'
-      ? scaled(base.buildWork, 1 + statStep * statStep * .4)
-      : base.buildWork * GAME_PACE.training.landUnitWorkMultiplierByLevel[level];
+    const workFactor = aircraft ? AIR_WORK_MULTIPLIER[level]
+      : base.domain === 'naval' ? 1 + statStep * statStep * .4 : GAME_PACE.training.landUnitWorkMultiplierByLevel[level];
+    const work = aircraft || base.domain === 'naval'
+      ? scaled(base.buildWork, workFactor) : base.buildWork * workFactor;
     const buildCost = leveledTrainingCost(base.buildCost, level);
     return {
       ...base,
@@ -276,11 +296,12 @@ export const UNIT_TYPES: readonly UnitType[] = BASE_UNIT_TYPES.flatMap((base) =>
       camouflageLevel: base.camouflageLevel ? level : 0,
       revealLevel: base.revealLevel ? level : 0,
       maxHp: scaled(base.maxHp, hpFactor),
-      speed: scaled(base.speed, 1 + statStep * 0.025),
+      speed: scaled(base.speed, speedFactor),
+      operationalRadius: base.operationalRadius === undefined ? undefined : scaled(base.operationalRadius, AIR_RANGE_MULTIPLIER[level]),
       attack: scaleRecord(base.attack, damageFactor),
       defense: scaleRecord(base.defense, damageFactor),
-      airDefense: airDefense === undefined ? undefined : scaled(airDefense, damageFactor),
-      airDamage: base.airDamage === undefined ? undefined : scaled(base.airDamage, damageFactor),
+      airDefense: airDefense === undefined ? undefined : scaled(airDefense, AIR_DAMAGE_MULTIPLIER[level]),
+      airDamage: base.airDamage === undefined ? undefined : scaled(base.airDamage, DEDICATED_AA_MULTIPLIER[level]),
       buildCost,
       cost: buildCost,
       buildWork: work,

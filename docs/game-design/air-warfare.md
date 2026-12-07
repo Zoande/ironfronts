@@ -21,9 +21,11 @@ Aircraft completing production wait grounded at their own Airbase. Airbases are 
 
 | Level I | HP | Speed | Radius | Attack per pass (soft/light/heavy/ship/sub/aircraft) | Funds | Metal | Oil | Manpower |
 | --- | ---: | ---: | ---: | --- | ---: | ---: | ---: | ---: |
-| Light Fighter | 100 | 800 | 700 | 65 / 40 / 15 / 15 / 0 / 90 | 1,800 | 180 | 100 | 20 |
-| Medium Bomber | 160 | 650 | 950 | 200 / 180 / 140 / 100 / 30 / 50 | 3,200 | 350 | 200 | 30 |
-| Heavy Bomber | 230 | 500 | 1,300 | 100 / 220 / 300 / 250 / 20 / 35 | 5,000 | 550 | 350 | 45 |
+| Light Fighter | 65 | 800 | 700 | 22 / 14 / 6 / 6 / 0 / 42 | 1,800 | 180 | 100 | 20 |
+| Medium Bomber | 90 | 650 | 950 | 40 / 38 / 26 / 18 / 4 / 18 | 3,200 | 350 | 200 | 30 |
+| Heavy Bomber | 125 | 500 | 1,300 | 28 / 80 / 110 / 65 / 5 / 12 | 5,000 | 550 | 350 | 45 |
+
+At Level VIII, aircraft reach 3.6× their starting HP, 2.2× damage, 1.32× speed, 1.35× operational radius and 8× training work. Surface units' ordinary air return fire also reaches 2.2×, and dedicated ranged air defense reaches 3×. Existing campaigns preserve aircraft health and training progress as percentages when loaded.
 
 Move flies a wing directly to an owned operational airbase within its assigned base's radius. Flight uses the Movement multiplier. Refuelling uses the Combat multiplier, with surface control of the airbase reassessed throughout flight. Stop returns an airborne wing. An order given during refuelling starts after preparation finishes. Flight orders warn about ceasefire crossings. Actual crossings use the formation center and can breach the treaty. Neutral overflight requires no passage agreement.
 
@@ -35,14 +37,14 @@ Attack selects a detected hostile formation. An aircraft wing approaches to 15 w
 
 ## Patrols
 
-Patrol assigns a 100-unit circle that must fit wholly within the wing's operational radius. Once the wing reaches the center, it stays on station indefinitely and pays the airborne oil rate. Every detected hostile formation inside the circle independently exchanges fire each Combat hour. The patrol attack and ordinary defensive response each use 25% of their single-pass profile. Dedicated ranged air defense applies at its full rate. An Anti-Air formation tracks one detected hostile air formation at a time. Attack can set a manual priority while stationary. The battery falls back to the nearest eligible wing if the selected target leaves range or detection. Ordinary return fire applies independently against each formation that attacks the battery. Reciprocal patrols apply a single exchange per pair. Neutral and allied formations remain unaffected.
+Patrol assigns a 100-unit circle that must fit wholly within the wing's operational radius. Once the wing reaches the center, it stays on station indefinitely and pays the airborne oil rate. Every detected hostile formation inside the circle independently exchanges fire each Combat hour. The patrol attack and ordinary defensive response use 15% of their single-pass profile. Fighters deal 25% of their aircraft damage when patrolling against airborne targets. Dedicated ranged air defense applies at its full rate. An Anti-Air formation tracks one detected hostile air formation at a time. Attack can set a manual priority while stationary. The battery falls back to the nearest eligible wing if the selected target leaves range or detection. Ordinary return fire applies independently against each formation that attacks the battery. Reciprocal patrols apply a single exchange per pair. Neutral and allied formations remain unaffected.
 
 ## Loss of an airbase
 
 A wing in flight diverts to the nearest owned operational airbase it can reach from its current position. If all bases are out of range, an emergency landing removes a deterministic 30–80% of original maximum HP. A nearby land or coastal road is required for survivors to become trucks. Grounded aircraft evacuate as trucks without crash damage and try to reach friendly territory along legal roads.
 
-## Initial balance review
+## Example matchups
 
-At 6× Combat, one Level I Anti-Air gun delivers up to 15 HP per real minute to a single wing. A full-strength Level I Light Fighter flying straight through a 260-unit Anti-Air diameter at 30× Movement spends about 39 seconds inside it, taking about 10 HP from the dedicated gun before any return fire. A fighter sitting in range on patrol has much longer exposure. A Cruiser delivers up to 18 HP per real minute to a single wing and gives up its surface bombardment for the step while firing at aircraft.
+At default speed, a Level VIII Anti-Air battery deals up to 45 HP per real minute to a single wing. A Cruiser deals up to 54 HP per real minute. This dedicated fire and each target's ordinary return fire both apply when the aircraft attacks the formation carrying those guns.
 
-A Level I Medium Bomber deals up to 200 HP per direct pass against unarmored targets. With a Level I Airbase's 20-minute refuel cycle, repeated attacks can average at most 10 HP per real minute before any flight time. Its patrol deals up to 5 HP per real minute to each unarmored formation in its circle. The first balance check should compare repeat strikes with patrols over two or more formations, especially as players upgrade airbases and combine Anti-Air with the formations they want to protect.
+A Level VIII Medium Bomber deals 88 HP on its first direct pass against a supplied, full-health Level VIII Infantry unit. Three balanced sorties destroy that 212 HP infantry unit after accounting for return fire and before healing. Its patrol starts at 1.32 HP per real minute against each unarmored target in range.

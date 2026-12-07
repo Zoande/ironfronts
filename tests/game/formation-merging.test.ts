@@ -61,7 +61,7 @@ describe('formation merging', () => {
     const escort = army('escort', 1, 100, 100);
     const trucks = army('trucks', 1, 100, 100, 0, 'light-fighter', 1);
     trucks.air = { mode: 'truck' };
-    trucks.units[0].hp = 72;
+    trucks.units[0].hp = 52;
     trucks.units[0].experience = 4;
     ctx.state.armies = { escort, trucks };
     mergeCoLocatedFormations(ctx);
@@ -82,7 +82,7 @@ describe('formation merging', () => {
     expect(escort.units.map(group => group.typeId)).toEqual(['infantry']);
     const wing = Object.values(ctx.state.armies).find(stack => stack.air?.mode === 'grounded')!;
     expect(wing).toMatchObject({ x: 300, z: 100, air: { homeProvinceId: 11, refuelRemaining: 1.2 },
-      units: [{ typeId: 'light-fighter', hp: 72, experience: 4 }] });
+      units: [{ typeId: 'light-fighter', hp: 52, experience: 4 }] });
     const display = projectArmyView(ctx.state, ctx.world, 1, wing.id)?.composition;
     expect(display?.airMode).toBe('grounded');
     expect(display?.groups[0].truck).toBeUndefined();

@@ -103,12 +103,21 @@ describe('technology progression', () => {
   it.each(BASE_UNIT_IDS)('scales %s firepower, equipment costs, and manpower separately', (id) => {
     const base = unitType(id);
     const [maxLevel, damage, cost, manpower] = id === 'militia' ? [4, 2.5, 1.75, 1.12]
-      : id === 'armored-car' ? [5, 3.25, 2, 1.16] : [8, 6, 4, 1.3];
+      : id === 'armored-car' ? [5, 3.25, 2, 1.16] : [8, base.domain === 'air' ? 2.2 : 6, 4, 1.3];
     const max = unitType(`${id}-l${maxLevel}`);
     for (const key of ['soft', 'light', 'heavy', 'ship', 'submarine'] as const) {
       expect(Math.abs(max.attack[key]! - base.attack[key]! * damage)).toBeLessThan(0.0051);
       expect(Math.abs(max.defense[key]! - base.defense[key]! * damage)).toBeLessThan(0.0051);
     }
+    if (base.domain === 'air') {
+      expect(max.attack.aircraft).toBeCloseTo(base.attack.aircraft! * damage);
+      expect(max.maxHp).toBeCloseTo(base.maxHp * 3.6);
+      expect(max.speed).toBeCloseTo(base.speed * 1.32);
+      expect(max.operationalRadius).toBeCloseTo(base.operationalRadius! * 1.35);
+      expect(max.buildWork).toBe(base.buildWork * 8);
+    }
+    if (base.airDefense !== undefined) expect(max.airDefense).toBeGreaterThan(base.airDefense);
+    if (base.airDamage !== undefined) expect(max.airDamage).toBe(base.airDamage * 3);
     for (const [resource, value] of Object.entries(base.buildCost)) {
       expect(max.buildCost[resource as keyof typeof max.buildCost])
         .toBeCloseTo(value * (resource === 'manpower' ? manpower : cost), 2);

@@ -182,7 +182,7 @@ describe('single authoritative game runtime', () => {
     const inFlight = new GameRuntime(world, runtime.snapshot());
     inFlight.session.tick(0.012, { planAi: false });
     const afterPass = inFlight.session.state.armies.target.units[0].hp;
-    expect(afterPass).toBeCloseTo(335, 1);
+    expect(afterPass).toBeCloseTo(378, 1);
     const landed = inFlight.session.state.armies[wing.id];
     expect(landed.air).toMatchObject({ mode: 'grounded', queued: { kind: 'attack', repeat: true } });
     expect(landed.air?.refuelRemaining).toBeGreaterThan(1.9);
@@ -193,7 +193,7 @@ describe('single authoritative game runtime', () => {
     expect(reconnected.session.state.armies.target.units[0].hp).toBeGreaterThanOrEqual(afterPass);
     expect(reconnected.session.pendingCombat).toEqual([]);
     reconnected.session.tick(0.10, { planAi: false });
-    expect(reconnected.session.state.armies.target.units[0].hp).toBeLessThan(335);
+    expect(reconnected.session.state.armies.target.units[0].hp).toBeLessThan(378);
     expect(reconnected.session.pendingCombat.filter(event => event.kind === 'bombardment' && event.weapon === 'air')).toHaveLength(1);
 
     Object.assign(state, { fogOfWar: true });
@@ -218,8 +218,8 @@ describe('single authoritative game runtime', () => {
     for (const army of [ground, truck, wing]) army.units[0].hp = 50;
     session.state.armies = { ground, truck, wing };
     session.tick(0.01, { planAi: false });
-    expect(ground.units[0].hp).toBeCloseTo(50.00625, 8);
-    expect(truck.units[0].hp).toBeCloseTo(50.00625, 8);
+    expect(ground.units[0].hp).toBeCloseTo(50.0040625, 8);
+    expect(truck.units[0].hp).toBeCloseTo(50.0040625, 8);
     expect(wing.units[0].hp).toBe(50);
 
     session.state.relations['1:2'] = 'war';

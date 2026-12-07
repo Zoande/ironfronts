@@ -295,6 +295,7 @@ export function initGameState(
 
   const state: GameState = {
     version: GAME_STATE_VERSION,
+    aircraftBalanceVersion: 1,
     seed,
     scenarioId: scenario.id,
     mode: scenario.mode,
