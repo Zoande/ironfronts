@@ -60,7 +60,7 @@ export function armyUpgradeQuote(ctx: Pick<SimContext, 'state'>, army: ArmyStack
       || ctx.state.provinceOwners[army.air.homeProvinceId] !== army.ownerCountryId
       || !ctx.state.provinceBuildings[army.air.homeProvinceId]?.airbase)
       ? 'Aircraft refits require an operational airbase.'
-    : (army.order || army.battleFrontIds?.length || !['idle', 'atSea'].includes(army.status) || army.transport)
+    : (army.order || army.air?.queued || army.air?.groundOrder || army.battleFrontIds?.length || !['idle', 'atSea'].includes(army.status) || army.transport)
       ? 'Stop the army and finish combat or transport before upgrading.'
       : !country || !entries.some(entry => canAffordArmyUpgrade(priceArmyUpgrade([{ ...entry, count: 1 }]).cost, country.stockpile))
         ? 'Insufficient resources to upgrade a unit.' : undefined;

@@ -22,6 +22,7 @@ import { captureAlongRoad, captureProvinceAtArmyPosition, type CaptureEvent } fr
 import { edgeDistanceAtPoint, edgeIdBetween, edgePolyline, edgePositionFrom } from '../movement/graph';
 import { movementHoursAfterWait, type MovementWallInterval } from '../movement/delay';
 import { isAirborne } from '../air/state';
+import { issueStop } from '../movement/orders';
 export {
   currentMovementLeg, remainingOrderTravelHours, movementEdgeTravelCost,
   ENEMY_LAND_SPEED_MULTIPLIER, type CurrentMovementLeg,
@@ -118,6 +119,12 @@ export function stepMovement(
       visibility = visibilityByCountry.get(army.ownerCountryId)
         ?? computeArmyVisibility(session.state, world, army.ownerCountryId);
       visibilityByCountry.set(army.ownerCountryId, visibility);
+      const target = session.state.armies[order.target.armyId];
+      const contact = visibility.get(order.target.armyId) ?? 'hidden';
+      if (target && contact !== 'hidden' && isAirborne(target)) {
+        issueStop(session, army.id);
+        continue;
+      }
     }
     revalidateOrder(session, army, order, visibility);
     const baseSpeed = stackBaseSpeed(army) * STRATEGIC_MOVEMENT_SCALE

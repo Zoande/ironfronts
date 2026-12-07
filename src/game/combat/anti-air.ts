@@ -25,12 +25,17 @@ export function stepAntiAir(
     const range = Math.max(...guns.map(group => unitType(group.typeId).airRange!));
     const nearby = index.query(army.x, army.z, range)
       .filter(target => areHostile(ctx.state, army.ownerCountryId, target.ownerCountryId));
-    if (!nearby.length) continue;
+    if (!nearby.length) {
+      army.airDefenseTargetArmyId = undefined;
+      continue;
+    }
     const seen = visibility.get(army.ownerCountryId) ?? computeArmyVisibility(ctx.state, ctx.world, army.ownerCountryId);
     visibility.set(army.ownerCountryId, seen);
-    const target = nearby.filter(candidate => seen.get(candidate.id) !== 'hidden')
-      .map(candidate => ({ army: candidate, distance: wrappedDistance(army.x, army.z, candidate.x, candidate.z, ctx.world.width) }))
-      .sort((a, b) => a.distance - b.distance || a.army.id.localeCompare(b.army.id))[0];
+    const targets = nearby.filter(candidate => (seen.get(candidate.id) ?? 'hidden') !== 'hidden')
+      .map(candidate => ({ army: candidate, distance: wrappedDistance(army.x, army.z, candidate.x, candidate.z, ctx.world.width) }));
+    const preferred = targets.find(candidate => candidate.army.id === army.airDefenseTargetArmyId);
+    if (!preferred) army.airDefenseTargetArmyId = undefined;
+    const target = preferred ?? targets.sort((a, b) => a.distance - b.distance || a.army.id.localeCompare(b.army.id))[0];
     if (!target) continue;
     const battery = { ...army, units: guns.filter(group => (unitType(group.typeId).airRange ?? 0) >= target.distance) };
     const damage = calculateDamage([battery], 'attack', [target.army], dt, undefined, (_army, group) => ({
@@ -41,7 +46,7 @@ export function stepAntiAir(
     fired.add(army.id);
     combatants?.add(army.id);
     combatants?.add(target.army.id);
-    if (ctx.state.simulationTick % 10 === 0) events.push({ kind: 'bombardment', attacker: army.ownerCountryId,
+    if (ctx.state.simulationTick % 10 === 0) events.push({ kind: 'bombardment', weapon: 'antiAir', attacker: army.ownerCountryId,
       defender: target.army.ownerCountryId, armyId: army.id, targetArmyId: target.army.id, x: target.army.x, z: target.army.z });
   }
   return fired;

@@ -229,11 +229,13 @@ export function createCombatFeedback(
             if (mine) combatEffects.spawn(EFFECT_KIND.targetFlash, spot.x, spot.z, { scale: 1.1 });
 
           } else if (ev.kind === 'bombardment') {
-            if(ev.armyId && ev.targetArmyId)landBombardmentTargets.set(ev.armyId,{target:ev.targetArmyId,at:Date.now()});
+            if (!ev.weapon && ev.armyId && ev.targetArmyId) {
+              landBombardmentTargets.set(ev.armyId, { target: ev.targetArmyId, at: Date.now() });
+            }
             const visibleShooter = ev.armyId && hasVisibleShooter(ev.armyId);
-            if(!visibleShooter){
+            if (ev.weapon || !visibleShooter) {
               // A visible impact from an unseen attacker does not reveal a launch point.
-              combatEffects.spawn(EFFECT_KIND.explosion,spot.x,spot.z,{height:.4,worldSize:3,lifetimeMs:650});
+              combatEffects.spawn(EFFECT_KIND.explosion,spot.x,spot.z,{ height: ev.weapon === 'antiAir' ? 8 : .4, worldSize: 3, lifetimeMs: 650 });
               combatEffects.spawn(EFFECT_KIND.smoke,spot.x,spot.z,{height:.5,worldSize:2.5,lifetimeMs:2400});
             }
           } else if (ev.kind === 'destroyed') {
@@ -275,12 +277,15 @@ export function createCombatFeedback(
       } else if (ev.kind === 'bombardment') {
         // Continuous artillery emits frequent visual pulses. Keep those effects,
         // but rate-limit the corresponding toast per pair of belligerents.
-        const noticeKey = `${ev.attacker}:${ev.defender}`;
+        const noticeKey = `${ev.attacker}:${ev.defender}:${ev.weapon ?? 'artillery'}`;
         const now = Date.now();
         if (now - (lastBombardmentNoticeAt.get(noticeKey) ?? 0) >= 30_000) {
           lastBombardmentNoticeAt.set(noticeKey, now);
-          pushNotification('combat', mine ? 'Under bombardment' : 'Artillery firing',
-            mine ? 'Enemy artillery is shelling one of your armies.' : 'Your artillery is firing continuously.');
+          const title = ev.weapon === 'antiAir' ? mine ? 'Under Anti-Air fire' : 'Anti-Air firing'
+            : ev.weapon === 'air' ? mine ? 'Under air attack' : 'Air attack'
+            : mine ? 'Under bombardment' : 'Artillery firing';
+          pushNotification('combat', title, undefined,
+            ev.x !== undefined && ev.z !== undefined ? { focus: { x: ev.x, z: ev.z } } : {});
         }
       } else if (ev.kind === 'reinforced') {
         pushNotification('combat', 'Battle reinforced', 'Another army has joined an active direction.');

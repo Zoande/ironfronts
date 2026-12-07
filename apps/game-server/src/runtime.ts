@@ -200,12 +200,19 @@ export class GameRuntime {
     if (!definition) return { ok: false, message: `Unit ${unitTypeId} does not exist.` };
     const launch = definition.domain === 'naval' ? navalLaunchPoint(this.world, provinceId) : null;
     if (definition.domain === 'naval' && !launch) return {ok:false,message:'Warships need a navigable coastal province.'};
+    const aircraft = definition.domain === 'air';
+    if (aircraft && (this.session.state.provinceOwners[provinceId] !== countryId
+      || !this.session.state.provinceBuildings[provinceId]?.airbase)) {
+      return { ok: false, message: 'Aircraft need an owned operational airbase.' };
+    }
     const nodeId = nearestNode(this.session.graph, province.center[0], province.center[1]);
-    if (nodeId < 0) return { ok: false, message: `Province ${provinceId} has no reachable road node.` };
+    if (nodeId < 0 && !aircraft) return { ok: false, message: `Province ${provinceId} has no reachable road node.` };
     const id = `army-${this.session.state.nextArmyId++}`;
     this.session.state.armies[id] = {
       id, ownerCountryId: countryId, name: `${definition.name} ${id}`,
-      x: launch?.x ?? this.session.graph.nodeX[nodeId], z: launch?.z ?? this.session.graph.nodeZ[nodeId], graphNodeId: nodeId,
+      x: aircraft ? province.center[0] : launch?.x ?? this.session.graph.nodeX[nodeId],
+      z: aircraft ? province.center[1] : launch?.z ?? this.session.graph.nodeZ[nodeId], graphNodeId: Math.max(0, nodeId),
+      ...(aircraft ? { air: { mode: 'grounded' as const, homeProvinceId: provinceId } } : {}),
       edge: null, units: [{ typeId: unitTypeId, count: 1, hp: unitType(unitTypeId).maxHp, experience: 0 }],
       status: definition.domain === 'naval' ? 'atSea' : 'idle', order: null,
       lastGraphNodeId: null,

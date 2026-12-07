@@ -4,7 +4,7 @@ import type { SimContext } from '../sim-context';
 import type { AttackCommand, CommandResult } from '../commands/types';
 import { nearestNode } from '../movement/graph';
 import { wrapX, wrappedDeltaX, wrappedDistance } from '../geometry';
-import { stackBaseSpeed, type ArmyStack } from '../units/army';
+import { mergeStacks, stackBaseSpeed, type ArmyStack } from '../units/army';
 import { unitType } from '../units/unit-catalog';
 import { firstCeasefireEntry } from '../diplomacy/ceasefire-movement';
 import { breakCeasefire, declareTreatyWar, warDeclarationBlock } from '../diplomacy/war';
@@ -17,7 +17,7 @@ import { computeArmyVisibility, type ContactLevel } from '../visibility';
 type AirContext = Pick<SimContext, 'state' | 'world'>;
 
 export function aircraftRadius(army: ArmyStack): number {
-  return Math.min(...army.units.map(group => unitType(group.typeId).operationalRadius ?? 0));
+  return army.units.length ? Math.min(...army.units.map(group => unitType(group.typeId).operationalRadius ?? 0)) : 0;
 }
 
 export function withinOperationalRange(ctx: Pick<SimContext, 'state' | 'world'>, army: ArmyStack, point: AirPoint, margin = 0): boolean {
@@ -184,6 +184,23 @@ export function landAt(ctx: SimContext, army: ArmyStack, provinceId: number, x: 
   army.status = 'idle';
 }
 
+/** Transfers merge with an idle wing under the same arrival rules as surface moves. */
+function mergeTransferredWing(ctx: SimContext, army: ArmyStack): void {
+  if (army.air?.queued || army.air?.groundOrder || army.queuedOrders?.length) return;
+  const target = Object.values(ctx.state.armies).find(other => other !== army && other.ownerCountryId === army.ownerCountryId
+    && other.air?.mode === 'grounded' && other.air.homeProvinceId === army.air?.homeProvinceId
+    && other.status === 'idle' && !other.upgrade && !other.battleFrontIds?.length
+    && !other.air.queued && !other.air.groundOrder && !other.queuedOrders?.length);
+  if (!target?.air) return;
+  mergeStacks(target, army);
+  const remaining = army.air?.refuelRemaining ?? 0;
+  if (remaining > (target.air.refuelRemaining ?? 0)) {
+    target.air.refuelRemaining = remaining;
+    target.air.refuelTotal = army.air?.refuelTotal;
+  }
+  delete ctx.state.armies[army.id];
+}
+
 function advanceFlight(ctx: SimContext, army: ArmyStack, target: AirPoint, hours: number): boolean {
   const dx = wrappedDeltaX(army.x, target.x, ctx.world.width);
   const dz = target.z - army.z;
@@ -201,9 +218,11 @@ function advanceFlight(ctx: SimContext, army: ArmyStack, target: AirPoint, hours
 }
 
 export function stepAirMovement(ctx: SimContext, movementHours: number, combatHours: number): void {
-  const armies = Object.values(ctx.state.armies);
+  const armies = Object.values(ctx.state.armies).filter(army => army.air);
+  if (!armies.length) return;
   const airPositions = new Map(armies.filter(army => army.air?.mode === 'airborne').map(army => [army.id, { x: army.x, z: army.z }]));
   const visions = new Map<number, ReturnType<typeof computeArmyVisibility>>();
+  const transferred: ArmyStack[] = [];
   function visibleTo(army: ArmyStack) {
     let vision = visions.get(army.ownerCountryId);
     if (!vision) {
@@ -284,7 +303,12 @@ export function stepAirMovement(ctx: SimContext, movementHours: number, combatHo
       destination = airMissionDestination(ctx, army);
     }
     if (destination && advanceFlight(ctx, army, destination, hours)) {
+      const transfer = air.mission?.kind === 'transfer';
       landAt(ctx, army, air.mission?.kind === 'return' ? air.mission.provinceId : provinceId, destination.x, destination.z);
+      if (transfer) transferred.push(army);
     }
+  }
+  for (const army of transferred) {
+    if (ctx.state.armies[army.id]) mergeTransferredWing(ctx, army);
   }
 }

@@ -8,6 +8,7 @@ import { wrappedDistance, wrapX } from '../geometry';
 import { MinHeap } from '../movement/min-heap';
 import { supplyEffectiveness } from '../combat/supply';
 import { GAME_PACE } from '../pacing';
+import { isAirborne } from '../air/state';
 import { computeArmyVisibility } from '../visibility';
 import type { CommandResult } from '../commands/types';
 type Point = { x: number; z: number };
@@ -109,6 +110,7 @@ export function issueFleetMove(ctx: SimContext, army: ArmyStack, x: number, z: n
   if (army.upgrade) return { ok: false, reason: 'Fleet is upgrading.' };
   const route = waterRoute(ctx.world, army, { x, z });
   if (!route) return { ok: false, reason: 'No navigable water route. Fleets cannot cross land.' };
+  army.airDefenseTargetArmyId = undefined;
   army.navalRoute = route; army.order = { serial: ctx.state.nextOrderId++, path: [], destX: x, destZ: z, intent, target, edgeProgress: 0 };
   army.status = 'atSea'; army.edge = null;
   army.navalTargetArmyId = intent === 'attack' && target?.kind === 'army' ? target.armyId : null;
@@ -127,8 +129,14 @@ export function fleetAttackRange(army: ArmyStack, target?: ArmyStack): number {
   }));
 }
 export function stepFleetMovement(ctx: SimContext, army: ArmyStack, dtHours: number): void {
-  const target = army.navalTargetArmyId ? ctx.state.armies[army.navalTargetArmyId] : undefined;
-  if (army.navalTargetArmyId && !target) { army.navalTargetArmyId = null; army.order = null; army.navalRoute = []; }
+  const pursued = army.navalTargetArmyId ? ctx.state.armies[army.navalTargetArmyId] : undefined;
+  const target = pursued && !isAirborne(pursued) ? pursued : undefined;
+  if (army.navalTargetArmyId && !target) {
+    army.navalTargetArmyId = null;
+    army.order = null;
+    army.navalRoute = [];
+    if (army.artillery) army.artillery = { targetArmyId: null, manualTarget: false };
+  }
   if (target && !army.order && !army.upgrade && isWater(ctx.world, target)
     && wrappedDistance(army.x, army.z, target.x, target.z, ctx.world.width) > fleetAttackRange(army, target)
     && computeArmyVisibility(ctx.state, ctx.world, army.ownerCountryId).get(target.id) !== 'hidden') {

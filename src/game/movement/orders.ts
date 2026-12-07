@@ -267,6 +267,7 @@ export function issueMoveOrder(
       : { ...crossing, toNodeId: crossing.fromNodeId, returningToAnchor: true };
     army.navalTargetArmyId = null;
   }
+  army.airDefenseTargetArmyId = undefined;
   installOrder(
     army, legal.path, legal.destX, legal.destZ, intent,
     target ?? { kind: 'position', x: destX, z: destZ },
@@ -284,6 +285,7 @@ export function issueStop(session: SimContext, armyId: string): boolean {
   if (army.upgrade || army.status === 'engaged' || army.status === 'retreating'
     || army.status === 'embarking' || army.status === 'disembarking') return false;
   if (army.air && army.air.mode !== 'truck') return stopAirOperations(army);
+  army.airDefenseTargetArmyId = undefined;
   if (army.air) army.air.truckBaseId = undefined;
   if (army.status === 'atSea') {
     army.order = null;

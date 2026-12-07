@@ -100,6 +100,7 @@ export interface ArmyStack {
   queuedOrders?: QueuedArmyOrder[];
   queuedOrderError?: string | null;
   revealedUntilHours?: number;
+  airDefenseTargetArmyId?: string;
   navalRoute?: Array<{ x: number; z: number }>;
   navalTargetArmyId?: string | null;
   navalCombatTargetArmyId?: string | null;

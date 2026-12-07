@@ -136,7 +136,9 @@ export function issueAttack(ctx: SimContext, command: AttackCommand): CommandRes
   const contact = computeArmyVisibility(ctx.state, ctx.world, army.ownerCountryId).get(target.id);
   // A contact can be targeted without revealing its detailed composition.
   if (!contact || contact === 'hidden') return { ok: false, reason: 'No valid hostile force.' };
-  if (isAirborne(target)) return { ok: false, reason: 'This formation cannot attack airborne targets.' };
+  const airborne = isAirborne(target);
+  const airRange = airborne ? Math.max(0, ...army.units.map(group => unitType(group.typeId).airRange ?? 0)) : 0;
+  if (airborne && !airRange) return { ok: false, reason: 'This formation cannot attack airborne targets.' };
   if (relationOf(ctx.state, army.ownerCountryId, target.ownerCountryId) === 'allied') {
     return { ok: false, reason: 'That is an allied force.' };
   }
@@ -148,6 +150,18 @@ export function issueAttack(ctx: SimContext, command: AttackCommand): CommandRes
   const required = relationOf(ctx.state, army.ownerCountryId, target.ownerCountryId) === 'war'
     ? [] : [target.ownerCountryId];
   const distance = wrappedDistance(army.x, army.z, target.x, target.z, ctx.world.width);
+  if (airborne) {
+    if (army.transport || army.order || army.battleFrontIds?.length || army.status !== 'idle' && army.status !== 'atSea') {
+      return { ok: false, reason: 'Stop before targeting aircraft.' };
+    }
+    if (distance > airRange) return { ok: false, reason: 'Target is outside Anti-Air range.' };
+    if (required.some(id => !command.confirmedWarCountryIds?.includes(id))) {
+      return { ok: false, reason: 'War declaration required.', requiredWarCountryIds: required };
+    }
+    for (const id of required) declareTreatyWar(ctx.state, army.ownerCountryId, id, ctx.wallTimeMs);
+    army.airDefenseTargetArmyId = target.id;
+    return { ok: true };
+  }
   if (isNativeNavy(army)) {
     if (required.some((id) => !command.confirmedWarCountryIds?.includes(id))) return {ok:false,reason:'War declaration required.',requiredWarCountryIds:required};
     const range = fleetAttackRange(army, target);

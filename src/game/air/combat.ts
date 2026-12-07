@@ -48,7 +48,7 @@ export function stepAerialCombat(ctx: SimContext, dt: number, events: CombatEven
     revealFiringArmy(ctx, target);
     hitBy.set(attacker.id, target.ownerCountryId);
     hitBy.set(target.id, attacker.ownerCountryId);
-    if (show) events.push({ kind: 'bombardment', attacker: attacker.ownerCountryId, defender: target.ownerCountryId,
+    if (show) events.push({ kind: 'bombardment', weapon: 'air', attacker: attacker.ownerCountryId, defender: target.ownerCountryId,
       armyId: attacker.id, targetArmyId: target.id, x: target.x, z: target.z });
   }
   for (const attacker of attackers) {

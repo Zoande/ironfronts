@@ -14,7 +14,7 @@ export type CombatEvent =
   }
   | LocatedCombatEvent & { readonly kind: 'reinforced'; readonly battleId: string; readonly frontId: string; readonly armyId: string }
   | LocatedCombatEvent & { readonly kind: 'destroyed'; readonly armyId: string; readonly battleId?: string; readonly frontId?: string }
-  | LocatedCombatEvent & { readonly kind: 'bombardment'; readonly armyId: string; readonly targetArmyId: string }
+  | LocatedCombatEvent & { readonly kind: 'bombardment'; readonly armyId: string; readonly targetArmyId: string; weapon?: 'air' | 'antiAir' }
   | LocatedCombatEvent & { readonly kind: 'airEmergency'; readonly armyId: string; readonly action: 'diverted' | 'crashed' | 'evacuated' | 'lost' }
   | LocatedCombatEvent & { readonly kind: 'strike'; readonly provinceId: number };
 

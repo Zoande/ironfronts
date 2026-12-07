@@ -188,8 +188,9 @@ function spawnUnit(
   // Auto-stack onto a friendly idle army already at that node.
   const existing = Object.values(session.state.armies)
     .filter((a) => !a.upgrade && a.ownerCountryId === ownerCountryId
-      && (aircraft ? a.air?.mode === 'grounded' && a.air.homeProvinceId === provinceId : !a.air && isNativeNavy(a) === fleet)
-      && (armyCamouflageLevel(a) > 0) === ((unitType(unitTypeId).camouflageLevel ?? 0) > 0) && (fleet ? wrappedDistance(a.x, a.z, nx, nz, world.width) < 26 : armyAtNode(session, a, node) && a.graphNodeId === node) && !a.order
+      && (aircraft ? a.air?.mode === 'grounded' && a.air.homeProvinceId === provinceId
+        && !a.air.refuelRemaining && !a.air.queued && !a.air.groundOrder : !a.air && isNativeNavy(a) === fleet)
+      && (armyCamouflageLevel(a) > 0) === ((unitType(unitTypeId).camouflageLevel ?? 0) > 0) && (aircraft || (fleet ? wrappedDistance(a.x, a.z, nx, nz, world.width) < 26 : armyAtNode(session, a, node) && a.graphNodeId === node)) && !a.order
       && a.status !== 'engaged' && a.status !== 'retreating')
     .sort((a, b) => {
       const an = Number(a.id.replace(/^army-/, ''));

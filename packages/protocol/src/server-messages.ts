@@ -31,6 +31,6 @@ export type FilteredEvent =
   | LocatedEvent & CombatCountries & { kind: 'engaged' | 'combatPulse' | 'retreat' | 'battleEnded'; battleId: string; frontId: string }
   | LocatedEvent & CombatCountries & { kind: 'reinforced'; battleId: string; frontId: string; armyId: string }
   | LocatedEvent & CombatCountries & { kind: 'destroyed'; armyId: string; battleId?: string; frontId?: string }
-  | LocatedEvent & CombatCountries & { kind: 'bombardment'; armyId: string; targetArmyId: string }
+  | LocatedEvent & CombatCountries & { kind: 'bombardment'; armyId: string; targetArmyId: string; weapon?: 'air' | 'antiAir' }
   | LocatedEvent & CombatCountries & { kind: 'airEmergency'; armyId: string; action: 'diverted' | 'crashed' | 'evacuated' | 'lost' }
   | LocatedEvent & CombatCountries & { kind: 'strike'; provinceId: number };

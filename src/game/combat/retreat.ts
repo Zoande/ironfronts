@@ -74,6 +74,7 @@ export function issueManualRetreat(
 ): { ok: boolean; reason?: string } {
   const army = session.state.armies[armyId];
   if (!army || army.status !== 'engaged') return { ok: false, reason: 'Army is not in close combat.' };
+  if (army.air?.mode === 'grounded') return { ok: false, reason: 'Grounded aircraft cannot retreat in close combat.' };
   const front = army.battleFrontIds?.map((id) => session.state.battleFronts[id]).find(Boolean);
   if (!front) return { ok: false, reason: 'Army is not in close combat.' };
 

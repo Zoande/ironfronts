@@ -266,6 +266,47 @@ describe('air combat domains', () => {
     expect(gun.units[0].hp).toBe(before);
   });
 
+  it('lets dedicated AA focus one detected target and resume automatic targeting when it leaves', () => {
+    const ctx = fixture();
+    const gun = army('gun', 1, 100, 100, 0, 'anti-air', 1);
+    const near = army('near', 2, 170, 100, 0, 'light-fighter', 1);
+    const far = army('far', 2, 200, 100, 0, 'light-fighter', 1);
+    near.air = { mode: 'airborne' };
+    far.air = { mode: 'airborne' };
+    ctx.state.armies = { gun, near, far };
+    ctx.state.relations['1:2'] = 'war';
+    expect(issueAttack(ctx, { type: 'attackArmy', countryId: 1, armyId: gun.id,
+      target: { kind: 'army', armyId: far.id } }).ok).toBe(true);
+    expect(parseGameState(ctx.state).armies.gun.airDefenseTargetArmyId).toBe(far.id);
+    ctx.state.simulationTick = 10;
+    expect(stepCombat(ctx, 0.1)).toMatchObject([{ kind: 'bombardment', weapon: 'antiAir', targetArmyId: far.id }]);
+    expect(near.units[0].hp).toBe(100);
+    expect(far.units[0].hp).toBe(85);
+    far.x = 400;
+    stepCombat(ctx, 0.1);
+    expect(gun.airDefenseTargetArmyId).toBeUndefined();
+    expect(near.units[0].hp).toBe(85);
+    expect(far.units[0].hp).toBe(85);
+  });
+
+  it('merges a transfer into an idle wing at the destination and preserves refuelling and HP', () => {
+    const ctx = fixture();
+    ctx.world.provinceAt = (x) => x < 200 ? 10 : 11;
+    ctx.state.provinceBuildings[10].airbase = 1;
+    ctx.state.provinceBuildings[11] = { barracks: 0, tankPlant: 0, ordnance: 0, missileSite: 0, airbase: 2 };
+    const transferring = army('transferring', 1, 100, 100, 0, 'light-fighter', 1);
+    const parked = army('parked', 1, 300, 100, 1, 'light-fighter', 1);
+    transferring.units[0].hp = 55;
+    transferring.air = { mode: 'grounded', homeProvinceId: 10 };
+    parked.air = { mode: 'grounded', homeProvinceId: 11 };
+    ctx.state.armies = { transferring, parked };
+    expect(issueMoveOrder(ctx, transferring.id, 300, 100).ok).toBe(true);
+    stepAirMovement(ctx, 0.3, 0.06);
+    expect(ctx.state.armies.transferring).toBeUndefined();
+    expect(parked.units[0]).toMatchObject({ count: 2, hp: 155 });
+    expect(parked.air).toMatchObject({ mode: 'grounded', homeProvinceId: 11, refuelRemaining: 1.2 });
+  });
+
   it('lets cruisers bombard surface ships without targeting submarines beyond close range', () => {
     const ctx = fixture();
     const fleet = army('fleet', 1, 100, 100, 0, 'cruiser', 1);

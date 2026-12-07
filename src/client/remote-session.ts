@@ -59,6 +59,7 @@ export class RemoteGameSession extends EventTarget {
     attacker: number; defender: number;
     kind: 'engaged' | 'reinforced' | 'combatPulse' | 'retreat' | 'destroyed'
       | 'bombardment' | 'battleEnded' | 'strike' | 'airEmergency';
+    weapon?: 'air' | 'antiAir';
     action?: 'diverted' | 'crashed' | 'evacuated' | 'lost';
     armyId?: string; targetArmyId?: string; battleId?: string; frontId?: string; x?: number; z?: number;
     provinceId?: number; survivorCountryId?: number | null;
@@ -104,6 +105,7 @@ export class RemoteGameSession extends EventTarget {
       ].includes(kind)) {
         this.pendingCombat.push({
           kind: kind as (typeof this.pendingCombat)[number]['kind'],
+          weapon: detail.weapon as (typeof this.pendingCombat)[number]['weapon'],
           action: detail.action as (typeof this.pendingCombat)[number]['action'],
           attacker: Number(detail.attacker),
           defender: Number(detail.defender),
