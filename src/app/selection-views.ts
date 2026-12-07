@@ -83,6 +83,7 @@ export function createSelectionViews(session: RemoteGameSession) {
     const refuelSeconds = view.air?.refuelRemaining ? realSecondsForHours(view.air.refuelRemaining, session.speedFor('combat')) : undefined;
     const airActivity = view.air?.lastError ?? (refuelSeconds !== undefined ? 'Refuelling'
       : comp?.airMode === 'grounded' ? 'Grounded'
+      : comp?.airMode === 'truck' && !comp.transport ? `Airplane Truck · ${baseActivity}`
       : view.air?.mission === 'return' ? 'Returning to airbase' : comp?.airMode === 'airborne' ? 'In flight' : undefined);
     const activity = !session.fresh ? 'Reconnecting ? state may be stale'
       : session.pendingForArmy(view.id) ? 'Order pending confirmation'

@@ -67,7 +67,7 @@ export function issueSplit(ctx: SimContext, command: SplitArmyCommand): CommandR
     edge: isNativeNavy(parent) ? null : occupiedEdge(ctx, parent),
     lastGraphNodeId: parent.lastGraphNodeId ?? null,
     units: groups,
-    ...(parent.air ? { air: { ...parent.air } } : {}),
+    ...(parent.air ? { air: { ...parent.air, queued: undefined, mission: undefined, groundOrder: undefined } } : {}),
     supplyCapacity: childCapacity,
     supply: childCapacity * inheritedSupplyFraction,
     status: isNativeNavy(parent) ? 'atSea' : 'idle',

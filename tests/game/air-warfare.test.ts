@@ -8,9 +8,31 @@ import { parseGameState } from '../../src/game/state-schema';
 import { issueMoveOrder } from '../../src/game/movement/orders';
 import { stepAirMovement } from '../../src/game/air/operations';
 import { projectArmyView } from '../../src/game/player-view';
+import { stepMovement } from '../../src/game/units/movement';
 import { army, fixture } from '../helpers/simulation';
 
 describe('air combat domains', () => {
+  it('moves damaged veteran aircraft by truck to an ordinary province and prepares them back at their airbase', () => {
+    const sim = fixture();
+    const ctx = { ...sim, world: { ...sim.world, provinceAt: (x: number) => x < 170 ? 10 : 11 } };
+    ctx.state.provinceBuildings[10].airbase = 1;
+    const wing = army('wing', 1, 100, 100, 0, 'light-fighter-l3', 1);
+    wing.units[0].hp = 80;
+    wing.units[0].experience = 9;
+    wing.air = { mode: 'grounded', homeProvinceId: 10 };
+    ctx.state.armies.wing = wing;
+    ctx.state.armies.infantry = army('infantry', 1, 300, 100, 1);
+    expect(issueMoveOrder(ctx, 'wing', 300, 100).ok).toBe(true);
+    expect(wing.air?.mode).toBe('truck');
+    stepMovement(ctx, 3);
+    expect(wing).toMatchObject({ x: 300, air: { mode: 'truck' }, units: [{ typeId: 'light-fighter-l3', hp: 80, experience: 9 }] });
+    expect(ctx.state.armies.infantry.units[0].count).toBe(3);
+    expect(issueMoveOrder(ctx, 'wing', 100, 100).ok).toBe(true);
+    stepMovement(ctx, 3);
+    stepAirMovement(ctx, 0.001, 0.001);
+    expect(wing.air).toMatchObject({ mode: 'grounded', homeProvinceId: 10, refuelRemaining: 2 });
+  });
+
   it('flies directly over water, rebases, and preserves mandatory refuelling through a save', () => {
     const sim = fixture();
     const ctx = { ...sim, world: { ...sim.world, provinceAt: (x: number) => x < 130 ? 10 : x < 270 ? -1 : 11 } };

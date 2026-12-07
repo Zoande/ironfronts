@@ -9,6 +9,7 @@ import { unitType } from '../units/unit-catalog';
 import { firstCeasefireEntry } from '../diplomacy/ceasefire-movement';
 import { breakCeasefire } from '../diplomacy/war';
 import { supplyEffectiveness } from '../combat/supply';
+import { AIRBASE_ROAD_ACCESS, startTruckMove } from './trucks';
 
 export function aircraftRadius(army: ArmyStack): number {
   return Math.min(...army.units.map(group => unitType(group.typeId).operationalRadius ?? 0));
@@ -53,19 +54,29 @@ export function launchFlight(army: ArmyStack, mission: AirMission): void {
   army.status = 'moving';
 }
 
-export function issueAirTransfer(
+export function issueAircraftMove(
   ctx: SimContext, army: ArmyStack, x: number, z: number, confirmed: readonly number[],
 ): CommandResult {
   if (army.battleFrontIds?.length || army.status === 'engaged') return { ok: false, reason: 'Finish close combat before launch.' };
   const provinceId = ctx.world.provinceAt(x, z);
   const base = operationalAirbase(ctx, army.ownerCountryId, provinceId);
-  if (!base) return { ok: false, reason: 'Select an owned operational airbase.' };
-  if (army.air?.mode === 'grounded' && army.air.homeProvinceId === provinceId) return { ok: true };
-  const target = { x: base.center[0], z: base.center[1] };
-  if (!withinOperationalRange(ctx, army, target)) return { ok: false, reason: 'Airbase is outside operational range.' };
-  const warning = flightWarnings(ctx, army, target, confirmed);
-  if (warning) return warning;
-  launchFlight(army, { kind: 'transfer', provinceId });
+  const air = army.air!;
+  if (air.mode === 'grounded' && base && air.homeProvinceId === provinceId && provinceId !== undefined) return { ok: true };
+  const target = base && { x: base.center[0], z: base.center[1] };
+  if (target && withinOperationalRange(ctx, army, target)) {
+    const warning = flightWarnings(ctx, army, target, confirmed);
+    if (warning) return warning;
+    air.groundOrder = undefined;
+    if (air.mission?.kind === 'return') air.queued = { kind: 'transfer', provinceId };
+    else launchFlight(army, { kind: 'transfer', provinceId });
+    return { ok: true };
+  }
+  if (provinceId < 0) return { ok: false, reason: 'Select a land destination or a friendly airbase.' };
+  const groundOrder = { x, z, confirmed: [...confirmed] };
+  if (air.mode === 'grounded' && !air.refuelRemaining) return startTruckMove(ctx, army, groundOrder);
+  air.groundOrder = groundOrder;
+  air.queued = undefined;
+  if (air.mode === 'airborne') returnFlight(army);
   return { ok: true };
 }
 
@@ -78,6 +89,7 @@ export function returnFlight(army: ArmyStack, reason?: string): void {
 export function stopAirOperations(army: ArmyStack): boolean {
   const air = army.air!;
   air.queued = undefined;
+  air.groundOrder = undefined;
   if (air.mode === 'airborne') returnFlight(army);
   else air.mission = undefined;
   return true;
@@ -116,7 +128,20 @@ function advanceFlight(ctx: SimContext, army: ArmyStack, target: AirPoint, hours
 export function stepAirMovement(ctx: SimContext, movementHours: number, combatHours: number): void {
   for (const army of Object.values(ctx.state.armies)) {
     const air = army.air;
-    if (!air || army.upgrade || air.mode === 'truck') continue;
+    if (!air || army.upgrade) continue;
+    if (air.mode === 'truck') {
+      if (army.status !== 'idle' || army.order || army.transport || army.battleFrontIds?.length) continue;
+      const provinceId = ctx.world.provinceAt(army.x, army.z);
+      const base = operationalAirbase(ctx, army.ownerCountryId, provinceId);
+      if (!base) continue;
+      const distance = wrappedDistance(army.x, army.z, base.center[0], base.center[1], ctx.world.width);
+      if (distance <= 0.5 || air.truckBaseId === provinceId && distance <= AIRBASE_ROAD_ACCESS) {
+        landAt(ctx, army, provinceId, base.center[0], base.center[1]);
+        air.truckBaseId = undefined;
+        army.edge = null;
+      }
+      continue;
+    }
     let hours = movementHours;
     if (air.mode === 'grounded') {
       if (army.battleFrontIds?.length) continue;
@@ -125,7 +150,15 @@ export function stepAirMovement(ctx: SimContext, movementHours: number, combatHo
         air.refuelRemaining = Math.max(0, air.refuelRemaining - used);
         hours *= 1 - used / combatHours;
       }
-      if (air.refuelRemaining || !air.queued) continue;
+      if (air.refuelRemaining) continue;
+      if (air.groundOrder) {
+        const order = air.groundOrder;
+        air.groundOrder = undefined;
+        const result = startTruckMove(ctx, army, order);
+        if (!result.ok) air.lastError = result.reason;
+        continue;
+      }
+      if (!air.queued) continue;
       const queued = air.queued;
       const destination = operationalAirbase(ctx, army.ownerCountryId, queued.provinceId);
       if (!destination || !operationalAirbase(ctx, army.ownerCountryId, air.homeProvinceId)) {

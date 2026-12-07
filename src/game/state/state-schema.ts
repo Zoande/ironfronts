@@ -105,7 +105,8 @@ const stateSchema = z.object({ version: z.literal(4), seed: number, scenarioId: 
   armies: record(point.extend({ air: z.object({
     mode: z.enum(['grounded', 'airborne', 'truck']), homeProvinceId: id.optional(),
     mission: airMission.optional(), queued: airMission.optional(), refuelRemaining: positive.optional(),
-    refuelTotal: positive.optional(), lastError: z.string().optional(),
+    refuelTotal: positive.optional(), lastError: z.string().optional(), truckBaseId: id.optional(),
+    groundOrder: point.extend({ confirmed: z.array(id) }).optional(),
   }).optional(),
   queuedOrders: z.array(z.discriminatedUnion('kind', [point.extend({kind:z.literal('move')}),
   point.extend({kind:z.literal('attackProvince'),provinceId:z.number().int().nonnegative()}),

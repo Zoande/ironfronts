@@ -59,14 +59,15 @@ export function friendlyVisionSources(
     if (!living.length) continue;
     const transport = combatDomain(army) === 'naval' ? activeTransportStats(army) : null;
     const effectiveness = supplyEffectiveness(army);
-    const outer = transport?.visionOuter ?? Math.max(0, ...living.map((g) => {
+    const truck = army.air?.mode === 'truck';
+    const outer = transport?.visionOuter ?? (truck ? 65 * effectiveness : Math.max(0, ...living.map((g) => {
       const type = unitType(g.typeId);
       return type.visionOuter * effectiveness;
-    }));
-    const inner = transport?.visionInner ?? Math.max(0, ...living.map((g) => {
+    })));
+    const inner = transport?.visionInner ?? (truck ? 32 * effectiveness : Math.max(0, ...living.map((g) => {
       const type = unitType(g.typeId);
       return type.visionInner * effectiveness;
-    }));
+    })));
     sources.push({ armyId: army.id, x: army.x, z: army.z, outerSq: outer * outer, innerSq: inner * inner });
     if (!transport) for (const group of living) {
       const type = unitType(group.typeId);

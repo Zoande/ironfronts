@@ -14,7 +14,8 @@ import { armyParticipatesInFront } from '../combat/membership';
 import { movementEdgeTravelCost } from './speed';
 import { wrappedDistance, wrapX } from '../geometry';
 import { routeToRoadPosition } from './road-route';
-import { issueAirTransfer, stopAirOperations } from '../air/operations';
+import { issueAircraftMove, stopAirOperations } from '../air/operations';
+import { truckDestinationBase } from '../air/trucks';
 
 /** A final open-water leg must stay in water; the sea graph supplies its approach. */
 function clearSeaLeg(session: SimContext, from: number, x: number, z: number): boolean {
@@ -73,7 +74,12 @@ export function issueMoveOrder(
   if (!army) return { ok: false, reason: 'No such army.' };
   if (army.air && army.air.mode !== 'truck') {
     if (army.upgrade) return { ok: false, reason: 'Army is upgrading.' };
-    return issueAirTransfer(session, army, destX, destZ, confirmedWarCountryIds);
+    return issueAircraftMove(session, army, destX, destZ, confirmedWarCountryIds);
+  }
+  const truckBase = army.air?.mode === 'truck' ? truckDestinationBase(session, army, destX, destZ) : undefined;
+  if (truckBase) {
+    [destX, destZ] = truckBase.center;
+    target = { kind: 'position', x: destX, z: destZ };
   }
   ensureArmyRuntimeState(army);
   if (army.upgrade) return { ok: false, reason: 'Army is upgrading.' };
@@ -244,6 +250,7 @@ export function issueMoveOrder(
     return { ok: false, reason: 'No legal route to that location.' };
   }
   for (const countryId of required) declareTreatyWar(session.state, army.ownerCountryId, countryId, session.wallTimeMs);
+  if (army.air?.mode === 'truck') army.air.truckBaseId = truckBase?.id;
   const edge = occupiedEdge(session, army);
   army.edge = edge;
   if (alreadyThere && target?.kind !== 'army') {
@@ -276,6 +283,7 @@ export function issueStop(session: SimContext, armyId: string): boolean {
   if (army.upgrade || army.status === 'engaged' || army.status === 'retreating'
     || army.status === 'embarking' || army.status === 'disembarking') return false;
   if (army.air && army.air.mode !== 'truck') return stopAirOperations(army);
+  if (army.air) army.air.truckBaseId = undefined;
   if (army.status === 'atSea') {
     army.order = null;
     army.suspendedOrder = null;

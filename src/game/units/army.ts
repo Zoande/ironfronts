@@ -9,7 +9,7 @@
 import type { UnitType } from './unit-types';
 import { unitType } from './unit-catalog';
 import type { TransportManifestation } from '../naval/transport';
-import type { AirFormation } from '../air/state';
+import { AIRPLANE_TRUCK_SPEED, type AirFormation } from '../air/state';
 
 export const SUPPLY_CAPACITY_PER_UNIT = 100;
 /** Short labels leave room for the activity readout, flag, and orders in the army header. */
@@ -215,6 +215,7 @@ export function strongestGroup(stack: ArmyStack): UnitGroup | null {
 
 /** Stack speed is set by its slowest unit. Empty stack -> 0. */
 export function stackBaseSpeed(stack: ArmyStack): number {
+  if (stack.air?.mode === 'truck' && stack.units.some(group => group.count > 0)) return AIRPLANE_TRUCK_SPEED;
   let slowest = Infinity;
   for (const group of stack.units) {
     if (group.count <= 0) continue;
@@ -261,7 +262,7 @@ export function makeGroup(typeId: string, count: number, hpFraction = 1): UnitGr
 
 /** A mixed formation is only concealed when every surviving troop is concealed. */
 export function armyCamouflageLevel(army: ArmyStack): number {
-  if (army.transport) return 0;
+  if (army.transport || army.air) return 0;
   const living = army.units.filter((group) => group.count > 0 && group.hp > 0);
   return living.length ? Math.min(...living.map((group) => unitType(group.typeId).camouflageLevel ?? 0)) : 0;
 }

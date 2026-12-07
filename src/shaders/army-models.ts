@@ -125,6 +125,15 @@ fn modelPart(kind: u32, part: u32) -> ModelPart {
       case 4u: { center = vec3f(-0.88, 0.40, 0.0); halfSize = vec3f(0.22, 0.39, 0.48); shade = 0.34; }
       default: { center = vec3f(0.88, 0.40, 0.0); halfSize = vec3f(0.22, 0.39, 0.48); shade = 0.34; }
     }
+  } else if (kind == 17u) {
+    switch part {
+      case 0u: { center = vec3f(0.0, 0.60, 0.0); halfSize = vec3f(0.84, 0.25, 2.26); shade = 0.57; }
+      case 1u: { center = vec3f(0.0, 1.16, -1.35); halfSize = vec3f(0.85, 0.55, 0.61); shade = 0.94; }
+      case 2u: { center = vec3f(0.0, 0.98, 0.75); halfSize = vec3f(0.88, 0.32, 1.40); shade = 0.69; }
+      case 3u: { center = vec3f(0.0, 1.46, 0.80); halfSize = vec3f(0.36, 0.15, 1.55); shade = 0.89; }
+      case 4u: { center = vec3f(-0.74, 0.42, 0.0); halfSize = vec3f(0.21, 0.35, 1.51); shade = 0.35; }
+      default: { center = vec3f(0.74, 0.42, 0.0); halfSize = vec3f(0.21, 0.35, 1.51); shade = 0.35; }
+    }
   } else if (kind >= 14u && kind <= 16u) {
     let size = 1.0 + f32(kind - 14u) * 0.29;
     switch part {
