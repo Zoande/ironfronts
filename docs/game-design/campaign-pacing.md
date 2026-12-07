@@ -42,7 +42,7 @@ Barracks, Ordnance Workshops, Recruitment Offices, and Forts can be built in any
 | IV | +240% | +260% | 72 game hours |
 | V | +500% | +500% | 144 game hours |
 
-Recruitment Offices and Forts each have five levels available without research. Forts increase the defensive fire of land armies fighting in a province they control. At levels III–V, a stationary garrison appears as an unidentified contact under normal observation. A scout with the matching reveal level can identify it, and firing temporarily reveals it.
+Recruitment Offices and Forts each have five levels available without research. Forts increase defensive fire when a land army's actual position is within 0.5 world units of the center of the province it controls. At levels III–V, a stationary garrison appears as an unidentified contact under normal observation. A scout with the matching reveal level can identify it, and firing temporarily reveals it.
 
 | Level | Recruitment Office manpower | Fort defensive fire | Fort camouflage | Fort build time at 7× | Fort funds | Fort stone | Fort metal |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |

@@ -132,7 +132,10 @@ describe('authoritative combat projection', () => {
     'applies level %i Fort damage to the defending side only',
     (level, multiplier) => {
       const original = context();
-      const ctx = { ...original, world: { ...original.world, provinceAt: () => 1 } };
+      const ctx: SimContext = { ...original, world: {
+        ...original.world, provinceAt: () => 1,
+        provinces: [{ id: 1, center: [100, 100], terrainId: 0, population: 0, coastal: false, urban: false }],
+      } };
       ctx.state.provinceOwners[1] = 2;
       const buildings = { barracks: 0, tankPlant: 0, ordnance: 0, missileSite: 0, fort: 0 };
       ctx.state.provinceBuildings[1] = buildings;
@@ -150,6 +153,9 @@ describe('authoritative combat projection', () => {
       stepCombat(ctx, 0.01);
       expect(before - stackHp(ctx.state.armies.attackers)).toBeCloseTo(projected.incomingDamagePerGameHour * 0.01);
       const fortifiedRate = view().incomingDamagePerGameHour;
+      ctx.state.armies.defenders.x += 1;
+      expect(view().incomingDamagePerGameHour).toBeCloseTo(fortifiedRate / multiplier);
+      ctx.state.armies.defenders.x -= 1;
       ctx.state.provinceOwners[1] = 1;
       expect(view().incomingDamagePerGameHour).toBeCloseTo(fortifiedRate / multiplier);
       expect(view().friendlyModifiers.fortification).toBe(1);

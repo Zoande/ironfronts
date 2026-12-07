@@ -27,7 +27,7 @@ const BUILDING_DESCRIPTION: Record<BuildingId, string> = {
   missileSite: 'Stores strategic warheads and enables long-range strikes.',
   industry: 'Increases local funds and resource production in cities, up to level 5.',
   recruitmentOffice: 'Increases local manpower production. Available in any owned province without research.',
-  fort: 'Boosts defensive fire from land armies fighting in a province they control. From level 3, stationary garrisons appear as unidentified contacts until scouts identify them or the garrison fires.',
+  fort: 'Boosts defensive fire from land armies positioned at the center of the province they control. From level 3, stationary garrisons appear as unidentified contacts until scouts identify them or the garrison fires.',
 };
 const BUILDING_UNLOCKS: Partial<Record<BuildingId, readonly [string, string][]>> = {
   barracks: [['infantry', 'Infantry'], ['militia', 'Militia']],
