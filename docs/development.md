@@ -4,6 +4,7 @@
 
 - Node.js 24 (the auth store uses the built-in `node:sqlite` API)
 - npm
+- Git and network access to public Mapmaker inputs for the first campaign build
 - A current browser. WebGPU enables the 3D map. Canvas 2D is supported.
 - Sufficient disk/time to generate the world package
 
@@ -38,12 +39,12 @@ Open `http://127.0.0.1:5173/login.html`, create an account, select a country, an
 
 Generated runtime data:
 
-- `public/world/` and `public/europe/` hold the generated campaigns.
+- `.mapmaker/campaigns/world/` and `.mapmaker/campaigns/europe/` hold the active generated campaigns. Legacy fixtures are built separately into `public/world/` and `public/europe/`.
 - `data/auth.sqlite.eliteauth*` holds live account, session, and profile data. `data/auth.sqlite` is the legacy migration source when present.
-- `data/game.json` and `data/game-europe.json` hold simulation state and seats. Their adjacent `.tickets.sqlite` files track consumed gameplay tickets.
+- `data/game-<campaign>-<package-hash>.json` holds the generated campaign state and seats. `data/game.json` and `data/game-europe.json` are the legacy saves. Adjacent `.tickets.sqlite` files track consumed gameplay tickets.
 - `artifacts/`: QA reports/screenshots and road cache
 
-All are ignored by git. Removing `data/game.json` resets the world/seats; removing the auth database resets accounts/sessions. Preserve backups before resetting either.
+All are ignored by git. The active campaign save holds simulation state and seats. The auth database holds accounts and sessions. Preserve backups before resetting either.
 
 ## npm scripts
 
@@ -54,9 +55,11 @@ All are ignored by git. Removing `data/game.json` resets the world/seats; removi
 | `npm run auth:dev` | Watch/restart auth server through `tsx` |
 | `npm run game:dev` | Watch/restart game server through `tsx` |
 | `npm run reset:data` | Ask for confirmation, then reset the repository's local `data/` directory |
-| `npm run build:world` | Compile and atomically promote `public/world` |
+| `npm run build:world` | Build and install the pinned World at War package |
 | `npm run pregame:dev` | Alias for world build |
 | `npm run build:europe` | Compile the Europe campaign package |
+| `npm run build:maps` | Build and install both campaigns |
+| `npm run build:legacy-maps` | Compile the original packages for reference and legacy asset tests |
 | `npm run pregame:europe:dev` | Build and promote the Europe package |
 | `npm run game:europe:dev` | Run the Europe game server with its package |
 | `npm run build:campaign-map` | Generate the campaign map source asset |
@@ -68,7 +71,7 @@ All are ignored by git. Removing `data/game.json` resets the world/seats; removi
 | `npm run preview` | Preview Vite production output |
 | `npm run check` | Workspace and root type checks, lint, dead-code and architecture checks, and Vitest. Requires both maps and the private backend package. |
 | `npm run qa:eliteauth` | Authenticated migration and session QA with temporary data and both generated maps |
-| `npm test` | Runs `pretest` (world generation), then Vitest |
+| `npm test` | Builds the legacy fixtures, then runs Vitest |
 | `npm run test:architecture` | Architecture dependency tests only |
 | `npm run lint:scripts` | ESLint over generator/QA `.mjs` scripts |
 | `npm run visual-check` | Playwright visual/diagnostic capture |

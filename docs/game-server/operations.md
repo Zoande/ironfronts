@@ -29,8 +29,9 @@ Run `npm run game:europe:dev` for Europe at War. Both game watchers build their 
 | `GAME_PORT` | `3002` (World), `3003` (Europe) | Positive TCP port for internal HTTP and gameplay WebSocket traffic. |
 | `CLIENT_ORIGIN` | `http://127.0.0.1:5173` | Exact allowed WebSocket `Origin`. No list or wildcard matching is performed. |
 | `WORLD_PUBLIC_URL` | `${CLIENT_ORIGIN}/world` or `${CLIENT_ORIGIN}/europe` | Browser-visible base URL announced in `hello`; trailing slash is removed. The game server does not serve these assets. |
-| `WORLD_DIRECTORY` | `public/world` or `public/europe` | Local authoritative world package, resolved from the process working directory. |
-| `GAME_DATA_PATH` | `${DATA_DIRECTORY}/game.json` or `${DATA_DIRECTORY}/game-europe.json` | Save path. Overrides `DATA_DIRECTORY`. |
+| `IRONFRONTS_MAPS` | Generated | Set to `legacy` to select the original local packages for both campaign services and the Vite build. |
+| `WORLD_DIRECTORY` | `.mapmaker/campaigns/world` or `.mapmaker/campaigns/europe` | Local authoritative world package. Legacy mode selects `public/world` or `public/europe`. |
+| `GAME_DATA_PATH` | `${DATA_DIRECTORY}/game-<campaign>-<package-hash>.json` for generated maps | Save path override. Original packages keep their `game.json` or `game-europe.json` defaults. |
 | `DATA_DIRECTORY` | `data` | Default state directory when `GAME_DATA_PATH` is absent. |
 | `DIAGNOSTICS_PATH` | unset | Optional JSONL diagnostics path. No diagnostics file or browser telemetry upload when unset. |
 | `AUTH_INTERNAL_ORIGIN` | `http://127.0.0.1:${AUTH_PORT}` (default port 3001) | Private auth endpoint for ticket and session checks. |
@@ -49,9 +50,9 @@ Example production-oriented environment:
 NODE_ENV=production
 GAME_PORT=3002
 CLIENT_ORIGIN=https://play.example.com
-WORLD_PUBLIC_URL=https://cdn.example.com/world-at-war-2
-WORLD_DIRECTORY=/srv/ironfronts/world-at-war-2
-GAME_DATA_PATH=/var/lib/ironfronts/game.json
+WORLD_PUBLIC_URL=https://cdn.example.com/world-<release-id>
+WORLD_DIRECTORY=/srv/ironfronts/world-<release-id>
+DATA_DIRECTORY=/var/lib/ironfronts
 TICKET_SECRET=replace-with-a-long-random-shared-secret
 INTERNAL_SERVICE_SECRET=replace-with-a-different-long-random-secret
 IRONFRONTS_DEBUG_CONTROLS_ENABLED=false

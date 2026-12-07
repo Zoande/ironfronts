@@ -1,0 +1,15 @@
+{
+  "mapmakerRevision": "f396840ba7daf6586a482716887bbfe54414b6d6",
+  "seed": 19482,
+  "surfaceWidth": 2048,
+  "world": {
+    "preset": "world-at-war",
+    "mapId": "mapmaker-world-at-war-review-re07a91bb-2489d1368746",
+    "manifestSha256": "d5ff07a999cf84071a822a66bf9c7c22f4d5f27fe43a84fe5ea97b63e0edf7eb"
+  },
+  "europe": {
+    "preset": "europe-at-war",
+    "mapId": "mapmaker-europe-at-war-refinement-r6715830c-4bf7762fcafe",
+    "manifestSha256": "3d87a2ccb5c4703dc0ccb3e3f2ecd357b6ee47af58eecb7f0dc75c284a7dac48"
+  }
+}

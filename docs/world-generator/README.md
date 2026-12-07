@@ -1,19 +1,18 @@
 # World Generator
 
-The world generator is a deterministic offline compiler. It transforms the immutable source dataset in `material/` plus source textures into the versioned static package in `public/world/` or `public/europe/`. The campaign server and both browser renderers consume the package.
+The world generator is a deterministic offline compiler. It combines source textures with either the pinned Mapmaker material for the active campaigns or the original `material/` data for legacy fixtures. The campaign server and both browser renderers consume the resulting package. [Mapmaker campaign packages](mapmaker-packages.md)
 
 The generator does not run inside either service and does not mutate `material/`.
 
-Each package includes a `hydrology/` scene for the browser renderer. The campaign manifest and its identified files retain the campaign identity used by the game server and saves.
+The generated campaigns include the authored water presentation in their main package. Legacy builds include a separate `hydrology/` scene so the original campaign identity stays compatible with existing saves.
 
 ## Run it
 
 ```sh
-npm run build:world
-npm run build:europe
+npm run build:maps
 ```
 
-To regenerate the water scene for an existing local campaign package, pass `-- --water-presentation` to either command.
+To regenerate only the water scene for an existing legacy package, use `node scripts/build/build-world.mjs --water-presentation` or `node scripts/build/build-europe.mjs --water-presentation`.
 
 Current fixed configuration in `scripts/world/config.mjs`:
 
@@ -25,15 +24,15 @@ Current fixed configuration in `scripts/world/config.mjs`:
 | Province/navigation raster height | proportional to world aspect |
 | Terrain-field width | 2,048 |
 | Terrain-field height | proportional to world aspect |
-| Deterministic seed | `0x49f2a631` |
+| Deterministic seed | `19482` generated, `0x49f2a631` legacy |
 | Manifest version | 13 |
 | Generation report version | `world-generation-v13` |
 
-`public/world`, `public/europe`, `artifacts`, and `data` are ignored outputs. The public production build generates both maps before frontend compilation.
+`.mapmaker`, `public/world`, `public/europe`, `artifacts`, and `data` are ignored outputs. The public production build generates both active maps before frontend compilation.
 
 ## Inputs
 
-The compiler reads selected JSON/source assets below `material/`:
+The compiler reads these JSON inputs from the selected Mapmaker export or legacy `material/` directory:
 
 - decoded province polygons, including detached components;
 - province metadata, centers, terrain, visual biomes, population, and urban/coastal flags;
@@ -105,7 +104,7 @@ The generator computes:
 
 ### 8. Manifest/report and promotion
 
-The generator writes staging artifacts under `public/.world-staging-<pid>` or `public/.europe-staging-<pid>`. It validates required nonempty files and the selected campaign’s manifest count before promotion.
+The generator stages active campaign artifacts under `.mapmaker/campaigns` and legacy artifacts under `public`. It validates required nonempty files and the selected campaign’s manifest count before promotion.
 
 Promotion is recoverable:
 

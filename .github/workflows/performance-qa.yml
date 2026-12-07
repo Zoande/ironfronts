@@ -4,6 +4,11 @@ on:
   pull_request:
     paths:
       - ".github/workflows/performance-qa.yml"
+      - "campaign-maps.json"
+      - "scripts/build/build-campaigns.mjs"
+      - "scripts/build/build-world.mjs"
+      - "scripts/world/**"
+      - "vite.config.ts"
       - "src/rendering/**"
       - "src/client/replica-store.ts"
       - "src/app/province-owner-patches.ts"
@@ -79,9 +84,7 @@ jobs:
           cache: npm
       - run: npm ci
       - name: Generate both World and Europe assets for the Vite static server
-        run: |
-          npm run build:world
-          npm run build:europe
+        run: npm run build:maps
       - name: Install Chromium and Linux graphics dependencies
         run: node node_modules/playwright-core/cli.js install --with-deps chromium
       - name: Start real Vite dev server and rendering harness

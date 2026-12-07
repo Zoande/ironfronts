@@ -3,24 +3,14 @@ import { spawn } from 'node:child_process';
 const services = [
   { label: 'client', script: 'dev' },
   { label: 'auth', script: 'auth:dev' },
-  { label: 'game', script: 'game:dev' },
-  { label: 'europe game', script: 'game:europe:dev' },
+  { label: 'game', script: 'game:watch' },
+  { label: 'europe game', script: 'game:europe:watch' },
 ];
 
 if (process.argv.includes('--help')) {
   console.log('Starts the complete Ironfronts local development stack:');
   for (const service of services) console.log(`  ${service.label}: npm run ${service.script}`);
   process.exit(0);
-}
-
-for (const [label, env] of [['world', process.env], ['europe', { ...process.env, MAP_KIND: 'europe' }]]) {
-  console.log(`Preparing ${label} map...`);
-  const result = await new Promise((resolve) => {
-    const child = spawn(process.execPath, ['scripts/build/build-world.mjs'], { stdio: 'inherit', windowsHide: true, env });
-    child.on('exit', (code) => resolve(code ?? 1));
-    child.on('error', () => resolve(1));
-  });
-  if (result !== 0) process.exit(result);
 }
 
 const npmExecPath = process.env.npm_execpath;
@@ -63,6 +53,14 @@ function shutdown(exitCode) {
     else child.once('exit', resolve);
   }))).then(() => process.exit(exitCode));
 }
+
+console.log('Preparing both campaign maps...');
+const build = startService('build:maps');
+const result = await new Promise(resolve => {
+  build.once('exit', code => resolve(code ?? 1));
+  build.once('error', () => resolve(1));
+});
+if (result !== 0) process.exit(result);
 
 console.log(`Starting ${services.map((service) => service.label).join(', ')} development services...`);
 for (const service of services) {

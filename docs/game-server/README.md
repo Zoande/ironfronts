@@ -18,7 +18,7 @@ This documentation intentionally does not cover account/session management, brow
 
 Install and attach EliteAuth, then run `npm run game:dev` from the repository root. The command builds the World package before starting its watcher. Run `npm run game:europe:dev` for Europe. [Private backend install](../private-backend-install.md)
 
-The default process listens on `127.0.0.1:3002`, loads authoritative world data from `public/world`, and stores the game at `data/game.json`. In production, set both secrets and place a reverse proxy or trusted service in front of the loopback-only listener. See [Configuration and operations](operations.md).
+The default process listens on `127.0.0.1:3002`, loads World at War from `.mapmaker/campaigns/world`, and stores its game in a package-specific file in `data`. In production, set both secrets and place a reverse proxy or trusted service in front of the loopback-only listener. See [Configuration and operations](operations.md).
 
 ## Stable contracts
 

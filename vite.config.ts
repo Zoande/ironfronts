@@ -4,6 +4,8 @@ import { splitCloudflareWorld } from './scripts/build/split-cloudflare-assets.mj
 import { resolve } from 'node:path';
 import { viteStaticCopy } from 'vite-plugin-static-copy';
 
+const campaignRoot = process.env.IRONFRONTS_MAPS === 'legacy' ? 'public' : '.mapmaker/campaigns';
+
 export default defineConfig({
   test: {
     testTimeout: 15_000,
@@ -12,6 +14,7 @@ export default defineConfig({
     // prevents worker RPC heartbeats from being starved under local contention.
     maxWorkers: 4,
   },
+  server: { watch: { ignored: ['**/.mapmaker/**'] } },
   publicDir: false,
   plugins: [viteStaticCopy({ targets: [
     { src: 'public/favicon.png', dest: '.' },
@@ -20,8 +23,8 @@ export default defineConfig({
     { src: 'public/models', dest: '.' },
     { src: 'public/textures', dest: '.' },
     { src: 'public/ui', dest: '.' },
-    { src: 'public/world', dest: '.' },
-    { src: 'public/europe', dest: '.' },
+    { src: `${campaignRoot}/world`, dest: '.' },
+    { src: `${campaignRoot}/europe`, dest: '.' },
   ] }), {
     name: 'split-cloudflare-world-assets',
     apply: 'build',

@@ -4,7 +4,7 @@ import { dirname } from 'node:path';
 import { createGameSessionClient } from '@elitedevs-org/auth/game-ticket';
 import { createSqliteTicketReplayStore } from '@elitedevs-org/auth/sqlite';
 import { campaignTickets, ticketApplication } from '../../server/game-auth';
-import { config } from './config';
+import { campaignSavePath, config } from './config';
 import { loadWorld } from './world-loader';
 import { GameRuntime } from './runtime';
 import { ProjectionPublisher } from './publisher';
@@ -45,7 +45,8 @@ if (config.diagnosticsPath) {
 }
 
 const loaded = await loadWorld(config.worldDirectory);
-const gamePersistence = new GamePersistence(config.gameDataPath);
+const gameDataPath = campaignSavePath({ authoredMovement: loaded.world.authoredMovement, hash: loaded.hash });
+const gamePersistence = new GamePersistence(gameDataPath);
 let persisted = await gamePersistence.load();
 const currentWorld = persisted?.gameVersion === config.gameVersion && persisted.worldHash === loaded.hash;
 const migratableV2World = persisted?.gameVersion === 'world-at-war@2' && persisted.worldHash === loaded.legacyHash;
@@ -157,8 +158,8 @@ function pumpSimulation(): void {
   }
 }
 
-mkdirSync(dirname(config.gameDataPath), { recursive: true });
-const ticketDb = new DatabaseSync(config.gameDataPath + '.tickets.sqlite');
+mkdirSync(dirname(gameDataPath), { recursive: true });
+const ticketDb = new DatabaseSync(gameDataPath + '.tickets.sqlite');
 ticketDb.exec('PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;');
 const gateway: GameplayGateway = new GameplayGateway({
   server,

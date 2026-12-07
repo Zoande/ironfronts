@@ -12,7 +12,6 @@ if (!worldPath || !outPath) throw new Error('Provide an isolated world package a
 const root = resolve(worldPath);
 const out = resolve(outPath);
 const origin = 'http://127.0.0.1:3018';
-const assetBase = origin + '/__mapmaker-review/world';
 const expectedRenderer = process.env.IRONFRONTS_EXPECT_RENDERER;
 assert.ok(expectedRenderer === undefined || ['webgpu', 'canvas2d'].includes(expectedRenderer),
   'IRONFRONTS_EXPECT_RENDERER must be webgpu or canvas2d');
@@ -38,13 +37,20 @@ function battlefieldPixels(screenshot) {
 }
 const manifest = JSON.parse(await readFile(join(root, 'world.json'), 'utf8'));
 const theater = manifest.world.wrapX ? 'world' : 'europe';
+const installed = root === resolve('.mapmaker', 'campaigns', theater);
+const assetBase = origin + (installed ? `/${theater}` : '/__mapmaker-review/world');
 const otherLobby = theater === 'world' ? { gameId: 'europe-at-war-1', name: 'Europe at War' }
   : { gameId: 'world-at-war-2', name: 'World at War' };
 process.env.MAP_KIND = theater;
 process.env.VITE_AUTH_URL = origin;
-process.env.WORLD_PUBLIC_URL = assetBase;
+if (installed) {
+  process.env.CLIENT_ORIGIN = origin;
+  delete process.env.WORLD_PUBLIC_URL;
+} else process.env.WORLD_PUBLIC_URL = assetBase;
 const { GameRuntime } = await import('../../apps/game-server/src/runtime.ts');
 const { loadWorld } = await import('../../apps/game-server/src/world-loader.ts');
+const { config } = await import('../../apps/game-server/src/config.ts');
+if (installed) assert.equal(config.worldDirectory, root);
 const loaded = await loadWorld(root);
 const runtime = new GameRuntime(loaded.world);
 const lobby = runtime.lobby();
@@ -56,7 +62,7 @@ await mkdir(out, { recursive: true });
 
 const vite = await createServer({
   server: { host: '127.0.0.1', port: 3018, strictPort: true },
-  plugins: [{
+  plugins: installed ? [] : [{
     name: 'mapmaker-review-assets',
     configureServer(server) {
       server.middlewares.use('/__mapmaker-review/world', (req, res) => {

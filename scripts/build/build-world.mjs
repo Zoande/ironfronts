@@ -26,9 +26,11 @@ import { readGeneratedMaterial } from '../world/mapmaker-source.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const EUROPE = process.env.MAP_KIND === 'europe';
+const CAMPAIGN = EUROPE ? 'europe' : 'world';
+const INSTALL_CAMPAIGN = GENERATED_MAP && process.env.MAPMAKER_INSTALL_CAMPAIGN === '1';
 const MATERIAL = GENERATED_MAP?.root ?? path.join(ROOT, 'material', ...(EUROPE ? ['europe'] : []));
-const PUBLIC = path.join(ROOT, ...(GENERATED_MAP ? ['.mapmaker', 'worlds'] : ['public']));
-const PACKAGE_NAME = GENERATED_MAP?.manifest.mapId ?? (EUROPE ? 'europe' : 'world');
+const PUBLIC = path.join(ROOT, ...(GENERATED_MAP ? ['.mapmaker', INSTALL_CAMPAIGN ? 'campaigns' : 'worlds'] : ['public']));
+const PACKAGE_NAME = !INSTALL_CAMPAIGN && GENERATED_MAP ? GENERATED_MAP.manifest.mapId : CAMPAIGN;
 const FINAL_OUTPUT = path.join(PUBLIC, PACKAGE_NAME);
 const OUTPUT = path.join(PUBLIC, `.${PACKAGE_NAME}-staging-${process.pid}`);
 const BACKUP_OUTPUT = path.join(PUBLIC, `.${PACKAGE_NAME}-previous`);
@@ -163,7 +165,7 @@ async function compileMap(output, hydrology, presentationOnly = false) {
     throw new Error('Province count differs from map metadata');
   }
 
-  if (GENERATED_MAP && (mapMetadata.map_id !== PACKAGE_NAME || mapMetadata.width !== WORLD_WIDTH
+  if (GENERATED_MAP && (mapMetadata.map_id !== GENERATED_MAP.manifest.mapId || mapMetadata.width !== WORLD_WIDTH
       || mapMetadata.height !== WORLD_HEIGHT || mapMetadata.province_count !== GENERATED_MAP.manifest.provinceCount
       || authoredRoutes?.version !== 1 || resourcePotential?.version !== 1)) {
     throw new Error('Generated material does not match the compiled package configuration');
@@ -581,11 +583,17 @@ async function main() {
     if (HYDROLOGY_ONLY) throw new Error('Generated packages already include the water presentation.');
     await mkdir(PUBLIC, { recursive: true });
     if (await realpath(PUBLIC) !== PUBLIC) throw new Error('Generated world output must resolve within the isolated build root');
-    if (await exists(FINAL_OUTPUT)) throw new Error('Generated package already exists: ' + FINAL_OUTPUT);
+    if (INSTALL_CAMPAIGN) await recoverInterruptedPromotion(FINAL_OUTPUT, BACKUP_OUTPUT);
+    else if (await exists(FINAL_OUTPUT)) throw new Error('Generated package already exists: ' + FINAL_OUTPUT);
     await mkdir(OUTPUT);
     await compileMap(OUTPUT, true);
     await generateCampaignMap(OUTPUT, path.join(OUTPUT, 'campaign-country-ids.u16'));
     await validateStagedWorld();
+    if (INSTALL_CAMPAIGN) {
+      await promoteStagedDirectory(FINAL_OUTPUT, BACKUP_OUTPUT);
+      console.log('Campaign package: ' + FINAL_OUTPUT);
+      return;
+    }
     await mkdir(FINAL_OUTPUT);
     try {
       await renameWorldDirectory(OUTPUT, FINAL_OUTPUT);

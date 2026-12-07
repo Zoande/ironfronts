@@ -1,6 +1,6 @@
 # Generated World Package
 
-The compiler writes `public/world/` for World at War and `public/europe/` for Europe at War. `world.json` is the package index; every URL in it is relative to the configured world asset base.
+The compiler installs the active World at War and Europe at War packages under `.mapmaker/campaigns/world/` and `.mapmaker/campaigns/europe/`. Legacy builds use `public/world/` and `public/europe/`. `world.json` indexes the package, with URLs relative to the configured world asset base.
 
 ## Manifest overview
 
