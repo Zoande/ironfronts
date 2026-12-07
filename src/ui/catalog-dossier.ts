@@ -1,3 +1,4 @@
+import { damagePerMinute, formatDamageRate } from './combat-format';
 import { createIcon, RESOURCE_ICON, type IconName } from './icons';
 import { createRankInsignia, catalogueLevel } from './rank-insignia';
 import { createUnitPortrait, unitFamilyId, UNIT_ROLE_NOTE } from './unit-portraits';
@@ -115,6 +116,7 @@ export function createCatalogDossier(
     const level = catalogueLevel(typeId, n(data, 'level')); const name = String(data.name ?? typeId); const family = String(data.baseId ?? unitFamilyId(typeId));
     title.textContent = 'Unit information'; overlay.setAttribute('aria-label', `${name} information`);
     const attack = object(data, 'attack'); const defense = object(data, 'defense');
+    const camouflage = n(data, 'camouflageLevel');
     const overview = document.createElement('div'); overview.className = 'ifg-dossier__stats';
     overview.append(
       stat('Hitpoints', String(n(data, 'maxHp'))),
@@ -123,15 +125,21 @@ export function createCatalogDossier(
       stat('Attack range', String(n(data, 'engagementRange'))),
       stat('Base training time', formatEta(realSecondsForHours(n(data, 'buildWork'), speedFor('training')))),
       stat('Armor', String(data.armorClass ?? 'soft')),
-      stat('Camouflage level', String(n(data, 'camouflageLevel'))),
+      ...(camouflage > 0 ? [stat('Camouflage level', String(camouflage))] : []),
       stat('Reveal level', String(n(data, 'revealLevel'))),
     );
     const combat = document.createElement('table'); combat.className = 'ifg-dossier__combat';
-    combat.innerHTML = '<thead><tr><th>Target</th><th>Attack /h</th><th>Defence /h</th></tr></thead>';
+    combat.innerHTML = '<thead><tr><th>Target</th><th>Attack /min</th><th>Defence /min</th></tr></thead>';
     const tbody = document.createElement('tbody');
     const combatSpeed = speedFor('combat');
     for (const [key, label] of [['soft', 'Unarmored'], ['light', 'Light armor'], ['heavy', 'Heavy armor'], ['ship', 'Surface ship'], ['submarine', 'Submarine']] as const) {
-      const tr = document.createElement('tr'); tr.innerHTML = `<th>${label}</th><td>${((attack[key] ?? 0) * combatSpeed).toFixed(1)}</td><td>${((defense[key] ?? 0) * combatSpeed).toFixed(1)}</td>`; tbody.append(tr);
+      const tr = document.createElement('tr');
+      const attackRate = formatDamageRate(damagePerMinute(attack[key] ?? 0, combatSpeed));
+      const defenseRate = formatDamageRate(damagePerMinute(defense[key] ?? 0, combatSpeed));
+      tr.append(Object.assign(document.createElement('th'), { textContent: label }),
+        Object.assign(document.createElement('td'), { textContent: attackRate }),
+        Object.assign(document.createElement('td'), { textContent: defenseRate }));
+      tbody.append(tr);
     }
     combat.append(tbody);
     const hourlyUpkeep = Object.fromEntries(Object.entries(object(data, 'upkeep')).map(([key, amount]) => [key.replace(/PerHour$/, ''), amount]));

@@ -1,4 +1,4 @@
-import { formatDamageRate } from './combat-format';
+import { damagePerMinute, formatDamageRate } from './combat-format';
 /**
  * Army / unit UI components: the map counter and the selected-stack readout.
  *
@@ -279,7 +279,7 @@ export function renderSelectedArmyPanel(
 
   const stats = node('section', 'ifg-army-panel__stats');
   const combatSpeed = army.combatSpeed ?? 1;
-  const profileTitle = node('small', 'ifg-army-panel__eyebrow', group ? 'Base Combat Profile Per Hour' : 'Combat Profile Per Hour');
+  const profileTitle = node('small', 'ifg-army-panel__eyebrow', group ? 'Base Combat Profile Per Minute' : 'Combat Profile Per Minute');
   if (group) bindTooltip(profileTitle, () => ({ title: 'Combined base firepower', description: 'Actual damage depends on each army’s combat and target.' }));
   stats.append(profileTitle);
   const statTable = node('table', 'ifg-army-panel__stat-table');
@@ -298,9 +298,9 @@ export function renderSelectedArmyPanel(
   for (const { label, attack, defense } of topCombatProfileRows(army)) {
     const row = node('tr'); row.append(node('th', undefined, label));
     for (const base of [attack, defense]) {
-      const value = base === undefined ? undefined : base * combatSpeed;
+      const value = base === undefined ? undefined : damagePerMinute(base, combatSpeed);
       const cell = node('td', undefined, value === undefined ? '--' : formatDamageRate(value));
-      if (value !== undefined) bindTooltip(cell, () => ({ title: `${value.toLocaleString(undefined, { maximumFractionDigits: 3 })} damage per real hour` }));
+      if (value !== undefined) bindTooltip(cell, () => ({ title: `${value.toLocaleString(undefined, { maximumSignificantDigits: 6 })} damage per real minute` }));
       row.append(cell);
     }
     statBody.append(row);
@@ -456,7 +456,10 @@ export function renderSelectedArmyPanel(
       const details = node('span', 'ifg-army-unit__details');
       details.append(node('strong', undefined, group.label));
       if (convoy) details.append(node('small', undefined, `Cargo: ${army.groups.map(item=>`${item.count} × ${item.label}`).join(', ')}`));
-      else details.append(node('small', undefined, `Camo ${group.camouflageLevel ?? 0} · Reveal ${group.revealLevel ?? 0}`));
+      else {
+        const camouflage = (group.camouflageLevel ?? 0) > 0 ? `Camo ${group.camouflageLevel} · ` : '';
+        details.append(node('small', undefined, `${camouflage}Reveal ${group.revealLevel ?? 0}`));
+      }
       const condition = node('span', 'ifg-army-unit__condition');
       condition.dataset.state = health >= 66 ? 'ok' : health >= 33 ? 'worn' : 'spent';
       const conditionFill = node('i');
@@ -549,10 +552,13 @@ export function renderSelectedArmyPanel(
     };
     const outgoing = battle?.outgoingDamagePerGameHour ?? bombardmentRate;
     const incoming = battle?.incomingDamagePerGameHour ?? (bombarding ? 0 : undefined);
-    stat('stat-attack', 'Outgoing damage', outgoing === undefined ? '---' : formatDamageRate(outgoing * combatSpeed),
-      bombarding ? 'HP dealt to the targeted force per real hour.' : 'HP dealt to enemy forces per real hour during this battle.');
-    stat('stat-defence', 'Incoming damage', incoming === undefined ? '---' : formatDamageRate(incoming * combatSpeed),
-      bombarding ? 'Incoming damage from this bombardment.' : 'HP your forces are expected to lose per real hour during this battle.');
+    const rateText = (rate: number | undefined): string => rate === undefined
+      ? '---' : `${formatDamageRate(damagePerMinute(rate, combatSpeed))}/min`;
+    stat('stat-attack', 'Outgoing damage', rateText(outgoing),
+      bombarding ? 'HP dealt to the targeted force per real minute.' : 'HP dealt to enemy forces per real minute during this battle.');
+    stat('stat-defence', 'Incoming damage', rateText(incoming),
+      bombarding ? 'Incoming damage per real minute from this bombardment.'
+        : 'HP your forces are expected to lose per real minute during this battle.');
     stat('stat-speed', 'Estimated resolution', battle?.estimatedRealSeconds == null ? '---' : formatEta(battle.estimatedRealSeconds),
       'Estimated time remaining at the current combat speed.');
     stat('stat-health', 'Friendly losses', battle ? String(roundDisplayedHp(battle.friendlyCasualties)) : '---',

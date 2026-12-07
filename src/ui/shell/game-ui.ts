@@ -12,7 +12,7 @@
 
 import '../game-ui.css';
 import { renderSelectedArmyPanel } from '../army';
-import { formatDamageRate } from '../combat-format';
+import { damagePerMinute, formatDamageRate } from '../combat-format';
 import { createCountryFlag } from '../flags';
 import { createIcon, type IconName } from '../icons';
 import { createDiplomacyPanel } from '../diplomacy-panel';
@@ -424,7 +424,7 @@ export function mountGameUi(store: UiStore, actions: GameUiActions): GameUiHandl
       army.legalRetreatExits?.length ?? 0,
       army.artillery?.targetArmyId ?? '',
       army.artillery?.outgoingDamagePerGameHour === undefined ? ''
-        : formatDamageRate(army.artillery.outgoingDamagePerGameHour * (army.combatSpeed ?? 1)),
+        : formatDamageRate(damagePerMinute(army.artillery.outgoingDamagePerGameHour, army.combatSpeed ?? 1)),
       Math.round(army.artillery?.targetHealth?.hp ?? -1), Math.round(army.artillery?.targetHealth?.maxHp ?? -1),
       (army.groups ?? []).map((g) => `${g.typeId}:${g.count}:${Math.round(g.health * 100)}`).join(','),
       (army.battleFronts ?? []).map((front) =>
