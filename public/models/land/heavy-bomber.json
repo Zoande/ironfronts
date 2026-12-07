@@ -1,0 +1,24 @@
+{
+  "scale": 0.48,
+  "stride": 1,
+  "muzzle": [
+    0,
+    0,
+    0
+  ],
+  "kind": "heavy-bomber",
+  "lods": [
+    {
+      "lod": 0,
+      "triangles": 6026
+    },
+    {
+      "lod": 1,
+      "triangles": 1698
+    },
+    {
+      "lod": 2,
+      "triangles": 420
+    }
+  ]
+}

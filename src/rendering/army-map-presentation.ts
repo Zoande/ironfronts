@@ -11,9 +11,15 @@ export function canPresentArtilleryFire(
     && wrappedDistance(shooter.x,shooter.z,target.x,target.z,width) <= shooter.artillery.range;
 }
 
-/** Seven distinct land families and three native warship families.
- * Kind 5 is the transport manifestation. */
-export type ArmyModelKind = 0 | 1 | 2 | 3 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17;
+/** Model record IDs are shared with the presenter, GPU and 2D strategic symbols. */
+export const CAMPAIGN_MODELS = [
+  'infantry', 'armored-car', 'tank', 'artillery', 'scout-car', 'transport', 'heavy-tank',
+  'militia', 'light-tank', 'battleship', 'destroyer', 'submarine', 'cruiser', 'anti-air',
+  'light-fighter', 'medium-bomber', 'heavy-bomber', 'airplane-truck', 'airbase',
+] as const;
+export type ArmyModelKind = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17;
+export const isAircraftKind = (kind: number) => kind >= 14 && kind <= 16;
+export const isShipKind = (kind: number) => kind === 5 || (kind >= 9 && kind <= 12);
 
 export interface ProjectedTroopGroup {
   readonly typeId: string;
@@ -40,6 +46,7 @@ export function visualKindForUnit(typeId: string): number {
 }
 
 function modelKindForUnit(typeId: string): ArmyModelKind {
+  if (/^armored-car-l[4-8]$/.test(typeId)) return 4;
   typeId = typeId.replace(/-l[2-8]$/, '');
   if (typeId === 'armored-car') return 1;
   if (typeId === 'militia') return 7;

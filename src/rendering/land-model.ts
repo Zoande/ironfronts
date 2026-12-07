@@ -40,6 +40,7 @@ interface Track {
 interface Clip { name: string; start: number; duration: number; tracks: Track[]; }
 
 export interface LandModel {
+  dispose(): void;
   readonly lods: readonly LandMesh[];
   readonly hullRadius?: number;
   readonly resources: GPUBindGroup;
@@ -182,7 +183,7 @@ function sampleTrack(track: Track, time: number, target: vec3 | quat): void {
   }
 }
 
-function bakePalettes(glb: ParsedGlb): { matrices: Float32Array; metadata: Uint32Array; fireMuzzle: number[]; turretPivot: number[] } {
+function bakePalettes(glb: ParsedGlb, authoredMuzzle: readonly number[]): { matrices: Float32Array; metadata: Uint32Array; fireMuzzle: number[]; turretPivot: number[] } {
   const skin = glb.json.skins[0];
   const jointCount = skin.joints.length;
   const inverseBindValues = readAccessor(glb, skin.inverseBindMatrices);
@@ -197,11 +198,18 @@ function bakePalettes(glb: ParsedGlb): { matrices: Float32Array; metadata: Uint3
   glb.json.nodes.forEach((node, nodeIndex) => node.children?.forEach((child) => { parent[child] = nodeIndex; }));
   const meshNode = glb.json.nodes.findIndex((node) => node.mesh !== undefined && node.skin !== undefined);
   if (meshNode < 0) throw new Error('Land asset has no skinned mesh node');
-  const states = LAND_CLIPS.map((name) => {
-    const clip = animationClip(glb, name);
+  const flight = glb.json.animations.some(action => action.name === 'Cruise');
+  const clips = flight ? ['Cruise','BankLeft','BankRight','Cruise','Cruise','Cruise','Cruise','Cruise'] : LAND_CLIPS;
+  const states = clips.map((name) => {
+    const candidates = name === 'Reverse' ? ['Retreat','Reverse'] : name === 'Run' ? ['Run','HurriedWalk'] : [name];
+    const available = candidates.find(n => glb.json.animations.some(a => a.name === n));
+    const clip = animationClip(glb, available ?? 'Idle');
     return { clip, frames: Math.max(1, Math.ceil(clip.duration * ANIMATION_FPS)) };
   });
-  const totalFrames = states.reduce((sum, state) => sum + state.frames, 0);
+  // Fallback states share their sampled clip on the GPU, including the static airfield.
+  const unique = new Map(states.map(state => [state.clip.name, state.frames]));
+  const totalFrames = [...unique.values()].reduce((sum, frames) => sum + frames, 0);
+  const clipOffsets = new Map<string,number>();
   const matrices = new Float32Array(totalFrames * jointCount * 16);
   const metadata = new Uint32Array(36);
   const translations = glb.json.nodes.map((node) => vec3.fromValues(...(node.translation ?? [0, 0, 0])));
@@ -216,7 +224,7 @@ function bakePalettes(glb: ParsedGlb): { matrices: Float32Array; metadata: Uint3
   const paletteMatrix = mat4.create();
   let frameOffset = 0;
   const muzzleNode = glb.json.nodes.findIndex((node) => node.name === 'Muzzle');
-  const fireMuzzle = [0, 1, 1];
+  const fireMuzzle = [...authoredMuzzle];
   const turretPivot=[0,0,0];
   const turretNode=glb.json.nodes.findIndex(node=>node.name==='Turret');
 
@@ -231,9 +239,12 @@ function bakePalettes(glb: ParsedGlb): { matrices: Float32Array; metadata: Uint3
 
   for (let stateIndex = 0; stateIndex < states.length; stateIndex += 1) {
     const state = states[stateIndex];
-    metadata[stateIndex * 4] = frameOffset;
+    const cached = clipOffsets.get(state.clip.name);
+    metadata[stateIndex * 4] = cached ?? frameOffset;
     metadata[stateIndex * 4 + 1] = state.frames;
     metadata[stateIndex * 4 + 2] = ANIMATION_FPS;
+    if (cached !== undefined) continue;
+    clipOffsets.set(state.clip.name, frameOffset);
     for (let frame = 0; frame < state.frames; frame += 1) {
       translations.forEach((value, index) => vec3.copy(value, baseTranslations[index] as ReadonlyVec3));
       rotations.forEach((value, index) => quat.copy(value, baseRotations[index]));
@@ -270,66 +281,72 @@ function bakePalettes(glb: ParsedGlb): { matrices: Float32Array; metadata: Uint3
 }
 
 /** One resident atlas set per GPU device, shared by every family and LOD. */
-const atlasCache = new WeakMap<GPUDevice, Promise<GPUTexture[]>>();
-async function sharedAtlas(device: GPUDevice): Promise<GPUTexture[]> {
-  let pending = atlasCache.get(device);
+const atlasCache = new WeakMap<GPUDevice, Map<string,Promise<GPUTexture[]>>>();
+async function sharedAtlas(device: GPUDevice, family:string): Promise<GPUTexture[]> {
+  const palette=family==='infantry'||family==='militia'?family:'land';
+  let cache=atlasCache.get(device);
+  if(!cache){cache=new Map();atlasCache.set(device,cache);}
+  let pending=cache.get(palette);
   if (!pending) {
     pending = (async () => {
-      const bitmaps = await Promise.all(['basecolor','orm','normal'].map(async (name) => {
-        const response = await fetch(`/models/land/land-${name}.png`);
+      const names=palette==='land'?['land-basecolor','land-orm','land-normal']:[palette+'-color'];
+      const bitmaps = await Promise.all(names.map(async (name) => {
+        const response = await fetch(`/models/land/${name}.png`);
         if (!response.ok) throw new Error(`Land ${name} atlas: ${response.status}`);
         return createImageBitmap(await response.blob(),{colorSpaceConversion:'none'});
       }));
       const {width,height}=bitmaps[0];
       const levels=1+Math.floor(Math.log2(Math.max(width,height)));
       // One sampled-texture binding, including on adapters with the baseline limit of 16.
-      const texture=device.createTexture({label:'shared land material array',size:[width,height,3],
+      const texture=device.createTexture({label:'shared land material array',size:[width,height,bitmaps.length],
         mipLevelCount:levels,format:'rgba8unorm',
         usage:GPUTextureUsage.TEXTURE_BINDING|GPUTextureUsage.COPY_DST|GPUTextureUsage.RENDER_ATTACHMENT});
       for(let layer=0;layer<bitmaps.length;layer++) {
         const bitmap=bitmaps[layer];
         for(let level=0;level<levels;level++) {
           const w=Math.max(1,width>>level),h=Math.max(1,height>>level);
-          const mip=level===0?bitmap:await createImageBitmap(bitmap,{resizeWidth:w,resizeHeight:h,resizeQuality:'high',colorSpaceConversion:'none'});
+          const mip=level===0 && bitmap.width===w && bitmap.height===h?bitmap:await createImageBitmap(bitmap,{resizeWidth:w,resizeHeight:h,resizeQuality:'high',colorSpaceConversion:'none'});
           device.queue.copyExternalImageToTexture({source:mip},{texture,mipLevel:level,origin:[0,0,layer]},[w,h]);
-          if(level)mip.close();
+          if(mip!==bitmap)mip.close();
         }
         bitmap.close();
       }
       return [texture];
     })();
-    atlasCache.set(device, pending);
-    pending.catch(() => atlasCache.delete(device));
+    cache.set(palette,pending);
+    pending.catch(() => cache.delete(palette));
   }
   return pending;
 }
 
 export async function loadLandModel(
-  device: GPUDevice, layout: GPUBindGroupLayout, family: string,
+  device: GPUDevice, layout: GPUBindGroupLayout, family: string, meshDirectory = '/models/land',
 ): Promise<LandModel> {
   const [glbs, textures, authoredMetadata] = await Promise.all([
     Promise.all([0, 1, 2].map(async (lod) => {
-      const response = await fetch(`/models/land/${family}-lod${lod}.glb`);
+      const response = await fetch(`${meshDirectory}/${family}-lod${lod}.glb`);
       if (!response.ok) throw new Error(`Land ${family} LOD ${lod}: ${response.status}`);
       return parseGlb(await response.arrayBuffer());
     })),
-    sharedAtlas(device),
+    sharedAtlas(device,family),
     fetch(`/models/land/${family}.json`).then(async (response): Promise<LandMetadata> => {
       if (!response.ok) throw new Error(`Missing ${family} metadata`);
       return response.json();
     }),
   ]);
-  const naval = ['transport', 'battleship', 'destroyer', 'submarine'].includes(family);
+  const naval = ['transport', 'battleship', 'destroyer', 'submarine', 'cruiser'].includes(family);
   const metadata = { ...authoredMetadata, scale: authoredMetadata.scale * (naval ? 1 : TROOP_MODEL_SCALE) };
-  const palettes = bakePalettes(glbs[0]);
+  const palettes = bakePalettes(glbs[0], metadata.muzzle);
   const params = new ArrayBuffer(176);
   new Uint32Array(params).set(palettes.metadata);
   const joints=glbs[0].json.skins[0].joints.map(index=>glbs[0].json.nodes[index].name);
   new Float32Array(params).set([metadata.scale,metadata.stride,joints.indexOf('Turret'),joints.indexOf('Gun')],36);
-  new Float32Array(params).set([...palettes.turretPivot,0],40);
+  new Float32Array(params).set([...palettes.turretPivot,joints.indexOf('Undercarriage')],40);
+  const animation = uploadBuffer(device, family + ' animation', palettes.matrices, GPUBufferUsage.STORAGE);
+  const parameters = uploadBuffer(device, family + ' parameters', new Uint8Array(params), GPUBufferUsage.UNIFORM);
   const resources = device.createBindGroup({ label: `${family} shared resources`, layout, entries: [
-    { binding: 0, resource: { buffer: uploadBuffer(device, `${family} animation`, palettes.matrices, GPUBufferUsage.STORAGE) } },
-    { binding: 1, resource: { buffer: uploadBuffer(device, `${family} parameters`, new Uint8Array(params), GPUBufferUsage.UNIFORM) } },
+    { binding: 0, resource: { buffer: animation } },
+    { binding: 1, resource: { buffer: parameters } },
     { binding: 2, resource: textures[0].createView({ dimension: '2d-array' }) },
     { binding: 3, resource: device.createSampler({ magFilter: 'linear', minFilter: 'linear', mipmapFilter: 'linear', maxAnisotropy: 4 }) },
   ] });
@@ -345,11 +362,18 @@ export async function loadLandModel(
         hullRadiusSquared = Math.max(hullRadiusSquared, radiusSquared);
       }
     }
+    const vertexJoints=readUint8Accessor(glb,primitive.attributes.JOINTS_0);
+    const remap=glb.json.skins[0].joints.map(node=>joints.indexOf(glb.json.nodes[node].name));
+    for(let i=0;i<vertexJoints.length;i++){
+      const index=remap[vertexJoints[i]];
+      if(index<0)throw new Error(family+' has a vertex with no near palette joint');
+      vertexJoints[i]=index;
+    }
     return {
       positions: uploadBuffer(device, family+' positions', positions, GPUBufferUsage.VERTEX),
       normals: uploadBuffer(device, family+' normals', readAccessor(glb, primitive.attributes.NORMAL), GPUBufferUsage.VERTEX),
       texcoords: uploadBuffer(device, family+' UV', readAccessor(glb, primitive.attributes.TEXCOORD_0), GPUBufferUsage.VERTEX),
-      joints: uploadBuffer(device, family+' joints', readUint8Accessor(glb, primitive.attributes.JOINTS_0), GPUBufferUsage.VERTEX),
+      joints: uploadBuffer(device, family+' joints', vertexJoints, GPUBufferUsage.VERTEX),
       weights: uploadBuffer(device, family+' weights', readAccessor(glb, primitive.attributes.WEIGHTS_0), GPUBufferUsage.VERTEX),
       indices: uploadBuffer(device, family+' indices', indices, GPUBufferUsage.INDEX),
       indexCount: indices.length, indexFormat: indices instanceof Uint32Array ? 'uint32' : 'uint16',
@@ -357,7 +381,14 @@ export async function loadLandModel(
   });
   // Allow for turret movement and the slight roll and pitch at sea.
   const hullRadius = naval ? Math.sqrt(hullRadiusSquared) * metadata.scale + 1 : undefined;
-  return { lods, resources, metadata, hullRadius, fireMuzzle: palettes.fireMuzzle, turretPivot: palettes.turretPivot };
+  const dispose = () => {
+    for (const mesh of lods) {
+      for (const buffer of [mesh.positions, mesh.normals, mesh.texcoords, mesh.joints, mesh.weights, mesh.indices]) buffer.destroy();
+    }
+    animation.destroy();
+    parameters.destroy();
+  };
+  return { dispose, lods, resources, metadata, hullRadius, fireMuzzle: palettes.fireMuzzle, turretPivot: palettes.turretPivot };
 }
 
 export async function loadLandEffects(device: GPUDevice, layout: GPUBindGroupLayout): Promise<GPUBindGroup> {

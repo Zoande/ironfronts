@@ -30,13 +30,13 @@ try {
     r.camera.minimumAltitude=20;r.camera.minDistance=30;
     return r.armyOverlays.landUnits.map(unit=>({family:unit.family,loaded:!!unit.model,lods:unit.model?.lods.length}));
   });
-  assert.equal(loaded.length,11);
+  assert.equal(loaded.length,19);
   assert.ok(loaded.every(unit=>unit.loaded&&unit.lods===3),JSON.stringify(loaded));
   console.log(JSON.stringify({loaded}));
-  for (const scene of ['land','fleet']) {
+  for (const scene of ['land','fleet','airfield']) {
     const report=await page.evaluate(scene=>{
       const r=window.fleetRenderer;
-      let center=scene==='land' ? [r.manifest.showcases.dirtRoad[0]+65,r.manifest.showcases.dirtRoad[1]+25] : null;
+      let center=scene!=='fleet' ? [r.manifest.showcases.dirtRoad[0]+65,r.manifest.showcases.dirtRoad[1]+25] : null;
       if (!center) {
         const [cx,cz]=r.manifest.showcases.dirtRoad;
         for(let radius=100;radius<=3000&&!center;radius+=100)for(let angle=0;angle<32&&!center;angle++) {
@@ -46,14 +46,14 @@ try {
       }
       if (!center) throw new Error('No clear water found');
       const [x,z]=center;
-      const kinds=scene==='land'?[0,6,7,1,8,2,3]:[5,9,10,11];
+      const kinds=scene==='land' ? [0,1,2,3,4,6,7,8,13,17] : scene==='fleet' ? [5,9,10,11,12] : [14,15,16,18];
       const models=new Float32Array(kinds.length*16);
       kinds.forEach((kind,i)=>{
-        const px=x+(i-(kinds.length-1)/2)*(scene==='land'?18:35),pz=z;
-        models.set([px,pz,0x547b80,kind,1,1,scene==='fleet'?2:8,.2,0,i*.071,0,.2,px,pz,0,0],i*16);
+        const px=x+(i-(kinds.length-1)/2)*(scene==='fleet'?35:18),pz=z;
+        models.set([px,pz,0x547b80,kind,1,1,scene==='fleet'?2:kind>=14&&kind<=16?128:0,.2,0,i*.071,0,.2,px,pz,0,0],i*16);
       });
       r.setArmyMarkers(new Float32Array(28),0,[],models,kinds.length);
-      r.focus(x,z,scene==='land'?150:210,-.35,.95);
+      r.focus(x,z,scene==='fleet'?250:190,-.35,.95);
       r.start();
       return {scene,kinds,center};
     },scene);

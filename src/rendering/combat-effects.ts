@@ -145,15 +145,15 @@ export class CombatEffectPool {
     const distance = Math.hypot(targetX-x,targetZ-z);
     if (!Number.isFinite(distance) || distance < .1) return;
     const dir = Math.atan2(targetZ-z,targetX-x);
-    const small = kind < 2 || kind === 6 || kind === 7;
-    const artillery = kind === 3 || kind === 9;
+    const small = kind === 4 || kind < 2 || kind === 13 || kind === 7;
+    const artillery = kind === 3 || kind === 9 || kind === 12;
     const flight = small ? Math.max(65,Math.min(160,distance*2)) : artillery ? 850 : 320;
     const impactAt = now + flight;
     this.spawn(EFFECT_KIND.muzzleFlash,x,z,{ ...options,now,dir,lifetimeMs: small ? 65 : 100,
       worldSize: small ? .32 : 1.15 });
     this.spawn(small ? EFFECT_KIND.tracer : EFFECT_KIND.projectile,x,z,{ ...options,now,dir,travel: distance,
       arc: artillery ? Math.min(18,distance*.18) : 0,worldSize: small ? .22 : .16,lifetimeMs: flight });
-    if (kind === 1) {
+    if (kind === 1 || kind === 4) {
       // Short machine-gun burst; each round has its own muzzle and impact time.
       for (const delay of [80,160]) {
         this.spawn(EFFECT_KIND.muzzleFlash,x,z,{...options,now:now+delay,dir,worldSize:.3,lifetimeMs:45});

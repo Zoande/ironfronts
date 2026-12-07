@@ -1,0 +1,9 @@
+{
+  "name": "ironfronts-aircraft-review",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "playwright-core": "1.62.1",
+    "three": "0.169.0"
+  }
+}

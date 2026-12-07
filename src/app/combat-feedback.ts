@@ -1,3 +1,4 @@
+import { landMuzzlePosition } from '../rendering/land-animation';
 import type { AudioManager } from '../audio/audio-manager';
 import type { RemoteGameSession } from '../client/remote-session';
 import { wrappedDistance, wrappedDeltaX } from '../game/geometry';
@@ -15,12 +16,31 @@ export function createCombatFeedback(
   models: {
     cameraDistance(): number;
     hasVisibleShooter(armyId: string): boolean;
-    landBombardmentTargets: Map<string, { target: string; at: number }>;
+    landBombardmentTargets: Map<string, { target: string; at: number; air?: boolean }>;
     lastArmyLandModels: Map<string, { records: Float32Array; at: number }>;
   },
 ) {
   const { buildingLabel, gameUnitLabel } = createCatalogPresentation(session);
   const { cameraDistance, hasVisibleShooter, landBombardmentTargets, lastArmyLandModels } = models;
+  // Sample the same representative and patrol orbit the player can currently see.
+  function visibleModel(id: string | undefined, requestedKind?: number) {
+    if (!id || session.state.armies[id]?.contact !== 'visible') return;
+    const entry = lastArmyLandModels.get(id);
+    if (!entry || Date.now()-entry.at > 1_000) return;
+    const data = entry.records;
+    for (let i=0; i<data.length; i+=16) {
+      const kind=data[i+3];
+      if (requestedKind !== undefined && requestedKind !== kind) continue;
+      const duration=data[i+14], flags=data[i+6];
+      const t=duration>0 ? Math.min(1,Math.max(0,(Date.now()-entry.at)/(1000*duration))) : 0;
+      const orbit=renderer.unitAnimationTime*.44+data[i+9]*Math.PI*2;
+      const radius=flags&64 ? 18 : 0;
+      return { kind, heading:data[i+7], height:flags&128 ? 17 : .4,
+        x:data[i]+(data[i+12]-data[i])*t+Math.cos(orbit)*radius,
+        z:data[i+1]+(data[i+13]-data[i+1])*t+Math.sin(orbit)*radius };
+    }
+  }
+
   const timers = new Set<number>();
 
   function schedule(work: () => void, delay: number): void {
@@ -233,9 +253,33 @@ export function createCombatFeedback(
               landBombardmentTargets.set(ev.armyId, { target: ev.targetArmyId, at: Date.now() });
             }
             const visibleShooter = ev.armyId && hasVisibleShooter(ev.armyId);
-            if (ev.weapon || !visibleShooter) {
-              // A visible impact from an unseen attacker does not reveal a launch point.
-              combatEffects.spawn(EFFECT_KIND.explosion,spot.x,spot.z,{ height: ev.weapon === 'antiAir' ? 8 : .4, worldSize: 3, lifetimeMs: 650 });
+            if (ev.weapon === 'air' || ev.weapon === 'antiAir') {
+              const worldWidth=renderer.manifest?.world.width ?? 0;
+              const flak=ev.weapon==='antiAir';
+              const source=visibleModel(ev.armyId,flak ? 13 : undefined);
+              const target=visibleModel(ev.targetArmyId);
+              const end=target ?? { ...spot,height:flak ? 17 : .4 };
+              const now=Date.now();
+              const duration=source ? (flak ? 420 : end.height>8 ? 260 : 680) : 0;
+              if(source){
+                const dx=wrappedDeltaX(source.x,end.x,worldWidth);
+                const heading=Math.atan2(dx,source.z-end.z);
+                const socket=flak && renderer.landWeaponSocket(source.kind);
+                const from=socket ? landMuzzlePosition(source.x,source.z,heading,socket.point,socket.scale,socket.pivot,source.heading) : source;
+                const travelX=wrappedDeltaX(from.x,end.x,worldWidth),travelZ=end.z-from.z;
+                const common={now,height:from.height,dir:Math.atan2(travelZ,travelX)};
+                if(flak && ev.armyId && ev.targetArmyId){
+                  landBombardmentTargets.set(ev.armyId,{target:ev.targetArmyId,at:now,air:true});
+                }
+                if(flak || end.height>8) combatEffects.spawn(EFFECT_KIND.muzzleFlash,from.x,from.z,{...common,worldSize:.6,lifetimeMs:75});
+                combatEffects.spawn(end.height>8 ? EFFECT_KIND.tracer : EFFECT_KIND.projectile,from.x,from.z,{
+                  ...common,travel:Math.hypot(travelX,travelZ),arc:-end.height,worldSize:.32,lifetimeMs:duration,
+                });
+              }
+              combatEffects.spawn(EFFECT_KIND.explosion,end.x,end.z,{now:now+duration,height:end.height,worldSize:flak?1.8:3,lifetimeMs:540});
+              combatEffects.spawn(EFFECT_KIND.smoke,end.x,end.z,{now:now+duration+60,height:end.height,worldSize:flak?1.35:2.4,lifetimeMs:flak?950:1900});
+            } else if (!visibleShooter) {
+              combatEffects.spawn(EFFECT_KIND.explosion,spot.x,spot.z,{height:.4,worldSize:3,lifetimeMs:650});
               combatEffects.spawn(EFFECT_KIND.smoke,spot.x,spot.z,{height:.5,worldSize:2.5,lifetimeMs:2400});
             }
           } else if (ev.kind === 'destroyed') {

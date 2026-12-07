@@ -28,7 +28,7 @@ describe('multi-army map presentation', () => {
     const setArmyMarkers = vi.fn<(markers: Float32Array, count: number, picks: { id: string }[], models: Float32Array, modelCount: number) => void>();
     const setOrderRoutes = vi.fn<(records: Float32Array, count: number) => void>();
     const setSelectedArmyCenter = vi.fn();
-    const renderer = { manifest: { world: { width: 2000, wrapX: false } }, camera: { distance: 4000 },
+    const renderer = { unitAnimationTime:0, provinceIdAtWorld:()=>1, setFieldworks:vi.fn(), manifest: { world: { width: 2000, wrapX: false } }, camera: { distance: 4000 },
       setArmyMarkers, setOrderRoutes, setSelectedArmyCenter, setCampaignVision: vi.fn(), setArtilleryTargets: vi.fn(),
     } as unknown as WorldRenderer;
     const presentation = createArmyPresentation(session, renderer, selector, {} as AudioManager, vi.fn());
@@ -57,7 +57,7 @@ describe('multi-army map presentation', () => {
     const setArmyMarkers = vi.fn<(markers: Float32Array, count: number, picks: { id: string; z: number; remainingMs: number }[],
       models: Float32Array) => void>();
     const setOrderRoutes = vi.fn<(records: Float32Array, count: number) => void>();
-    const renderer = { manifest: { world: { width: 2000, wrapX: false } }, camera: { distance: 4000 },
+    const renderer = { unitAnimationTime:0, provinceIdAtWorld:()=>1, setFieldworks:vi.fn(), manifest: { world: { width: 2000, wrapX: false } }, camera: { distance: 4000 },
       setArmyMarkers, setOrderRoutes, setSelectedArmyCenter: vi.fn(), setCampaignVision: vi.fn(), setArtilleryTargets: vi.fn(),
     } as unknown as WorldRenderer;
     const presentation = createArmyPresentation(session, renderer, selector, {} as AudioManager, vi.fn());

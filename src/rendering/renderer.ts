@@ -390,6 +390,7 @@ export class WorldRenderer {
   setQuality(level: QualityLevel): void {
     if (!QUALITY_PRESETS[level] || level === this.quality) return;
     this.quality = level;
+    this.armyOverlays?.setQuality(level);
     if (this.deviceReady || this.canvas2d) {
       this.resize();
       this.camera.revision += 1;
@@ -727,7 +728,7 @@ export class WorldRenderer {
     report('Compiling WebGPU pipelines', 0.62);
     this.createPipelines();
     this.configureArmyPipelines();
-    this.armyOverlays = new ArmyOverlays(this.device, this.lineLayout, this.camera, this.manifest.world);
+    this.armyOverlays = new ArmyOverlays(this.device, this.lineLayout, this.camera, this.manifest.world, this.quality);
     await this.armyOverlays.warmModels(this.landModelLayout, this.combatMaterialLayout);
     this.ensureLive();
     this.geometry = createSceneGeometry(this.device, this.manifest, worldBuffers);
@@ -1135,6 +1136,8 @@ export class WorldRenderer {
       'settlement markers', data.buffer as ArrayBuffer, junctions.length, 0, this.lineLayout,
     );
   }
+  setFieldworks(records:Float32Array,count:number):void {this.armyOverlays?.setFieldworks(records,count);}
+
   setCombatEffects(records: Float32Array, count: number): void {
     this.canvas2d?.units.setEffects(records, count);
     this.armyOverlays?.setCombatEffects(records, count);

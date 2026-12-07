@@ -1,8 +1,9 @@
+import { aircraftMotionWgsl } from './aircraft-motion';
 import { commonWgsl } from './common';
 import { LAND_FIRE_PERIODS } from './land-animation-constants';
 
 /** Skinned, textured land model. Animation palettes are baked from the GLB at load time. */
-export const landModelShader = commonWgsl + /* wgsl */ `
+export const landModelShader = commonWgsl + aircraftMotionWgsl + /* wgsl */ `
 struct ArmyModel { a: vec4f, b: vec4f, c: vec4f, d: vec4f };
 struct ArmyModelParams { count: u32, mode: u32, pad0: u32, pad1: u32 };
 @group(1) @binding(0) var<storage, read> armyModels: array<ArmyModel>;
@@ -50,6 +51,7 @@ struct LandOut {
   @location(3) alpha: f32,
   @location(4) @interpolate(flat) selected: f32,
   @location(5) worldPosition: vec3f,
+  @location(6) @interpolate(flat) colorLayer: i32,
 };
 
 @vertex
@@ -68,8 +70,14 @@ fn landModelVertex(
   let moving = (flags & 2u) != 0u;
   let retreating = (flags & 4u) != 0u;
   let kind = u32(model.a.w + .5);
-  let ship = kind == 5u || kind >= 9u;
-  let humanoid = kind == 0u || kind == 6u || kind == 7u;
+  let ship = kind == 5u || (kind >= 9u && kind <= 12u);
+  let aircraft = kind >= 14u && kind <= 16u;
+  var flight=vec4f(0);
+  if(aircraft){flight=aircraftMotion(flags,model.c.y,model.c.z);}
+  let humanoid = kind == 0u || kind == 7u;
+  let falling=aircraft && (flags&144u)==144u;
+  let descent=clamp((uniforms.sunTime.w-model.c.y)/2.0,0.0,1.0);
+  if(falling){flight=vec4f(0,0,1.0-descent*descent,0);}
   let engaged = (flags & 8u) != 0u;
   let legTravel = select(0.0, clamp((uniforms.sunTime.w-model.d.w)/max(model.d.z,.0001),0.0,1.0),model.d.z>0.0);
   let travelled = model.c.x + distance(model.d.xy,model.a.xy)*legTravel;
@@ -85,11 +93,26 @@ fn landModelVertex(
     clock = uniforms.sunTime.w / periods[min(${LAND_FIRE_PERIODS.length-1}u,kind)] + phase;
   }
   if (state==3u && humanoid && u32(floor(clock))%4u==3u) { state=4u; }
+  if ((flags & 32u)!=0u){state=5u;clock=clamp((uniforms.sunTime.w-model.c.z)/1.35,0.0,1.0);}
+  if((flags&2048u)!=0u){state=3u;clock=clamp(uniforms.sunTime.w-model.c.z+.14,0.0,.95);}
   let dead=(flags&16u)!=0u;
   if(dead){state=6u;clock=(uniforms.sunTime.w-model.c.y)/2.0;}
   var skin=landSkin(state,clock,joints,weights);
   let blend=smoothstep(0.0,.3,uniforms.sunTime.w-model.c.z);
-  if(!dead && blend<1.0){
+  if(aircraft){
+    // Grounded props stop. In flight, sample each authored clip at its native rate.
+    let cruise=animationParams.clips[0];
+    let airClock=uniforms.sunTime.w*f32(cruise.z)/f32(cruise.y)+phase;
+    skin=landSkin(0u,airClock,joints,weights);
+    if(flight.z<1.0){skin=landSkin(0u,0.0,joints,weights)*(1.0-flight.z)+skin*flight.z;}
+    let delta=model.b.w-model.c.w;
+    let turn=delta-round(delta/6.2831853)*6.2831853;
+    let steering=mix(clamp(turn*1.6,-1.0,1.0),1.0,flight.w)*flight.z;
+    if(abs(steering)>.001){
+      let bank=landSkin(select(1u,2u,steering>0.0),airClock,joints,weights);
+      skin=skin*(1.0-abs(steering))+bank*abs(steering);
+    }
+  } else if(!dead && blend<1.0){
     let previous=(flags>>8u)&7u;
     var previousClock=uniforms.sunTime.w/2.0+phase;
     if(previous==1u||previous==2u){previousClock=travelled/max(.01,animationParams.sizing.x*animationParams.sizing.y)+phase;}
@@ -102,8 +125,13 @@ fn landModelVertex(
   var headingDelta = model.b.w - model.c.w;
   headingDelta -= 6.2831853 * round(headingDelta / 6.2831853);
   var heading = model.c.w + headingDelta * motion;
-  let independentTurret=engaged && !humanoid && kind != 5u && kind != 11u;
+  let independentTurret=engaged && !aircraft && !humanoid && kind != 5u && kind != 11u;
   if(independentTurret){heading=model.c.w;}
+  if(aircraft){
+    let tangent=uniforms.sunTime.w*.44+phase*6.2831853+3.14159265;
+    let turn=tangent-heading;
+    heading+=(turn-round(turn/6.2831853)*6.2831853)*flight.w;
+  }
   let cosine = cos(heading);
   let sine = sin(heading);
   // Authored metre units; one consistent map scale for every family.
@@ -111,6 +139,24 @@ fn landModelVertex(
   // glTF character forward is +Z; map heading zero points north (-Z).
   var local = vec3f(skinnedPosition.x, skinnedPosition.y, -skinnedPosition.z) * scale;
   var localNormal = vec3f(skinnedNormal.x, skinnedNormal.y, -skinnedNormal.z);
+  if(aircraft && !dead && flight.z>0.0 && flight.z<1.0){
+    // Ease into the climb and flare just before the wheels settle.
+    let lift=sin(3.14159265*flight.z);
+    let pitch=select((.13-.29*flight.z)*lift,.22*lift,(flags&128u)!=0u);
+    let c=cos(pitch);let s=sin(pitch);
+    local=vec3f(local.x,local.y*c-local.z*s,local.y*s+local.z*c);
+    localNormal=vec3f(localNormal.x,localNormal.y*c-localNormal.z*s,localNormal.y*s+localNormal.z*c);
+  }
+  if(falling){
+    let angle=descent*.72;
+    let roll=mat2x2f(cos(angle),sin(angle),-sin(angle),cos(angle));
+    let tilted=roll*local.xy;
+    local=vec3f(tilted.x,tilted.y+local.z*.24*descent,local.z);
+    localNormal=vec3f(roll*localNormal.xy,localNormal.z);
+  }
+  if(aircraft && f32(joints.x)==animationParams.turret.w){
+    local*=1.0-smoothstep(.15,.83,flight.z);
+  }
   if(independentTurret && (f32(joints.x)==animationParams.sizing.z || f32(joints.x)==animationParams.sizing.w)){
     let pivot=animationParams.turret.xyz*vec3f(1.0,1.0,-1.0)*scale;
     let delta=model.b.w-model.c.w;let c=cos(delta);let s=sin(delta);
@@ -133,8 +179,12 @@ fn landModelVertex(
     localNormal.y,
     localNormal.x * sine + localNormal.z * cosine,
   ));
-  let centerXZ = mix(model.a.xy, model.d.xy, legTravel) + vec2f(copyOffset, 0.0);
+  let centerXZ = mix(model.a.xy, model.d.xy, legTravel) + vec2f(copyOffset, 0.0) + select(vec2f(0),flight.xy,aircraft);
   var ground = heightAt(centerXZ / uniforms.map.xy);
+  if(aircraft){
+    let clearance=array<f32,3>(1.55,1.98,2.35);
+    ground=max(ground,SEA_LEVEL)+mix(clearance[kind-14u]*scale,17.0,flight.z);
+  }
   if(ship){ground=SEA_LEVEL+oceanWaveHeight(centerXZ,1.0-bankAt(centerXZ/uniforms.map.xy));}
   let worldPosition = vec3f(centerXZ.x + rotated.x, ground + rotated.y + 0.12, centerXZ.y + rotated.z);
   var output: LandOut;
@@ -147,6 +197,7 @@ fn landModelVertex(
     * select(1.0,1.0-smoothstep(3.0,5.0,uniforms.sunTime.w-model.c.y),dead);
   output.selected = f32(flags & 1u);
   output.worldPosition = worldPosition;
+  output.colorLayer=select(select(0,3,kind==0u),4,kind==7u);
   return output;
 }
 
@@ -155,11 +206,12 @@ fn landModelFragment(input: LandOut) -> @location(0) vec4f {
   let texel = textureSample(landMaterials, landSampler, input.uv, 0);
   if (texel.a < 0.1 || input.alpha < 0.01) { discard; }
   // Only the deliberately authored insignia tile takes faction colour.
-  let insignia = step(.75,input.uv.x)*(1.0-step(.25,input.uv.y));
+  let insignia = f32(input.colorLayer==0)*step(.75,input.uv.x)*(1.0-step(.25,input.uv.y));
   let linearColor=pow(texel.rgb,vec3f(2.2));
   let albedo = mix(linearColor,linearColor*input.ownerColor*1.4,insignia);
-  let material = textureSample(landMaterials,landSampler,input.uv,1);
-  let detail = textureSample(landMaterials,landSampler,input.uv,2).xyz*2.0-1.0;
+  let material = textureSample(landMaterials,landSampler,input.uv,select(1,0,input.colorLayer!=0));
+  let atlasDetail = textureSample(landMaterials,landSampler,input.uv,select(2,0,input.colorLayer!=0)).xyz*2.0-1.0;
+  let detail=select(atlasDetail,vec3f(0,0,1),input.colorLayer!=0);
   // Derivative tangent frame avoids another per-vertex stream on every LOD.
   let px=dpdx(input.worldPosition); let py=dpdy(input.worldPosition);
   let tx=dpdx(input.uv); let ty=dpdy(input.uv);
@@ -170,9 +222,9 @@ fn landModelFragment(input: LandOut) -> @location(0) vec4f {
   let light=normalize(uniforms.sunTime.xyz);
   let view=normalize(uniforms.camera.xyz-input.worldPosition);
   let halfVector=normalize(light+view);
-  let roughness=clamp(material.g,.18,.98);
+  let roughness=select(clamp(material.g,.18,.98),.87,input.colorLayer!=0);
   let highlight=pow(max(0.0,dot(normal,halfVector)),mix(96.0,5.0,roughness));
-  let specular=mix(vec3f(.04),albedo,material.b)*highlight*(1.0-roughness)*.6;
+  let specular=mix(vec3f(.04),albedo,select(material.b,0.,input.colorLayer!=0))*highlight*(1.0-roughness)*.6;
   var color=albedo*surfaceLight(normal)+specular;
   color += wetSurfaceSheen(input.normal, input.worldPosition) * texel.rgb;
   if (input.selected > 0.5) { color = mix(color, vec3f(1.0, 0.84, 0.40), 0.24); }

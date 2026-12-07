@@ -1,63 +1,24 @@
 {
   "scale": 2.0,
-  "stride": 2.2,
+  "stride": 4.02,
   "muzzle": [
     0,
-    1.4,
-    2.66
+    1.68,
+    2.4
   ],
   "kind": "artillery",
   "lods": [
     {
       "lod": 0,
-      "triangles": 11940,
-      "vertices": 6264
+      "triangles": 1920
     },
     {
       "lod": 1,
-      "triangles": 5014,
-      "vertices": 2801
+      "triangles": 1216
     },
     {
       "lod": 2,
-      "triangles": 1609,
-      "vertices": 1129
+      "triangles": 560
     }
-  ],
-  "clips": {
-    "Idle": {
-      "duration": 2,
-      "fps": 30
-    },
-    "Walk": {
-      "duration": 1,
-      "fps": 30
-    },
-    "Reverse": {
-      "duration": 1.2,
-      "fps": 30
-    },
-    "Fire": {
-      "duration": 3,
-      "fps": 30
-    },
-    "Reload": {
-      "duration": 3,
-      "fps": 30
-    },
-    "Deploy": {
-      "duration": 1.5,
-      "fps": 30
-    },
-    "Death": {
-      "duration": 2,
-      "fps": 30
-    },
-    "Run": {
-      "duration": 0.8,
-      "fps": 30
-    }
-  },
-  "source": "material/land-armies/artillery.blend",
-  "authoredBy": "Ironfronts / Codex; original procedural Blender source"
+  ]
 }

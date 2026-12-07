@@ -19,7 +19,7 @@ function formationSymbol(ctx: CanvasRenderingContext2D, kind: number): void {
     ctx.rect(-7, -3.5, 14, 7);
   } else if (kind === 2 || kind === 8) {
     ctx.ellipse(0, 0, 6, 3.2, 0, 0, Math.PI * 2);
-  } else if (kind === 1) {
+  } else if (kind === 1 || kind === 4) {
     ctx.ellipse(0, -1, 5, 2.7, 0, 0, Math.PI * 2);
     ctx.moveTo(-3, 5);
     ctx.lineTo(-2, 5);

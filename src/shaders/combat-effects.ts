@@ -87,7 +87,9 @@ fn combatEffectVertex(
   var rise = select(0.0, age * select(26.0,effect.c.w*1.3,effect.c.w>0.0), kind == 4 || kind == 5); // dust / smoke drift up
   if (kind == 9) { rise = max(0.0, sin(age * 3.14159265) * 34.0 - age * 5.0); }
   var height = effect.c.x;
-  if (kind == 1 || kind == 2) { height = mix(effect.c.x,.15,age)+sin(age*3.14159265)*effect.c.z; }
+  if (kind == 1 || kind == 2) { // Air exchanges encode their end altitude in the unused negative arc range.
+    let endHeight=select(.15,-effect.c.z,effect.c.z<0.0);
+    height=mix(effect.c.x,endHeight,age)+sin(age*3.14159265)*max(0.0,effect.c.z); }
   if (kind == 9 && effect.c.w > 0.0) { rise=sin(age*3.14159265)*effect.c.z; }
   let worldPos = vec3f(worldXZ.x + copyOffset, ground + height + rise, worldXZ.y);
   let clip = uniforms.viewProjection * vec4f(worldPos, 1.0);

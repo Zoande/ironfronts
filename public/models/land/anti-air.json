@@ -1,0 +1,24 @@
+{
+  "scale": 1.7,
+  "stride": 3.205,
+  "muzzle": [
+    0,
+    2.95,
+    2.1
+  ],
+  "kind": "anti-air",
+  "lods": [
+    {
+      "lod": 0,
+      "triangles": 1336
+    },
+    {
+      "lod": 1,
+      "triangles": 640
+    },
+    {
+      "lod": 2,
+      "triangles": 448
+    }
+  ]
+}

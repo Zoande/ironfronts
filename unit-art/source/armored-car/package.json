@@ -1,0 +1,13 @@
+{
+  "name": "ironfronts-armored-car-review",
+  "private": true,
+  "scripts": {
+    "build": "esbuild player.js --bundle --minify --format=esm --outfile=../../assets/armored-car/player.js"
+  },
+  "dependencies": {
+    "three": "0.169.0"
+  },
+  "devDependencies": {
+    "esbuild": "0.24.2"
+  }
+}

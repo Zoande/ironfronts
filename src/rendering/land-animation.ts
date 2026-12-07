@@ -5,12 +5,14 @@ export function nextLandShot(time: number, phase: number, kind: number): { cycle
   const period = LAND_FIRE_PERIODS[kind] ?? 3;
   let cycle = Math.ceil(time / period + phase - LAND_FIRE_PHASE);
   // Every fourth rifle cycle is a deliberate reload, shared with the shader.
-  if ([0,6,7].includes(kind) && ((cycle % 4) + 4) % 4 === 3) cycle++;
+  if ([0,7].includes(kind) && ((cycle % 4) + 4) % 4 === 3) cycle++;
   return { cycle, at: (cycle + LAND_FIRE_PHASE - phase) * period };
 }
 
 export function landStateForFlags(flags: number): number {
   if (flags & 16) return 6;
+  if (flags & 2048) return 3;
+  if (flags & 32) return 5;
   if (flags & 2) return flags & 4 ? 2 : 1;
   return flags & 8 ? 3 : 0;
 }

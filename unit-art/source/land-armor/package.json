@@ -1,0 +1,13 @@
+{
+  "name": "ironfronts-land-armor-review",
+  "private": true,
+  "scripts": {
+    "build": "esbuild player.js --bundle --minify --format=esm --outfile=../../assets/land-armor/player.js"
+  },
+  "dependencies": {
+    "three": "0.169.0"
+  },
+  "devDependencies": {
+    "esbuild": "0.24.2"
+  }
+}
