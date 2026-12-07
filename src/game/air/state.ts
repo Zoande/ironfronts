@@ -3,8 +3,10 @@ import type { ArmyStack } from '../units/army';
 export type AircraftMode = 'grounded' | 'airborne' | 'truck';
 export type AirPoint = { x: number; z: number };
 export type AirGroundOrder = AirPoint & { confirmed: number[] };
-export type AirMission = { kind: 'transfer' | 'return'; provinceId: number };
+export type AirMission = { kind: 'transfer' | 'return'; provinceId: number }
+  | { kind: 'attack'; targetArmyId: string; repeat: boolean };
 export const AIRPLANE_TRUCK_SPEED = 100;
+export const AIR_ENGAGEMENT_RADIUS = 15;
 
 export interface AirFormation {
   mode: AircraftMode;

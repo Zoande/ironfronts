@@ -49,7 +49,8 @@ function queuedCommand(armyId: string, countryId: number, order: QueuedArmyOrder
 /** Dispatch through the same rules after arrival, without a browser driving the queue. */
 export function advanceQueuedArmyOrders(ctx: SimContext): void {
   for (const army of Object.values(ctx.state.armies)) {
-    if (army.upgrade || (army.status !== 'idle' && army.status !== 'atSea') || army.order || army.battleFrontIds?.length || !army.queuedOrders?.length) continue;
+    if (army.upgrade || (army.status !== 'idle' && army.status !== 'atSea') || army.order || army.battleFrontIds?.length
+      || army.air?.refuelRemaining || army.air?.mission || army.air?.queued || army.air?.groundOrder || !army.queuedOrders?.length) continue;
     const next = army.queuedOrders.shift()!;
     const result = applyImmediateCommand(ctx, queuedCommand(army.id, army.ownerCountryId, next));
     if (!result.ok) {

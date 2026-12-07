@@ -274,7 +274,7 @@ export function projectArmyView(
     ? (visibility ?? computeArmyVisibility(state, world, viewerCountryId)).get(rangedFire.targetArmyId) : undefined;
   const supplyPlan = own ? armySupplyPlan(army) : null;
   const air = own ? army.air : undefined;
-  const flightTarget = air && airMissionDestination({ state, world }, army);
+  const flightTarget = air && airMissionDestination({ state, world }, army, visibility);
   const home = air?.homeProvinceId === undefined ? undefined : provinceById(world, air.homeProvinceId);
   return {
     id: army.id,
@@ -291,7 +291,7 @@ export function projectArmyView(
     composition: fullyVisible ? composition(army) : null,
     moveOrder: flightTarget ?? (own && army.order ? { x: army.order.destX, z: army.order.destZ } : null),
     moveRoute: flightTarget ? [{ x: army.x, z: army.z }, flightTarget] : [],
-    moveIntent: flightTarget ? 'move' : own && army.order ? army.order.intent : undefined,
+    moveIntent: flightTarget ? air?.mission?.kind === 'attack' ? 'attack' : 'move' : own && army.order ? army.order.intent : undefined,
     air: air ? {
       homeProvinceId: air.homeProvinceId,
       home: home ? { x: home.center[0], z: home.center[1] } : undefined,

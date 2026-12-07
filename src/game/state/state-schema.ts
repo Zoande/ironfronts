@@ -20,7 +20,10 @@ const positive = number.nonnegative();
 const id = z.number().int().nonnegative();
 const record = <T extends z.ZodType>(schema: T) => z.record(z.string(), schema);
 const point = z.object({ x: number, z: number });
-const airMission = z.object({ kind: z.enum(['transfer', 'return']), provinceId: id });
+const airMission = z.discriminatedUnion('kind', [
+  z.object({ kind: z.enum(['transfer', 'return']), provinceId: id }),
+  z.object({ kind: z.literal('attack'), targetArmyId: z.string().min(1), repeat: z.boolean() }),
+]);
 const resourceKey = z.enum(['funds', 'manpower', 'food', 'stone', 'metal', 'oil']);
 const stockpile = z.object({ funds: positive, manpower: positive, food: positive, stone: positive, metal: positive, oil: positive });
 const signedStockpile = z.object({ funds: number, manpower: number, food: number, stone: number, metal: number, oil: number });

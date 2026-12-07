@@ -1,15 +1,20 @@
 import { operationalAirbase, AIRBASE_REFUEL_HOURS } from './bases';
-import type { AirMission, AirPoint } from './state';
+import { AIR_ENGAGEMENT_RADIUS, type AirMission, type AirPoint } from './state';
 import type { SimContext } from '../sim-context';
-import type { CommandResult } from '../commands/types';
+import type { AttackCommand, CommandResult } from '../commands/types';
 import { nearestNode } from '../movement/graph';
 import { wrapX, wrappedDeltaX, wrappedDistance } from '../geometry';
 import { stackBaseSpeed, type ArmyStack } from '../units/army';
 import { unitType } from '../units/unit-catalog';
 import { firstCeasefireEntry } from '../diplomacy/ceasefire-movement';
-import { breakCeasefire } from '../diplomacy/war';
+import { breakCeasefire, declareTreatyWar, warDeclarationBlock } from '../diplomacy/war';
 import { supplyEffectiveness } from '../combat/supply';
 import { AIRBASE_ROAD_ACCESS, startTruckMove } from './trucks';
+import { activeTreaty, areHostile } from '../diplomacy/treaty-effects';
+import { relationOf } from '../game-state';
+import { computeArmyVisibility, type ContactLevel } from '../visibility';
+
+type AirContext = Pick<SimContext, 'state' | 'world'>;
 
 export function aircraftRadius(army: ArmyStack): number {
   return Math.min(...army.units.map(group => unitType(group.typeId).operationalRadius ?? 0));
@@ -20,9 +25,15 @@ export function withinOperationalRange(ctx: Pick<SimContext, 'state' | 'world'>,
   return Boolean(home && wrappedDistance(home.center[0], home.center[1], point.x, point.z, ctx.world.width) + margin <= aircraftRadius(army));
 }
 
-export function airMissionDestination(ctx: Pick<SimContext, 'state' | 'world'>, army: ArmyStack): AirPoint | undefined {
+export function airMissionDestination(
+  ctx: AirContext, army: ArmyStack, visibility?: ReadonlyMap<string, ContactLevel>,
+): AirPoint | undefined {
   const mission = army.air?.mission;
   if (!mission) return undefined;
+  if (mission.kind === 'attack') {
+    const target = airAttackTarget(ctx, army, mission.targetArmyId, visibility);
+    return target && { x: target.x, z: target.z };
+  }
   const base = operationalAirbase(ctx, army.ownerCountryId, mission.provinceId);
   return base && { x: base.center[0], z: base.center[1] };
 }
@@ -41,7 +52,7 @@ function flightWarnings(ctx: SimContext, army: ArmyStack, destination: AirPoint,
 
 export function launchFlight(army: ArmyStack, mission: AirMission): void {
   const air = army.air!;
-  if (air.refuelRemaining) {
+  if (air.refuelRemaining || air.mission?.kind === 'return') {
     air.queued = mission;
     return;
   }
@@ -52,6 +63,49 @@ export function launchFlight(army: ArmyStack, mission: AirMission): void {
   army.order = null;
   army.edge = null;
   army.status = 'moving';
+}
+
+export function airAttackTarget(
+  ctx: AirContext, army: ArmyStack, targetArmyId: string, visibility?: ReadonlyMap<string, ContactLevel>,
+): ArmyStack | undefined {
+  const target = ctx.state.armies[targetArmyId];
+  if (!target || target.retreat?.protected || !areHostile(ctx.state, army.ownerCountryId, target.ownerCountryId)
+    || !withinOperationalRange(ctx, army, target)) return undefined;
+  const contact = (visibility ?? computeArmyVisibility(ctx.state, ctx.world, army.ownerCountryId)).get(targetArmyId);
+  return contact && contact !== 'hidden' ? target : undefined;
+}
+
+export function issueAerialAttack(ctx: SimContext, army: ArmyStack, command: AttackCommand): CommandResult {
+  const air = army.air!;
+  if (air.mode === 'truck') return { ok: false, reason: 'Prepare at an airbase before launching a mission.' };
+  if (army.battleFrontIds?.length || army.status === 'engaged') return { ok: false, reason: 'Finish close combat before launch.' };
+  if (command.target.kind !== 'army') return { ok: false, reason: 'Select a detected enemy formation.' };
+  const target = ctx.state.armies[command.target.armyId];
+  const contact = target && computeArmyVisibility(ctx.state, ctx.world, army.ownerCountryId).get(target.id);
+  if (!target || !contact || contact === 'hidden' || target.retreat?.protected) {
+    return { ok: false, reason: 'No eligible detected target.' };
+  }
+  if (target.ownerCountryId === army.ownerCountryId || relationOf(ctx.state, army.ownerCountryId, target.ownerCountryId) === 'allied') {
+    return { ok: false, reason: 'Select an enemy formation.' };
+  }
+  const warRequired = !areHostile(ctx.state, army.ownerCountryId, target.ownerCountryId);
+  if (warRequired) {
+    if (activeTreaty(ctx.state, army.ownerCountryId, target.ownerCountryId, 'ceasefire')) {
+      return { ok: false, reason: 'This formation is protected by a ceasefire.' };
+    }
+    const block = warDeclarationBlock(ctx.state, army.ownerCountryId, target.ownerCountryId);
+    if (block) return { ok: false, reason: block };
+  }
+  if (!withinOperationalRange(ctx, army, target)) return { ok: false, reason: 'Target is outside operational range.' };
+  const confirmed = command.confirmedWarCountryIds ?? [];
+  const warning = flightWarnings(ctx, army, target, confirmed);
+  const required = new Set(warning?.requiredWarCountryIds);
+  if (warRequired && !confirmed.includes(target.ownerCountryId)) required.add(target.ownerCountryId);
+  if (required.size) return { ok: false, reason: warning?.reason ?? 'War declaration required.', requiredWarCountryIds: [...required] };
+  if (warRequired) declareTreatyWar(ctx.state, army.ownerCountryId, target.ownerCountryId, ctx.wallTimeMs);
+  air.groundOrder = undefined;
+  launchFlight(army, { kind: 'attack', targetArmyId: target.id, repeat: command.repeat === true });
+  return { ok: true };
 }
 
 export function issueAircraftMove(
@@ -126,7 +180,18 @@ function advanceFlight(ctx: SimContext, army: ArmyStack, target: AirPoint, hours
 }
 
 export function stepAirMovement(ctx: SimContext, movementHours: number, combatHours: number): void {
-  for (const army of Object.values(ctx.state.armies)) {
+  const armies = Object.values(ctx.state.armies);
+  const airPositions = new Map(armies.filter(army => army.air?.mode === 'airborne').map(army => [army.id, { x: army.x, z: army.z }]));
+  const visions = new Map<number, ReturnType<typeof computeArmyVisibility>>();
+  function visibleTo(army: ArmyStack) {
+    let vision = visions.get(army.ownerCountryId);
+    if (!vision) {
+      vision = computeArmyVisibility(ctx.state, ctx.world, army.ownerCountryId);
+      visions.set(army.ownerCountryId, vision);
+    }
+    return vision;
+  }
+  for (const army of armies) {
     const air = army.air;
     if (!air || army.upgrade) continue;
     if (air.mode === 'truck') {
@@ -160,22 +225,36 @@ export function stepAirMovement(ctx: SimContext, movementHours: number, combatHo
       }
       if (!air.queued) continue;
       const queued = air.queued;
-      const destination = operationalAirbase(ctx, army.ownerCountryId, queued.provinceId);
+      const destination = queued.kind === 'attack' ? airAttackTarget(ctx, army, queued.targetArmyId, visibleTo(army))
+        : operationalAirbase(ctx, army.ownerCountryId, queued.provinceId);
       if (!destination || !operationalAirbase(ctx, army.ownerCountryId, air.homeProvinceId)) {
         air.queued = undefined;
-        air.lastError = 'The airbase is unavailable.';
+        air.lastError = queued.kind === 'attack' ? 'The target is no longer available.' : 'The airbase is unavailable.';
         continue;
       }
       launchFlight(army, queued);
     }
     if (!air.mission) continue;
+    if (air.mission.kind === 'attack') {
+      const target = airAttackTarget(ctx, army, air.mission.targetArmyId, visibleTo(army));
+      if (!target) {
+        returnFlight(army, 'The target is no longer detected, hostile, or within range.');
+        continue;
+      }
+      const position = airPositions.get(target.id) ?? target;
+      if (wrappedDistance(army.x, army.z, position.x, position.z, ctx.world.width) > AIR_ENGAGEMENT_RADIUS) {
+        advanceFlight(ctx, army, position, hours);
+      }
+      continue;
+    }
+    const provinceId = air.mission.provinceId;
     let destination = airMissionDestination(ctx, army);
     if (!destination) {
       returnFlight(army, 'The destination airbase is unavailable.');
       destination = airMissionDestination(ctx, army);
     }
     if (destination && advanceFlight(ctx, army, destination, hours)) {
-      landAt(ctx, army, air.mission.provinceId, destination.x, destination.z);
+      landAt(ctx, army, air.mission?.kind === 'return' ? air.mission.provinceId : provinceId, destination.x, destination.z);
     }
   }
 }

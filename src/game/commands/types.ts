@@ -23,6 +23,7 @@ export type AttackTarget =
 export interface AttackCommand {
   readonly type: 'attackArmy';
   readonly enqueue?: boolean;
+  readonly repeat?: boolean;
   readonly countryId: number;
   readonly armyId: string;
   readonly target: AttackTarget;

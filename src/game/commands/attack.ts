@@ -24,6 +24,7 @@ import { movementEdgeTravelCost } from '../movement/speed';
 import { combatDomain } from '../naval/transport';
 import { NAVAL_CONTACT_RADIUS, PROVINCE_CAPTURE_RADIUS } from '../combat/constants';
 import { isAirborne } from '../air/state';
+import { issueAerialAttack } from '../air/operations';
 
 function reachableProvinceNode(
   ctx: SimContext, army: ArmyStack, provinceId: number, targetX: number, targetZ: number, maxDistance = Infinity,
@@ -67,7 +68,7 @@ function reachableProvinceNode(
 
 export function issueAttack(ctx: SimContext, command: AttackCommand): CommandResult {
   const army = ctx.state.armies[command.armyId];
-  if (army.air) return { ok: false, reason: 'This formation needs an air operation order.' };
+  if (army.air) return issueAerialAttack(ctx, army, command);
   ensureArmyRuntimeState(army);
   const artilleryOnly = army.units.length > 0
     && army.units.every((group) => unitType(group.typeId).baseId === 'artillery');

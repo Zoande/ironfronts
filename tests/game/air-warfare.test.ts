@@ -12,6 +12,59 @@ import { stepMovement } from '../../src/game/units/movement';
 import { army, fixture } from '../helpers/simulation';
 
 describe('air combat domains', () => {
+  it('flies one attack pass, receives return fire, and can repeat only after landing and refuelling', () => {
+    const ctx = fixture();
+    ctx.state.provinceBuildings[10].airbase = 1;
+    const bomber = army('bomber', 1, 100, 100, 0, 'medium-bomber', 1);
+    bomber.air = { mode: 'grounded', homeProvinceId: 10 };
+    const infantry = army('infantry', 2, 200, 100, 0, 'infantry', 6);
+    ctx.state.armies = { bomber, infantry };
+    ctx.state.relations['1:2'] = 'war';
+    const order = { type: 'attackArmy', countryId: 1, armyId: 'bomber', target: { kind: 'army', armyId: 'infantry' }, repeat: true } as const;
+    expect(issueAttack(ctx, order).ok).toBe(true);
+    stepAirMovement(ctx, 0.2, 0.04);
+    stepCombat(ctx, 0.04);
+    expect(infantry.units[0].hp).toBe(400);
+    expect(infantry.battleFrontIds).toEqual([]);
+    expect(bomber.units[0].hp).toBeLessThan(160);
+    expect(bomber.air.mission?.kind).toBe('return');
+    expect(issueAttack(ctx, order).ok).toBe(true);
+    stepCombat(ctx, 0.04);
+    expect(infantry.units[0].hp).toBe(400);
+    stepAirMovement(ctx, 0.2, 0.04);
+    expect(bomber.air).toMatchObject({ mode: 'grounded', refuelRemaining: 2 });
+    const restored = { ...ctx, state: parseGameState(ctx.state) };
+    stepAirMovement(restored, 1, 2);
+    expect(restored.state.armies.bomber.air).toMatchObject({ mode: 'airborne', mission: { kind: 'attack', repeat: true } });
+  });
+
+  it('resolves reciprocal interception once and preserves a defender’s unrelated flight', () => {
+    const ctx = fixture();
+    ctx.state.provinceOwners[10] = 1;
+    ctx.state.provinceOwners[11] = 2;
+    ctx.state.provinceBuildings[10].airbase = 1;
+    ctx.state.provinceBuildings[11] = { barracks: 0, tankPlant: 0, ordnance: 0, missileSite: 0, airbase: 1 };
+    const a = army('a', 1, 170, 100, 0, 'light-fighter', 1);
+    const b = army('b', 2, 180, 100, 1, 'light-fighter', 1);
+    a.air = { mode: 'airborne', homeProvinceId: 10, mission: { kind: 'attack', targetArmyId: 'b', repeat: false } };
+    b.air = { mode: 'airborne', homeProvinceId: 11, mission: { kind: 'attack', targetArmyId: 'a', repeat: false } };
+    ctx.state.armies = { a, b };
+    ctx.state.relations['1:2'] = 'war';
+    stepCombat(ctx, 0.01);
+    expect(a.units[0].hp).toBe(10);
+    expect(b.units[0].hp).toBe(10);
+    expect(a.air.mission?.kind).toBe('return');
+    expect(b.air.mission?.kind).toBe('return');
+
+    a.units[0].hp = b.units[0].hp = 100;
+    a.air.mission = { kind: 'attack', targetArmyId: 'b', repeat: false };
+    b.air.mission = { kind: 'transfer', provinceId: 11 };
+    stepCombat(ctx, 0.01);
+    expect(a.units[0].hp).toBe(10);
+    expect(b.units[0].hp).toBe(10);
+    expect(b.air.mission).toEqual({ kind: 'transfer', provinceId: 11 });
+  });
+
   it('moves damaged veteran aircraft by truck to an ordinary province and prepares them back at their airbase', () => {
     const sim = fixture();
     const ctx = { ...sim, world: { ...sim.world, provinceAt: (x: number) => x < 170 ? 10 : 11 } };
