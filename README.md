@@ -8,7 +8,7 @@ Ironfronts is a persistent multiplayer grand-strategy game. Lead a country in Wo
 
 ## Run locally
 
-Use Node.js 24 and npm. The public client installs with `npm ci`. Running the game services also requires the pinned private EliteAuth package. [Backend install](docs/private-backend-install.md)
+Use Node.js 24 and npm. Run `npm ci` and set `SIMPLEAUTH=true` in `.env` to run the full stack locally. With the flag unset or false, follow the [EliteAuth install guide](docs/private-backend-install.md).
 
 Copy `.env.example` to `.env` and review the local settings. Once the backend package is attached, run:
 

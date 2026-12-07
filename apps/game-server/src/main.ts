@@ -1,9 +1,7 @@
 import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
-import { createGameSessionClient } from '@elitedevs-org/auth/game-ticket';
-import { createSqliteTicketReplayStore } from '@elitedevs-org/auth/sqlite';
-import { campaignTickets, ticketApplication } from '../../server/game-auth';
+import { simpleAuth } from '../../server/auth-mode';
 import { config } from './config';
 import { loadWorld } from './world-loader';
 import { GameRuntime } from './runtime';
@@ -18,6 +16,15 @@ import { createInternalApiServer } from './internal-api';
 import { GameplayGateway } from './gameplay-gateway';
 import { DiagnosticLog, type DiagnosticLevel } from './diagnostic-log';
 import type { SimulationSpeedTrack } from '@ironfronts/game-core';
+
+const { campaignTickets, ticketApplication, createGameSessionClient, createSqliteTicketReplayStore,
+  watchGameSession } = simpleAuth
+  ? await import('../../server/simple-game-auth')
+  : {
+      ...await import('../../server/game-auth'),
+      ...await import('@elitedevs-org/auth/game-ticket'),
+      ...await import('@elitedevs-org/auth/sqlite'),
+    };
 
 const diagnosticLog = new DiagnosticLog(config.diagnosticsPath);
 const consoleInfoEvents = new Set(['listening', 'diagnostics_file_enabled']);
@@ -157,13 +164,14 @@ function pumpSimulation(): void {
 }
 
 mkdirSync(dirname(config.gameDataPath), { recursive: true });
-const ticketDb = new DatabaseSync(config.gameDataPath + '.tickets.sqlite');
+const ticketDb = new DatabaseSync(config.gameDataPath + (simpleAuth ? '.simpleauth.tickets.sqlite' : '.tickets.sqlite'));
 ticketDb.exec('PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;');
 const gateway: GameplayGateway = new GameplayGateway({
   server,
   runtime,
   clientOrigin: config.clientOrigin,
   tickets: campaignTickets(config.gameId, config.ticketSecret),
+  watchGameSession,
   ticketAuthority: {
     replay: createSqliteTicketReplayStore(ticketDb),
     isSessionActive: createGameSessionClient({

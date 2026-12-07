@@ -1,26 +1,38 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
-import { RegistrationError } from '@elitedevs-org/auth';
-import type { Principal } from '@elitedevs-org/auth';
-import { createRateLimiter, readSessionCookie } from '@elitedevs-org/auth/http';
-import { createGameSessionEndpoint } from '@elitedevs-org/auth/game-ticket';
+import { simpleAuth } from '../../server/auth-mode';
 import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { z } from 'zod';
 import { credentialsSchema, GAME_ID, joinGameSchema, PROTOCOL_VERSION, type GameLobby, type SessionResponse } from '@ironfronts/protocol';
-import { campaignTickets, ticketApplication } from '../../server/game-auth';
+
 import { config } from './config';
-import { AuthStore } from './auth-store';
+
 import { isDebugEntitledUsername } from './debug-entitlement';
 
+const { Store, RegistrationError, createRateLimiter, readSessionCookie, createGameSessionEndpoint,
+  campaignTickets, ticketApplication } = simpleAuth
+  ? {
+      ...await import('./simple-auth-store'),
+      ...await import('../../server/simple-game-auth'),
+      Store: (await import('./simple-auth-store')).SimpleAuthStore,
+    }
+  : {
+      ...await import('@elitedevs-org/auth'),
+      ...await import('@elitedevs-org/auth/http'),
+      ...await import('@elitedevs-org/auth/game-ticket'),
+      ...await import('../../server/game-auth'),
+      Store: (await import('./auth-store')).AuthStore,
+    };
+
 await mkdir(path.dirname(config.authDatabasePath), { recursive: true });
-const store = new AuthStore(config.authDatabasePath, config.sessionTtlMs);
+const store = new Store(config.authDatabasePath, config.sessionTtlMs);
 if (process.env.IRONFRONTS_ADMIN_PASSWORD) await store.ensureAdminAccount(process.env.IRONFRONTS_ADMIN_PASSWORD);
 const limiter = createRateLimiter({ limit: 20, windowMs: 15 * 60_000 });
 const checkGameSession = createGameSessionEndpoint({
   application: ticketApplication, secret: config.internalSecret,
   isSessionActive: store.auth.isGameSessionActive,
 });
-const SESSION_COOKIE = 'ironfronts_session';
+const SESSION_COOKIE = simpleAuth ? 'ironfronts_simple_session' : 'ironfronts_session';
 
 function log(level: 'info' | 'warn' | 'error', event: string, fields: Record<string, unknown> = {}): void {
   console.log(JSON.stringify({ timestamp: new Date().toISOString(), level, service: 'auth-server', event, ...fields }));
@@ -117,7 +129,7 @@ async function assignment(
   return { gameId: lobby.gameId, countryId: lobby.assignedCountryId };
 }
 
-async function sessionResponse(account: Principal | null): Promise<SessionResponse> {
+async function sessionResponse(account: { id: string; username: string } | null): Promise<SessionResponse> {
   if (!account) return { authenticated: false };
   const assignments = await Promise.all([GAME_ID, EUROPE_GAME_ID]
     .map((gameId) => assignment(account.id, gameId).catch(() => null)));

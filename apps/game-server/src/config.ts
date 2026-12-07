@@ -1,4 +1,5 @@
 import path from 'node:path';
+import { simpleAuth } from '../../server/auth-mode';
 import { DEFAULT_SIMULATION_SPEEDS, uniformSimulationSpeeds } from '@ironfronts/game-core';
 import { clampSimSpeed } from './timing';
 
@@ -36,7 +37,9 @@ export const config = {
   worldDirectory: path.resolve(process.cwd(), process.env.WORLD_DIRECTORY ?? `public/${europe ? 'europe' : 'world'}`),
   gameDataPath: path.resolve(
     process.cwd(),
-    process.env.GAME_DATA_PATH ?? path.join(process.env.DATA_DIRECTORY ?? 'data', europe ? 'game-europe.json' : 'game.json'),
+    process.env.GAME_DATA_PATH ?? path.join(
+      process.env.DATA_DIRECTORY ?? 'data', simpleAuth ? 'simpleauth' : '', europe ? 'game-europe.json' : 'game.json',
+    ),
   ),
   /** JSONL diagnostics are opt-in. Unset or blank means no diagnostic file. */
   diagnosticsPath: diagnosticsPath ? path.resolve(process.cwd(), diagnosticsPath) : undefined,

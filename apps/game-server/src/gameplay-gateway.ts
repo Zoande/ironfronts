@@ -7,7 +7,7 @@ import {
   type PlayerProjection, type ServerMessage, type WorldDescriptor,
 } from '@ironfronts/protocol';
 import type { SimulationSpeedTrack } from '@ironfronts/game-core';
-import { watchGameSession, type createGameTickets } from '@elitedevs-org/auth/game-ticket';
+import type { watchGameSession, createGameTickets } from '@elitedevs-org/auth/game-ticket';
 import { z } from 'zod';
 import type { GameRuntime } from './runtime';
 import { createAuthenticatedDispatch } from './authenticated-dispatch';
@@ -49,6 +49,7 @@ export interface GameplayGatewayOptions {
   readonly runtime: GameRuntime;
   readonly clientOrigin: string;
   readonly tickets: ReturnType<typeof createGameTickets>;
+  readonly watchGameSession?: typeof watchGameSession;
   readonly ticketAuthority: Parameters<ReturnType<typeof createGameTickets>['accept']>[1];
   /** Deployment gate; a signed account entitlement and password are also required. */
   readonly debugControlsEnabled: boolean;
@@ -304,7 +305,12 @@ export class GameplayGateway {
           };
           this.connections.add(connection);
           const active = connection;
-          stopWatching = watchGameSession(claims, this.options.ticketAuthority.isSessionActive, () => {
+          const watch = this.options.watchGameSession ?? (await import('@elitedevs-org/auth/game-ticket')).watchGameSession;
+          if (socket.readyState !== WebSocket.OPEN) {
+            this.connections.delete(active);
+            return;
+          }
+          stopWatching = watch(claims, this.options.ticketAuthority.isSessionActive, () => {
             this.connections.delete(active);
             socket.close(4401, 'Session ended');
           });
