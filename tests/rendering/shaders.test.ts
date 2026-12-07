@@ -24,33 +24,12 @@ describe('WGSL programs', () => {
     expect(armyMarkerShader).toContain('smoothstep(7600.0, 9200.0, zoom)');
   });
 
-  it('keeps strategic troop models small with separate infantry and transport scales', () => {
-    // Infantry intentionally matches the authored model at 1.5x the base
-    // land scale. Transports keep their own scale rather than that multiplier.
-    const scales = /let\s+scale\s*=\s*select\(\s*select\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*kind\s*==\s*0u\s*\)\s*,\s*([\d.]+)\s*,\s*\(kind\s*==\s*5u\s*\|\|\s*kind\s*>=\s*9u\)\s*\)/.exec(armyModelShader);
-    expect(scales, 'base land, infantry, and transport scale selection').not.toBeNull();
-    const [land, infantry, transport] = scales!.slice(1).map(Number);
-    expect(land).toBeGreaterThan(0);
-    expect(land).toBeLessThanOrEqual(2.1);
-    expect(infantry).toBeCloseTo(land * 1.5, 6);
-    expect(transport).toBeGreaterThan(0);
-    expect(transport).toBeLessThanOrEqual(2.15);
-  });
-
-  it('renders at-sea armies as procedural transport ships on the water surface', () => {
-    expect(armyModelShader).toContain('kind == 5u');
-    expect(armyModelShader).toContain('halfSize = vec3f(1.18, 0.42, 3.20)');
-    expect(armyModelShader).toContain('select(heightAt(centerXZ / uniforms.map.xy), 0.35, (kind == 5u || kind >= 9u))');
-  });
-
-  it('faces vehicles and infantry down their line of travel and adds a marching gait', () => {
-    // tank hull long axis is Z (travel / gun direction), not X
-    expect(armyModelShader).toContain('halfSize = vec3f(1.12, 0.46, 1.68)');
-    expect(armyModelShader).toContain('halfSize = vec3f(1.28, 0.52, 1.95)');
-    // infantry rifle points forward (-Z), not out the side (+X)
-    expect(armyModelShader).toContain('center = vec3f(0.06, 1.72, -0.78)');
-    // gait only animates while the unit is actually moving between syncs
-    expect(armyModelShader).toContain('let moveAmt = select(0.0,1.0,(u32(model.b.z)&2u)!=0u)');
+  it('grounds the single authored family per unit and drives its gait from travel', () => {
+    expect(landModelShader).toContain('let scale = animationParams.sizing.x');
+    expect(landModelShader).toContain('ground=SEA_LEVEL+oceanWaveHeight');
+    expect(landModelShader).toContain('skinnedPosition.y, -skinnedPosition.z');
+    expect(landModelShader).toContain('clock = travelled /');
+    expect(armyModelShader).toContain('return fieldworkVertex(vertexIndex,model,copyOffset)');
   });
 
   it('holds marker plaques and count badges at a constant CSS size across graphics presets', () => {

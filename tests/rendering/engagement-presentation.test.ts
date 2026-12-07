@@ -1,0 +1,73 @@
+import {expect,it,vi} from 'vitest';
+import type {ProjectedArmy} from '@ironfronts/protocol';
+import {createArmyPresentation} from '../../src/app/army-presentation';
+import type {RemoteGameSession} from '../../src/client/remote-session';
+import type {WorldRenderer} from '../../src/renderer';
+import type {Selection} from '../../src/app/selection';
+import type {AudioManager} from '../../src/audio/audio-manager';
+
+function encounter(family:string){
+  let t=0, works=0;
+  let models:number[][]=[];
+  const point=(x:number)=>({x,z:100});
+  const armies=Object.fromEntries([1,2].map(n=>[n,{
+    id:String(n),ownerCountryId:n,ownerColor:'#889977',own:false,contact:'visible',status:'moving',
+    ...point(n===1?65:135),moveOrder:point(n===1?160:40),moveRoute:[],composition:{domain:'land',unitCount:5,
+      groups:[{typeId:family,count:5,health:1}]}
+  }])) as unknown as Record<string,ProjectedArmy>;
+  const session={state:{armies,relations:{'1:2':'war'},provinceOwners:{1:1}},serverNow:()=>t*1000};
+  const renderer={manifest:{world:{width:2000}},camera:{distance:100,target:[100,0,100]},
+    get unitAnimationTime(){return t;},provinceIdAtWorld:()=>1,provinceCenter:()=>[112,100],
+    isWorldPointVisible:()=>true,expandRoadRoute:()=>[],setFieldworks:(_:unknown,n:number)=>{works=n;},
+    setArmyMarkers:(_:unknown,_n:number,_p:unknown,records:Float32Array,n:number)=>{
+      models=Array.from({length:n},(_,i)=>Array.from(records.slice(i*16,i*16+16)));
+    }, setSelectedArmyCenter:vi.fn(),setCampaignVision:vi.fn(),setOrderRoutes:vi.fn(),setArtilleryTargets:vi.fn()};
+  const presenter=createArmyPresentation(session as unknown as RemoteGameSession,renderer as unknown as WorldRenderer,
+    {selectedArmyIds:new Set(),selectedProvinceId:null} as unknown as Selection,{} as AudioManager,vi.fn());
+  function tick(step:number,separation:number,status:'moving'|'engaged'|'retreating'){
+    t=step;
+    for(const n of [1,2]){
+      const a=armies[n];
+      a.x=100+(n===1?-1:1)*separation/2;
+      a.status=status;
+      a.moveOrder=status==='engaged'?null:point(status==='retreating'?(n===1?40:160):(n===1?160:40));
+      const modifiers={frontageUsed:1,frontageLimit:1,coordination:1,stanceOutput:1,supply:1,protection:1,terrain:1,devastation:0};
+      a.battleFronts=status==='engaged'?[{id:'a',directionNodeId:0,role:'attack',friendlyBaselineHp:1,
+        enemyBaselineHp:1,friendlyHp:.8,enemyHp:.75,reinforcementCount:0,outgoingDamagePerGameHour:0,
+        incomingDamagePerGameHour:0,friendlyCasualties:0,enemyCasualties:0,estimatedGameHours:null,
+        estimatedRealSeconds:null,friendlyModifiers:modifiers,enemyModifiers:modifiers}]:[];
+    }
+    presenter.syncArmyMarkers();return {works,models};
+  }
+  return {tick,armies};
+}
+it('can abort infantry setup without starting fire or replacing the representatives',()=>{
+  const {tick}=encounter('infantry');
+  const first=tick(0,66,'moving').models.map(m=>m[9]);
+  let built=false;
+  for(let i=1;i<=30;i++){
+    const {works,models}=tick(i*.2,66-i*2.1,'moving');
+    built||=works>0;expect(models.every(m=>(m[6]&8)===0)).toBe(true);
+    expect(models.map(m=>m[9])).toEqual(first);
+  }
+  expect(built).toBe(true);
+  for(let i=1;i<30;i++){
+    const {works,models}=tick(6+i*.2,3+i*2,'retreating');
+    expect(models.every(m=>(m[6]&32)===0)).toBe(true);
+    if(i>22)expect(works).toBe(0);
+  }
+});
+it('brings vehicle columns into contact without early fire or infantry scenery',()=>{
+  const {tick}=encounter('armored-car');
+  const far=tick(0,66,'moving').models[0][0];
+  let final=far;
+  for(let i=1;i<=34;i++){
+    const sep=Math.max(2,66-i*2);
+    const {works,models}=tick(i*.2,sep,sep===2?'engaged':'moving');
+    expect(works).toBe(0);
+    if(sep>2)expect(models.every(m=>(m[6]&8)===0)).toBe(true);
+    final=models[0][0];
+  }
+  expect(far-(100-33)).toBeGreaterThan(7);
+  expect(final-99).toBeLessThan(3);
+});

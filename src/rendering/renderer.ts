@@ -1114,6 +1114,8 @@ export class WorldRenderer {
       'settlement markers', data.buffer as ArrayBuffer, junctions.length, 0, this.lineLayout,
     );
   }
+  setFieldworks(records:Float32Array,count:number):void {this.armyOverlays?.setFieldworks(records,count);}
+
   setCombatEffects(records: Float32Array, count: number): void {
     this.canvas2d?.units.setEffects(records, count);
     this.armyOverlays?.setCombatEffects(records, count);

@@ -11,6 +11,7 @@ export function nextLandShot(time: number, phase: number, kind: number): { cycle
 
 export function landStateForFlags(flags: number): number {
   if (flags & 16) return 6;
+  if (flags & 32) return 5;
   if (flags & 2) return flags & 4 ? 2 : 1;
   return flags & 8 ? 3 : 0;
 }

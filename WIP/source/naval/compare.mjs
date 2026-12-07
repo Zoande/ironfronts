@@ -44,7 +44,7 @@ try {
       return {requests:glbs.map(e=>new URL(e.name).pathname),bytes:glbs.reduce((n,e)=>n+e.encodedBodySize,0)};
     });
     assert.equal(assets.requests.length,12);
-    assert.ok(assets.requests.every(path=>path.startsWith(label==='legacy'?'/models/land/':'/models/naval/')));
+    assert.ok(assets.requests.every(path=>path.startsWith('/models/land/')));
     await page.evaluate(()=>window.__ironfrontsRenderer.start());
     await page.waitForFunction(()=>window.__ironfrontsRenderer.getPerformanceSnapshot().sampleCount>=12);
     await page.evaluate(()=>window.__ironfrontsRenderer.resetPerformanceSamples());
@@ -63,7 +63,7 @@ try {
     await page.screenshot({path:join(output,label+'-fleet.png')});
     if (label==='overhaul') {
       // Switch while live; all four families must reach the requested resident meshes.
-      for(const [quality,expected] of [['low',[13636,6216,5700,6356]],['high',[3594,7602,4238,2888]]]){
+      for(const [quality,expected] of [['low',[3594,7602,4238,2888]],['high',[3594,7602,4238,2888]]]){
         await page.evaluate(level=>window.__ironfrontsRenderer.setQuality(level),quality);
         await page.waitForFunction(counts=>{
           const units=window.__ironfrontsRenderer.armyOverlays.landUnits;

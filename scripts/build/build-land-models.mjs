@@ -10,10 +10,11 @@ export function buildLandModels(families = []) {
     '/Applications/Blender.app/Contents/MacOS/Blender',
   ].find(existsSync) ?? 'blender';
   const root = fileURLToPath(new URL('../../', import.meta.url));
-  for (const [script,args] of [
-    ['build_land_armies.py',families], ['build_land_effects.py',[]],
-  ]) {
-    const result=spawnSync(blender,['--background','--threads','4','--python',path.join(root,'scripts/blender',script),'--',...args],
+  const people = families.length ? families.filter(n => n === 'infantry' || n === 'militia') : ['infantry','militia'];
+  const jobs = people.length ? [['people.py', people]] : [];
+  jobs.push(['pack.py', families]);
+  for (const [script,args] of jobs) {
+    const result=spawnSync(blender,['--background','--threads','4','--python-exit-code','1','--python',path.join(root,'WIP/source/engagement',script),'--',...args],
       {cwd:root,stdio:'inherit',windowsHide:true});
     if(result.error)throw result.error;
     if(result.status!==0)throw new Error(`${script} failed (${result.status})`);

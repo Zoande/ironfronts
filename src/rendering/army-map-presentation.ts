@@ -13,7 +13,7 @@ export function canPresentArtilleryFire(
 
 /** Six distinct land families and three native warship families.
  * Kind 5 is the transport manifestation. */
-export type ArmyModelKind = 0 | 1 | 2 | 3 | 5 | 7 | 8 | 9 | 10 | 11;
+export type ArmyModelKind = 0 | 1 | 2 | 3 | 4 | 5 | 7 | 8 | 9 | 10 | 11;
 
 export interface ProjectedTroopGroup {
   readonly typeId: string;
@@ -39,6 +39,7 @@ export function visualKindForUnit(typeId: string): number {
 }
 
 function modelKindForUnit(typeId: string): ArmyModelKind {
+  if (/^armored-car-l[4-8]$/.test(typeId)) return 4;
   typeId = typeId.replace(/-l[2-8]$/, '');
   if (typeId === 'armored-car') return 1;
   if (typeId === 'militia') return 7;

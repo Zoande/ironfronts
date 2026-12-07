@@ -119,7 +119,8 @@ fn armyMarkerVertex(
   // Close in, the badge never vanishes — it thins to a floating ID tag over
   // the 3D models instead of disappearing. Far out, it holds much longer so
   // the strategic overview still shows where every stack is.
-  let closeFade = select(mix(0.5, 1.0, smoothstep(650.0, 1300.0, zoom)), 1.0, contact);
+  let nearBadge=select(.13,.5,(u32(marker.b.z)&1u)!=0u);
+  let closeFade = select(mix(nearBadge, 1.0, smoothstep(650.0, 1300.0, zoom)), 1.0, contact);
   let rangeFade = closeFade * (1.0 - smoothstep(7600.0, 9200.0, zoom));
   let zoomScale = mix(1.0, 1.28, smoothstep(4600.0, 900.0, zoom));
   // Fixed 4:3 proportions match the generated cartouche so neither its

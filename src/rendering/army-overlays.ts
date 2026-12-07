@@ -13,7 +13,6 @@ import { sphereIntersectsFrustum, worldCopies } from './visibility';
 import { ARTILLERY_TARGET_VERTEX_COUNT } from '../shaders/artillery-targets';
 
 export const COMBAT_EFFECT_MAX_DISTANCE = 5_000;
-const overhaulFamilies = new Set(['transport', 'destroyer', 'battleship', 'submarine']);
 const emptyModels = new Float32Array();
 
 type DrawCopies = (pass: GPURenderPassEncoder, count: number, instances: number, category: RenderCategory, copyMask?: number) => void;
@@ -45,14 +44,11 @@ export class ArmyOverlays {
   private readonly landUnits: Array<{
     kind: number; family: string; model?: LandModel; layer?: InstanceLayer;
     state: { sourceRevision: number; cameraRevision: number; copyMask?:number }; scratch: Float32Array;
-  }> = ['infantry','armored-car','tank','artillery','transport','militia','light-tank','battleship','destroyer','submarine'].map((family,index) => ({
-    family, kind: index >= 5 ? index + 2 : index === 4 ? 5 : index, state: { sourceRevision: -1, cameraRevision: -1 }, scratch: new Float32Array(4096*16),
+  }> = ['infantry','armored-car','tank','artillery','transport','militia','light-tank','battleship','destroyer','submarine','scout-car'].map((family,index) => ({
+    family, kind: family === 'scout-car' ? 4 : index >= 5 ? index + 2 : index === 4 ? 5 : index, state: { sourceRevision: -1, cameraRevision: -1 }, scratch: new Float32Array(4096*16),
   }));
-  /** One bit per loaded model family, including naval transport. */
-  private armyModelMode = 0;
   private static readonly ARMY_MARKER_CAPACITY = 1_024;
   private static readonly ARMY_MODEL_CAPACITY = 4_096;
-  private static readonly ARMY_MODEL_VERTEX_COUNT = 6 * 36;
   private readonly armyModelSource = new Float32Array(ArmyOverlays.ARMY_MODEL_CAPACITY * 16);
   private armyModelSourceCount = 0;
   private readonly landTransitions = new Map<number,{state:number;previous:number;at:number}>();
@@ -63,6 +59,7 @@ export class ArmyOverlays {
   private readonly visibleArmyModelScratch = new Float32Array(ArmyOverlays.ARMY_MODEL_CAPACITY * 16);
   /** Pooled world-space combat effects (see CombatEffectPool). 12 floats each. */
   private combatEffects?: InstanceLayer;
+  private fieldworks?: InstanceLayer;
   private static readonly COMBAT_EFFECT_CAPACITY = 384;
   /** Own-army movement/attack routes (line mode 3), one LineRecord per segment. */
   private routeLines?: InstanceLayer;
@@ -78,46 +75,23 @@ export class ArmyOverlays {
     private quality: QualityLevel,
   ) {}
 
-  private loadRevision = 0;
-  private landLayout?: GPUBindGroupLayout;
-
-  private async loadFamily(unit: (typeof this.landUnits)[number], revision: number): Promise<void> {
-    if (!this.landLayout) return;
-    const overhaul = overhaulFamilies.has(unit.family);
-    const directory = overhaul && this.quality !== 'low' ? '/models/naval' : '/models/land';
+  private async loadFamily(unit: (typeof this.landUnits)[number], layout: GPUBindGroupLayout): Promise<void> {
     try {
-      const next = await loadLandModel(this.device, this.landLayout, unit.family, directory);
-      if (overhaul && revision !== this.loadRevision) {
-        next.dispose();
-        return;
-      }
+      const next = await loadLandModel(this.device, layout, unit.family);
       unit.model?.dispose();
       unit.model = next;
-      // A family can recover after startup while the army records are stationary.
-      const bit = 1 << unit.kind;
-      if (!(this.armyModelMode & bit)) {
-        this.armyModelMode |= bit;
-        this.visibleArmyModelState.sourceRevision = -1;
-      }
       unit.state.sourceRevision = -1;
     } catch (error) {
-      console.warn('Could not load ' + unit.family + ' from ' + directory, error);
+      console.warn('Could not load ' + unit.family + ' campaign asset', error);
     }
   }
 
   setQuality(quality: QualityLevel): void {
-    const switchArt = (quality === 'low') !== (this.quality === 'low');
     this.quality = quality;
-    if (!switchArt || !this.landLayout) return;
-    const revision = ++this.loadRevision;
-    for (const unit of this.landUnits) {
-      if (overhaulFamilies.has(unit.family)) void this.loadFamily(unit, revision);
-    }
   }
 
   async warmModels(landModelLayout: GPUBindGroupLayout, combatMaterialLayout: GPUBindGroupLayout): Promise<void> {
-    this.landLayout = landModelLayout;
-    await Promise.all(this.landUnits.map(unit => this.loadFamily(unit, this.loadRevision)));
+    await Promise.all(this.landUnits.map(unit => this.loadFamily(unit, landModelLayout)));
     this.combatMaterial = await loadLandEffects(this.device, combatMaterialLayout);
   }
 
@@ -146,6 +120,7 @@ export class ArmyOverlays {
     this.artilleryTargets = createInstanceLayer(this.device,
       'artillery targets', targetRecords.buffer as ArrayBuffer, 0, 0, this.lineLayout,
     );
+    this.fieldworks=createInstanceLayer(this.device,'infantry fieldworks',new Float32Array(256*16).buffer,0,65536,this.lineLayout);
     const zeroEffects = new Float32Array(ArmyOverlays.COMBAT_EFFECT_CAPACITY * EFFECT_STRIDE);
     this.combatEffects = createInstanceLayer(this.device,
       'combat effects', zeroEffects.buffer as ArrayBuffer, 0, 0, this.lineLayout,
@@ -156,6 +131,16 @@ export class ArmyOverlays {
    * Replace the drawn combat effects. `records` is EFFECT_STRIDE floats per instance
    * (see combatEffectShader); `count` is the used prefix. One buffer write.
    */
+  setFieldworks(records:Float32Array,count:number):void {
+    const layer=this.fieldworks;
+    if(!layer)return;
+    layer.count=count;
+    if(count){
+      this.device.queue.writeBuffer(layer.buffer,0,records.buffer as ArrayBuffer,records.byteOffset,count*64);
+      this.device.queue.writeBuffer(layer.params,0,new Uint32Array([count,65536,0,0]));
+    }
+  }
+
   setCombatEffects(records: Float32Array, count: number): void {
     if (!this.combatEffects) return;
     const capped = Math.min(count, ArmyOverlays.COMBAT_EFFECT_CAPACITY);
@@ -242,7 +227,7 @@ export class ArmyOverlays {
         for (let index = 0; index < cappedModels; index += 1) {
           const offset=index*16;
           const flags=modelRecords[offset+6];
-          if(modelRecords[offset+3]!==4 && !(flags&16)) {
+          if(!(flags&16)) {
             const phase=modelRecords[offset+9];activePhases.add(phase);
             const state=landStateForFlags(flags);
             let transition=this.landTransitions.get(phase);
@@ -260,11 +245,8 @@ export class ArmyOverlays {
         );
       }
       for(const phase of this.landTransitions.keys())if(!activePhases.has(phase))this.landTransitions.delete(phase);
-      // mode is a bitmask of which kinds have a loaded skinned overlay, so the
-      // procedural fallback only hides for the kinds that are actually covered.
-      const modelMode = this.armyModelMode;
       this.device.queue.writeBuffer(
-        this.armyModels.params, 0, new Uint32Array([Math.max(1, cappedModels), modelMode, 1, 0]),
+        this.armyModels.params, 0, new Uint32Array([Math.max(1, cappedModels), 0, 1, 0]),
       );
       this.armyModels.count = cappedModels;
       this.armyModelSourceCount = cappedModels;
@@ -334,7 +316,7 @@ export class ArmyOverlays {
     // the authored models below, carrying the real fallback-hide bitmask so
     // kinds with a loaded skinned asset still hide correctly.
     this.updateVisibleModelKind(null, true, this.visibleArmyModels,
-      this.visibleArmyModelState, this.visibleArmyModelScratch, view, this.armyModelMode);
+      this.visibleArmyModelState, this.visibleArmyModelScratch, view);
     for (const unit of this.landUnits) {
       this.updateVisibleModelKind(unit.kind,Boolean(unit.model),unit.layer,unit.state,unit.scratch, view);
     }
@@ -383,17 +365,17 @@ export class ArmyOverlays {
       pass.setPipeline(pipelines.landShadowPipeline);
       pass.setBindGroup(1,this.visibleArmyModels.bindGroup);
       drawCopies(pass,6,this.visibleArmyModels.count,'roadFurniture');
-      pass.setPipeline(pipelines.armyModelPipeline);
-      pass.setBindGroup(1, this.visibleArmyModels.bindGroup);
-      drawCopies(
-        pass, ArmyOverlays.ARMY_MODEL_VERTEX_COUNT, this.visibleArmyModels.count, 'roadFurniture',
-      );
+
+    }
+    if(this.fieldworks?.count && this.camera.distance<drawDistance){
+      pass.setPipeline(pipelines.armyModelPipeline);pass.setBindGroup(1,this.fieldworks.bindGroup);
+      drawCopies(pass,6*4*8*6,this.fieldworks.count,'roadFurniture');
     }
     for (const unit of this.landUnits) {
       if (!unit.model || !unit.layer?.count || this.camera.distance >= drawDistance) continue;
-      const distance = this.quality === 'medium' && overhaulFamilies.has(unit.family)
+      const distance = this.quality === 'medium'
         ? this.camera.distance / 0.8 : this.camera.distance;
-      let lod = distance < 180 ? 0 : distance < 600 ? 1 : 2;
+      let lod = this.quality === 'low' ? (distance < 250 ? 1 : 2) : distance < 180 ? 0 : distance < 600 ? 1 : 2;
       while(lod<2 && unit.layer.count*unit.model.lods[lod].indexCount/3>300000)lod++;
       const mesh = unit.model.lods[lod];
       pass.setPipeline(pipelines.landModelPipeline);

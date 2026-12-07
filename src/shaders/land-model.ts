@@ -50,6 +50,7 @@ struct LandOut {
   @location(3) alpha: f32,
   @location(4) @interpolate(flat) selected: f32,
   @location(5) worldPosition: vec3f,
+  @location(6) @interpolate(flat) colorLayer: i32,
 };
 
 @vertex
@@ -85,6 +86,7 @@ fn landModelVertex(
     clock = uniforms.sunTime.w / periods[min(${LAND_FIRE_PERIODS.length-1}u,kind)] + phase;
   }
   if (state==3u && humanoid && u32(floor(clock))%4u==3u) { state=4u; }
+  if ((flags & 32u)!=0u){state=5u;clock=clamp((uniforms.sunTime.w-model.c.z)/1.35,0.0,1.0);}
   let dead=(flags&16u)!=0u;
   if(dead){state=6u;clock=(uniforms.sunTime.w-model.c.y)/2.0;}
   var skin=landSkin(state,clock,joints,weights);
@@ -147,6 +149,7 @@ fn landModelVertex(
     * select(1.0,1.0-smoothstep(3.0,5.0,uniforms.sunTime.w-model.c.y),dead);
   output.selected = f32(flags & 1u);
   output.worldPosition = worldPosition;
+  output.colorLayer=select(select(0,3,kind==0u),4,kind==7u);
   return output;
 }
 
@@ -155,11 +158,12 @@ fn landModelFragment(input: LandOut) -> @location(0) vec4f {
   let texel = textureSample(landMaterials, landSampler, input.uv, 0);
   if (texel.a < 0.1 || input.alpha < 0.01) { discard; }
   // Only the deliberately authored insignia tile takes faction colour.
-  let insignia = step(.75,input.uv.x)*(1.0-step(.25,input.uv.y));
+  let insignia = f32(input.colorLayer==0)*step(.75,input.uv.x)*(1.0-step(.25,input.uv.y));
   let linearColor=pow(texel.rgb,vec3f(2.2));
   let albedo = mix(linearColor,linearColor*input.ownerColor*1.4,insignia);
-  let material = textureSample(landMaterials,landSampler,input.uv,1);
-  let detail = textureSample(landMaterials,landSampler,input.uv,2).xyz*2.0-1.0;
+  let material = textureSample(landMaterials,landSampler,input.uv,select(1,0,input.colorLayer!=0));
+  let atlasDetail = textureSample(landMaterials,landSampler,input.uv,select(2,0,input.colorLayer!=0)).xyz*2.0-1.0;
+  let detail=select(atlasDetail,vec3f(0,0,1),input.colorLayer!=0);
   // Derivative tangent frame avoids another per-vertex stream on every LOD.
   let px=dpdx(input.worldPosition); let py=dpdy(input.worldPosition);
   let tx=dpdx(input.uv); let ty=dpdy(input.uv);
@@ -170,9 +174,9 @@ fn landModelFragment(input: LandOut) -> @location(0) vec4f {
   let light=normalize(uniforms.sunTime.xyz);
   let view=normalize(uniforms.camera.xyz-input.worldPosition);
   let halfVector=normalize(light+view);
-  let roughness=clamp(material.g,.18,.98);
+  let roughness=select(clamp(material.g,.18,.98),.87,input.colorLayer!=0);
   let highlight=pow(max(0.0,dot(normal,halfVector)),mix(96.0,5.0,roughness));
-  let specular=mix(vec3f(.04),albedo,material.b)*highlight*(1.0-roughness)*.6;
+  let specular=mix(vec3f(.04),albedo,select(material.b,0.,input.colorLayer!=0))*highlight*(1.0-roughness)*.6;
   var color=albedo*surfaceLight(normal)+specular;
   color += wetSurfaceSheen(input.normal, input.worldPosition) * texel.rgb;
   if (input.selected > 0.5) { color = mix(color, vec3f(1.0, 0.84, 0.40), 0.24); }

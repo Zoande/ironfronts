@@ -1,6 +1,6 @@
 # Ironfronts 3D overhaul
 
-The assets directory contains the militia and infantry art review packages and a separate motion package with rigged Blender sources and animated GLBs. The land-unit packages are development assets. The naval models below are integrated into the game.
+The assets directory contains the militia and infantry art review packages and a separate motion package with rigged Blender sources and animated GLBs. The campaign uses the reviewed infantry, militia, wheeled vehicles, armor, artillery and naval families at every quality setting. See the [road engagement](#road-engagement) for the in-game infantry sequence.
 
 The source directory contains the Blender generators, texture and revision scripts, comparison renderers, and review page scripts used for these figures. The current militia generator is centered.py. The current infantry generator is make.py with refine.py. Each character uses a packed preview texture.
 
@@ -25,7 +25,7 @@ To rebuild the bundled preview player, run `npm install` and `npm run build` ins
 
 ## Armored cars
 
-The enclosed tan utility car is the proposed Level 1–3 design. Its assets are in `assets/armored-car/utility/`. The turreted scout car is the Level 4–8 design and lives in `assets/armored-car/`. Each has an editable Blender scene and three independently downloadable animated GLBs. These assignments describe the WIP art, pending game integration.
+The enclosed tan utility car is the proposed Level 1–3 design. Its assets are in `assets/armored-car/utility/`. The turreted scout car is the Level 4–8 design and lives in `assets/armored-car/`. Each has an editable Blender scene and three independently downloadable animated GLBs. The campaign maps these tiers to separate resident models.
 
 | Vehicle | Near chassis triangles | Mid | Far |
 | --- | ---: | ---: | ---: |
@@ -70,7 +70,7 @@ Watch [the transport underway](assets/naval/transport/underway.mp4) for a close 
 
 The editable Blender 4.3 masters and three animated GLBs for each ship live in `assets/naval/<family>/`. The masters pack a preview of the shared base-color atlas. Each game export has one skinned primitive with atlas UVs. The game supplies its existing base color, normal and packed material maps. Forward travel is in place. The map provides translation, heading, wave height, roll and pitch. The rig adds working propeller cycles, running trim, sinking motion and, on the surface ships, ensign motion.
 
-Low uses the legacy meshes and wake. Medium, High and Ultra load the new meshes. Medium changes detail at 144 and 480 camera units, High and Ultra at 180 and 600. The family triangle guard still applies. Vite copies only the naval GLBs into the production asset tree. Masters, capture tools and videos stay in WIP.
+All presets load the same fleet meshes and wake. Low starts with the mid mesh and switches to far at 250 camera units. Medium changes detail at 144 and 480, High and Ultra at 180 and 600. The per-family triangle guard still applies. The game-ready bodies are packed in public/models/land. Masters, capture tools and videos stay in WIP.
 
 Rebuild and verify from the repository root:
 
@@ -86,7 +86,7 @@ node WIP/source/naval/capture.mjs transport /tmp/transport-frames 216
 ffmpeg -framerate 24 -i /tmp/transport-frames/%04d.jpg -c:v libx264 -crf 17 -pix_fmt yuv420p -movflags +faststart /tmp/transport.mp4
 ```
 
-The capture script also accepts `destroyer`, `battleship`, `submarine` and `fleet`. For a matched fleet run, serve the unmodified d2e679c checkout and this branch on separate ports, then run `node WIP/source/naval/compare.mjs http://127.0.0.1:5174 http://127.0.0.1:5173 /tmp/fleet-comparison`. The script uses the repository performance harness, checks the visible instance count and verifies all four live Low/High asset swaps.
+The capture script also accepts `destroyer`, `battleship`, `submarine` and `fleet`. For a matched fleet run, serve the unmodified d2e679c checkout and this branch on separate ports, then run `node WIP/source/naval/compare.mjs http://127.0.0.1:5174 http://127.0.0.1:5173 /tmp/fleet-comparison`. The script uses the repository performance harness, checks the visible instance count and checks that all four models stay resident through Low/High changes.
 
 To regenerate both review videos, run `python3 WIP/source/naval/reel.py /tmp/naval-frames` with Vite running. Add `--use-frames` to re-encode a completed capture.
 
@@ -107,7 +107,7 @@ Each family has an editable Blender master and three GLBs under `assets/land-arm
 
 Each body uses one skinned primitive and UVs for the existing land atlas. The embedded 256-pixel base-color image supports standalone review. Near and mid GLBs include a separate effects primitive, adding 134 and 56 triangles per tank or 80 and 32 per field piece. Far GLBs omit this primitive. These figures describe exported geometry. Game frame times and crowd rendering still require integration and measurement.
 
-The existing land loader takes body geometry from the first mesh and shares the near joint palette across LODs. The verifier checks the body joints' indices and inverse bind transforms across all three exports. Integration will need to map the five movement clips to game states and route the effects through the game's effects pass. The heavy tank is an additional art family. Unit definitions and quality selection are unchanged by this WIP set.
+The existing land loader takes body geometry from the first mesh and shares the near joint palette across LODs. The verifier checks the body joints' indices and inverse bind transforms across all three exports. The campaign consumes the body mesh and movement clips. The heavy tank is an additional art family awaiting a gameplay unit. The standalone preview also shows the authored dust and smoke effects.
 
 Rebuild in Blender 4.3.2 and verify from the repository root:
 
@@ -119,3 +119,19 @@ python3 WIP/source/land-armor/lineup.py
 ```
 
 The build accepts a family and optional detail level after Blender's argument separator, for example `-- heavy-tank --lod=1`. Rebuild the viewer with `npm install` and `npm run build` in `WIP/source/land-armor`. With the viewer running, `video.py` accepts its URL and records the GLBs using Chromium, Playwright, Pillow and FFmpeg.
+
+## Road engagement
+
+[Watch the continuous campaign capture](assets/engagement/road-engagement.mp4). The fixture feeds deterministic visible army projections through the normal army presenter, effect pool and WebGPU renderer. The camera follows the road near the province center. Blue militia and olive infantry place staggered canvas barricades, exchange fire, then regroup when one side withdraws. A second shot shows armored cars and tanks slowing into contact and firing in the open. The capture hides the optional dotted connection overlay to show the physical road.
+
+Barricades are client-side scenery and have no combat modifier. Foot troops can begin placing a section before center contact. Moving vehicle representatives progressively give up their lead as an opposing center approaches. Province ownership, retreat orders, damage and visibility continue to come from the game projection.
+
+To reproduce the movie, build the campaign world, start Vite, and use Chromium with WebGPU (SwiftShader works). The scene advances at 20 deterministic frames per second.
+
+```sh
+node WIP/source/engagement/capture.mjs /tmp/engagement/foot film
+node WIP/source/engagement/capture.mjs /tmp/engagement/armor vehicles-film
+python3 WIP/source/engagement/reel.py /tmp/engagement/foot /tmp/engagement/armor road-engagement.mp4
+```
+
+The same capture accepts `vehicles` for a sampled armor encounter. It asserts that neither side places a barricade. Set `IRONFRONTS_ORIGIN` or `IRONFRONTS_BROWSER` to override the local Vite origin or Chromium path.

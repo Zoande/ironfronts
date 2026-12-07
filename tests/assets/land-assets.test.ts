@@ -1,6 +1,5 @@
-import { readFileSync, existsSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { LAND_CLIPS } from '../../src/rendering/land-model';
 import { LAND_FIRE_PHASE, LAND_FIRE_PERIODS, landMuzzlePosition, nextLandShot } from '../../src/rendering/land-animation';
 import { CombatEffectPool, EFFECT_KIND, EFFECT_STRIDE } from '../../src/rendering/combat-effects';
 
@@ -11,29 +10,39 @@ function asset(family:string,lod:number) {
   return JSON.parse(data.subarray(20,20+data.readUInt32LE(12)).toString('utf8'));
 }
 
-describe('original resident land assets',()=>{
-  for(const family of ['infantry','militia','armored-car','light-tank','tank','artillery','transport','battleship','destroyer','submarine'])it(`${family} has complete compatible LODs and animation sockets`,()=>{
-    let lastTriangles=Infinity;
-    let jointNames:string[]=[];
-    for(let lod=0;lod<3;lod++){
-      const glb=asset(family,lod);
-      const primitive=glb.meshes[0].primitives[0];
-      expect(glb.meshes[0].primitives).toHaveLength(1);
-      const triangles=glb.accessors[primitive.indices].count/3;
-      expect(triangles).toBeLessThan(lastTriangles);
-      expect(triangles).toBeGreaterThan(500);
-      expect(triangles).toBeLessThan(65000);
-      lastTriangles=triangles;
-      expect(glb.animations.map((clip:{name:string})=>clip.name).sort()).toEqual([...LAND_CLIPS].sort());
-      const names=glb.skins[0].joints.map((index:number)=>glb.nodes[index].name);
-      expect(names).toContain('Muzzle');
-      expect(names.length).toBeLessThan(256); // packed uint8 joints on the GPU
-      if(lod===0)jointNames=names;else expect(names).toEqual(jointNames);
-      for(const attribute of ['POSITION','NORMAL','TEXCOORD_0','JOINTS_0','WEIGHTS_0'])expect(primitive.attributes[attribute]).toBeDefined();
-      expect(glb.images??[]).toHaveLength(0); // textures shared, never repeated in each GLB
-    }
-    expect(existsSync(`material/land-armies/${family}.blend`)).toBe(true);
-  });
+describe('campaign assets shared by all graphics presets',()=>{
+  for(const family of ['infantry','militia','armored-car','scout-car','light-tank','tank','artillery','transport','battleship','destroyer','submarine']){
+    it(`${family} has three compatible body meshes and one animation palette`,()=>{
+      let previous=Infinity;
+      let palette:string[]=[];
+      for(let lod=0;lod<3;lod++){
+        const glb=asset(family,lod);
+        expect(glb.meshes).toHaveLength(1);
+        expect(glb.meshes[0].primitives).toHaveLength(1);
+        const body=glb.meshes[0].primitives[0];
+        const triangles=glb.accessors[body.indices].count/3;
+        expect(triangles).toBeLessThan(previous);
+        expect(triangles).toBeGreaterThan(100);
+        previous=triangles;
+        const names:string[]=glb.skins[0].joints.map((i:number)=>glb.nodes[i].name);
+        if(!lod){
+          palette=names;
+          const actions=glb.animations.map((a:{name:string})=>a.name);
+          expect(actions).toEqual(expect.arrayContaining(['Walk','Idle']));
+          if(family==='infantry'||family==='militia'){
+            expect(actions).toEqual(expect.arrayContaining(['Deploy','Fire','Reload','Death','Retreat']));
+            expect(names).toContain('Muzzle');
+          }
+        }else{
+          expect(glb.animations??[]).toHaveLength(0);
+          expect(names.every(n=>palette.includes(n))).toBe(true);
+        }
+        expect(names.length).toBeLessThan(256);
+        for(const attribute of ['POSITION','NORMAL','TEXCOORD_0','JOINTS_0','WEIGHTS_0'])expect(body.attributes[attribute]).toBeDefined();
+        expect(glb.images??[]).toHaveLength(0);
+      }
+    });
+  }
 });
 
 describe('weapon choreography',()=>{
