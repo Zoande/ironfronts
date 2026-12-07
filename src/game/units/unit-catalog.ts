@@ -204,7 +204,8 @@ const BASE_UNIT_TYPES: readonly UnitType[] = [
     { funds: 2100, manpower: 30, metal: 220, oil: 70 }, 3),
 ];
 
-const LEVEL_TIME_MULTIPLIER = [0, 1, 2, 4, 8, 16, 32, 64, 144] as const;
+/** Gives infantry 15 min to 40 h at the default live speed in a level-1 Barracks. */
+const LEVEL_TIME_MULTIPLIER = [0, 1, 3, 6, 12, 24, 48, 96, 160] as const;
 
 /** Eight separately stackable troop levels sharing one family portrait/model. */
 export const UNIT_TYPES: readonly UnitType[] = BASE_UNIT_TYPES.flatMap((base) =>

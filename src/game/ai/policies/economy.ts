@@ -95,7 +95,9 @@ function chooseUnit(
   options: readonly string[],
 ): string | null {
   const stockpile = country.stockpile;
-  const option = (family: string): string | undefined => options.find((id) => baseUnitId(id) === family);
+  const option = (family: string): string | undefined => options.find((id) => baseUnitId(id) === family
+    && Object.entries(unitType(id).buildCost).every(([resource, amount]) =>
+      stockpile[resource as keyof typeof stockpile] >= (amount ?? 0)));
   const sustainable = (unitId: string): boolean => {
     const upkeep = unitType(unitId).upkeep;
     return (['funds', 'food', 'metal', 'oil'] as UpkeepResource[]).every((resource) => {

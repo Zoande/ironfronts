@@ -14,8 +14,8 @@ import { armyAtNode } from './movement/position';
 import type { SimContext } from './sim-context';
 import type { ProductionOrder } from './game-state';
 import type { BuildingId } from './units/unit-types';
-import { BASE_UNIT_IDS, UNIT_TYPE_BY_ID, baseUnitId, unitType } from './units/unit-catalog';
-import { TECHNOLOGY_LABELS, technologyLevels } from './technology';
+import { BASE_UNIT_IDS, UNIT_TYPE_BY_ID, unitType } from './units/unit-catalog';
+import { TECHNOLOGY_LABELS, TECHNOLOGY_MAX_LEVEL, technologyLevels } from './technology';
 import { generatedArmyName, makeGroup, mergeStacks, type ArmyStack } from './units/army';
 import { nearestNode } from './movement/graph';
 import { issueMoveOrder } from './units/movement';
@@ -32,21 +32,21 @@ function buildingLevel(session: SimContext, provinceId: number, building: Buildi
   return session.state.provinceBuildings[provinceId]?.[building] ?? 0;
 }
 
-/** Unit work completed per real game hour by the required facility level. */
-export const UNIT_PRODUCTION_RATE_BY_LEVEL = [0, 1, 1.3, 1.65, 2.05, 2.5, 3.1, 3.8, 4.7] as const;
+/** Work per training-clock hour at each finished facility level. */
+export const UNIT_PRODUCTION_RATE_BY_LEVEL = [0, 1, 1.5, 2, 3, 4, 6, 10, 16] as const;
 
 export function unitProductionWorkRate(
   session: SimContext, provinceId: number, unitTypeId: string,
 ): number {
   const type = UNIT_TYPE_BY_ID.get(unitTypeId);
   if (!type) return 0;
-  const level = Math.min(8, buildingLevel(session, provinceId, type.requiredBuilding));
-  if (type.domain === 'naval' && (level < type.level || !shipyardLaunchPoint(session.world, provinceId))) return 0;
+  const level = Math.min(TECHNOLOGY_MAX_LEVEL, buildingLevel(session, provinceId, type.requiredBuilding));
+  if (!level || (type.domain === 'naval' && !shipyardLaunchPoint(session.world, provinceId))) return 0;
   const base = session.state.provinceEconomies?.[provinceId]?.productionCapacity ?? 1;
   return base * UNIT_PRODUCTION_RATE_BY_LEVEL[level];
 }
 
-/** Unit levels supported by the province's facilities and the country's research. */
+/** One option per family, at the country's highest researched level. */
 export function producibleUnits(
   session: SimContext, provinceId: number, countryId: number,
 ): string[] {
@@ -56,9 +56,9 @@ export function producibleUnits(
   const tech = technologyLevels(country);
   for (const baseId of BASE_UNIT_IDS) {
     const base = UNIT_TYPE_BY_ID.get(baseId)!;
-    const level = Math.min(tech[base.technology], buildingLevel(session, provinceId, base.requiredBuilding));
-    if (level > 0 && base.domain === 'naval' && !shipyardLaunchPoint(session.world, provinceId)) continue;
-    if (level > 0) out.push(level === 1 ? baseId : `${baseId}-l${level}`);
+    const level = tech[base.technology];
+    const id = level === 1 ? baseId : `${baseId}-l${level}`;
+    if (unitProductionWorkRate(session, provinceId, id) > 0) out.push(id);
   }
   return out;
 }
@@ -74,21 +74,18 @@ export function queueUnit(
   if (!type) return { ok: false, reason: 'Unknown unit.' };
   const limit = provinceQueueLimitReason('training', session.state.productionQueues[provinceId]?.length ?? 0);
   if (limit) return { ok: false, reason: limit };
-  const facilityLevel = buildingLevel(session, provinceId, type.requiredBuilding);
-  if (type.domain === 'naval' && (facilityLevel < type.level || !shipyardLaunchPoint(session.world, provinceId))) {
-    return { ok: false, reason: `Requires a Level ${type.level} Shipyard or higher in a city with navigable sea access.` };
-  }
-  if (facilityLevel < type.level) {
-    return { ok: false, reason: `Requires a ${type.requiredBuilding}.` };
+  if (unitProductionWorkRate(session, provinceId, type.id) <= 0) {
+    return { ok: false, reason: type.domain === 'naval'
+      ? 'Requires a Shipyard in a city with navigable sea access.'
+      : `Requires a ${TECHNOLOGY_LABELS[type.requiredBuilding]}.` };
   }
   const country = session.state.countries[countryId];
   if (!country) return { ok: false, reason: 'Unknown country.' };
-  if (technologyLevels(country)[type.technology] < type.level) {
+  const highestLevel = technologyLevels(country)[type.technology];
+  if (type.level > highestLevel) {
     return { ok: false, reason: `Requires ${TECHNOLOGY_LABELS[type.technology]} Level ${type.level}.` };
   }
-  const highestLevel = Math.min(technologyLevels(country)[type.technology], facilityLevel);
-  const highestId = highestLevel === 1 ? type.baseId : `${type.baseId}-l${highestLevel}`;
-  if (type.id !== highestId || baseUnitId(type.id) !== type.baseId) {
+  if (type.level < highestLevel) {
     return { ok: false, reason: 'Only the highest unlocked level may be trained.' };
   }
   for (const [key, amount] of Object.entries(type.buildCost)) {

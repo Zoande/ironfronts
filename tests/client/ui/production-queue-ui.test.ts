@@ -15,7 +15,8 @@ describe('province production and construction catalogue', () => {
 
   it('shows the server-supported unit tier and facility time, with missing facilities visible as locked', () => {
     const session = {
-      catalogs: { units: [unitType('infantry'), unitType('infantry-l2'), unitType('battleship')] },
+      catalogs: { units: [unitType('infantry'), unitType('infantry-l2'), unitType('battleship'), unitType('battleship-l3')] },
+      ownCountry: { technologies: { infantry: 2, battleship: 3 } },
       unit: unitType,
       building: (id: keyof typeof BUILDINGS) => BUILDINGS[id],
       productionOptions: () => [{ unitTypeId: 'infantry-l2', available: false, affordable: true,
@@ -28,7 +29,7 @@ describe('province production and construction catalogue', () => {
       reason: 'Training queue is full.', etaSeconds: unitType('infantry-l2').buildWork * 180,
     });
     expect(navy).toMatchObject({
-      id: 'battleship', category: 'naval', available: false, reason: expect.stringContaining('Shipyard'),
+      id: 'battleship-l3', category: 'naval', available: false, reason: expect.stringContaining('Shipyard'),
     });
     expect(navy.etaSeconds).toBeUndefined();
   });

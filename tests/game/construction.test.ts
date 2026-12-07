@@ -101,12 +101,12 @@ describe('queueBuilding', () => {
     s.provinceBuildings[10] = { barracks: 1, tankPlant: 0, ordnance: 0, missileSite: 0 };
     for (let index = 0; index < PROVINCE_QUEUE_LIMIT - 1; index++) expect(queueBuilding(c, 10, 'barracks', 1).ok).toBe(true);
     expect(queueBuilding(c, 10, 'ordnance', 1).ok).toBe(true);
-    for (let index = 0; index < PROVINCE_QUEUE_LIMIT; index++) expect(queueUnit(c, 10, 'infantry', 1).ok).toBe(true);
+    for (let index = 0; index < PROVINCE_QUEUE_LIMIT; index++) expect(queueUnit(c, 10, 'infantry-l2', 1).ok).toBe(true);
 
     const balance = { ...country.stockpile };
     const nextOrderId = s.nextOrderId;
     expect(queueBuilding(c, 10, 'industry', 1)).toMatchObject({ ok: false, reason: expect.stringMatching(/Construction queue is full/) });
-    expect(queueUnit(c, 10, 'infantry', 1)).toMatchObject({ ok: false, reason: expect.stringMatching(/Training queue is full/) });
+    expect(queueUnit(c, 10, 'infantry-l2', 1)).toMatchObject({ ok: false, reason: expect.stringMatching(/Training queue is full/) });
     expect(country.stockpile).toEqual(balance);
     expect(s.nextOrderId).toBe(nextOrderId);
     expect(s.constructionQueues[10]).toHaveLength(8);

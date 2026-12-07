@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { inferLegacyTechnologyLevels, initialTechnologyLevels, startResearch, stepTechnology, TECHNOLOGY_HOURS_BY_LEVEL, technologyCost } from '../../src/game/technology';
-import { producibleUnits, queueUnit } from '../../src/game/production';
+import { producibleUnits, queueUnit, stepProduction, unitProductionWorkRate } from '../../src/game/production';
+import { DEFAULT_SIMULATION_SPEEDS } from '../../src/game/session/simulation-speeds';
 import { UNIT_TYPE_BY_ID } from '../../src/game/units/unit-catalog';
 import { parseGameState } from '../../src/game/state-schema';
 import { army, fixture } from '../helpers/simulation';
@@ -59,15 +60,28 @@ describe('technology progression', () => {
     expect(country.researchSlots).toEqual([null, null]);
   });
 
-  it('trains only the highest level supported by both technology and barracks', () => {
+  it('trains only the highest researched level in a Level I Barracks', () => {
     const ctx = fixture();
     Object.assign(ctx.state.countries[1].stockpile, { funds: 1_000_000, manpower: 1_000_000, food: 1_000_000, metal: 1_000_000, oil: 1_000_000 });
     ctx.state.countries[1].technologies = { ...initialTechnologyLevels(), infantry: 4 };
-    ctx.state.provinceBuildings[10].barracks = 3;
-    expect(producibleUnits(ctx, 10, 1)).toContain('infantry-l3');
-    expect(producibleUnits(ctx, 10, 1)).not.toContain('infantry');
-    expect(queueUnit(ctx, 10, 'infantry-l2', 1)).toMatchObject({ ok: false });
-    expect(queueUnit(ctx, 10, 'infantry-l3', 1)).toMatchObject({ ok: true });
+    ctx.state.provinceBuildings[10].barracks = 1;
+    expect(producibleUnits(ctx, 10, 1).filter(id => id.startsWith('infantry'))).toEqual(['infantry-l4']);
+    expect(queueUnit(ctx, 10, 'infantry-l3', 1)).toMatchObject({ ok: false, reason: 'Only the highest unlocked level may be trained.' });
+    expect(queueUnit(ctx, 10, 'infantry-l5', 1)).toMatchObject({ ok: false });
+    expect(queueUnit(ctx, 10, 'infantry-l4', 1)).toMatchObject({ ok: true });
+    ctx.state.countries[1].technologies.infantry = 5;
+    expect(stepProduction(ctx, 100)).toMatchObject([{ unitTypeId: 'infantry-l4' }]);
+  });
+
+  it('trains Level VIII Infantry in 40 hours at a Level I Barracks and 2.5 hours at Level VIII', () => {
+    const ctx = fixture();
+    const hours = (id: string) => UNIT_TYPE_BY_ID.get(id)!.buildWork
+      / unitProductionWorkRate(ctx, 10, id) / DEFAULT_SIMULATION_SPEEDS.training;
+    ctx.state.provinceBuildings[10].barracks = 1;
+    expect(hours('infantry-l8')).toBe(40);
+    ctx.state.provinceBuildings[10].barracks = 8;
+    expect(hours('infantry-l8')).toBe(2.5);
+    expect(hours('infantry') * 3600).toBe(56.25);
   });
 
   it('makes advanced variants materially stronger and slower to train', () => {

@@ -40,7 +40,7 @@ Barracks and Ordnance Workshops can be built in any owned province. Tank Plants 
 | IV | +240% | +260% | 72 game hours |
 | V | +500% | +500% | 144 game hours |
 
-The Technology panel governs military facilities, unit tiers, refits, and naval logistics. Industry is available in Build without research. The Train and Build workshop shows both current jobs and previews the upcoming entries in each queue.
+The Technology panel governs military facilities, unit tiers, refits, and naval logistics. The Train tab shows the highest researched level of each unit. A finished facility can train it at any facility level. Facility levels I–VIII train at 1×, 1.5×, 2×, 3×, 4×, 6×, 10× and 16× respectively. At the default 2× training speed, Level VIII Infantry takes 40 hours in a Level I Barracks and 2 hours 30 minutes in a Level VIII Barracks. Industry is available in Build without research. The Train and Build workshop shows both current jobs and previews the upcoming entries in each queue.
 
 
 ## Opening balance and saves

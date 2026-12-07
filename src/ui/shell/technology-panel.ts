@@ -23,10 +23,10 @@ const technologyBackdropUrl = (category: TechnologyCategory): string | undefined
 };
 
 const FACILITY_DESCRIPTIONS: Record<FacilityId, string> = {
-  barracks: 'Unlocks higher-tier Barracks for infantry and militia.',
-  tankPlant: 'Unlocks higher-tier Tank Plants for armored cars and tanks.',
-  ordnance: 'Unlocks higher-tier Ordnance Workshops for artillery and higher-tier Missile Sites.',
-  shipyard: 'Unlocks higher-tier Shipyards for training warships in coastal cities.',
+  barracks: 'Unlocks faster Barracks for infantry and militia.',
+  tankPlant: 'Unlocks faster Tank Plants for armored cars and tanks.',
+  ordnance: 'Unlocks faster Ordnance Workshops and higher-tier Missile Sites.',
+  shipyard: 'Unlocks faster Shipyards in coastal cities.',
 };
 
 interface TechnologyLineDefinition {
@@ -72,32 +72,26 @@ const TECHNOLOGY_CATEGORIES: ReadonlyArray<{
   ] },
 ];
 
-/**
- * What reaching a given level actually unlocks, mirroring the real gating in
- * game/production.ts (unit tier = min(tech level, building tier)) and
- * game/construction.ts (building tier capped by tech level) — kept as a local
- * mirror rather than importing game-core, matching COUNTRY_PHASE_LABELS above.
- * Level 1 is the always-available baseline for every branch.
- */
+/** Unit research sets trainable levels. Facility research unlocks faster buildings. */
 function technologyLevelUnlockText(branch: TechnologyBranch, level: number): string {
-  const shipyard = `Warship production requires a Level ${level} Shipyard in a coastal city.`;
+  const shipyard = 'Warship production requires a Shipyard in a coastal city.';
   if (branch === 'battleship') return `Battleship Level ${level}. ${shipyard}`;
   if (branch === 'destroyer') return `Destroyer Level ${level} with reveal level ${level}. ${shipyard}`;
   if (branch === 'navy') return `Transport and Submarine Level ${level}, with submarine camouflage ${level}. ${shipyard}`;
   if (level === 1) return 'Baseline — always available.';
   switch (branch) {
     case 'infantry':
-      return `Infantry & Militia Level ${level} (militia camouflage ${level}) — also needs Barracks Tier ${level}.`;
+      return `Infantry & Militia Level ${level} (militia camouflage ${level}). Requires a Barracks.`;
     case 'barracks': case 'tankPlant': case 'ordnance': case 'shipyard':
       return `Unlocks Level ${level} ${TECHNOLOGY_LABELS[branch]} construction.`;
     case 'armoredCar':
-      return `Armored Car Level ${level} with reveal level ${level}. Requires a Level ${level} Tank Plant.`;
+      return `Armored Car Level ${level} with reveal level ${level}. Requires a Tank Plant.`;
     case 'artillery':
       return level === 8
-        ? 'Artillery Level 8 and the Missile Site. Artillery requires a Level 8 Ordnance Workshop.'
-        : `Artillery Level ${level}. Requires a Level ${level} Ordnance Workshop.`;
+        ? 'Artillery Level 8 and the Missile Site. Artillery requires an Ordnance Workshop.'
+        : `Artillery Level ${level}. Requires an Ordnance Workshop.`;
     case 'lightTank': case 'mediumTank': case 'heavyTank':
-      return `${TECHNOLOGY_LABELS[branch]} Level ${level}. Requires a Level ${level} Tank Plant.`;
+      return `${TECHNOLOGY_LABELS[branch]} Level ${level}. Requires a Tank Plant.`;
   }
 }
 

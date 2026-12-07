@@ -1,6 +1,6 @@
 # Naval units, concealment, and refits
 
-Battleships, destroyers and submarines are built at Shipyards. Shipyards become available in Phase II and require a city with navigable sea access. Training research has separate lines for Barracks, Tank Plants, Ordnance Workshops, and Shipyards. A Shipyard's level is capped by its research line, and it can build ships up to the lower of its own level and the ship's research level. Battleships and Destroyers each have a research line. Naval Logistics governs submarines and the transports that form when land armies embark. Warships launch into navigable water, route around land, and cannot capture provinces or merge with land troops.
+Battleships, destroyers and submarines are built at Shipyards. Shipyards become available in Phase II and require a city with navigable sea access. Training research has separate lines for Barracks, Tank Plants, Ordnance Workshops, and Shipyards. Shipyard research unlocks faster Shipyards. A finished Shipyard can build each vessel at its highest researched level. Battleships and Destroyers each have a research line. Naval Logistics governs submarines and the transports that form when land armies embark. Warships launch into navigable water, route around land, and cannot capture provinces or merge with land troops.
 
 | Vessel | Role | Hull at I | Surface damage/h at I | Submarine damage/h at I | Range |
 |---|---|---:|---:|---:|---:|

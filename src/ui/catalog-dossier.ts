@@ -16,10 +16,10 @@ export const BUILDING_ICON: Record<BuildingId, IconName> = {
 };
 
 const BUILDING_DESCRIPTION: Record<BuildingId, string> = {
-  barracks: 'Trains infantry and militia. Higher tiers support the matching unit level.',
-  tankPlant: 'Produces reconnaissance vehicles and tanks in cities. Higher tiers support more advanced vehicles.',
-  ordnance: 'Produces artillery. Ordnance research also caps Missile Site upgrades.',
-  shipyard: 'Builds battleships, destroyers and submarines. Requires an urban province with navigable sea access.',
+  barracks: 'Trains infantry and militia. Higher tiers train them faster.',
+  tankPlant: 'Produces reconnaissance vehicles and tanks in cities. Higher tiers train them faster.',
+  ordnance: 'Trains artillery faster at higher tiers. Ordnance research also caps Missile Site upgrades.',
+  shipyard: 'Builds battleships, destroyers and submarines faster at higher tiers. Requires a city with navigable sea access.',
   missileSite: 'Stores strategic warheads and enables long-range strikes.',
   industry: 'Increases local funds and resource production in cities, up to level 5.',
 };
@@ -156,14 +156,14 @@ export function createCatalogDossier(
       stat('Status', 'Functional when complete'));
     const unlockGrid = document.createElement('div'); unlockGrid.className = 'ifg-dossier__unlocks';
     for (const [family, label] of BUILDING_UNLOCKS[id] ?? []) {
-      const typeId = level === 1 ? family : `${family}-l${level}`; const tile = document.createElement('button'); tile.type = 'button';
-      tile.append(createUnitPortrait(typeId, label), Object.assign(document.createElement('b'), { textContent: label }));
-      tile.onclick = () => openUnit(typeId); unlockGrid.append(tile);
+      const tile = document.createElement('button'); tile.type = 'button';
+      tile.append(createUnitPortrait(family, label), Object.assign(document.createElement('b'), { textContent: label }));
+      tile.onclick = () => openUnit(family); unlockGrid.append(tile);
     }
     if (!unlockGrid.childElementCount) unlockGrid.append(Object.assign(document.createElement('p'), { textContent: data.kind === 'resource' ? `Increases ${name.toLowerCase()} output at this tier.` : 'Provides its strategic capability when complete.' }));
     body.replaceChildren(hero(createIcon(BUILDING_ICON[id] ?? 'industry'), name, `Structure · Level ${level}`, level),
       section('Description', Object.assign(document.createElement('p'), { textContent: BUILDING_DESCRIPTION[id] ?? 'A strategic provincial structure.' })),
-      section('Attributes', overview), section('Unlocks', unlockGrid), section('Construction cost', costs(tier.cost ?? object(data, 'cost'))));
+      section('Attributes', overview), section(BUILDING_UNLOCKS[id] ? 'Trains' : 'Capability', unlockGrid), section('Construction cost', costs(tier.cost ?? object(data, 'cost'))));
     overlay.hidden = false;
     presentedSpeeds = speedKey();
     reopen = () => openBuilding(rawId, explicitLevel);

@@ -7,10 +7,10 @@
  * balanced further in later phases.
  *
  * No behaviour lives here: movement, combat and production all read
- * these fields. Training is limited by the unit's research and facility tier.
+ * these fields. Research sets the unit level and facility level sets training speed.
  */
 
-import type { MilitaryBuildingId } from '../building-ids';
+import type { FacilityId } from '../building-ids';
 import type { UnitTechnologyBranch } from '../technology-branches';
 
 export type UnitCategory = 'infantry' | 'recon' | 'armor' | 'artillery' | 'naval';
@@ -78,7 +78,7 @@ export interface UnitType {
   /** Compatibility aliases for presentation code during the v4 transition. */
   readonly cost: ResourceCost;
   readonly buildTimeHours: number;
-  readonly requiredBuilding: MilitaryBuildingId;
+  readonly requiredBuilding: FacilityId;
   /** Relative signature weight for "strongest unit on the stack" selection. */
   readonly stackPriority: number;
 }

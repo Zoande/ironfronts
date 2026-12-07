@@ -202,7 +202,7 @@ describe('native fleet and stealth rules', () => {
   it('advances battleship and destroyer unlocks through separate research branches', () => {
     const c = setup();
     c.state.provinceBuildings[10].shipyard = 2;
-    Object.assign(c.state.countries[1].stockpile, { funds: 20_000, food: 20_000, metal: 20_000, oil: 20_000 });
+    Object.assign(c.state.countries[1].stockpile, { funds: 20_000, manpower: 1_000, food: 20_000, metal: 20_000, oil: 20_000 });
     expect(applyCommand(c, { type: 'research', countryId: 1, branch: 'battleship' }).ok).toBe(true);
     stepTechnology(c.state.countries, 6);
     const ships = () => producibleUnits(c, 10, 1).filter(id => /^(battleship|destroyer|submarine)/.test(id));
@@ -211,6 +211,8 @@ describe('native fleet and stealth rules', () => {
     stepTechnology(c.state.countries, 6);
     expect(ships()).toEqual(['battleship-l2', 'destroyer-l2', 'submarine']);
     c.state.provinceBuildings[10].shipyard = 1;
-    expect(ships()).toEqual(['battleship', 'destroyer', 'submarine']);
+    expect(ships()).toEqual(['battleship-l2', 'destroyer-l2', 'submarine']);
+    expect(queueUnit(c, 10, 'destroyer', 1).ok).toBe(false);
+    expect(queueUnit(c, 10, 'destroyer-l2', 1).ok).toBe(true);
   });
 });
