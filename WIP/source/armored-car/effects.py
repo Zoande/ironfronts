@@ -27,6 +27,8 @@ def make_effects():
     mater.surface_render_method='BLENDED'
     points=[];faces=[];coords=[];assign={}
     for kind,count in [('Soot',9 if lod==0 else 4),('Dust',8 if lod==0 else 4),('Clod',8 if lod==0 else 2)]:
+        if kind=='Soot' and not globals().get('enable_soot', True):
+            continue
         tile={'Soot':0,'Dust':1,'Clod':2}[kind]
         for j in range(count):
             name=f'{kind}.{j:02}';base[name]=((0,0,0),'Root');fxparts.append((name,kind,j,count))

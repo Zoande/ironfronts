@@ -23,9 +23,9 @@ class Model(Surface):
 # track-center separation, straight run half-length, end radius, track width, road wheels,
 # road-wheel revolutions / full belt travel, hull roof, turret position
 SPECS={
-    'light-tank':(.80,1.04,.39,.33,5,3,1.15,-.38),
-    'medium-tank':(1.05,1.43,.47,.47,6,4,1.43,-.14),
-    'heavy-tank':(1.28,1.75,.54,.60,8,5,1.64,.04),
+    'light-tank':(.80,1.13,.39,.33,4,3,1.15,-.38),
+    'medium-tank':(1.05,1.43,.47,.47,5,4,1.43,-.14),
+    'heavy-tank':(1.28,1.75,.54,.60,6,5,1.64,.04),
 }
 
 def beltpos(s,d):
@@ -103,6 +103,28 @@ def tank(name,lod):
                 y=-f*.82;z=roof-.038
                 s.tube((sign*x*.68,y+.087,z),(sign*x*.68,y-.059,z),.075,SEAM,10)
                 s.tube((sign*x*.68,y-.059,z),(sign*x*.68,y-.064,z),.056,LINEN,10)
+    if lod<2:
+        # Keep the deck fittings large enough to catch light from the map camera.
+        if light:
+            y=f*.78;z=roof+.12
+            s.tube((-.50,y,z),(.50,y,z),.106,KHAKI,10)
+            for bx in (-.31,.31):
+                s.tube((bx-.032,y,z),(bx+.032,y,z),.114,SEAM,10)
+        else:
+            dx=-.44*x;dy=-f*(.57 if heavy else .61)
+            s.plate([(roof, .25, dy-.21,dy+.17,.045,.045),
+                     (roof+.13,.20,dy-.11,dy+.14,.035,.035)],OLIVE,x=dx)
+            s.box((dx,dy-.127,roof+.093),(.31,.045,.038),DARK)
+            if heavy:
+                # A pair of wide deck hatches and diagonal markings break up the broad glacis.
+                for side in (-1,1):
+                    bx=side*x*.74
+                    s.box((bx,f*.72,roof+.047),(.32,.43,.08),KHAKI)
+                    s.box((bx,f*.72,roof+.093),(.21,.036,.022),METAL)
+                for k in range(2):
+                    xx=.25+k*.15
+                    s.patch([(xx,-f*.70,roof+.005),(xx+.07,-f*.70,roof+.005),
+                             (xx+.25,-f*.49,roof+.005),(xx+.18,-f*.49,roof+.005)],LINEN)
     s.joint('Turret',(0,ty,roof),'Hull')
     w=x*(.65 if light else .79 if not heavy else .84)
     front=ty-(.49 if light else .67 if not heavy else .82);rear=ty+(.53 if light else .89 if not heavy else 1.18)

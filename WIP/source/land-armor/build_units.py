@@ -12,6 +12,8 @@ from models import tank,artillery,SPECS,beltpos
 from math import sin,cos,tau
 
 def animate(s,rig,name,particles):
+    for bone in rig.pose.bones:
+        bone.rotation_mode='XYZ'
     rig.animation_data_create()
     lengths={'Idle':90,'Walk':86,'Run':50,'Retreat':110,'Reverse':100}
     if name=='artillery':lengths.update(Walk=54,Run=37,Retreat=73,Reverse=80)
@@ -26,7 +28,7 @@ def animate(s,rig,name,particles):
             if name=='artillery':
                 for sign in (-1,1):
                     prefix=str(sign);key('Wheel.'+prefix,'rotation_euler',(-forward*a,0,0))
-                    key('Trail.'+prefix,'rotation_euler',((.225+amp*sin(a)) if forward else 0,0,sign*.354 if forward else 0))
+                    key('Trail.'+prefix,'rotation_euler',((.225+amp*sin(a)) if forward else 0,0,sign*.48 if forward else 0))
                 key('Carriage','rotation_euler',(amp*sin(a)*bool(forward),amp*.6*sin(2*a)*bool(forward),0))
             else:
                 key('Hull','location',(0,0,amp*(.67*sin(a*2)+.33*sin(a*4))))
@@ -73,10 +75,9 @@ def build_unit(name,lod,atlas,motion):
     effect=None;particles=[]
     if motion and lod<2:
         # The field piece has no engine. Reuse only the dust and clod emitters.
-        import importlib.util
-        env={'lod':lod,'base':base,'bpy':bpy,'S':bpy.context.scene,'Vector':Vector,'math':math,'sin':sin,'cos':cos,'pi':math.pi}
-        code=(src.parent/'armored-car/effects.py').read_text()
-        exec(compile(code,'effects.py','exec'),env)
+        import runpy
+        env={'lod':lod,'enable_soot':name!='artillery','base':base,'bpy':bpy,'S':bpy.context.scene,'Vector':Vector,'math':math,'sin':sin,'cos':cos,'pi':math.pi}
+        env=runpy.run_path(str(src.parent/'armored-car/effects.py'),init_globals=env)
         effect,particles=env['effectmesh'],env['fxparts']
     rig.select_set(True);bpy.context.view_layer.objects.active=rig;bpy.ops.object.mode_set(mode='EDIT')
     for n,(pos,parent) in base.items():
