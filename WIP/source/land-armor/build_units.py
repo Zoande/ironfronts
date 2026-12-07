@@ -106,4 +106,5 @@ with tempfile.TemporaryDirectory() as temp:
     im=bpy.data.images.load(str(repo/'public/models/land/land-basecolor.png'))
     atlas=Path(temp)/'land-basecolor.png';im.scale(256,256);im.filepath_raw=str(atlas);im.file_format='PNG';im.save()
     for name in [a for a in args if not a.startswith('--')] or ['artillery',*SPECS]:
-        for lod in range(3):build_unit(name,lod,atlas,motion)
+        lods=[int(a.split('=')[1]) for a in args if a.startswith('--lod=')] or range(3)
+        for lod in lods:build_unit(name,lod,atlas,motion)

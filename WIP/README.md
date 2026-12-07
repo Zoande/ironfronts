@@ -91,3 +91,31 @@ The capture script also accepts `destroyer`, `battleship`, `submarine` and `flee
 To regenerate both review videos, run `python3 WIP/source/naval/reel.py /tmp/naval-frames` with Vite running. Add `--use-frames` to re-encode a completed capture.
 
 The [matched fleet report](assets/naval/fleet-comparison.json) covers 24 visible ships at High, using the same near camera and 800 × 450 viewport. The full scene submitted 389,600 triangles with the legacy ships and 308,084 with these ships, with 37 draw calls in each run. The twelve naval mesh downloads totaled 3,921,276 and 3,088,608 bytes respectively. Chromium used SwiftShader for these measurements. The target frame time still needs a hardware GPU run.
+
+## Field artillery and tanks
+
+[Compare the four models at one scale](assets/land-armor/lineup.jpg) or [watch the 15-second motion reel](assets/land-armor/land-armor.mp4). Serve `WIP/assets` with a static HTTP server and open `/land-armor/` for the interactive viewer. Select a unit, camera, mesh and movement, or drag to orbit. The map camera is a scale study in the viewer.
+
+| Family | Near body triangles | Mid | Far | Map silhouette |
+| --- | ---: | ---: | ---: | --- |
+| Field artillery | 1,916 | 1,212 | 560 | Exposed wheels, notched shield and split trails |
+| Light tank | 3,880 | 1,444 | 376 | Short chassis, forward turret and compact barrel |
+| Medium tank | 4,500 | 1,524 | 380 | Longer hull, broad turret and exposed road wheels |
+| Heavy tank | 5,380 | 1,852 | 416 | Wide skirted tracks, high box turret and three turret stripes |
+
+Each family has an editable Blender master and three GLBs under `assets/land-armor/<family>/`. The tanks have independently rotating road wheels and moving track shoes at near and mid distances. The far meshes retain hull motion. Artillery parks with its trails down and apart, then travels hitch-first with the trails raised and drawn together. The preview shows the field piece on its own. The five in-place clips are Idle, Walk, Run, Retreat and Reverse. Hurried travel kicks up dirt. Retreat produces engine smoke on the tanks.
+
+Each body uses one skinned primitive and UVs for the existing land atlas. The embedded 256-pixel base-color image supports standalone review. Near and mid GLBs include a separate effects primitive, adding 134 and 56 triangles per tank or 80 and 32 per field piece. Far GLBs omit this primitive. These figures describe exported geometry. Game frame times and crowd rendering still require integration and measurement.
+
+The existing land loader takes body geometry from the first mesh and shares the near joint palette across LODs. The verifier checks the body joints' indices and inverse bind transforms across all three exports. Integration will need to map the five movement clips to game states, route the effects through the game's effects pass and apply the hitch-first heading to artillery travel. The heavy tank is an additional art family. Unit definitions and quality selection are unchanged by this WIP set.
+
+Rebuild in Blender 4.3.2 and verify from the repository root:
+
+```sh
+blender -b --python-exit-code 1 -P WIP/source/land-armor/build_units.py
+python3 WIP/source/land-armor/verify.py
+blender -b --python-exit-code 1 -P WIP/source/land-armor/portraits.py
+python3 WIP/source/land-armor/lineup.py
+```
+
+The build accepts a family and optional detail level after Blender's argument separator, for example `-- heavy-tank --lod=1`. Rebuild the viewer with `npm install` and `npm run build` in `WIP/source/land-armor`. With the viewer running, `video.py` accepts its URL and records the GLBs using Chromium, Playwright, Pillow and FFmpeg.

@@ -82,13 +82,18 @@ def tank(name,lod):
                 poly=[(y-L*.48,cz+r+.04),(y+L*.48,cz+r+.04),(y+L*.48,cz+.14),(y+L*.32,cz+.06),(y-L*.48,cz+.09)]
                 s.loft([[(xx+sign*d,py,pz) for py,pz in poly] for d in (0,.055)],KHAKI)
     if lod<2:
-        count=([24,30,36] if not lod else [14,18,22])[list(SPECS).index(name)]
+        # The land renderer shares the near joint palette with every LOD.
+        # Keep identical pivots and spacing. Mid shoes need only their raised outer face.
+        count=[24,30,36][list(SPECS).index(name)]
         for j in range(count):
             dist=s.length*j/count;y,h,a=beltpos(s,dist);key=f'Shoe.{j:02}';s.joint(key,(0,y,h+cz));s.pads.append((key,dist,a))
             for sign in [-1,1]:
                 tr=Vector((0,cos(a),sin(a)));nr=Vector((0,-sin(a),cos(a)));center=Vector((sign*x,y,cz+h))
                 coords=[center+Vector((dx,0,0))+tr*dy+nr*dz for dz in [.012,.048] for dx,dy in [(-tw*.515,-.042),(tw*.515,-.042),(tw*.515,.042),(-tw*.515,.042)]]
-                s.part(coords,[(4,5,6,7),(0,1,5,4),(1,2,6,5),(2,3,7,6),(3,0,4,7)],[METAL]*5)
+                if lod==1:
+                    s.patch(coords[4:],METAL)
+                else:
+                    s.part(coords,[(4,5,6,7),(0,1,5,4),(1,2,6,5),(2,3,7,6),(3,0,4,7)],[METAL]*5)
     s.group='Hull'
     if lod<2:
         # Distinct rear deck, two grille fields and hinged access panels.

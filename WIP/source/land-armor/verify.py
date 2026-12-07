@@ -14,7 +14,7 @@ for family, turns in [('artillery', -1), ('light-tank', 3), ('medium-tank', 4), 
         def sample(i):
             a = g['accessors'][i]
             v = g['bufferViews'][a['bufferView']]
-            n = {'VEC3':3, 'VEC4':4}[a['type']]
+            n = {'VEC3':3, 'VEC4':4, 'MAT4':16}[a['type']]
             start = 28+length+v.get('byteOffset', 0)+a.get('byteOffset', 0)
             step = v.get('byteStride', 4*n)
             return [struct.unpack_from('<'+'f'*n, data, start+j*step) for j in range(a['count'])]
@@ -22,6 +22,17 @@ for family, turns in [('artillery', -1), ('light-tank', 3), ('medium-tank', 4), 
         assert len(g['meshes']) == (2 if lod<2 else 1)
         body, = g['meshes'][0]['primitives']
         assert {'TEXCOORD_0','JOINTS_0','WEIGHTS_0'} <= body['attributes'].keys()
+        # The live renderer samples LOD0's joint palette for every body mesh.
+        skin = g['skins'][0]
+        joints = [g['nodes'][n]['name'] for n in skin['joints']]
+        binds = sample(skin['inverseBindMatrices'])
+        if lod==0:
+            near_joints, near_binds = joints, binds
+        for index, name in enumerate(joints):
+            if name.startswith(('Soot.','Dust.','Clod.')):
+                continue
+            assert near_joints[index]==name
+            assert max(abs(x-y) for x,y in zip(near_binds[index],binds[index]))<.0001, (family,lod,name)
         counts.append(g['accessors'][body['indices']]['count']//3)
         assert {a['name'] for a in g['animations']} == {'Idle','Walk','Run','Retreat','Reverse'}
         for a in g['animations']:
