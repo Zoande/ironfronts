@@ -13,6 +13,7 @@
  * balance lives in pacing.ts; debug speed is applied only by the server clock.
  */
 
+import { ARMORED_CAR_MAX_LEVEL, TECHNOLOGY_MAX_LEVEL } from '../technology-branches';
 import { GAME_PACE } from '../pacing';
 import { COMBAT_DAMAGE_SCALE } from '../combat/constants';
 import type { DamageProfile, ResourceCost, UnitType } from './unit-types';
@@ -192,6 +193,13 @@ function leveledTrainingCost(baseCost: ResourceCost, level: number): ResourceCos
     : { ...cost, manpower: scaled(baseCost.manpower, MANPOWER_COST_MULTIPLIER[level]) };
 }
 
+export const MILITIA_MAX_LEVEL = 4;
+
+export function unitLevelCap(baseId: string): number {
+  if (baseId === 'militia') return MILITIA_MAX_LEVEL;
+  return baseId === 'armored-car' ? ARMORED_CAR_MAX_LEVEL : TECHNOLOGY_MAX_LEVEL;
+}
+
 const infantry = LAND_UNIT_TYPES[0];
 const militiaCost = scaleRecord(infantry.buildCost, 0.5);
 const militiaWork = infantry.buildWork / 3;
@@ -200,10 +208,10 @@ const BASE_UNIT_TYPES: readonly UnitType[] = [
   ...LAND_UNIT_TYPES.map((unit) => unit.id === 'armored-car' ? { ...unit, revealLevel: 1 } : unit),
   { ...infantry, id: 'militia', baseId: 'militia', name: 'Militia', icon: 'unit-militia',
     camouflageLevel: 1, maxHp: 75, speed: GAME_PACE.movement.unitWorldUnitsPerHour.militia,
-    attack: scaleRecord(infantry.attack, 2 / 3), defense: scaleRecord(infantry.defense, 2 / 3),
+    attack: scaleRecord(infantry.attack, 2 / 3), defense: scaleRecord(infantry.defense, 0.95),
     buildCost: militiaCost, cost: militiaCost,
     buildWork: militiaWork, buildTimeHours: militiaWork, stackPriority: 9 },
-  vessel('battleship', 'Battleship', 700, GAME_PACE.movement.unitWorldUnitsPerHour.battleship, 160, damagePerHour(20, 18, 16, 18, 1.2),
+  vessel('battleship', 'Battleship', 700, GAME_PACE.movement.unitWorldUnitsPerHour.battleship, 160, damagePerHour(14, 12.6, 11.2, 18, 1.2),
     { funds: 5200, manpower: 90, metal: 650, oil: 180 }, 6),
   vessel('destroyer', 'Destroyer', 300, GAME_PACE.movement.unitWorldUnitsPerHour.destroyer, 0, damagePerHour(7, 6, 4, 7, 20),
     { funds: 2400, manpower: 45, metal: 280, oil: 90 }, 3),
@@ -211,9 +219,9 @@ const BASE_UNIT_TYPES: readonly UnitType[] = [
     { funds: 2100, manpower: 30, metal: 220, oil: 70 }, 3),
 ];
 
-/** Eight separately stackable troop levels sharing one family portrait/model. */
+/** Separately stackable troop levels sharing one family portrait/model. */
 export const UNIT_TYPES: readonly UnitType[] = BASE_UNIT_TYPES.flatMap((base) =>
-  Array.from({ length: 8 }, (_, index): UnitType => {
+  Array.from({ length: unitLevelCap(base.id) }, (_, index): UnitType => {
     const level = index + 1;
     if (level === 1) return base;
     const statStep = level - 1;
@@ -254,14 +262,23 @@ export function baseUnitId(id: string): string {
 export const UNIT_TYPE_BY_ID: ReadonlyMap<string, UnitType> =
   new Map(UNIT_TYPES.map((unit) => [unit.id, unit]));
 
+/** Retired variants are accepted only when migrating a campaign save. */
+export function retiredUnitLevel(id: string): number | undefined {
+  const match = /^(militia|armored-car)-l([2-8])$/.exec(id);
+  if (!match) return undefined;
+  const level = Number(match[2]);
+  return level > unitLevelCap(match[1]) ? level : undefined;
+}
+
 /** Prices for saved orders that predate recording the amount paid. */
 export function legacyTrainingCost(id: string): ResourceCost | undefined {
-  const type = UNIT_TYPE_BY_ID.get(id);
-  if (!type) return undefined;
-  const baseCost = type.baseId === 'militia'
+  const level = UNIT_TYPE_BY_ID.get(id)?.level ?? retiredUnitLevel(id);
+  if (level === undefined) return undefined;
+  const baseId = baseUnitId(id);
+  const baseCost = baseId === 'militia'
     ? { funds: 220, manpower: 35, food: 25 }
-    : unitType(type.baseId).buildCost;
-  const step = type.level - 1;
+    : unitType(baseId).buildCost;
+  const step = level - 1;
   return scaleRecord(baseCost, 1 + step * 0.45 + step * step * 0.08);
 }
 

@@ -1,12 +1,11 @@
 /** Country technology progression: two paid, time-based research slots. */
 import type { CommandResult } from './commands/types';
 import type { CountryState, GameState, ResearchState, Stockpile, TechnologyBranch, TechnologyLevels } from './game-state';
-import { UNIT_TYPE_BY_ID } from './units/unit-catalog';
-import { initialTechnologyLevels, TECHNOLOGY_BRANCHES } from './technology-branches';
+import { baseUnitId, retiredUnitLevel, UNIT_TYPE_BY_ID } from './units/unit-catalog';
+import { initialTechnologyLevels, technologyLevelCap, TECHNOLOGY_BRANCHES, TECHNOLOGY_MAX_LEVEL } from './technology-branches';
 import { FACILITY_IDS } from './building-ids';
 
-export { initialTechnologyLevels, TECHNOLOGY_BRANCHES } from './technology-branches';
-export const TECHNOLOGY_MAX_LEVEL = 8;
+export { initialTechnologyLevels, technologyLevelCap, TECHNOLOGY_BRANCHES, TECHNOLOGY_MAX_LEVEL } from './technology-branches';
 export const RESEARCH_SLOT_COUNT = 2;
 
 export const TECHNOLOGY_LABELS: Record<TechnologyBranch, string> = {
@@ -67,16 +66,19 @@ export function inferLegacyTechnologyLevels(state: GameState, countryId: number)
     if (buildings.missileSite > 0) {
       // A legacy Missile Site required the shared Mobile Support research.
       levels.artillery = TECHNOLOGY_MAX_LEVEL;
-      levels.armoredCar = TECHNOLOGY_MAX_LEVEL;
+      levels.armoredCar = technologyLevelCap('armoredCar');
     }
   }
 
   for (const army of Object.values(state.armies)) {
     if (army.ownerCountryId !== countryId) continue;
     for (const group of army.units) {
-      const definition = UNIT_TYPE_BY_ID.get(group.typeId);
+      const retiredLevel = retiredUnitLevel(group.typeId);
+      const definition = UNIT_TYPE_BY_ID.get(retiredLevel === undefined ? group.typeId : baseUnitId(group.typeId));
       if (!definition) continue;
-      levels[definition.technology] = Math.max(levels[definition.technology], definition.level);
+      const branch = definition.technology;
+      const level = Math.min(retiredLevel ?? definition.level, technologyLevelCap(branch));
+      levels[branch] = Math.max(levels[branch], level);
     }
   }
 
@@ -121,6 +123,7 @@ export function startResearch(country: CountryState | undefined, branch: Technol
   if (!TECHNOLOGY_BRANCHES.includes(branch)) return { ok: false, reason: 'Unknown research branch.' };
   const levels = country.technologies ??= initialTechnologyLevels();
   const targetLevel = levels[branch] + 1;
+  if (targetLevel > technologyLevelCap(branch)) return { ok: false, reason: 'Maximum technology level reached.' };
   const slots = ensureResearchSlots(country);
   if (slots.some((research) => research?.branch === branch)) {
     return { ok: false, reason: `${TECHNOLOGY_LABELS[branch]} is already developing.` };
@@ -131,7 +134,6 @@ export function startResearch(country: CountryState | undefined, branch: Technol
   }
   const freeSlot = slots.findIndex((research) => research === null);
   if (freeSlot < 0) return { ok: false, reason: 'Both research slots are occupied.' };
-  if (targetLevel > TECHNOLOGY_MAX_LEVEL) return { ok: false, reason: 'Maximum technology level reached.' };
   const cost = technologyCost(branch, targetLevel);
   if (!canAfford(country.stockpile, cost)) return { ok: false, reason: 'Insufficient resources for this research.' };
   for (const [resource, amount] of Object.entries(cost)) {
@@ -148,7 +150,7 @@ export function chooseAiResearch(country: CountryState): void {
   const slots = ensureResearchSlots(country);
   if (slots.every(Boolean)) return;
   const levels = country.technologies ??= initialTechnologyLevels();
-  const available = TECHNOLOGY_BRANCHES.filter((branch) => levels[branch] < TECHNOLOGY_MAX_LEVEL
+  const available = TECHNOLOGY_BRANCHES.filter((branch) => levels[branch] < technologyLevelCap(branch)
     && !slots.some((research) => research && (research.branch === branch
       || (research.targetLevel > levels[branch] && legacyResearchCovers(research, branch)))));
   if (available.length) {
@@ -168,7 +170,9 @@ export function stepTechnology(countries: Record<number, CountryState>, dtHours:
       if (research.progressHours + 1e-9 < research.totalHours) continue;
       for (const branch of TECHNOLOGY_BRANCHES) {
         if (branch === research.branch || legacyResearchCovers(research, branch)) {
-          country.technologies[branch] = Math.max(country.technologies[branch], research.targetLevel);
+          country.technologies[branch] = Math.min(
+            Math.max(country.technologies[branch], research.targetLevel), technologyLevelCap(branch),
+          );
         }
       }
       slots[index] = null;

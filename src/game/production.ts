@@ -14,7 +14,7 @@ import { armyAtNode } from './movement/position';
 import type { SimContext } from './sim-context';
 import type { ProductionOrder } from './game-state';
 import type { BuildingId } from './units/unit-types';
-import { BASE_UNIT_IDS, UNIT_TYPE_BY_ID, unitType } from './units/unit-catalog';
+import { BASE_UNIT_IDS, UNIT_TYPE_BY_ID, unitLevelCap, unitType } from './units/unit-catalog';
 import { GAME_PACE } from './pacing';
 import { TECHNOLOGY_LABELS, TECHNOLOGY_MAX_LEVEL, technologyLevels } from './technology';
 import { generatedArmyName, makeGroup, mergeStacks, type ArmyStack } from './units/army';
@@ -57,7 +57,7 @@ export function producibleUnits(
   const tech = technologyLevels(country);
   for (const baseId of BASE_UNIT_IDS) {
     const base = UNIT_TYPE_BY_ID.get(baseId)!;
-    const level = tech[base.technology];
+    const level = Math.min(tech[base.technology], unitLevelCap(baseId));
     const id = level === 1 ? baseId : `${baseId}-l${level}`;
     if (unitProductionWorkRate(session, provinceId, id) > 0) out.push(id);
   }
@@ -82,7 +82,7 @@ export function queueUnit(
   }
   const country = session.state.countries[countryId];
   if (!country) return { ok: false, reason: 'Unknown country.' };
-  const highestLevel = technologyLevels(country)[type.technology];
+  const highestLevel = Math.min(technologyLevels(country)[type.technology], unitLevelCap(type.baseId));
   if (type.level > highestLevel) {
     return { ok: false, reason: `Requires ${TECHNOLOGY_LABELS[type.technology]} Level ${type.level}.` };
   }

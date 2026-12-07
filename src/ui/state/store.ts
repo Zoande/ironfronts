@@ -10,7 +10,7 @@
  */
 
 import type { FrameRateCap, QualityLevel } from '../../graphics/quality';
-import { initialTechnologyLevels, TECHNOLOGY_BRANCHES, type TechnologyBranch } from '../../game/technology-branches';
+import { initialTechnologyLevels, technologyLevelCap, TECHNOLOGY_BRANCHES, type TechnologyBranch } from '../../game/technology-branches';
 import type { ProvinceBuildings } from '../../game/state/game-state';
 import type { PlayerProjection } from '@ironfronts/protocol';
 import type { Treaty, TreatyKind, TreatyQuotes } from '../../game/treaty-rules';
@@ -471,7 +471,7 @@ export function createInitialState(overrides: Partial<StrategicUiState> = {}): S
       quotes: Object.fromEntries(TECHNOLOGY_BRANCHES
         .map((id) => [id, { etaSeconds: 21_600, cost: {}, affordable: true }])) as TechnologyView['quotes'],
       levelQuotes: Object.fromEntries(TECHNOLOGY_BRANCHES
-        .map((id) => [id, Array.from({ length: 8 }, (_, index) => ({ level: index + 1, etaSeconds: 21_600, cost: {}, affordable: true }))])) as unknown as TechnologyView['levelQuotes'],
+        .map((id) => [id, Array.from({ length: technologyLevelCap(id) }, (_, index) => ({ level: index + 1, etaSeconds: 21_600, cost: {}, affordable: true }))])) as unknown as TechnologyView['levelQuotes'],
     },
     ...overrides,
   };

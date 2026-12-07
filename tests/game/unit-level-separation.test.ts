@@ -29,8 +29,8 @@ describe('unit level identity', () => {
   });
 });
 
-it('keeps militia cheaper, faster to train and weaker than equivalent infantry through all levels', () => {
-  for (let level = 1; level <= 8; level += 1) {
+it('keeps militia cheaper and faster to train, with defensive fire close to equivalent infantry', () => {
+  for (let level = 1; level <= 4; level += 1) {
     const suffix = level === 1 ? '' : `-l${level}`;
     const infantry = unitType(`infantry${suffix}`);
     const militia = unitType(`militia${suffix}`);
@@ -40,7 +40,7 @@ it('keeps militia cheaper, faster to train and weaker than equivalent infantry t
     }
     for (const armor of ['soft', 'light', 'heavy', 'ship', 'submarine'] as const) {
       expect(militia.attack[armor]).toBeCloseTo((infantry.attack[armor] ?? 0) * (2 / 3), 1);
-      expect(militia.defense[armor]).toBeCloseTo((infantry.defense[armor] ?? 0) * (2 / 3), 1);
+      expect(militia.defense[armor]).toBeCloseTo((infantry.defense[armor] ?? 0) * 0.95, 1);
     }
   }
 });

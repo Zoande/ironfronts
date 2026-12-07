@@ -2,7 +2,7 @@ import type { ResourceLine, TechnologyBranch, UiStore } from '../ui/ui-state';
 import type { WorldRenderer } from '../renderer';
 import { RemoteGameSession } from '../client/remote-session';
 import { realSecondsForHours } from '../game/session/simulation-speeds';
-import { initialTechnologyLevels, legacyResearchCovers, researchProjectLabel, TECHNOLOGY_BRANCHES, TECHNOLOGY_HOURS_BY_LEVEL, TECHNOLOGY_LABELS, technologyCost } from '../game/technology';
+import { initialTechnologyLevels, legacyResearchCovers, researchProjectLabel, technologyLevelCap, TECHNOLOGY_BRANCHES, TECHNOLOGY_HOURS_BY_LEVEL, TECHNOLOGY_LABELS, technologyCost } from '../game/technology';
 import { required } from './dom';
 import { createProvinceOwnerPatchCollector } from './province-owner-patches';
 import { createDiplomacyPresentation } from './diplomacy-presentation';
@@ -213,10 +213,10 @@ const technologyView = (session: RemoteGameSession) => {
     };
   };
   const levelQuotes = Object.fromEntries(TECHNOLOGY_BRANCHES.map((branch) => [branch,
-    Array.from({ length: 8 }, (_, index) => quoteFor(branch, index + 1)),
+    Array.from({ length: technologyLevelCap(branch) }, (_, index) => quoteFor(branch, index + 1)),
   ])) as unknown as import('../ui/ui-state').TechnologyView['levelQuotes'];
   const quotes = Object.fromEntries(TECHNOLOGY_BRANCHES.map((branch) => {
-    const targetLevel = Math.min(8, levels[branch] + 1);
+    const targetLevel = Math.min(technologyLevelCap(branch), levels[branch] + 1);
     const { level: _level, ...quote } = levelQuotes[branch][targetLevel - 1];
     return [branch, quote];
   })) as import('../ui/ui-state').TechnologyView['quotes'];

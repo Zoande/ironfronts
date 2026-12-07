@@ -2,7 +2,7 @@
 import type { SimContext } from '../sim-context';
 import type { ArmyStack } from './army';
 import type { ResourceCost } from './unit-types';
-import { unitType } from './unit-catalog';
+import { unitLevelCap, unitType } from './unit-catalog';
 import { technologyLevels } from '../technology';
 import type { CommandResult } from '../commands/types';
 
@@ -50,7 +50,7 @@ export function armyUpgradeQuote(ctx: Pick<SimContext, 'state'>, army: ArmyStack
   const tech = technologyLevels(country);
   const entries = army.units.flatMap((group) => {
     const type = unitType(group.typeId);
-    const level = tech[type.technology];
+    const level = Math.min(tech[type.technology], unitLevelCap(type.baseId));
     return level > type.level ? [{ typeId: type.id, targetTypeId: `${type.baseId}-l${level}`, count: group.count }] : [];
   });
   const pricing = priceArmyUpgrade(entries);

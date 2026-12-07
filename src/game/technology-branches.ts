@@ -6,6 +6,13 @@ export type UnitTechnologyBranch = (typeof UNIT_TECHNOLOGY_BRANCHES)[number];
 export type TechnologyBranch = (typeof TECHNOLOGY_BRANCHES)[number];
 export type TechnologyLevels = Record<TechnologyBranch, number>;
 
+export const TECHNOLOGY_MAX_LEVEL = 8;
+export const ARMORED_CAR_MAX_LEVEL = 5;
+
+export function technologyLevelCap(branch: TechnologyBranch): number {
+  return branch === 'armoredCar' ? ARMORED_CAR_MAX_LEVEL : TECHNOLOGY_MAX_LEVEL;
+}
+
 export function initialTechnologyLevels(): TechnologyLevels {
   return {
     infantry: 1, armoredCar: 1, artillery: 1, lightTank: 1, mediumTank: 1, heavyTank: 1,

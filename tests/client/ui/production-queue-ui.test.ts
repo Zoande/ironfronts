@@ -15,15 +15,15 @@ describe('province production and construction catalogue', () => {
 
   it('shows the server-supported unit tier and facility time, with missing facilities visible as locked', () => {
     const session = {
-      catalogs: { units: [unitType('infantry'), unitType('infantry-l2'), unitType('battleship'), unitType('battleship-l3')] },
-      ownCountry: { technologies: { infantry: 2, battleship: 3 } },
+      catalogs: { units: [unitType('infantry'), unitType('infantry-l2'), unitType('battleship'), unitType('battleship-l3'), unitType('militia')] },
+      ownCountry: { technologies: { infantry: 8, battleship: 3 } },
       unit: unitType,
       building: (id: keyof typeof BUILDINGS) => BUILDINGS[id],
       productionOptions: () => [{ unitTypeId: 'infantry-l2', available: false, affordable: true,
         workRate: 2, reason: 'Training queue is full.' }],
       speedFor: () => 10,
     } as unknown as RemoteGameSession;
-    const [infantry, navy] = createCatalogPresentation(session).trainingCatalogue(10);
+    const [infantry, navy, militia] = createCatalogPresentation(session).trainingCatalogue(10);
     expect(infantry).toMatchObject({
       id: 'infantry-l2', name: 'Infantry', category: 'infantry', affordable: true, available: false,
       reason: 'Training queue is full.', etaSeconds: unitType('infantry-l2').buildWork * 180,
@@ -32,6 +32,7 @@ describe('province production and construction catalogue', () => {
       id: 'battleship-l3', category: 'naval', available: false, reason: expect.stringContaining('Shipyard'),
     });
     expect(navy.etaSeconds).toBeUndefined();
+    expect(militia).toMatchObject({ id: 'militia-l4', available: false, reason: expect.stringContaining('Barracks') });
   });
 
   it('derives building costs and real work time for the exact quoted tier', () => {

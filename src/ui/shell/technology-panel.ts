@@ -10,7 +10,8 @@ import type {
 import type { GameUiActions } from './actions';
 import { el, formatEta } from './dom';
 import { FACILITY_IDS, type FacilityId } from '../../game/building-ids';
-import { TECHNOLOGY_LABELS } from '../../game/technology';
+import { MILITIA_MAX_LEVEL } from '../../game/units/unit-catalog';
+import { technologyLevelCap, TECHNOLOGY_LABELS, TECHNOLOGY_MAX_LEVEL } from '../../game/technology';
 import { bindWindowDrag } from '../window-drag';
 
 // below for the id -> filename mapping). Not every branch has art yet, so lookups
@@ -37,6 +38,7 @@ interface TechnologyLineDefinition {
   readonly icon: IconName;
   readonly description: string;
   readonly comingSoon?: boolean;
+  readonly maxLevel?: number;
 }
 
 const TECHNOLOGY_CATEGORIES: ReadonlyArray<{
@@ -44,7 +46,7 @@ const TECHNOLOGY_CATEGORIES: ReadonlyArray<{
 }> = [
   { id: 'infantry', label: 'Infantry', icon: 'unit-infantry', lines: [
     { id: 'infantry', technology: 'infantry', label: 'Line Infantry', shortLabel: 'Infantry', icon: 'unit-infantry', description: 'Modernises the line battalions that hold and contest territory.' },
-    { id: 'militia', technology: 'infantry', label: 'Territorial Militia', shortLabel: 'Militia', icon: 'unit-militia', description: 'Low-cost territorial infantry. Camouflage improves with Infantry Doctrine. Armored cars can reveal it.' },
+    { id: 'militia', technology: 'infantry', label: 'Territorial Militia', shortLabel: 'Militia', icon: 'unit-militia', maxLevel: MILITIA_MAX_LEVEL, description: 'Low-cost territorial infantry. Camouflage improves with Infantry Doctrine up to Level 4. Armored cars can reveal it.' },
     { id: 'commandos', label: 'Commandos', shortLabel: 'Commandos', icon: 'unit-commandos', description: 'A future elite infiltration and raiding troop family.', comingSoon: true },
   ] },
   { id: 'training', label: 'Training', icon: 'structure-barracks', lines: FACILITY_IDS.map((id) => ({
@@ -81,7 +83,9 @@ function technologyLevelUnlockText(branch: TechnologyBranch, level: number): str
   if (level === 1) return 'Baseline — always available.';
   switch (branch) {
     case 'infantry':
-      return `Infantry & Militia Level ${level} (militia camouflage ${level}). Requires a Barracks.`;
+      return level <= MILITIA_MAX_LEVEL
+        ? `Infantry & Militia Level ${level} (militia camouflage ${level}). Requires a Barracks.`
+        : `Infantry Level ${level}. Requires a Barracks.`;
     case 'barracks': case 'tankPlant': case 'ordnance': case 'shipyard':
       return `Unlocks Level ${level} ${TECHNOLOGY_LABELS[branch]} construction.`;
     case 'armoredCar':
@@ -101,7 +105,9 @@ function technologyUnlocks(branch: TechnologyBranch, level: number): readonly Te
   const unit = (id: string, label: string): TechnologyUnlock => ({ kind: 'unit', id: leveledUnitId(id, level), level, label });
   const building = (id: string, label: string, buildingLevel = level): TechnologyUnlock => ({ kind: 'building', id, level: buildingLevel, label });
   switch (branch) {
-    case 'infantry': return [unit('infantry', 'Infantry'), unit('militia', 'Militia')];
+    case 'infantry': return level <= MILITIA_MAX_LEVEL
+      ? [unit('infantry', 'Infantry'), unit('militia', 'Militia')]
+      : [unit('infantry', 'Infantry')];
     case 'barracks': case 'tankPlant': case 'ordnance': case 'shipyard': return [building(branch, TECHNOLOGY_LABELS[branch])];
     case 'armoredCar': return [unit('armored-car', 'Armored Car')];
     case 'artillery': return [unit('artillery', 'Artillery'), ...(level === 8 ? [building('missileSite', 'Missile Site', 1)] : [])];
@@ -159,7 +165,7 @@ export function createTechnologyPanel(
     const definitionFor = (branch: TechnologyBranch): TechnologyLineDefinition =>
       allLines.find((line) => line.technology === branch)!;
     if (selectedTechnologyLevel === 0) {
-      selectedTechnologyLevel = Math.min(8, state.technology.levels[selectedTechnology] + 1);
+      selectedTechnologyLevel = Math.min(technologyLevelCap(selectedTechnology), state.technology.levels[selectedTechnology] + 1);
     }
     const backdrop = technologyBackdropUrl(selectedTechTab);
     techBody.style.setProperty('--ifg-tech-backdrop', backdrop ? `url("${backdrop}")` : 'none');
@@ -179,7 +185,7 @@ export function createTechnologyPanel(
         if (first?.technology) {
           selectedLine = first.id;
           selectedTechnology = first.technology;
-          selectedTechnologyLevel = Math.min(8, state.technology.levels[selectedTechnology] + 1);
+          selectedTechnologyLevel = Math.min(technologyLevelCap(selectedTechnology), state.technology.levels[selectedTechnology] + 1);
         }
         techRenderKey = '';
         renderTechnology(store.get());
@@ -206,7 +212,7 @@ export function createTechnologyPanel(
     tree.classList.toggle('is-future-category', futureCategory);
     const timeline = el('div', 'ifg-tech__timeline');
     timeline.append(el('span', undefined, 'Available technology'));
-    for (let level = 1; level <= 8; level += 1) timeline.append(el('b', undefined, `Level ${level}`));
+    for (let level = 1; level <= TECHNOLOGY_MAX_LEVEL; level += 1) timeline.append(el('b', undefined, `Level ${level}`));
     tree.append(timeline);
 
     for (const line of current.lines) {
@@ -218,7 +224,8 @@ export function createTechnologyPanel(
       const track = el('div', 'ifg-tech__track');
       const branch = line.technology;
       const currentLevel = branch ? state.technology.levels[branch] : 0;
-      for (let candidate = 1; candidate <= 8; candidate += 1) {
+      const maxLevel = line.maxLevel ?? (branch ? technologyLevelCap(branch) : TECHNOLOGY_MAX_LEVEL);
+      for (let candidate = 1; candidate <= maxLevel; candidate += 1) {
         const cell = el('div', 'ifg-tech__cell');
         const node = el('button', 'ifg-tech__node');
         node.type = 'button';
