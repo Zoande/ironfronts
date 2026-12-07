@@ -7,6 +7,7 @@ import type { GameNotification, TechnologyBranch, UiStore } from '../ui/ui-state
 import { DEMO_ARMY } from '../ui/army';
 import type { MapMode } from '../renderer';
 import { GameConnection } from '../client/game-connection';
+import { getCommanderProfile } from '../client/auth-api';
 import { RemoteGameSession } from '../client/remote-session';
 import { verifyWorldDescriptor } from '../rendering/world-assets';
 import { isMapMode, required } from './dom';
@@ -156,6 +157,25 @@ export async function startCampaign(
 
   const playerProfile = createPlayerProfilePresentation(session, uiStore);
   session.addEventListener('change', playerProfile.refresh, attemptListener);
+  let loadingProfile = false;
+  async function refreshCommanderProfile(): Promise<void> {
+    if (loadingProfile || document.hidden) return;
+    loadingProfile = true;
+    try {
+      const progress = await getCommanderProfile(attempt.signal);
+      if (attempt.signal.aborted || uiStore.get().commanderProfile?.xp === progress.xp) return;
+      uiStore.patch({ commanderProfile: progress });
+      if (uiStore.get().playerProfile?.own) playerProfile.refresh();
+    } catch {
+      // Keep the last known level and retry when the profile service returns.
+    } finally {
+      loadingProfile = false;
+    }
+  }
+  void refreshCommanderProfile();
+  const commanderProfileTimer = window.setInterval(() => void refreshCommanderProfile(), 5_000);
+  document.addEventListener('visibilitychange', refreshCommanderProfile, attemptListener);
+  attempt.onDispose(() => window.clearInterval(commanderProfileTimer));
   const treatyTerritory = createTreatyMapPicker(renderer, session, () => uiStore.get().mapMode,
     setMapModeUnified, attempt.signal);
   renderer.onHover = (info, x, y) => {

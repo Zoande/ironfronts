@@ -17,6 +17,7 @@ try {
     const { mountGameUi } = await import('/src/ui/shell/game-ui.ts');
     const { createUiStore, createInitialState } = await import('/src/ui/ui-state.ts');
     const { createPlayerProfilePresentation } = await import('/src/app/player-profile-presentation.ts');
+    const { commanderProfileFromXp } = await import('/packages/protocol/src/lobby.ts');
     const germany = { id: 1, name: 'Germany', username: 'WestCommand', color: '#556e55', controller: 'player' };
     const france = { id: 2, name: 'France', username: 'FrontCommand', color: '#687e9a', controller: 'player', relation: 'war' };
     const italy = { id: 3, name: 'Italy', color: '#92835b', controller: 'ai', relation: 'neutral' };
@@ -43,6 +44,7 @@ try {
     };
     const store = createUiStore(createInitialState({
       phase: 'in-game', activeSidePanel: 'diplomacy',
+      commanderProfile: commanderProfileFromXp(462, []),
       playerCountry: { ...germany, power: { total: 219087, military: 158000, territory: 58800, economy: 2287 } },
       diplomacy: {
         viewerCountryId: 1, viewerIdentity: germany, viewerName: 'Germany', countries, selectedCountryId: 2,
@@ -52,7 +54,7 @@ try {
       },
     }));
     const profile = createPlayerProfilePresentation(session, store);
-    window.profileTest = { store, session, profile, focusPoints: [] };
+    window.profileTest = { store, session, profile, focusPoints: [], commanderProfileFromXp };
     const actions = new Proxy({
       openPlayerProfile: profile.open,
       closePlayerProfile: profile.close,
@@ -68,7 +70,10 @@ try {
   const topbar = page.getByRole('banner', { name: 'Strategic command bar' });
   const identity = topbar.getByRole('button', { name: 'Open player profile for WestCommand' });
   const power = topbar.getByRole('group', { name: 'Power 219,087' });
+  const topProgress = topbar.getByRole('progressbar', { name: 'Commander XP to next level' });
+  const profileProgress = profile.getByRole('progressbar', { name: 'Commander XP to next level' });
   await power.waitFor();
+  assert.equal(await topProgress.getAttribute('aria-valuetext'), '162 / 300 XP toward level 4');
   await page.evaluate(() => {
     const { store } = window.profileTest;
     const player = store.get().playerCountry;
@@ -83,6 +88,14 @@ try {
   await page.evaluate(() => window.profileTest.store.patch({ activeSidePanel: null }));
   await identity.locator('.ifg-topbar__flag').click();
   await profile.getByRole('heading', { name: 'Germany', exact: true }).waitFor();
+  assert.equal(await profileProgress.getAttribute('aria-valuetext'), await topProgress.getAttribute('aria-valuetext'));
+  await page.evaluate(() => {
+    const { store, profile, commanderProfileFromXp } = window.profileTest;
+    store.patch({ commanderProfile: commanderProfileFromXp(600, []) });
+    profile.refresh();
+  });
+  await profile.getByText('Level 4', { exact: true }).waitFor();
+  assert.equal(await topProgress.getAttribute('aria-valuetext'), '0 / 400 XP toward level 5');
   await page.keyboard.press('Escape');
   assert(await identity.evaluate(node => node === document.activeElement));
   await identity.getByText('WestCommand', { exact: true }).click();
@@ -120,6 +133,7 @@ try {
   await frenchUsername.focus();
   await page.keyboard.press('Enter');
   await profile.getByRole('heading', { name: 'France', exact: true }).waitFor();
+  assert.equal(await profileProgress.count(), 0);
   assert(await profile.getByText('At War', { exact: true }).isVisible());
   assert(await profile.getByText('1.60', { exact: true }).isVisible());
   assert(await profile.getByText('Limited Intelligence').isVisible());
@@ -164,11 +178,13 @@ try {
   await page.screenshot({ path: 'artifacts/player-profile-own.png' });
   await profile.getByRole('button', { name: 'Close player profile' }).click();
   await page.setViewportSize({ width: 390, height: 800 });
-  const [identityBox, powerBox, resourceBox] = await Promise.all([
+  const [identityBox, powerBox, resourceBox, progressBox] = await Promise.all([
     identity.boundingBox(), power.boundingBox(), topbar.getByRole('group', { name: 'National resources' }).boundingBox(),
+    topbar.locator('.ifg-commander-progress').boundingBox(),
   ]);
   assert(identityBox.x + identityBox.width <= powerBox.x && powerBox.x + powerBox.width <= 390);
-  assert(powerBox.y + powerBox.height <= resourceBox.y);
+  assert(powerBox.y + powerBox.height <= progressBox.y && progressBox.y + progressBox.height <= resourceBox.y);
+  assert(progressBox.x <= identityBox.x && progressBox.x + progressBox.width >= powerBox.x + powerBox.width - 1);
   await frenchHeader.click();
   const narrow = await profile.boundingBox();
   assert(narrow.x >= 0 && narrow.x + narrow.width <= 390 && narrow.y + narrow.height <= 800);

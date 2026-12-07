@@ -13,8 +13,7 @@ export interface GameLobby {
 
 /**
  * Persisted commander progression. A brand-new account is genuinely
- * `{ level: 1, xp: 0, achievements: [] }` — there is no gameplay XP award wired
- * up yet, so every field is a real stored default, never a fabricated stat.
+ * `{ level: 1, xp: 0, achievements: [] }`.
  * `level` is always recomputed from `xp` on read (see `commanderLevelForXp`), so
  * the two can never drift.
  */

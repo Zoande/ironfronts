@@ -10,6 +10,7 @@ import { isNativeNavy } from './units/army';
  */
 
 import type { SimContext } from './sim-context';
+import { awardCommanderXp } from './commander-xp';
 import type { ProductionOrder } from './game-state';
 import type { BuildingId } from './units/unit-types';
 import { BASE_UNIT_IDS, UNIT_TYPE_BY_ID, unitLevelCap, unitType } from './units/unit-catalog';
@@ -145,6 +146,7 @@ export function stepProduction(session: SimContext, dtHours: number): UnitComple
 
     queue.shift();
     const armyId = spawnUnit(session, provinceId, active.unitTypeId, active.ownerCountryId);
+    awardCommanderXp(session.state, active.ownerCountryId, 'training');
     completed.push({ provinceId, unitTypeId: active.unitTypeId, armyId, ownerCountryId: active.ownerCountryId });
 
     // Rally point: march the fresh unit (or the idle stack it joined) toward it.

@@ -1,4 +1,5 @@
 import { DatabaseSync } from 'node:sqlite';
+import { randomUUID } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { simpleAuth } from '../../server/auth-mode';
@@ -77,6 +78,7 @@ if (persisted) {
   }
 }
 const gameClock = new AuthoritativeGameClock(() => runtime.session.state);
+const commanderXpCampaignId = persisted?.commanderXpCampaignId ?? randomUUID();
 const scheduler = new SimulationScheduler((hours, wallInterval) =>
   runtime.tick(hours * runtime.session.campaignMultiplier / runtime.session.fastestMultiplier, wallInterval));
 runtime.updateWeather();
@@ -89,17 +91,51 @@ function persistedGame(): PersistedGame {
     worldHash: loaded.hash,
     savedAtEpochMs: Date.now(),
     gameStartedAtEpochMs: gameClock.gameStartedAtEpochMs,
+    commanderXpCampaignId,
     runtime: runtime.snapshot(),
   };
 }
 
-async function saveGame(): Promise<void> { await gamePersistence.save(persistedGame()); }
+const syncedCommanderXp = new Map<string, number>();
+let syncingCommanderXp = false;
+async function syncCommanderXp(snapshot: PersistedGame): Promise<void> {
+  if (syncingCommanderXp) return;
+  const totals: Array<[string, number]> = [];
+  for (const [accountId, countryId] of snapshot.runtime.seats) {
+    const xp = snapshot.runtime.state.countries[countryId]?.commanderXp ?? 0;
+    if (xp > (syncedCommanderXp.get(accountId) ?? 0)) totals.push([accountId, xp]);
+  }
+  if (!totals.length) return;
+  syncingCommanderXp = true;
+  try {
+    const response = await fetch(`${config.authInternalOrigin}/internal/v1/commander-xp`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${config.internalSecret}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ campaignId: commanderXpCampaignId, totals }),
+      signal: AbortSignal.timeout(3_000),
+    });
+    await response.arrayBuffer();
+    if (!response.ok) throw new Error(`Profile service returned HTTP ${response.status}.`);
+    for (const [accountId, xp] of totals) syncedCommanderXp.set(accountId, xp);
+  } catch (error) {
+    log('warn', 'commander_xp_sync_failed', { message: error instanceof Error ? error.message : String(error) });
+  } finally {
+    syncingCommanderXp = false;
+  }
+}
+
+async function saveGame(): Promise<void> {
+  const snapshot = persistedGame();
+  await gamePersistence.save(snapshot);
+  // Only publish durable totals. A missed send is retried from the next save.
+  void syncCommanderXp(snapshot);
+}
 function saveGameInBackground(): void {
   void saveGame().catch((error) => log('error', 'game_save_failed', {
     message: error instanceof Error ? error.message : String(error),
   }));
 }
-if (!persisted || migratedWorldHash || offlineCatchupHours > 0) await saveGame();
+if (!persisted?.commanderXpCampaignId || migratedWorldHash || offlineCatchupHours > 0) await saveGame();
 if (migratedWorldHash) log('warn', 'legacy_world_identity_migrated', {
   backupPath: migrationBackupPath, previousGameVersion: persisted?.gameVersion,
   previousWorldHash: persisted?.worldHash, worldHash: loaded.hash,

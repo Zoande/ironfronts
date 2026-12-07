@@ -1,4 +1,5 @@
 import { createFlag } from './flags';
+import { createCommanderProgress } from './commander-progress';
 import { createIcon, type IconName } from './icons';
 import { el } from './shell/dom';
 import type { PlayerProfileView } from './state/player-profile';
@@ -112,7 +113,13 @@ function countryIdentity(view: PlayerProfileView): HTMLElement {
   fill.style.width = `${(share ?? 0) * 100}%`;
   track.append(fill);
   control.append(label, track, text('small', `${n(controlled)} of ${n(campaign?.landProvinces)} land provinces`));
-  identity.append(header, control);
+  identity.append(header);
+  if (view.own) {
+    const progress = createCommanderProgress();
+    progress.render(view.commander ?? null);
+    identity.append(progress.element);
+  }
+  identity.append(control);
   return identity;
 }
 

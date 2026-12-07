@@ -14,6 +14,7 @@ import '../game-ui.css';
 import { renderSelectedArmyPanel } from '../army';
 import { damagePerMinute, formatDamageRate } from '../combat-format';
 import { createFlag } from '../flags';
+import { createCommanderProgress } from '../commander-progress';
 import { createIcon, type IconName } from '../icons';
 import { createDiplomacyPanel } from '../diplomacy-panel';
 import { createPlayerProfileWindow } from '../player-profile';
@@ -150,7 +151,10 @@ export function mountGameUi(store: UiStore, actions: GameUiActions): GameUiHandl
   systemButton.append(createIcon('system'));
   systemButton.addEventListener('click', () => actions.togglePause(!store.get().paused));
 
-  topbar.append(countryBlock, powerPlate, resourceStrip, weatherChip, clockBlock, systemButton);
+  const command = el('div', 'ifg-topbar__command');
+  const commanderProgress = createCommanderProgress();
+  command.append(countryBlock, powerPlate, commanderProgress.element);
+  topbar.append(command, resourceStrip, weatherChip, clockBlock, systemButton);
 
   const dock = createCommandDock(actions.navSelect);
 
@@ -277,6 +281,7 @@ export function mountGameUi(store: UiStore, actions: GameUiActions): GameUiHandl
   let armyKey = '';
   let flagKey = '';
   let displayedPower: number | null | undefined;
+  let displayedCommander: StrategicUiState['commanderProfile'] | undefined;
   let weatherKey = '';
 
   const render = (state: StrategicUiState): void => {
@@ -313,6 +318,10 @@ export function mountGameUi(store: UiStore, actions: GameUiActions): GameUiHandl
       const formatted = power === null ? '—' : powerNumberFormat.format(power);
       powerValue.textContent = formatted;
       powerPlate.setAttribute('aria-label', power === null ? 'Power unavailable' : `Power ${formatted}`);
+    }
+    if (displayedCommander !== state.commanderProfile) {
+      displayedCommander = state.commanderProfile;
+      commanderProgress.render(displayedCommander);
     }
 
     // Resources — icon + value chips.

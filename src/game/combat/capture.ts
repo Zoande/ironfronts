@@ -3,6 +3,7 @@
 import { activeTreaty, areHostile } from '../diplomacy/treaty-effects';
 import { relationOf } from '../game-state';
 import { transferProvinceOwnership } from '../province-ownership';
+import { awardCommanderXp } from '../commander-xp';
 import type { SimContext } from '../sim-context';
 import { wrappedDeltaX, wrappedDistance } from '../geometry';
 import { LAND_CONTACT_RADIUS, PROVINCE_CAPTURE_RADIUS } from './constants';
@@ -56,6 +57,7 @@ function captureCenter(session: SimContext, army: ArmyStack, center: CaptureCent
     && (relationOf(state, attacker, core) === 'allied' || activeTreaty(state, attacker, core, 'defensivePact'));
   const recipient = liberated ? core : attacker;
   transferProvinceOwnership(state, provinceId, recipient);
+  if (owner > 0) awardCommanderXp(state, attacker, 'capture');
   return { provinceId, fromCountryId: owner, toCountryId: recipient,
     ...(liberated ? { liberatedByCountryId: attacker } : {}) };
 }

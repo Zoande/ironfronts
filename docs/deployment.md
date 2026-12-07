@@ -80,7 +80,7 @@ A typical single-origin layout is:
 
 HTTP and WebSocket use the same public path in this example but are distinguished by upgrade handling. Ensure ordinary `GET /v2/game` reaches auth while WebSocket upgrade `/v2/game` reaches the game process.
 
-Keep `/internal/v2/*` and `/internal/eliteauth/game-session` private. Preserve the browser `Origin` header on WebSocket upgrade; the game server requires an exact `CLIENT_ORIGIN` match.
+Keep `/internal/v2/*`, `/internal/eliteauth/game-session`, and `/internal/v1/commander-xp` private. Preserve the browser `Origin` header on WebSocket upgrade. The game server requires an exact `CLIENT_ORIGIN` match.
 
 TLS should terminate at the proxy. The auth server marks its cookie Secure only in production, so players must use HTTPS.
 

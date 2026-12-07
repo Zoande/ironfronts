@@ -12,7 +12,7 @@
 import type { FrameRateCap, QualityLevel } from '../../graphics/quality';
 import { initialTechnologyLevels, technologyLevelCap, TECHNOLOGY_BRANCHES, type TechnologyBranch } from '../../game/technology-branches';
 import type { ProvinceBuildings } from '../../game/state/game-state';
-import type { CountryPower, PlayerProjection } from '@ironfronts/protocol';
+import type { CommanderProfile, CountryPower, PlayerProjection } from '@ironfronts/protocol';
 import type { Treaty, TreatyKind, TreatyQuotes } from '../../game/treaty-rules';
 import type { UnitCategory } from '../../game/units/unit-types';
 import type { PlayerProfileView } from './player-profile';
@@ -415,6 +415,7 @@ export interface StrategicUiState {
   readonly activeSidePanel: SidePanelId | null;
   readonly diplomacy: DiplomacyView;
   readonly playerProfile: PlayerProfileView | null;
+  readonly commanderProfile: CommanderProfile | null;
   readonly market: {
     readonly viewerCountryId: number | null;
     readonly orders: NonNullable<PlayerProjection['marketOrders']>;
@@ -458,6 +459,7 @@ export function createInitialState(overrides: Partial<StrategicUiState> = {}): S
     notifications: [],
     activeSidePanel: null,
     playerProfile: null,
+    commanderProfile: null,
     diplomacy: {
       viewerCountryId: null,
       countries: [],

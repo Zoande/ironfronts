@@ -1,5 +1,6 @@
 /** Data-driven provincial building construction. */
 import type { SimContext } from './sim-context';
+import { awardCommanderXp } from './commander-xp';
 import type { ConstructionOrder, ProvinceBuildings, Stockpile } from './game-state';
 import type { BuildingId } from './building-ids';
 import { TECHNOLOGY_LABELS, technologyLevels } from './technology';
@@ -181,6 +182,7 @@ export function stepConstruction(ctx: SimContext, dtHours: number): BuildingComp
       if (!Object.hasOwn(BUILDINGS, buildingId)) continue;
       const buildings = (ctx.state.provinceBuildings[provinceId] ??= { ...EMPTY_BUILDINGS });
       buildings[buildingId] = active.targetTier ?? 1;
+      awardCommanderXp(ctx.state, active.ownerCountryId, 'construction');
       done.push({ provinceId, buildingId, ownerCountryId: active.ownerCountryId,
         ...(BUILDINGS[buildingId].kind !== 'military' ? { targetTier: active.targetTier } : {}) });
     }

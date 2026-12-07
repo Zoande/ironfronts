@@ -125,6 +125,12 @@
 }
 .ifg-profile__flag-case > .ifg-flag[data-variant] { width: clamp(72px, 12vw, 108px); height: clamp(49px, 8vw, 71px); }
 .ifg-profile__identity-copy { min-width: 0; }
+.ifg-profile__identity .ifg-commander-progress {
+  padding: 8px 9px;
+  border: 1px solid var(--ifg-rule);
+  background: #1b1e16;
+  font-size: 11px;
+}
 .ifg-profile__identity h3 {
   margin: 0;
   color: var(--ifg-text);

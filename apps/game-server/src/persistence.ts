@@ -31,6 +31,7 @@ export interface PersistedGame {
   worldHash: string;
   savedAtEpochMs: number;
   gameStartedAtEpochMs: number;
+  commanderXpCampaignId?: string;
   runtime: GameRuntimeSnapshot;
 }
 
@@ -56,7 +57,7 @@ export class GamePersistence {
         throw new SaveCompatibilityError(`Unsupported save format/runtime versions ${versions.data.formatVersion}/${versions.data.runtime.version}; this build supports 2/2.`);
       }
       const envelope = z.object({ formatVersion: z.literal(2), gameId: z.string(), gameVersion: z.string(), worldHash: z.string(),
-        savedAtEpochMs: z.number().finite(), gameStartedAtEpochMs: z.number().finite(),
+        savedAtEpochMs: z.number().finite(), gameStartedAtEpochMs: z.number().finite(), commanderXpCampaignId: z.uuid().optional(),
         runtime: z.object({ version: z.literal(2), state: z.unknown(), seats: z.array(savedSeat) }) }).parse(raw);
       return { ...envelope, runtime: { ...envelope.runtime, state: parseGameState(envelope.runtime.state, envelope.gameStartedAtEpochMs) } };
     } catch (error) {

@@ -124,7 +124,7 @@ Authenticated:
 
 ### `GET /v1/profile`
 
-Returns the authenticated account’s commander profile.
+Returns the authenticated account’s commander profile. Campaign XP is shared across World at War and Europe at War.
 
 ### `GET /v2/game`
 
@@ -169,6 +169,8 @@ Authorization: Bearer <INTERNAL_SERVICE_SECRET>
 ```
 
 Lobby and seat calls have a five-second timeout. The reverse dependency is the private `/internal/eliteauth/game-session` endpoint on auth, used by the game servers to verify ticket admission and active sessions.
+
+Game servers send changed cumulative XP totals from durable saves to `POST /internal/v1/commander-xp`. The auth server credits only increases for each account and campaign instance, so retrying the same save does not award XP twice.
 
 ## Persistence and backup
 

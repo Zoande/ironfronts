@@ -105,6 +105,7 @@ const stateSchema = z.object({ version: z.literal(4), aircraftBalanceVersion: z.
   simulationTick: id,
   stockpileCapBaseline: z.object({ day: id, average: stockpile }).optional(),
   countries: record(z.object({ id, name: z.string(), color: z.string(), controller: z.enum(['player', 'ai', 'neutral']), stockpile, stockpileCap: stockpile.optional(), income: stockpile, industryCapacity: positive, upkeep: stockpile.optional(), netIncome: signedStockpile.optional(),
+    commanderXp: id.optional(),
     coverage: upkeepCoverage.optional(), supplyPayment: supplyPayment.optional(), supplyCoverage: upkeepCoverage.optional(),
     reserveHours: z.object({ funds: positive.nullable(), food: positive.nullable(), metal: positive.nullable(), oil: positive.nullable() }).optional(), shortages: z.object({ funds: shortage, food: shortage, metal: shortage, oil: shortage }).optional(), warheads: positive.default(0), technologies: technologyLevelsSchema.optional(), research: research.optional(), researchSlots: z.array(research.nullable()).max(2).optional() })),
   provinceOwners: record(id), provinceBuildings: record(z.object({

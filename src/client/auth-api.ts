@@ -1,4 +1,4 @@
-import type { ConnectResponse, GameLobby, SessionResponse } from '@ironfronts/protocol';
+import type { CommanderProfile, ConnectResponse, GameLobby, SessionResponse } from '@ironfronts/protocol';
 
 export const AUTH_URL = (import.meta.env.VITE_AUTH_URL as string | undefined)?.replace(/\/$/, '')
   ?? 'http://127.0.0.1:3001';
@@ -15,6 +15,7 @@ async function request<T>(pathname: string, init?: RequestInit): Promise<T> {
 }
 
 export const getSession = (): Promise<SessionResponse> => request('/v1/auth/session');
+export const getCommanderProfile = (signal?: AbortSignal): Promise<CommanderProfile> => request('/v1/profile', { signal });
 export const getGame = (gameId = 'world-at-war-2', signal?: AbortSignal): Promise<GameLobby> => request(`/v2/game?gameId=${encodeURIComponent(gameId)}`, { signal });
 export const joinGame = (gameId: string, countryId: number): Promise<{ assignment: { gameId: string; countryId: number } }> =>
   request(`/v2/game/join?gameId=${encodeURIComponent(gameId)}`, { method: 'POST', body: JSON.stringify({ countryId }) });

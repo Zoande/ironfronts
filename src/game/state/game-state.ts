@@ -78,6 +78,8 @@ export interface CountryState {
   readonly name: string;
   readonly color: string;
   controller: ControllerType;
+  /** Cumulative XP earned by the player holding this campaign seat. */
+  commanderXp?: number;
   stockpile: Stockpile;
   stockpileCap?: Stockpile;
   /** Offer escrow counts toward warehouse capacity and is unavailable for spending. */
