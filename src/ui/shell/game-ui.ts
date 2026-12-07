@@ -354,22 +354,24 @@ export function mountGameUi(store: UiStore, actions: GameUiActions): GameUiHandl
                 label: 'Storage', value: `${numberFormat.format(current.value)} / ${numberFormat.format(current.stockpileCap)}`,
               }]),
               { label: 'Production', value: `${current.production ?? 0} /h` },
-              { label: 'Upkeep demand', value: `${current.upkeep ?? 0} /h`, content: {
+              ...(current.upkeep === undefined ? [] : [{ label: 'Upkeep demand', value: `${current.upkeep} /h`, content: {
                 title: `${current.label} demand`,
                 description: 'Completed units consume upkeep continuously. Reserves cover deficits before shortage pressure rises.',
-              } },
+              } }]),
               { label: 'Net', value: `${(current.delta ?? 0) >= 0 ? '+' : ''}${current.delta ?? 0} /h` },
-              { label: 'Coverage', value: `${percent}%` },
-              { label: 'Reserve horizon', value: current.reserveHours == null ? 'Stable' : formatEta(current.reserveHours * 3_600) },
-              { label: 'Pressure', value: `${pressure}%`, content: {
-                title: `${current.label} shortage pressure`,
-                description: 'Unpaid upkeep reduces the reserve each army can support. Existing reserves decline gradually; low reserves reduce combat, movement and vision.',
-                children: [
-                  { label: 'Trend', value: percent < 100 ? 'Rising' : pressure > 0 ? 'Recovering' : 'Stable' },
-                  { label: 'Full reserve exhaustion at zero payment', value: formatEta(realSecondsForHours(24, actions.simulationSpeed?.('resources') ?? 1)) },
-                  { label: 'Pressure recovery at full payment', value: formatEta(realSecondsForHours(12, actions.simulationSpeed?.('resources') ?? 1)) },
-                ],
-              } },
+              ...(current.upkeep === undefined ? [] : [
+                { label: 'Coverage', value: `${percent}%` },
+                { label: 'Reserve horizon', value: current.reserveHours == null ? 'Stable' : formatEta(current.reserveHours * 3_600) },
+                { label: 'Pressure', value: `${pressure}%`, content: {
+                  title: `${current.label} shortage pressure`,
+                  description: 'Unpaid upkeep reduces the reserve each army can support. Existing reserves decline gradually; low reserves reduce combat, movement and vision.',
+                  children: [
+                    { label: 'Trend', value: percent < 100 ? 'Rising' : pressure > 0 ? 'Recovering' : 'Stable' },
+                    { label: 'Full reserve exhaustion at zero payment', value: formatEta(realSecondsForHours(24, actions.simulationSpeed?.('resources') ?? 1)) },
+                    { label: 'Pressure recovery at full payment', value: formatEta(realSecondsForHours(12, actions.simulationSpeed?.('resources') ?? 1)) },
+                  ],
+                } },
+              ]),
             ],
           };
         });

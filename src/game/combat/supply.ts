@@ -51,11 +51,12 @@ export function supplyEffectiveness(army: ArmyStack): number {
   return 0.4;
 }
 
-/** Paid coverage, rather than a positive last coin, determines support. */
-export function supplyShortfalls(country: CountryState | undefined): UpkeepResource[] {
+/** Only resources this formation uses can be its supply shortfalls. */
+export function supplyShortfalls(country: CountryState | undefined, army: ArmyStack): UpkeepResource[] {
   if (!country) return [];
   const coverage = supplyPaidCoverage(country);
-  return UPKEEP_RESOURCES.filter((resource) => (coverage?.[resource] ?? 1) < 1);
+  return UPKEEP_RESOURCES.filter(resource => (coverage?.[resource] ?? 1) < 1
+    && army.units.some(group => group.count > 0 && (unitType(group.typeId).upkeep[`${resource}PerHour`] ?? 0) > 0));
 }
 
 /** Weight only the resources this force consumes; unrelated shortages do not hurt it. */
@@ -88,8 +89,9 @@ function connectedToSupply(ctx: SimContext, army: ArmyStack): boolean {
   const targets = new Set<number>();
   if (ctx.state.provinceOwners[capital] === owner) targets.add(capital);
   for (const province of ctx.world.provinces) {
-    if (province.coastal) targets.add(province.id);
+    if (province.coastal && ctx.state.provinceOwners[province.id] === owner) targets.add(province.id);
   }
+  if (!targets.size) return false;
   const sourceProvince = ctx.world.provinceAt(ctx.graph.nodeX[sourceNode], ctx.graph.nodeZ[sourceNode]);
   const sourceForeign = sourceProvince >= 0 && ctx.state.provinceOwners[sourceProvince] !== owner ? 1 : 0;
   const queue: Array<[number, number]> = [[sourceNode, sourceForeign]];

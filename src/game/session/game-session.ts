@@ -26,6 +26,7 @@ import { scenarioById } from '../scenario-catalog';
 import { initGameState, type InitResult } from '../scenario-init';
 import type { WorldData } from '../world-data';
 import { applyIncome, recomputeIncome } from '../economy';
+import { refreshUpkeepRates } from '../economy/shortages';
 import { refreshStockpileCaps, stockpileCapDay } from '../economy/stockpile-cap';
 import { stepMovement } from '../units/movement';
 import { stepProduction, type UnitCompletion } from '../production';
@@ -137,6 +138,7 @@ export class GameSession {
   refreshEconomy(): void {
     recomputeIncome(this.state, this.world);
     refreshStockpileCaps(this.state, this.speeds.resources);
+    refreshUpkeepRates(this.state);
   }
 
   /** Recompute economy immediately after an authorized developer mutation. */

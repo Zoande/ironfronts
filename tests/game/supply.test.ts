@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { fixture, army } from '../helpers/simulation';
 import { emptyStockpile, setRelation } from '../../src/game/game-state';
 import { stepCombat } from '../../src/game/combat';
-import { armySupplyPlan, stepSupply, supplyEffectiveness, SUPPLY_RANGE } from '../../src/game/combat/supply';
+import { armySupplyPlan, stepSupply, supplyEffectiveness, supplyShortfalls, SUPPLY_RANGE } from '../../src/game/combat/supply';
 import { mergeStacks } from '../../src/game/units/army';
 import { applyCommand } from '../../src/game/commands';
 import { applyIncome } from '../../src/game/economy';
@@ -42,6 +42,25 @@ describe('stepSupply', () => {
     stepSupply(ctx);
     expect(ctx.state.armies.a.inSupply).toBe(true);
   });
+
+  it('supplies land and sea formations from a controlled port after the capital falls', () => {
+    const ctx = fixture();
+    Object.assign(ctx.world, {
+      provinces: ctx.world.provinces.map(province => ({ ...province, coastal: province.id === 11 })),
+      provinceAt: (x: number, z: number) => x >= 200 ? 11 : z >= 200 ? 12 : 10,
+    });
+    ctx.state.provinceOwners = { 10: 2, 11: 2, 12: 1, 13: 2 };
+    const land = army('land', 1, 300, 100, 1);
+    const fleet = army('fleet', 1, 300, 100, 1, 'destroyer', 1);
+    fleet.status = 'atSea';
+    ctx.state.armies = { land, fleet };
+
+    stepSupply(ctx);
+    expect([land.inSupply, fleet.inSupply]).toEqual([false, false]);
+    ctx.state.provinceOwners[11] = 1;
+    stepSupply(ctx);
+    expect([land.inSupply, fleet.inSupply]).toEqual([true, true]);
+  });
 });
 
 describe('supply effects', () => {
@@ -71,10 +90,12 @@ describe('supply effects', () => {
     country.coverage = { funds: 1, food: 1, metal: 0, oil: 0 };
     stepSupply(ctx, 0.25);
     expect(supplied.supply).toBeCloseTo(25);
+    expect(supplyShortfalls(country, supplied)).toEqual([]);
     supplied.supply = 0;
     country.coverage.funds = country.coverage.food = .5;
     stepSupply(ctx, 0.25);
     expect(supplied.supply).toBeCloseTo(12.5);
+    expect(supplyShortfalls(country, supplied)).toEqual(['funds', 'food']);
     supplied.supply = 0;
     country.coverage.funds = country.coverage.food = 0;
     stepSupply(ctx, 0.25);

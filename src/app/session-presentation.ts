@@ -252,18 +252,22 @@ function playerResourceLines(session: RemoteGameSession): ResourceLine[] {
   // Net rates account for military upkeep.
   const line = (
     id: ResourceLine['id'], label: string, value: number, key?: keyof typeof s,
-  ): ResourceLine => ({
-    id, label, value: Math.round(value),
-    stockpileCap: key ? country.stockpileCap?.[key] : undefined,
-    marketReserved: key ? country.marketReserved?.[key] : undefined,
-    delta: key ? Number(((inc[key] - (country.upkeep?.[key] ?? 0)) * speed).toFixed(1)) : undefined,
-    production: key ? Number((inc[key] * speed).toFixed(1)) : undefined,
-    upkeep: key ? Number(((country.upkeep?.[key] ?? 0) * speed).toFixed(1)) : undefined,
-    coverage: key && key !== 'manpower' && key !== 'stone' ? country.coverage?.[key] : 1,
-    reserveHours: key && key !== 'manpower' && key !== 'stone' && country.reserveHours?.[key] != null
-      ? country.reserveHours[key] / speed : null,
-    shortageSeverity: key && key !== 'manpower' && key !== 'stone' ? country.shortages?.[key]?.severity : 0,
-  });
+  ): ResourceLine => {
+    const upkeepKey = key !== 'manpower' && key !== 'stone' ? key : undefined;
+    const upkeep = upkeepKey ? country.upkeep?.[upkeepKey] ?? 0 : undefined;
+    const reserveHours = upkeepKey ? country.reserveHours?.[upkeepKey] : null;
+    return {
+      id, label, value: Math.round(value),
+      stockpileCap: key ? country.stockpileCap?.[key] : undefined,
+      marketReserved: key ? country.marketReserved?.[key] : undefined,
+      delta: key ? Number(((inc[key] - (upkeep ?? 0)) * speed).toFixed(1)) : undefined,
+      production: key ? Number((inc[key] * speed).toFixed(1)) : undefined,
+      upkeep: upkeep === undefined ? undefined : Number((upkeep * speed).toFixed(1)),
+      coverage: upkeepKey ? country.coverage?.[upkeepKey] : undefined,
+      reserveHours: reserveHours == null ? null : reserveHours / speed,
+      shortageSeverity: upkeepKey ? country.shortages?.[upkeepKey]?.severity : undefined,
+    };
+  };
   const lines = [
     line('money', 'Funds', s.funds, 'funds'),
     line('manpower', 'Manpower', s.manpower, 'manpower'),

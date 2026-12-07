@@ -346,7 +346,7 @@ export function projectArmyView(
       current: Math.max(0, Math.min(supplyPlan.capacity, army.supply ?? supplyPlan.capacity)),
       connected: army.inSupply ?? false,
       refillMultiplier: state.economyEnabled ? supplyRefillMultiplier(owner, army) : 1,
-      shortfalls: state.economyEnabled ? supplyShortfalls(owner) : [],
+      shortfalls: state.economyEnabled ? supplyShortfalls(owner, army) : [],
       effectiveness: supplyEffectiveness(army),
       depletionPerHour: supplyPlan.upkeepPerHour,
     } : undefined,
