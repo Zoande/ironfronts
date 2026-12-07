@@ -11,13 +11,14 @@ import { mayInitiateCombat, revealFiringArmy } from './targeting';
 import { addDamage, applyPendingDamage, calculateDamage, type PendingDamage } from './damage';
 import type { CombatEvent } from './events';
 import { fortDefenseMultiplier } from './forts';
+import { isAirborne } from '../air/state';
 
 export function stepNavalCombat(ctx: SimContext, dtHours: number, events: CombatEvent[], combatants?: Set<string>): Set<string> {
   const armies = Object.values(ctx.state.armies);
   for (const army of armies) army.navalCombatTargetArmyId = null;
   const targets = new Map<ArmyStack, ArmyStack>();
   const manualBombardments = new Set<ArmyStack>();
-  const candidates = (army: ArmyStack): ArmyStack[] => armies.filter((other) => other !== army
+  const candidates = (army: ArmyStack): ArmyStack[] => armies.filter((other) => other !== army && !isAirborne(other)
     && (combatDomain(army) === 'naval' || combatDomain(other) === 'naval')
     && areHostile(ctx.state, army.ownerCountryId, other.ownerCountryId)
     && !other.retreat?.protected && !army.retreat?.protected
@@ -28,12 +29,12 @@ export function stepNavalCombat(ctx: SimContext, dtHours: number, events: Combat
       || wrappedDistance(army.x, army.z, a.x, a.z, ctx.world.width) - wrappedDistance(army.x, army.z, b.x, b.z, ctx.world.width)
       || a.id.localeCompare(b.id));
   for (const army of armies) {
-    if (army.upgrade) continue;
+    if (army.upgrade || isAirborne(army)) continue;
     const manual = army.artillery?.manualTarget && army.artillery.targetArmyId
       ? ctx.state.armies[army.artillery.targetArmyId] : undefined;
     if (manual && !army.order && !army.retreat?.protected && !manual.retreat?.protected
       && (army.status === 'atSea' || army.status === 'idle') && isNativeNavy(army)
-      && areHostile(ctx.state, army.ownerCountryId, manual.ownerCountryId)) {
+      && !isAirborne(manual) && areHostile(ctx.state, army.ownerCountryId, manual.ownerCountryId)) {
       const distance = wrappedDistance(army.x, army.z, manual.x, manual.z, ctx.world.width);
       if (distance > NAVAL_CONTACT_RADIUS && distance <= fleetAttackRange(army)
         && computeArmyVisibility(ctx.state, ctx.world, army.ownerCountryId).get(manual.id) !== 'hidden') {

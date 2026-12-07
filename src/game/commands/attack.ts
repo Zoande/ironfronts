@@ -23,6 +23,7 @@ import { canAiEnterProvince, canAiTakeSeaRoute } from '../ai/invasion-policy';
 import { movementEdgeTravelCost } from '../movement/speed';
 import { combatDomain } from '../naval/transport';
 import { NAVAL_CONTACT_RADIUS, PROVINCE_CAPTURE_RADIUS } from '../combat/constants';
+import { isAirborne } from '../air/state';
 
 function reachableProvinceNode(
   ctx: SimContext, army: ArmyStack, provinceId: number, targetX: number, targetZ: number, maxDistance = Infinity,
@@ -133,6 +134,7 @@ export function issueAttack(ctx: SimContext, command: AttackCommand): CommandRes
   const contact = computeArmyVisibility(ctx.state, ctx.world, army.ownerCountryId).get(target.id);
   // A contact can be targeted without revealing its detailed composition.
   if (!contact || contact === 'hidden') return { ok: false, reason: 'No valid hostile force.' };
+  if (isAirborne(target)) return { ok: false, reason: 'This formation cannot attack airborne targets.' };
   if (relationOf(ctx.state, army.ownerCountryId, target.ownerCountryId) === 'allied') {
     return { ok: false, reason: 'That is an allied force.' };
   }

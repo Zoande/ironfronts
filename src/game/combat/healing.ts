@@ -1,12 +1,13 @@
 import { GAME_PACE } from '../session/pacing';
 import type { SimContext } from '../sim-context';
 import { groupMaxHp, isNativeNavy, type ArmyStack } from '../units/army';
+import { isAirborne } from '../air/state';
 
 type HealingContext = Pick<SimContext, 'state' | 'world'>;
 
 function canHeal({ state, world }: HealingContext, army: ArmyStack): boolean {
   if ((army.status !== 'idle' && army.status !== 'moving') || army.transport
-    || army.battleFrontIds?.length || isNativeNavy(army)) return false;
+    || army.battleFrontIds?.length || isAirborne(army) || isNativeNavy(army)) return false;
   const provinceId = world.provinceAt(army.x, army.z);
   return provinceId >= 0 && state.provinceOwners[provinceId] === army.ownerCountryId;
 }

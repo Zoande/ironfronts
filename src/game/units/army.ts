@@ -9,6 +9,7 @@
 import type { UnitType } from './unit-types';
 import { unitType } from './unit-catalog';
 import type { TransportManifestation } from '../naval/transport';
+import type { AirFormation } from '../air/state';
 
 export const SUPPLY_CAPACITY_PER_UNIT = 100;
 /** Short labels leave room for the activity readout, flag, and orders in the army header. */
@@ -81,6 +82,7 @@ export interface MoveOrder {
 }
 
 export interface ArmyStack {
+  air?: AirFormation;
   readonly id: string;
   ownerCountryId: number;
   name: string;

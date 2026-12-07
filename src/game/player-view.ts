@@ -76,7 +76,7 @@ export interface PlayerArmyView {
     readonly inSupply: boolean;
     readonly speed: number;
     readonly groups: readonly ProjectedGroup[];
-    readonly domain: 'land' | 'naval';
+    readonly domain: ReturnType<typeof combatDomain>;
     readonly combatProfile?: { readonly attack: DamageProfile; readonly defense: DamageProfile };
     readonly transport?: {
       readonly kind: 'transport'; readonly level: number; readonly shipCount: number;

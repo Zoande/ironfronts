@@ -16,7 +16,7 @@ import type { UnitTechnologyBranch } from '../technology-branches';
 export type UnitCategory = 'infantry' | 'recon' | 'armor' | 'artillery' | 'naval';
 
 /** Coarse armour bucket used by the combat table. */
-export type ArmorClass = 'soft' | 'light' | 'heavy' | 'ship' | 'submarine';
+export type ArmorClass = 'soft' | 'light' | 'heavy' | 'ship' | 'submarine' | 'aircraft';
 
 /** HP damage dealt per game-hour to each armour pool by one full-health unit. */
 export interface DamageProfile {
@@ -25,6 +25,7 @@ export interface DamageProfile {
   readonly heavy: number;
   readonly ship?: number;
   readonly submarine?: number;
+  readonly aircraft?: number;
 }
 
 export type { BuildingId, MilitaryBuildingId } from '../building-ids';

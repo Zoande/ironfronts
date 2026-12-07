@@ -23,9 +23,14 @@ export interface PendingDamage {
   amount: number;
 }
 
-const ARMOR_CLASSES = ['soft', 'light', 'heavy', 'ship', 'submarine'] as const;
+const ARMOR_CLASSES = ['soft', 'light', 'heavy', 'ship', 'submarine', 'aircraft'] as const;
+const GROUND_AIRCRAFT_ATTACK: DamageProfile = { soft: 0, light: 0, heavy: 0 };
+const GROUND_AIRCRAFT_DEFENSE: DamageProfile = { soft: 2, light: 1, heavy: 0 };
 function groupArmor(army: ArmyStack, group: UnitGroup): ArmorClass {
-  return combatDomain(army) === 'naval' && army.transport ? 'ship' : unitType(group.typeId).armorClass;
+  const domain = combatDomain(army);
+  if (domain === 'naval' && army.transport) return 'ship';
+  if (army.air) return domain === 'air' ? 'aircraft' : 'soft';
+  return unitType(group.typeId).armorClass;
 }
 function combatHp(army: ArmyStack, group: UnitGroup): number {
   return combatDomain(army) === 'naval' && army.transport
@@ -36,7 +41,7 @@ function combatMaxHp(army: ArmyStack, group: UnitGroup): number {
   return group.count * ((combatDomain(army) === 'naval' ? activeTransportStats(army)?.maxHp : undefined) ?? unitType(group.typeId).maxHp);
 }
 function armorHealth(armies: readonly ArmyStack[]): Record<ArmorClass, number> {
-  const result: Record<ArmorClass, number> = { soft: 0, light: 0, heavy: 0, ship: 0, submarine: 0 };
+  const result: Record<ArmorClass, number> = { soft: 0, light: 0, heavy: 0, ship: 0, submarine: 0, aircraft: 0 };
   for (const army of armies) {
     for (const group of army.units) result[groupArmor(army, group)] += combatHp(army, group);
   }
@@ -44,7 +49,11 @@ function armorHealth(armies: readonly ArmyStack[]): Record<ArmorClass, number> {
 }
 
 function profileFor(army: ArmyStack, role: BattleRole, group: UnitGroup): DamageProfile {
-  const type = (combatDomain(army) === 'naval' ? activeTransportStats(army) : null) ?? unitType(group.typeId);
+  const transport = combatDomain(army) === 'naval' ? activeTransportStats(army) : null;
+  if (!transport && army.air && army.air.mode !== 'airborne') {
+    return role === 'attack' ? GROUND_AIRCRAFT_ATTACK : GROUND_AIRCRAFT_DEFENSE;
+  }
+  const type = transport ?? unitType(group.typeId);
   return role === 'attack' ? type.attack : type.defense;
 }
 
@@ -62,6 +71,7 @@ export function calculateDamage(
   if (total <= 0) return [];
   const ratio: Record<ArmorClass, number> = {
     soft: hp.soft / total, light: hp.light / total, heavy: hp.heavy / total, ship: hp.ship / total, submarine: hp.submarine / total,
+    aircraft: hp.aircraft / total,
   };
   const candidates: Array<{
     profile: DamageProfile;
@@ -99,7 +109,7 @@ export function calculateDamage(
     || a.typeId.localeCompare(b.typeId) || a.armyId.localeCompare(b.armyId)
     || a.ordinal - b.ordinal);
   const selected = candidates.slice(0, COMBAT_FRONTAGE);
-  const fire: Record<ArmorClass, number> = { soft: 0, light: 0, heavy: 0, ship: 0, submarine: 0 };
+  const fire: Record<ArmorClass, number> = { soft: 0, light: 0, heavy: 0, ship: 0, submarine: 0, aircraft: 0 };
   for (const unit of selected) {
     for (const armor of ARMOR_CLASSES) fire[armor] += (unit.profile[armor] ?? 0) * unit.health * unit.outputFactor;
   }

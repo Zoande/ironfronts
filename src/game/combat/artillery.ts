@@ -11,6 +11,7 @@ import { removeArmyFromAllFronts } from './fronts';
 import type { CombatEvent } from './events';
 import { revealFiringArmy } from './targeting';
 import { combatDomain } from '../naval/transport';
+import { isAirborne } from '../air/state';
 
 /** Damage from the latest ranged volley, discarded when combat steps again. */
 const landArtilleryFire = new WeakMap<ArmyStack, { targetArmyId: string; outgoingDamagePerGameHour: number }>();
@@ -46,7 +47,7 @@ export function stepArtillery(
   for (const army of armies) {
     landArtilleryFire.delete(army);
     ensureArmyRuntimeState(army);
-    if (army.upgrade || closeFired.has(army.id)) continue;
+    if (army.upgrade || army.air || closeFired.has(army.id)) continue;
     const waiting = army.order?.wait;
     if (!waiting && (army.order || (army.status !== 'idle' && army.status !== 'atSea'))) continue;
     const artillery = army.units.filter((group) => unitType(group.typeId).engagementRange > 0);
@@ -59,7 +60,7 @@ export function stepArtillery(
     let target: ArmyStack | undefined;
     let nearest = Infinity;
     for (const candidate of armies) {
-      if (candidate.ownerCountryId === army.ownerCountryId || candidate.retreat?.protected
+      if (isAirborne(candidate) || candidate.ownerCountryId === army.ownerCountryId || candidate.retreat?.protected
         || !areHostile(session.state, army.ownerCountryId, candidate.ownerCountryId)
         || visibility.get(candidate.id) === 'hidden') continue;
       const distance = wrappedDistance(army.x, army.z, candidate.x, candidate.z, session.world.width);

@@ -21,6 +21,7 @@ import { GAME_PACE } from '../pacing';
 import { captureAlongRoad, captureProvinceAtArmyPosition, type CaptureEvent } from '../combat/capture';
 import { edgeDistanceAtPoint, edgeIdBetween, edgePolyline, edgePositionFrom } from '../movement/graph';
 import { movementHoursAfterWait, type MovementWallInterval } from '../movement/delay';
+import { isAirborne } from '../air/state';
 export {
   currentMovementLeg, remainingOrderTravelHours, movementEdgeTravelCost,
   ENEMY_LAND_SPEED_MULTIPLIER, type CurrentMovementLeg,
@@ -93,7 +94,7 @@ export function stepMovement(
   for (const army of Object.values(session.state.armies)) {
     ensureArmyRuntimeState(army);
     const order = army.order;
-    if (army.upgrade || army.status === 'engaged') continue;
+    if (army.upgrade || army.status === 'engaged' || isAirborne(army)) continue;
     const travelHours = order?.wait ? movementHoursAfterWait(order, dtHours, interval) : dtHours;
     if (order?.wait && travelHours <= 0) continue;
     if (isNativeNavy(army)) {

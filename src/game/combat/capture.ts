@@ -33,7 +33,7 @@ function captureCenters(world: WorldData): SpatialIndex<CaptureCenter> {
 }
 
 function canCapture(army: ArmyStack): boolean {
-  return canEnterCloseCombat(army) && army.status !== 'engaged' && army.status !== 'retreating';
+  return !army.air && canEnterCloseCombat(army) && army.status !== 'engaged' && army.status !== 'retreating';
 }
 
 function captureCenter(session: SimContext, army: ArmyStack, center: CaptureCenter): CaptureEvent | null {

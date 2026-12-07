@@ -48,7 +48,7 @@ const army = point.extend({ queuedOrders: z.array(z.discriminatedUnion('kind', [
     hp: nonnegative, maxHp: nonnegative,
     stance: z.enum(['attack', 'attack-defend', 'defend', 'defend-retreat', 'retreat']), inSupply: z.boolean(), speed: nonnegative,
     groups: z.array(z.object({ typeId: z.string(), count: integer, health: nonnegative.max(1) })),
-    domain: z.enum(['land', 'naval']).optional(),
+    domain: z.enum(['land', 'naval', 'air']).optional(),
     combatProfile: z.object({ attack: z.object({ soft: nonnegative, light: nonnegative, heavy: nonnegative, ship: nonnegative.optional(), submarine: nonnegative.optional() }), defense: z.object({ soft: nonnegative, light: nonnegative, heavy: nonnegative, ship: nonnegative.optional(), submarine: nonnegative.optional() }) }).optional(),
     transport: z.object({ kind: z.literal('transport'), level: integer.min(1).max(8), shipCount: integer,
       hp: nonnegative, maxHp: nonnegative, health: nonnegative.max(1),

@@ -301,7 +301,7 @@ export interface ArmyStackView {
   readonly groups?: readonly ArmyUnitGroupView[];
   /** World units per game-hour (slowest unit). */
   readonly speed?: number;
-  readonly domain?: 'land' | 'naval';
+  readonly domain?: 'land' | 'naval' | 'air';
   readonly transportLevel?: number;
   /** Aggregate armor-specific firepower across every surviving troop. */
   readonly attack?: { readonly soft: number; readonly light: number; readonly heavy: number; readonly ship?: number; readonly submarine?: number };

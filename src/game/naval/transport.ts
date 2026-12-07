@@ -11,8 +11,9 @@ import type { CountryState } from '../game-state';
 import type { ArmyStack, UnitGroup } from '../units/army';
 import { unitType } from '../units/unit-catalog';
 import type { DamageProfile } from '../units/unit-types';
+import { isAirborne } from '../air/state';
 
-export type CombatDomain = 'land' | 'naval';
+export type CombatDomain = 'land' | 'naval' | 'air';
 export type NavalUnitKind = 'transport' | 'battleship' | 'destroyer' | 'submarine';
 export type NavalTargetClass = 'surface' | 'submarine';
 
@@ -193,6 +194,7 @@ export function endTransportManifestation(army: ArmyStack): void {
 /** Underway and unloading formations are sea-domain targets. Embarking troops
  * have reserved ships, but remain land-domain until they leave the port. */
 export function combatDomain(army: ArmyStack): CombatDomain {
+  if (isAirborne(army)) return 'air';
   if (army.units.length && army.units.every((group) => unitType(group.typeId).domain === 'naval')) return 'naval';
   return army.transport && (army.status === 'atSea' || army.status === 'disembarking')
     ? 'naval' : 'land';
