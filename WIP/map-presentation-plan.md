@@ -1,5 +1,8 @@
 # Armies on the campaign map
 
+The development integration now covers the active unit roster, the airbase and airplane-truck representations, and the first continuous road engagement. The next acceptance scene is a mixed infantry, armor and artillery column negotiating a coastal bend and an interrupted retreat. The maritime bomber is staged for its future unit type.
+
+
 Design proposal for the visual overhaul. The first review is one continuous shot of two small armies meeting on a road. A viewer following one infantry figure should see it march, stop, prepare, fight and withdraw, and should be able to tell when the army center actually enters battle.
 
 ## Start with the existing game
@@ -32,10 +35,10 @@ Use the current [seeded city and forest placement](../scripts/world/instances.mj
 
 | Asset group | First use | Future variants |
 | --- | --- | --- |
-| Functional buildings | Block out recognizable silhouettes for barracks, tank plant, ordnance, shipyard, missile site and industry from the [current roster](../src/game/building-ids.ts). Give shipyards a clear water-side berth. | Intact plus ruined stages 1–3 driven by each building’s own HP. Preserve its footprint, pivot and identifying feature through all variants. Add airbases with the future air feature. |
+| Functional buildings | Block out recognizable silhouettes for barracks, tank plant, ordnance, shipyard, missile site and industry from the [current roster](../src/game/building-ids.ts). Give shipyards a clear water-side berth. | Intact plus ruined stages 1–3 driven by each building’s own HP. Preserve its footprint, pivot and identifying feature through all variants. Reuse the integrated airbase model for its intact state. |
 | Decorative city buildings | Start with a low house, a taller street block and a warehouse. Give them different rooflines. Expand civic landmarks and regional variants after testing army readability in streets. | Province morale from 1–100 controls decorative ruin severity and distribution. Give sites a stable ordering so lower morale progressively affects more of the same town. Keep exact thresholds and recovery rules open until the morale design exists. The generator already scatters some seeded ruins. Decide which are permanent scenery before adding dynamic damage. |
 | Trees | Try a broadleaf crown, conifer and scrub in one existing forest chunk. Leave breaks along roads so marching columns remain visible. | Shared meshes and materials with seeded scale, rotation and tint. Far views use canopy clusters or existing terrain coverage. |
-| Future aircraft | Reserve a short, interruptible look-up or flinch on visible ground models. | When sorties exist, use a visible flyover or nearby impact event for a few staggered reactions. Ground models return to their prior activities. |
+| Aircraft reactions | Reserve a short, interruptible look-up or flinch on visible ground models. | Use a visible flyover or nearby impact event for a few staggered reactions. Ground models return to their prior activities. |
 
 ## Delivery and review
 

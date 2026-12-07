@@ -3,7 +3,7 @@ import { chromium } from 'playwright-core';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 
-const directory=process.argv[2];
+const [directory,first='0',last='5']=process.argv.slice(2);
 if(!directory) throw Error('Provide a directory for the frames');
 await mkdir(directory,{recursive:true});
 const origin=process.env.IRONFRONTS_ORIGIN ?? 'http://127.0.0.1:5173';
@@ -69,7 +69,7 @@ try {
         const orbit=renderer.elapsed*.44+.48*Math.PI*2;
         record(16,0,0,192,0,.48);
         lookX=18*Math.cos(orbit);lookZ=18*Math.sin(orbit);
-        height=16.9;distance=28;pitch=.47;yaw=orbit+1.55;
+        height=16.9;distance=44;pitch=1.04;yaw=orbit+1.30;
       }else if(shot===3){
         record(12,0,-t*2,2,t*2);lookZ=-t*2;distance=35;height=2.3;yaw=-1.08+t*.14;pitch=.40;
       }else if(shot===4){
@@ -88,7 +88,7 @@ try {
       await renderer.device.queue.onSubmittedWorkDone();
     };
   });
-  for(let i=0;i<288;i++){
+  for(let i=Number(first)*48;i<(Number(last)+1)*48;i++){
     await page.evaluate(i=>window.rosterFrame(i),i);
     await page.screenshot({path:join(directory,String(i).padStart(3,'0')+'.jpg'),quality:92});
   }
