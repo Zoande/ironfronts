@@ -10,8 +10,9 @@ import { addDamage, applyPendingDamage, calculateDamage, type GroupRef, type Pen
 import { removeArmyFromAllFronts } from './fronts';
 import type { CombatEvent } from './events';
 import { revealFiringArmy } from './targeting';
-import { combatDomain } from '../naval/transport';
+import { activeTransportStats, combatDomain } from '../naval/transport';
 import { isAirborne } from '../air/state';
+import { isSubmerged } from '../naval/navigation';
 
 /** Damage from the latest ranged volley, discarded when combat steps again. */
 const landArtilleryFire = new WeakMap<ArmyStack, { targetArmyId: string; outgoingDamagePerGameHour: number }>();
@@ -31,9 +32,18 @@ function artilleryDamage(
 ): Array<{ ref: GroupRef; amount: number }> {
   const artilleryOnly: ArmyStack = {
     ...army,
-    units: army.units.filter((group) => unitType(group.typeId).engagementRange > 0 && unitType(group.typeId).engagementRange >= distance),
+    units: army.units.filter(group => {
+      const type = unitType(group.typeId);
+      return type.engagementRange > 0 && type.engagementRange >= distance
+        && (type.baseId !== 'cruiser' || !isSubmerged(target));
+    }),
   };
-  return calculateDamage([artilleryOnly], 'attack', [target], dtHours);
+  return calculateDamage([artilleryOnly], 'attack', [target], dtHours, undefined, (shooter, group) => {
+    const transport = combatDomain(shooter) === 'naval' ? activeTransportStats(shooter) : null;
+    if (transport) return transport.attack;
+    const type = unitType(group.typeId);
+    return type.baseId === 'cruiser' ? { ...type.attack, submarine: 0 } : type.attack;
+  });
 }
 
 export function stepArtillery(
@@ -65,6 +75,10 @@ export function stepArtillery(
         || visibility.get(candidate.id) === 'hidden') continue;
       const distance = wrappedDistance(army.x, army.z, candidate.x, candidate.z, session.world.width);
       if (distance > range) continue;
+      if (isSubmerged(candidate) && !artillery.some(group => {
+        const type = unitType(group.typeId);
+        return type.baseId !== 'cruiser' && type.engagementRange >= distance;
+      })) continue;
       if (candidate.id === manualId) {
         target = candidate;
         nearest = distance;

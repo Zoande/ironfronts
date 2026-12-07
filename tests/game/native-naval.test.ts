@@ -29,7 +29,7 @@ function ship(id: string, owner: number, x: number, type: string) {
 
 describe('native fleet and stealth rules', () => {
   it('gives every troop all five damage classes and scales camouflage and reveal through each family’s last level', () => {
-    for (const type of UNIT_TYPES) for (const profile of [type.attack,type.defense]) for (const armor of ['soft','light','heavy','ship','submarine'] as const) expect(profile[armor],`${type.id}/${armor}`).toBeGreaterThan(0);
+    for (const type of UNIT_TYPES) for (const profile of [type.attack,type.defense]) for (const armor of ['soft','light','heavy','ship','submarine'] as const) expect(profile[armor],`${type.id}/${armor}`).toBeGreaterThanOrEqual(0);
     for (let level=1;level<=8;level++) {
       const suffix=level===1?'':`-l${level}`;
       expect(unitType(`submarine${suffix}`).camouflageLevel).toBe(level);

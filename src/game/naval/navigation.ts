@@ -115,20 +115,28 @@ export function issueFleetMove(ctx: SimContext, army: ArmyStack, x: number, z: n
   if (army.artillery) { army.artillery.targetArmyId = null; army.artillery.manualTarget = false; }
   return { ok: true };
 }
-export function fleetAttackRange(army: ArmyStack): number {
-  return Math.max(24, ...army.units.map((group) => unitType(group.typeId).engagementRange));
+export function isSubmerged(army: ArmyStack): boolean {
+  return army.units.length > 0 && army.units.every(group => unitType(group.typeId).baseId === 'submarine');
+}
+
+export function fleetAttackRange(army: ArmyStack, target?: ArmyStack): number {
+  const submerged = target && isSubmerged(target);
+  return Math.max(24, ...army.units.map((group) => {
+    const type = unitType(group.typeId);
+    return submerged && type.baseId === 'cruiser' ? 0 : type.engagementRange;
+  }));
 }
 export function stepFleetMovement(ctx: SimContext, army: ArmyStack, dtHours: number): void {
   const target = army.navalTargetArmyId ? ctx.state.armies[army.navalTargetArmyId] : undefined;
   if (army.navalTargetArmyId && !target) { army.navalTargetArmyId = null; army.order = null; army.navalRoute = []; }
   if (target && !army.order && !army.upgrade && isWater(ctx.world, target)
-    && wrappedDistance(army.x, army.z, target.x, target.z, ctx.world.width) > fleetAttackRange(army)
+    && wrappedDistance(army.x, army.z, target.x, target.z, ctx.world.width) > fleetAttackRange(army, target)
     && computeArmyVisibility(ctx.state, ctx.world, army.ownerCountryId).get(target.id) !== 'hidden') {
     issueFleetMove(ctx, army, target.x, target.z, 'attack', {kind:'army',armyId:target.id,lastKnownX:target.x,lastKnownZ:target.z});
   }
   if (target && army.order) {
     const visible = computeArmyVisibility(ctx.state, ctx.world, army.ownerCountryId).get(target.id) !== 'hidden';
-    if (visible && wrappedDistance(army.x, army.z, target.x, target.z, ctx.world.width) <= fleetAttackRange(army)) {
+    if (visible && wrappedDistance(army.x, army.z, target.x, target.z, ctx.world.width) <= fleetAttackRange(army, target)) {
       army.order = null; army.navalRoute = [];
       if (army.artillery) { army.artillery.targetArmyId = target.id; army.artillery.manualTarget = true; }
       return;

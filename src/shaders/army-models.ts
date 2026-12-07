@@ -107,6 +107,24 @@ fn modelPart(kind: u32, part: u32) -> ModelPart {
       case 4u: { center = vec3f(-0.92, 0.58, 0.0); halfSize = vec3f(0.24, 0.58, 0.58); shade = 0.26; }
       default: { center = vec3f(0.92, 0.58, 0.0); halfSize = vec3f(0.24, 0.58, 0.58); shade = 0.26; }
     }
+  } else if (kind == 12u) {
+    switch part {
+      case 0u: { center = vec3f(0.0, 0.62, 0.0); halfSize = vec3f(0.88, 0.45, 4.20); shade = 0.47; }
+      case 1u: { center = vec3f(0.0, 1.17, 0.0); halfSize = vec3f(0.72, 0.19, 3.40); shade = 0.73; }
+      case 2u: { center = vec3f(0.0, 1.57, -2.52); halfSize = vec3f(0.45, 0.26, 0.52); shade = 0.88; }
+      case 3u: { center = vec3f(0.0, 1.57, 2.45); halfSize = vec3f(0.45, 0.26, 0.52); shade = 0.88; }
+      case 4u: { center = vec3f(0.0, 1.78, -0.75); halfSize = vec3f(0.46, 0.48, 0.52); shade = 0.67; }
+      default: { center = vec3f(0.0, 2.05, 0.55); halfSize = vec3f(0.28, 0.65, 0.33); shade = 0.40; }
+    }
+  } else if (kind == 13u) {
+    switch part {
+      case 0u: { center = vec3f(0.0, 0.45, 0.0); halfSize = vec3f(0.85, 0.30, 0.92); shade = 0.53; }
+      case 1u: { center = vec3f(0.0, 0.95, 0.0); halfSize = vec3f(0.54, 0.32, 0.48); shade = 0.80; }
+      case 2u: { center = vec3f(-0.19, 1.78, -0.48); halfSize = vec3f(0.11, 0.85, 0.12); shade = 0.53; }
+      case 3u: { center = vec3f(0.19, 1.78, -0.48); halfSize = vec3f(0.11, 0.85, 0.12); shade = 0.53; }
+      case 4u: { center = vec3f(-0.88, 0.40, 0.0); halfSize = vec3f(0.22, 0.39, 0.48); shade = 0.34; }
+      default: { center = vec3f(0.88, 0.40, 0.0); halfSize = vec3f(0.22, 0.39, 0.48); shade = 0.34; }
+    }
   } else {
     // Naval transport placeholder: long dark hull, raised deckhouse, bridge,
     // bow and two funnels. It intentionally uses the same six-cube budget as
@@ -136,7 +154,7 @@ fn armyModelVertex(@builtin(vertex_index) vertexIndex: u32, @builtin(instance_in
   let model = armyModels[instanceIndex % armyModelParams.count];
   let copyOffset = f32(i32(copyIndex) - 1) * uniforms.map.x;
   let sourceKind = u32(model.a.w + 0.5);
-  let kind = select(select(select(sourceKind, 0u, sourceKind == 7u), 2u, sourceKind == 8u), 5u, sourceKind >= 9u);
+  let kind = select(select(select(sourceKind, 0u, sourceKind == 7u), 2u, sourceKind == 8u), 5u, sourceKind >= 9u && sourceKind <= 11u);
   let partIndex = vertexIndex / 36u;
   let cube = cubePoint(vertexIndex % 36u);
   let part = modelPart(kind, partIndex);
@@ -154,8 +172,8 @@ fn armyModelVertex(@builtin(vertex_index) vertexIndex: u32, @builtin(instance_in
   // flat marker, not the model, so this does not hurt selectability. Trimmed
   // again this pass (1.95 -> 1.7) to sit closer to the road ribbon width.
   // Infantry gets a 1.5x multiplier to match its authored model size.
-  let scale = select(select(1.7, 2.55, kind == 0u), 2.15, (kind == 5u || kind >= 9u))
-    * select(${TROOP_MODEL_SCALE}, 1.0, kind == 5u || kind >= 9u);
+  let scale = select(select(1.7, 2.55, kind == 0u), 2.15, (kind == 5u || kind == 12u))
+    * select(${TROOP_MODEL_SCALE}, 1.0, kind == 5u || kind == 12u);
   var local = (part.center + cube.position * part.halfSize) * scale;
 
   // Marching gait. moveAmt is how far the unit shifted between the last two
@@ -182,7 +200,7 @@ fn armyModelVertex(@builtin(vertex_index) vertexIndex: u32, @builtin(instance_in
   let travel = select(0.0, clamp((uniforms.sunTime.w - model.d.w) / max(model.d.z, 0.0001), 0.0, 1.0), model.d.z > 0.0);
   let centerXZ = mix(model.a.xy, model.d.xy, travel) + vec2f(copyOffset, 0.0);
   // Ships ride the rendered sea surface instead of sampling the seabed.
-  let ground = select(heightAt(centerXZ / uniforms.map.xy), 0.35, (kind == 5u || kind >= 9u));
+  let ground = select(heightAt(centerXZ / uniforms.map.xy), 0.35, (kind == 5u || kind == 12u));
   // Ground lift tracks model scale so shrinking the unit doesn't leave it hovering.
   let worldPosition = vec3f(centerXZ.x + rotated.x, ground + rotated.y + scale * 0.2, centerXZ.y + rotated.z);
   let normal = normalize(vec3f(cube.normal.x * cosine - cube.normal.z * sine, cube.normal.y, cube.normal.x * sine + cube.normal.z * cosine));

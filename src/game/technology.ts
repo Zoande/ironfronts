@@ -2,7 +2,7 @@
 import type { CommandResult } from './commands/types';
 import type { CountryState, GameState, ResearchState, Stockpile, TechnologyBranch, TechnologyLevels } from './game-state';
 import { baseUnitId, retiredUnitLevel, UNIT_TYPE_BY_ID } from './units/unit-catalog';
-import { initialTechnologyLevels, technologyLevelCap, TECHNOLOGY_BRANCHES, TECHNOLOGY_MAX_LEVEL } from './technology-branches';
+import { initialTechnologyLevels, technologyLevelCap, TECHNOLOGY_BRANCHES, TECHNOLOGY_MAX_LEVEL, TECHNOLOGY_REQUIRED_PHASE } from './technology-branches';
 import { FACILITY_IDS } from './building-ids';
 
 export { initialTechnologyLevels, technologyLevelCap, TECHNOLOGY_BRANCHES, TECHNOLOGY_MAX_LEVEL } from './technology-branches';
@@ -22,6 +22,8 @@ export const TECHNOLOGY_LABELS: Record<TechnologyBranch, string> = {
   navy: 'Naval Logistics',
   battleship: 'Battleships',
   destroyer: 'Destroyers',
+  antiAir: 'Anti-Air',
+  cruiser: 'Cruisers',
 };
 
 /** Time for the project that unlocks each target level. Level I is universal. */
@@ -45,6 +47,7 @@ const BRANCH_COST_MULTIPLIER: Record<TechnologyBranch, number> = {
   navy: 1.25,
   battleship: 1.25,
   destroyer: 1.25,
+  antiAir: 1.15, cruiser: 1.25,
 };
 
 export function technologyCost(branch: TechnologyBranch, targetLevel: number): Partial<Stockpile> {
@@ -121,6 +124,8 @@ export function researchProjectLabel(project: ResearchState): string {
 export function startResearch(country: CountryState | undefined, branch: TechnologyBranch): CommandResult {
   if (!country) return { ok: false, reason: 'Unknown country.' };
   if (!TECHNOLOGY_BRANCHES.includes(branch)) return { ok: false, reason: 'Unknown research branch.' };
+  const phase = TECHNOLOGY_REQUIRED_PHASE[branch] ?? 1;
+  if ((country.phase ?? 1) < phase) return { ok: false, reason: `Requires Phase ${phase}.` };
   const levels = country.technologies ??= initialTechnologyLevels();
   const targetLevel = levels[branch] + 1;
   if (targetLevel > technologyLevelCap(branch)) return { ok: false, reason: 'Maximum technology level reached.' };
@@ -150,7 +155,8 @@ export function chooseAiResearch(country: CountryState): void {
   const slots = ensureResearchSlots(country);
   if (slots.every(Boolean)) return;
   const levels = country.technologies ??= initialTechnologyLevels();
-  const available = TECHNOLOGY_BRANCHES.filter((branch) => levels[branch] < technologyLevelCap(branch)
+  const available = TECHNOLOGY_BRANCHES.filter((branch) => (country.phase ?? 1) >= (TECHNOLOGY_REQUIRED_PHASE[branch] ?? 1)
+    && levels[branch] < technologyLevelCap(branch)
     && !slots.some((research) => research && (research.branch === branch
       || (research.targetLevel > levels[branch] && legacyResearchCovers(research, branch)))));
   if (available.length) {

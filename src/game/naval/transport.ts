@@ -14,13 +14,14 @@ import type { DamageProfile } from '../units/unit-types';
 import { isAirborne } from '../air/state';
 
 export type CombatDomain = 'land' | 'naval' | 'air';
-export type NavalUnitKind = 'transport' | 'battleship' | 'destroyer' | 'submarine';
+export type NavalUnitKind = 'transport' | 'battleship' | 'destroyer' | 'submarine' | 'cruiser';
 export type NavalTargetClass = 'surface' | 'submarine';
 
 export interface NavalUnitStats {
   readonly kind: NavalUnitKind;
   readonly level: number;
   readonly targetClass: NavalTargetClass;
+  readonly airDefense?: number;
   /** HP of one vessel. */
   readonly maxHp: number;
   /** World units per game hour. Sea movement applies no road/terrain bonus. */
@@ -60,6 +61,7 @@ export const TRANSPORT_TYPES: readonly NavalUnitStats[] = Array.from(
       kind: 'transport',
       level,
       targetClass: 'surface',
+      airDefense: 2 * (1 + index / 4),
       maxHp: TRANSPORT_MAX_HP[level],
       speed: TRANSPORT_SPEED[level],
       attack: { soft: firepower, light: firepower * 0.6, heavy: firepower * 0.3, ship: firepower * .5, submarine: firepower * .1 },

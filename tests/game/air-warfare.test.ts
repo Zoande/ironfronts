@@ -35,4 +35,31 @@ describe('air combat domains', () => {
     expect(stepCapture(ctx)).toEqual([]);
     expect(ctx.state.provinceOwners[10]).toBe(1);
   });
+
+  it.each([['anti-air', 150], ['cruiser', 180]] as const)('%s fires at airborne aircraft without taking return damage', (type, damage) => {
+    const ctx = fixture();
+    const gun = army('gun', 1, 100, 100, 0, type, 1);
+    if (type === 'cruiser') gun.status = 'atSea';
+    const wing = army('wing', 2, 200, 100);
+    wing.air = { mode: 'airborne' };
+    ctx.state.armies = { gun, wing };
+    ctx.state.relations['1:2'] = 'war';
+    const before = gun.units[0].hp;
+    stepCombat(ctx, 0.1);
+    expect(wing.units[0].hp).toBeCloseTo(300 - damage * 0.1);
+    expect(gun.units[0].hp).toBe(before);
+  });
+
+  it('lets cruisers bombard surface ships without targeting submarines beyond close range', () => {
+    const ctx = fixture();
+    const fleet = army('fleet', 1, 100, 100, 0, 'cruiser', 1);
+    const target = army('target', 2, 170, 100, 0, 'destroyer', 1);
+    const submarine = army('submarine', 2, 160, 100, 0, 'submarine', 1);
+    for (const ship of [fleet, target, submarine]) ship.status = 'atSea';
+    ctx.state.armies = { fleet, target, submarine };
+    ctx.state.relations['1:2'] = 'war';
+    stepCombat(ctx, 0.1);
+    expect(submarine.units[0].hp).toBe(170);
+    expect(target.units[0].hp).toBeCloseTo(285);
+  });
 });

@@ -42,6 +42,7 @@ export type IconName =
   | 'treaty-alliance' | 'treaty-defence' | 'treaty-passage' | 'treaty-ceasefire'
   | 'treaty-intelligence' | 'treaty-peace' | 'treaty-seal' | 'treaty-signatory' | 'treaty-warheads'
   | 'unit-militia' | 'unit-infantry' | 'unit-armored-car' | 'unit-light-tank' | 'unit-medium-tank' | 'unit-artillery'
+  | 'unit-anti-air' | 'unit-cruiser'
   | 'unit-commandos' | 'unit-battleship' | 'unit-destroyer' | 'unit-submarine' | 'unit-transport'
   | 'unit-fighter' | 'unit-bomber'
   | 'marker-infantry' | 'marker-armored-car'
@@ -70,6 +71,8 @@ const ICONS: Record<IconName, IconDef> = {
   'unit-militia': { kind: 'img', value: militiaUrl },
   'unit-commandos': { kind: 'img', value: commandosUrl },
   'unit-battleship': { kind: 'img', value: battleshipUrl },
+  'unit-anti-air': { kind: 'svg', value: svg('anti-air') },
+  'unit-cruiser': { kind: 'svg', value: svg('cruiser') },
   'unit-destroyer': { kind: 'img', value: destroyerUrl },
   'unit-submarine': { kind: 'img', value: submarineUrl },
   'unit-transport': { kind: 'img', value: transportUrl },

@@ -55,6 +55,7 @@ const TECHNOLOGY_CATEGORIES: ReadonlyArray<{
   })) },
   { id: 'hybrid', label: 'Support', icon: 'unit-armored-car', lines: [
     { id: 'armored-car', technology: 'armoredCar', label: 'Armored Cars', shortLabel: 'Armored Cars', icon: 'unit-armored-car', description: 'Improves fast reconnaissance vehicles and their detection of concealed units.' },
+    { id: 'anti-air', technology: 'antiAir', label: 'Anti-Air', shortLabel: 'Anti-Air', icon: 'unit-anti-air', description: 'Stationary guns protect formations against aircraft.' },
     { id: 'artillery', technology: 'artillery', label: 'Artillery', shortLabel: 'Artillery', icon: 'unit-artillery', description: 'Improves ranged bombardment and unlocks Missile Sites at Level 8.' },
   ] },
   { id: 'armored', label: 'Armored', icon: 'unit-medium-tank', lines: [
@@ -65,6 +66,7 @@ const TECHNOLOGY_CATEGORIES: ReadonlyArray<{
   { id: 'navy', label: 'Navy', icon: 'unit-battleship', lines: [
     { id: 'transport-service', technology: 'navy', label: 'Naval Logistics', shortLabel: 'Transports', icon: 'unit-transport', description: 'Improves the temporary transport fleet used by embarked land armies.' },
     { id: 'battleship', technology: 'battleship', label: 'Battleships', shortLabel: 'Battleships', icon: 'unit-battleship', description: 'Develops heavy surface ships with long-range guns.' },
+    { id: 'cruiser', technology: 'cruiser', label: 'Cruisers', shortLabel: 'Cruisers', icon: 'unit-cruiser', description: 'Fleet air defense and surface bombardment from Phase II.' },
     { id: 'destroyer', technology: 'destroyer', label: 'Destroyers', shortLabel: 'Destroyers', icon: 'unit-destroyer', description: 'Develops fast escorts that detect and counter submarines.' },
     { id: 'submarines', technology: 'navy', label: 'Submarine Service', shortLabel: 'Submarines', icon: 'unit-submarine', description: 'Concealed torpedo boats. Destroyers reveal submarines of equal or lower camouflage level.' },
   ] },
@@ -79,6 +81,8 @@ function technologyLevelUnlockText(branch: TechnologyBranch, level: number): str
   const shipyard = 'Warship production requires a Shipyard in a coastal city.';
   if (branch === 'battleship') return `Battleship Level ${level}. ${shipyard}`;
   if (branch === 'destroyer') return `Destroyer Level ${level} with reveal level ${level}. ${shipyard}`;
+  if (branch === 'cruiser') return `Cruiser Level ${level}. Requires Phase II. ${shipyard}`;
+  if (branch === 'antiAir') return `Anti-Air Level ${level}. Requires an Ordnance Workshop.`;
   if (branch === 'navy') return `Transport and Submarine Level ${level}, with submarine camouflage ${level}. ${shipyard}`;
   if (level === 1) return 'Baseline — always available.';
   switch (branch) {
@@ -117,6 +121,8 @@ function technologyUnlocks(branch: TechnologyBranch, level: number): readonly Te
     case 'navy': return [unit('transport', 'Transport'), unit('submarine', 'Submarine')];
     case 'battleship': return [unit('battleship', 'Battleship')];
     case 'destroyer': return [unit('destroyer', 'Destroyer')];
+    case 'antiAir': return [unit('anti-air', 'Anti-Air')];
+    case 'cruiser': return [unit('cruiser', 'Cruiser')];
   }
 }
 

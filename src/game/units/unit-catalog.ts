@@ -165,7 +165,7 @@ const LAND_UNIT_TYPES: readonly UnitType[] = [
 ];
 
 /** Warships launch from Shipyards in coastal cities. */
-function vessel(id: 'battleship' | 'destroyer' | 'submarine', name: string, hp: number, speed: number, range: number,
+function vessel(id: 'battleship' | 'destroyer' | 'submarine' | 'cruiser', name: string, hp: number, speed: number, range: number,
   attack: DamageProfile, cost: UnitType['buildCost'], work: number): UnitType {
   return { ...LAND_UNIT_TYPES[0], id, baseId: id, name, technology: id === 'submarine' ? 'navy' : id, category: 'naval',
     domain: 'naval', armorClass: id === 'submarine' ? 'submarine' : 'ship', icon: `unit-${id}`,
@@ -204,6 +204,14 @@ const infantry = LAND_UNIT_TYPES[0];
 const militiaCost = scaleRecord(infantry.buildCost, 0.5);
 const militiaWork = infantry.buildWork / 3;
 
+const AA_COST = { funds: 1200, metal: 160, oil: 20, manpower: 30 };
+const AA_PROFILE = { soft: 5, light: 5, heavy: 20, ship: 0, submarine: 0 };
+const CRUISER_PROFILE = { soft: 90, light: 75, heavy: 70, ship: 150, submarine: 125 };
+const AIR_DEFENSE: Readonly<Record<string, number>> = {
+  infantry: 4, militia: 3, 'armored-car': 7, 'light-tank': 5, 'medium-tank': 6,
+  'heavy-tank': 8, artillery: 2, submarine: 1, destroyer: 12, battleship: 15, 'anti-air': 25, cruiser: 30,
+};
+
 const BASE_UNIT_TYPES: readonly UnitType[] = [
   ...LAND_UNIT_TYPES.map((unit) => unit.id === 'armored-car' ? { ...unit, revealLevel: 1 } : unit),
   { ...infantry, id: 'militia', baseId: 'militia', name: 'Militia', icon: 'unit-militia',
@@ -215,6 +223,13 @@ const BASE_UNIT_TYPES: readonly UnitType[] = [
     { funds: 5200, manpower: 90, metal: 650, oil: 180 }, 6),
   vessel('destroyer', 'Destroyer', 300, GAME_PACE.movement.unitWorldUnitsPerHour.destroyer, 0, damagePerHour(7, 6, 4, 7, 20),
     { funds: 2400, manpower: 45, metal: 280, oil: 90 }, 3),
+  { ...infantry, id: 'anti-air', baseId: 'anti-air', technology: 'antiAir', name: 'Anti-Air',
+    category: 'artillery', icon: 'unit-anti-air', maxHp: 90, speed: 65, attack: AA_PROFILE, defense: AA_PROFILE,
+    airRange: 130, airDamage: 150, requiredBuilding: 'ordnance', stackPriority: 12,
+    buildCost: AA_COST, cost: AA_COST, buildWork: 1.25, buildTimeHours: 1.25,
+    upkeep: { fundsPerHour: 1.5, foodPerHour: .35, metalPerHour: .2, oilPerHour: .15 } },
+  { ...vessel('cruiser', 'Cruiser', 450, 115, 110, CRUISER_PROFILE,
+      { funds: 3800, manpower: 65, metal: 450, oil: 135 }, 4.5), airRange: 110, airDamage: 180 },
   vessel('submarine', 'Submarine', 170, GAME_PACE.movement.unitWorldUnitsPerHour.submarine, 0, damagePerHour(1.2, .8, .5, 30, 8),
     { funds: 2100, manpower: 30, metal: 220, oil: 70 }, 3),
 ];
@@ -223,7 +238,8 @@ const BASE_UNIT_TYPES: readonly UnitType[] = [
 export const UNIT_TYPES: readonly UnitType[] = BASE_UNIT_TYPES.flatMap((base) =>
   Array.from({ length: unitLevelCap(base.id) }, (_, index): UnitType => {
     const level = index + 1;
-    if (level === 1) return base;
+    const airDefense = AIR_DEFENSE[base.id];
+    if (level === 1) return { ...base, airDefense };
     const statStep = level - 1;
     const hpFactor = 1 + statStep * 0.16;
     const damageFactor = DAMAGE_MULTIPLIER[level];
@@ -243,6 +259,8 @@ export const UNIT_TYPES: readonly UnitType[] = BASE_UNIT_TYPES.flatMap((base) =>
       speed: scaled(base.speed, 1 + statStep * 0.025),
       attack: scaleRecord(base.attack, damageFactor),
       defense: scaleRecord(base.defense, damageFactor),
+      airDefense: airDefense === undefined ? undefined : scaled(airDefense, damageFactor),
+      airDamage: base.airDamage === undefined ? undefined : scaled(base.airDamage, damageFactor),
       buildCost,
       cost: buildCost,
       buildWork: work,

@@ -73,6 +73,10 @@ export interface UnitType {
   readonly visionInner: number;
   /** Engagement radius for ranged support units; melee units use 0 (artillery). */
   readonly engagementRange: number;
+  /** Per incoming aerial attack. Dedicated ranged fire uses airRange and airDamage. */
+  readonly airDefense?: number;
+  readonly airRange?: number;
+  readonly airDamage?: number;
   readonly buildCost: ResourceCost;
   readonly buildWork: number;
   readonly upkeep: UnitUpkeep;

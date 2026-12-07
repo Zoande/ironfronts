@@ -32,8 +32,8 @@ const BUILDING_DESCRIPTION: Record<BuildingId, string> = {
 const BUILDING_UNLOCKS: Partial<Record<BuildingId, readonly [string, string][]>> = {
   barracks: [['infantry', 'Infantry'], ['militia', 'Militia']],
   tankPlant: [['armored-car', 'Armored car'], ['light-tank', 'Light tank'], ['medium-tank', 'Medium tank'], ['heavy-tank', 'Heavy tank']],
-  ordnance: [['artillery', 'Artillery']],
-  shipyard: [['battleship', 'Battleship'], ['destroyer', 'Destroyer'], ['submarine', 'Submarine']],
+  ordnance: [['artillery', 'Artillery'], ['anti-air', 'Anti-Air']],
+  shipyard: [['battleship', 'Battleship'], ['destroyer', 'Destroyer'], ['cruiser', 'Cruiser'], ['submarine', 'Submarine']],
 };
 
 export function buildingBonuses(id: BuildingId, tier: number): string[] {
@@ -149,6 +149,9 @@ export function createCatalogDossier(
       ...(camouflage > 0 ? [stat('Camouflage level', String(camouflage))] : []),
       stat('Reveal level', String(n(data, 'revealLevel'))),
     );
+    if (data.airDefense !== undefined) overview.append(stat('Air defense per attack', String(data.airDefense)));
+    if (data.airRange) overview.append(stat('Anti-air range', String(data.airRange)),
+      stat('Anti-air damage /min', formatDamageRate(damagePerMinute(n(data, 'airDamage'), speedFor('combat')))));
     const combat = document.createElement('table'); combat.className = 'ifg-dossier__combat';
     combat.innerHTML = '<thead><tr><th>Target</th><th>Attack /min</th><th>Defence /min</th></tr></thead>';
     const tbody = document.createElement('tbody');

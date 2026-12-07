@@ -69,7 +69,7 @@ export function issueAttack(ctx: SimContext, command: AttackCommand): CommandRes
   const army = ctx.state.armies[command.armyId];
   ensureArmyRuntimeState(army);
   const artilleryOnly = army.units.length > 0
-    && army.units.every((group) => unitType(group.typeId).category === 'artillery');
+    && army.units.every((group) => unitType(group.typeId).baseId === 'artillery');
   if (army.upgrade) return {ok:false,reason:'Army is upgrading.'};
   if (command.target.kind === 'province') {
     if (isNativeNavy(army)) return {ok:false,reason:'Fleets cannot capture land. Select an enemy force to bombard.'};
@@ -148,7 +148,7 @@ export function issueAttack(ctx: SimContext, command: AttackCommand): CommandRes
   const distance = wrappedDistance(army.x, army.z, target.x, target.z, ctx.world.width);
   if (isNativeNavy(army)) {
     if (required.some((id) => !command.confirmedWarCountryIds?.includes(id))) return {ok:false,reason:'War declaration required.',requiredWarCountryIds:required};
-    const range = fleetAttackRange(army);
+    const range = fleetAttackRange(army, target);
     let result: CommandResult;
     if (distance <= range) {
       army.navalTargetArmyId = target.id; army.order = null; army.navalRoute = [];
