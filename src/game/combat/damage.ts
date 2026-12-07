@@ -2,7 +2,7 @@ import { activeTransportStats, combatDomain, damageTransportCargo } from '../nav
 /** Pure frontage selection, armor-pool damage, and pooled casualty application. */
 
 import type { BattleRole, GameState } from '../game-state';
-import type { ArmyStack, UnitGroup } from '../units/army';
+import { isAircraftTruckGroup, normalizeAircraftTrucks, type ArmyStack, type UnitGroup } from '../units/army';
 import { unitType } from '../units/unit-catalog';
 import type { ArmorClass, DamageProfile } from '../units/unit-types';
 import { COMBAT_FRONTAGE, MIN_COMBAT_EFFECTIVENESS } from './constants';
@@ -31,7 +31,7 @@ export const groundedAircraftCombatProfile: Readonly<Record<BattleRole, DamagePr
 function groupArmor(army: ArmyStack, group: UnitGroup): ArmorClass {
   const domain = combatDomain(army);
   if (domain === 'naval' && army.transport) return 'ship';
-  if (army.air) return domain === 'air' ? 'aircraft' : 'soft';
+  if (army.air || isAircraftTruckGroup(army, group)) return domain === 'air' ? 'aircraft' : 'soft';
   return unitType(group.typeId).armorClass;
 }
 function combatHp(army: ArmyStack, group: UnitGroup): number {
@@ -50,10 +50,9 @@ function armorHealth(armies: readonly ArmyStack[]): Record<ArmorClass, number> {
   return result;
 }
 
-function profileFor(army: ArmyStack, role: BattleRole, group: UnitGroup): DamageProfile {
+export function profileFor(army: ArmyStack, role: BattleRole, group: UnitGroup): DamageProfile {
   const transport = combatDomain(army) === 'naval' ? activeTransportStats(army) : null;
-  if (!transport && army.air && (army.air.mode !== 'airborne')
-      && (army.air.mode === 'truck' || army.air.refuelRemaining)) {
+  if (!transport && (isAircraftTruckGroup(army, group) || army.air?.mode === 'grounded' && army.air.refuelRemaining)) {
     return groundedAircraftCombatProfile[role];
   }
   const type = transport ?? unitType(group.typeId);
@@ -172,6 +171,7 @@ export function applyPendingDamage(state: GameState, pending: Map<string, Pendin
       group.count = Math.max(0, Math.min(group.count, Math.ceil(group.hp / maxHp)));
       return group.count > 0 && group.hp > 0;
     });
+    normalizeAircraftTrucks(item.army);
   }
   for (const item of pending.values()) {
     const remaining = item.army.units.find(group => group.typeId === item.group.typeId)?.count ?? 0;

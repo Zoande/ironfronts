@@ -52,7 +52,7 @@ const army = point.extend({ queuedOrders: z.array(z.discriminatedUnion('kind', [
   composition: z.object({ unitCount: integer, health: nonnegative.max(1),
     hp: nonnegative, maxHp: nonnegative,
     stance: z.enum(['attack', 'attack-defend', 'defend', 'defend-retreat', 'retreat']), inSupply: z.boolean(), speed: nonnegative,
-    groups: z.array(z.object({ typeId: z.string(), count: integer, health: nonnegative.max(1) })),
+    groups: z.array(z.object({ typeId: z.string(), count: integer, health: nonnegative.max(1), truck: z.literal(true).optional() })),
     domain: z.enum(['land', 'naval', 'air']).optional(),
     airMode: z.enum(['grounded', 'airborne', 'truck']).optional(),
     airDefensePerPass: nonnegative.optional(),

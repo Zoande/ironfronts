@@ -26,7 +26,7 @@ import type { GameState } from './game-state';
 import type { WorldData } from './world-data';
 import type { ArmyStack, ArmyStatus, ArmyStance } from './units/army';
 import {
-  stackBaseSpeed, stackHealthFraction, stackHp, stackMaxHp, stackUnitCount,
+  isAircraftTruckGroup, stackBaseSpeed, stackHealthFraction, stackHp, stackMaxHp, stackUnitCount,
 } from './units/army';
 import { unitType } from './units/unit-catalog';
 import { calculateFrontDamageRates, type CombatRateModifiers } from './combat';
@@ -41,12 +41,13 @@ import {
 import type { DamageProfile } from './units/unit-types';
 import { airMissionDestination, aircraftRadius } from './air/operations';
 import { provinceById } from './air/bases';
-import { groundedAircraftCombatProfile } from './combat/damage';
+import { profileFor } from './combat/damage';
 import { airReturnFire } from './air/combat';
 
 export interface ProjectedGroup {
   readonly typeId: string;
   readonly count: number;
+  readonly truck?: true;
   /** 0..1 average condition of the surviving units in this group. */
   readonly health: number;
 }
@@ -171,16 +172,18 @@ function composition(army: ArmyStack): PlayerArmyView['composition'] {
   const domain = combatDomain(army);
   const transport = domain === 'naval' ? army.transport : null;
   const stats = transport ? activeTransportStats(army) : null;
-  const readyAircraft = army.air?.mode === 'grounded' && !army.air.refuelRemaining;
-  const aircraftProfile = readyAircraft ? army.units.reduce((profile, group) => {
-    const type = unitType(group.typeId);
-    for (const key of ['soft', 'light', 'heavy', 'ship', 'submarine', 'aircraft'] as const) {
-      profile.attack[key] += (type.attack[key] ?? 0) * group.count;
-      profile.defense[key] += (type.defense[key] ?? 0) * group.count;
+  const count = stackUnitCount(army);
+  const surfaceAircraft = domain === 'land' && (army.air || army.units.some(group => isAircraftTruckGroup(army, group)));
+  const aircraftProfile = surfaceAircraft ? army.units.reduce((profile, group) => {
+    for (const role of ['attack', 'defense'] as const) {
+      const damage = profileFor(army, role, group);
+      for (const key of ['soft', 'light', 'heavy', 'ship', 'submarine', 'aircraft'] as const) {
+        profile[role][key] += (damage[key] ?? 0) * group.count / count;
+      }
     }
     return profile;
   }, { attack: { soft: 0, light: 0, heavy: 0, ship: 0, submarine: 0, aircraft: 0 },
-    defense: { soft: 0, light: 0, heavy: 0, ship: 0, submarine: 0, aircraft: 0 } }) : null;
+    defense: { soft: 0, light: 0, heavy: 0, ship: 0, submarine: 0, aircraft: 0 } }) : undefined;
   return {
     unitCount: transport ? transportShipCount(transport) : stackUnitCount(army),
     health: transport ? transportHealthFraction(transport) : stackHealthFraction(army),
@@ -196,7 +199,7 @@ function composition(army: ArmyStack): PlayerArmyView['composition'] {
     airDefensePerPass: domain === 'air' ? undefined : army.units.reduce((total, group) =>
       total + (airReturnFire(army, group).aircraft ?? 0) * group.count, 0),
     combatProfile: stats ? { attack: stats.attack, defense: stats.defense }
-      : aircraftProfile ?? (army.air && domain === 'land' ? groundedAircraftCombatProfile : undefined),
+      : aircraftProfile,
     transport: transport && stats ? {
       kind: 'transport', level: transport.level, shipCount: transportShipCount(transport),
       hp: transportHp(transport), maxHp: transportMaxHp(transport),
@@ -210,6 +213,7 @@ function composition(army: ArmyStack): PlayerArmyView['composition'] {
     groups: army.units.map((g) => ({
       typeId: g.typeId,
       count: g.count,
+      ...(domain === 'land' && isAircraftTruckGroup(army, g) ? { truck: true as const } : {}),
       health: groupHealthFraction(g.typeId, g.count, g.hp),
     })),
   };

@@ -1,6 +1,8 @@
 import type { SimContext } from '../sim-context';
 import type { WorldData, WorldProvince } from '../world-data';
 
+export const AIRBASE_ROAD_ACCESS = 100;
+
 const byWorld = new WeakMap<WorldData, ReadonlyMap<number, WorldProvince>>();
 
 export function provinceById(world: WorldData, id: number): WorldProvince | undefined {

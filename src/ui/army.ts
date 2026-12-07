@@ -468,7 +468,7 @@ export function renderSelectedArmyPanel(
         unit.addEventListener('keydown', (event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); onInspectUnit(group.typeId); } });
       }
       const visual = node('span', 'ifg-army-unit__visual');
-      visual.append(createUnitPortrait(group.typeId, group.label));
+      visual.append(createUnitPortrait('visualTypeId' in group && group.visualTypeId ? group.visualTypeId : group.typeId, group.label));
       const level = catalogueLevel(group.typeId);
       if (level > 1) visual.append(createRankInsignia(level, 'ifg-army-unit__rank'));
       visual.append(node('b', 'ifg-army-unit__count', `×${group.count}`));

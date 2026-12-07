@@ -1,5 +1,5 @@
 import { combatTimeHours } from './session/time';
-import { armyCamouflageLevel } from './units/army';
+import { armyCamouflageLevel, isAircraftTruckGroup } from './units/army';
 import { SpatialIndex } from './spatial-index';
 /**
  * Fog of war — information visibility.
@@ -59,15 +59,10 @@ export function friendlyVisionSources(
     if (!living.length) continue;
     const transport = combatDomain(army) === 'naval' ? activeTransportStats(army) : null;
     const effectiveness = supplyEffectiveness(army);
-    const truck = army.air?.mode === 'truck';
-    const outer = transport?.visionOuter ?? (truck ? 65 * effectiveness : Math.max(0, ...living.map((g) => {
-      const type = unitType(g.typeId);
-      return type.visionOuter * effectiveness;
-    })));
-    const inner = transport?.visionInner ?? (truck ? 32 * effectiveness : Math.max(0, ...living.map((g) => {
-      const type = unitType(g.typeId);
-      return type.visionInner * effectiveness;
-    })));
+    const outer = transport?.visionOuter ?? Math.max(0, ...living.map(group =>
+      (isAircraftTruckGroup(army, group) ? 65 : unitType(group.typeId).visionOuter) * effectiveness));
+    const inner = transport?.visionInner ?? Math.max(0, ...living.map(group =>
+      (isAircraftTruckGroup(army, group) ? 32 : unitType(group.typeId).visionInner) * effectiveness));
     sources.push({ armyId: army.id, x: army.x, z: army.z, outerSq: outer * outer, innerSq: inner * inner });
     if (!transport) for (const group of living) {
       const type = unitType(group.typeId);

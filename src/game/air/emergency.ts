@@ -10,7 +10,8 @@ import type { CombatEvent } from '../combat/events';
 import { issueMoveOrder } from '../movement/orders';
 import { operationalAirbase } from './bases';
 import { aircraftRadius } from './operations';
-import { placeAircraftTruck, AIRBASE_ROAD_ACCESS } from './trucks';
+import { placeAircraftTruck } from './trucks';
+import { AIRBASE_ROAD_ACCESS } from './bases';
 
 const MAX_WATER_CRASH_DISTANCE = 85;
 const MAX_LAND_CRASH_DISTANCE = 140;

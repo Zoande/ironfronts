@@ -56,7 +56,7 @@ export function armyUpgradeQuote(ctx: Pick<SimContext, 'state'>, army: ArmyStack
   const pricing = priceArmyUpgrade(entries);
   const reason = army.upgrade ? 'This army is already upgrading.'
     : !entries.length ? 'All troops are at their highest researched level.'
-    : army.air && (army.air.mode !== 'grounded' || army.air.homeProvinceId === undefined
+    : army.units.some(group => unitType(group.typeId).domain === 'air') && (!army.air || army.air.mode !== 'grounded' || army.air.homeProvinceId === undefined
       || ctx.state.provinceOwners[army.air.homeProvinceId] !== army.ownerCountryId
       || !ctx.state.provinceBuildings[army.air.homeProvinceId]?.airbase)
       ? 'Aircraft refits require an operational airbase.'

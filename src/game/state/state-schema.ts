@@ -117,6 +117,7 @@ const stateSchema = z.object({ version: z.literal(4), seed: number, scenarioId: 
   z.object({kind:z.literal('attackArmy'),targetArmyId:z.string().min(1)})])).max(32).optional(), queuedOrderError: z.string().nullable().optional(), id: z.string(), ownerCountryId: id, name: z.string(), graphNodeId: id,
     edge: z.object({ from: id, to: id, edgeId: id.optional(), distanceAlongEdge: positive.optional() }).nullable().optional(),
     units: z.array(z.object({ typeId: unit, count: id, hp: positive, experience: positive })), status: z.enum(['idle', 'moving', 'engaged', 'retreating', 'extracting', 'embarking', 'atSea', 'disembarking']).transform(status => status === 'extracting' ? 'idle' : status), order: order.nullable(),
+    airfieldStop: point.extend({ provinceId: id }).optional(),
     airDefenseTargetArmyId: z.string().optional(),
     revealedUntilHours: positive.optional(), navalRoute: z.array(point).max(10000).optional(), navalTargetArmyId: z.string().nullable().optional(),
     upgrade: z.object({ entries: z.array(z.object({typeId: unit, targetTypeId: unit, count: id.positive()})).min(1), totalHours: number.positive(), remainingHours: positive }).nullable().optional(),
@@ -289,8 +290,8 @@ export function parseGameState(input: unknown, initialEpochMs = INITIAL_GAME_EPO
     }
     army.navalCrossing ??= null;
     const aircraft = army.units.filter(group => UNIT_TYPE_BY_ID.get(group.typeId)?.domain === 'air').length;
-    if (aircraft && aircraft !== army.units.length || army.air && !aircraft) throw new Error('Mixed aircraft and surface army.');
-    if (aircraft && !army.air) army.air = { mode: 'truck' };
+    if (army.air && aircraft !== army.units.length) throw new Error('Invalid aircraft formation.');
+    if (aircraft && aircraft === army.units.length && !army.air) army.air = { mode: 'truck' };
     if (army.air && army.air.mode !== 'truck' && (army.order || army.edge || army.transport || army.navalCrossing
       || army.status !== 'idle' && army.status !== (army.air.mode === 'airborne' ? 'moving' : 'engaged'))) {
       throw new Error('Invalid aircraft manifestation.');

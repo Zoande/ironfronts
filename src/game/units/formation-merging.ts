@@ -1,6 +1,6 @@
 import type { SimContext } from '../sim-context';
 import { combatDomain } from '../naval/transport';
-import { isNativeNavy, mergeStacks, type ArmyStack } from './army';
+import { isNativeNavy, mergeStacks, normalizeAircraftTrucks, type ArmyStack } from './army';
 
 function orderKey(army: ArmyStack): string {
   const { order, air } = army;
@@ -11,7 +11,7 @@ function orderKey(army: ArmyStack): string {
     order ? [order.intent, order.destX, order.destZ, destination, order.wait ?? null,
       order.path, order.roadDestination ?? null, order.seaDestination ?? null] : null,
     army.queuedOrders ?? [],
-    air?.mission ?? null, air?.queued ?? null, air?.groundOrder ?? null,
+    air?.mode !== 'truck' ? [air?.mission ?? null, air?.queued ?? null, air?.groundOrder ?? null] : [null, null, null],
     army.navalTargetArmyId ?? null,
     army.artillery?.manualTarget ? army.artillery.targetArmyId : null,
     army.airDefenseTargetArmyId ?? null,
@@ -21,8 +21,9 @@ function orderKey(army: ArmyStack): string {
 function mergeKey(army: ArmyStack): string | undefined {
   if (!army.units.length || army.upgrade || army.retreat || army.battleFrontIds?.length || army.air?.stranded
     || !['idle', 'moving', 'atSea'].includes(army.status)) return;
+  const wing = army.air && army.air.mode !== 'truck' ? army.air : undefined;
   return JSON.stringify([
-    army.ownerCountryId, army.x, army.z, combatDomain(army), army.air?.mode ?? null, army.air?.homeProvinceId ?? null,
+    army.ownerCountryId, army.x, army.z, combatDomain(army), wing?.mode ?? null, wing?.homeProvinceId ?? null,
     isNativeNavy(army), army.navalCrossing ?? null, army.transport?.level ?? null, orderKey(army),
   ]);
 }
@@ -40,6 +41,8 @@ function absorb(ctx: SimContext, target: ArmyStack, source: ArmyStack): void {
     target.air.refuelRemaining = source.air.refuelRemaining;
     target.air.refuelTotal = source.air.refuelTotal;
   }
+  target.airfieldStop ??= source.airfieldStop;
+  normalizeAircraftTrucks(target);
   target.revealedUntilHours = Math.max(target.revealedUntilHours ?? 0, source.revealedUntilHours ?? 0);
   delete ctx.state.armies[source.id];
 }

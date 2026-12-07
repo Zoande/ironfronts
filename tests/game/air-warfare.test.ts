@@ -293,12 +293,16 @@ describe('air combat domains', () => {
     expect(issueMoveOrder(ctx, 'wing', 300, 100).ok).toBe(true);
     expect(wing.air?.mode).toBe('truck');
     stepMovement(ctx, 3);
-    expect(wing).toMatchObject({ x: 300, air: { mode: 'truck' }, units: [{ typeId: 'light-fighter-l3', hp: 80, experience: 9 }] });
-    expect(ctx.state.armies.infantry.units[0].count).toBe(3);
-    expect(issueMoveOrder(ctx, 'wing', 100, 100).ok).toBe(true);
+    const combined = ctx.state.armies.infantry;
+    expect(ctx.state.armies.wing).toBeUndefined();
+    expect(combined).toMatchObject({ x: 300, units: [{ typeId: 'infantry', count: 3 },
+      { typeId: 'light-fighter-l3', hp: 80, experience: 9 }] });
+    expect(issueMoveOrder(ctx, combined.id, 100, 100).ok).toBe(true);
     stepMovement(ctx, 3);
     stepAirMovement(ctx, 0.001, 0.001);
-    expect(wing.air).toMatchObject({ mode: 'grounded', homeProvinceId: 10, refuelRemaining: 2 });
+    const returned = Object.values(ctx.state.armies).find(stack => stack.air?.mode === 'grounded')!;
+    expect(returned).toMatchObject({ air: { homeProvinceId: 10, refuelRemaining: 2 },
+      units: [{ typeId: 'light-fighter-l3', hp: 80, experience: 9 }] });
   });
 
   it('flies directly over water, rebases, and preserves mandatory refuelling through a save', () => {

@@ -34,6 +34,7 @@ export function issueStop(session: SimContext, armyId: string): boolean {
   if (army.air && army.air.mode !== 'truck') return stopAirOperations(army);
   army.airDefenseTargetArmyId = undefined;
   if (army.air) army.air.truckBaseId = undefined;
+  army.airfieldStop = undefined;
   if (army.status === 'atSea') {
     army.order = null;
     army.suspendedOrder = null;
