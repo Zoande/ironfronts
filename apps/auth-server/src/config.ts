@@ -13,6 +13,7 @@ function secret(name: string, fallback: string): string {
 }
 
 export const config = {
+  adminReserved: process.env.ADMIN_RESERVED !== 'false',
   port: numberEnv('AUTH_PORT', 3001),
   clientOrigin: process.env.CLIENT_ORIGIN ?? 'http://127.0.0.1:5173',
   gameInternalUrl: process.env.GAME_INTERNAL_URL ?? 'http://127.0.0.1:3002',

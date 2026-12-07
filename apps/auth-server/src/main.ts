@@ -165,7 +165,7 @@ const server = createServer(async (request, response) => {
       }
       const input = credentialsSchema.parse(await body(request));
       const registering = url.pathname.endsWith('/register');
-      if (registering && isDebugEntitledUsername(input.username)) {
+      if (registering && config.adminReserved && isDebugEntitledUsername(input.username)) {
         sendJson(response, 400, { error: 'This account is reserved for the administrator.' });
         return;
       }

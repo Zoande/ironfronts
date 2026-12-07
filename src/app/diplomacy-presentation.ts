@@ -88,7 +88,7 @@ export function createDiplomacyPresentation(uiStore: UiStore, pushNotification: 
     uiStore.patch({ diplomacy: { ...current, viewerCountryId: viewer, viewerName: home?.name,
       viewerIdentity: home && { id: home.id, name: home.name, color: home.color, username: home.username },
       selectedCountryId: selected, countries, messages: messages.filter(withSelected), proposals: [],
-      tradeProposals: trades.filter(withSelected), treaties: treaties.filter(withSelected), treatyQuotes: quotes } });
+      tradeProposals: trades.filter(withSelected), treaties, treatyQuotes: quotes } });
   }
 
   function markDiplomacyRead(session: RemoteGameSession, countryId: number): void {

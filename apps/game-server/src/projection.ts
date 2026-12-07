@@ -28,6 +28,7 @@ export function projectFor(
   const countries: Record<number, PublicCountry> = {};
   for (const country of Object.values(state.countries)) {
     const nationalTerritory = territory.countries.get(country.id);
+    const homeland = world.provinces.filter((province) => world.provinceOwner(province.id) === country.id);
     const record = state.combatRecords?.countries[country.id];
     countries[country.id] = {
       id: country.id,
@@ -36,6 +37,7 @@ export function projectFor(
       controller: country.controller,
       alive: (nationalTerritory?.controlled ?? 0) > 0,
       territory: nationalTerritory,
+      power: projectNationalPower(state, country.id, homeland),
       combatRecord: record ? { ...record } : { kills: 0, deaths: 0 },
     };
   }

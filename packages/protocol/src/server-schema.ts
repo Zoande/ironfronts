@@ -11,6 +11,7 @@ import type { ServerMessage } from './server-messages';
 const finite = z.number().finite();
 const nonnegative = finite.nonnegative();
 const integer = z.number().int().nonnegative();
+const countryPower = z.object({ total: integer, military: integer, territory: integer, economy: integer });
 const technologyLevel = integer.min(1).max(8);
 const point = z.object({ x: finite, z: finite });
 const buildingId = z.enum(BUILDING_IDS);
@@ -20,6 +21,7 @@ const country = z.object({
   controller: z.enum(['player', 'ai', 'neutral']), alive: z.boolean(),
   territory: z.object({ controlled: integer, homeland: integer, retained: integer, rank: integer.positive().nullable(),
     capital: z.object({ name: z.string().optional(), controlled: z.boolean() }).optional(), locate: point.optional() }).optional(),
+  power: countryPower.optional(),
   combatRecord: z.object({ kills: integer, deaths: integer }).optional(),
 });
 const buildings = z.object({
@@ -89,7 +91,7 @@ const timeline = z.object({ elapsedSeconds: nonnegative, speed: finite.min(1).ma
   speeds: z.record(z.enum(SIMULATION_SPEED_TRACKS), finite.min(1).max(10_000)).optional(),
   sampledAtEpochMs: finite, generation: integer });
 const ownCountry = z.object({ id: integer, name: z.string(), color: z.string(), controller: z.enum(['player', 'ai', 'neutral']),
-  power: z.object({ total: integer, military: integer, territory: integer, economy: integer }).optional(),
+  power: countryPower.optional(),
   stockpile, stockpileCap: stockpile.optional(), income: stockpile, industryCapacity: nonnegative, warheads: nonnegative.optional(), phase: integer.optional(),
   marketReserved: stockpile.optional(),
   technologies: z.object({
