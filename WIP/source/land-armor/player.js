@@ -2,7 +2,7 @@ import * as T from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
 const units = [
-  ['artillery', -2*Math.PI*.64, .82, 1.8],
+  ['artillery', 2*Math.PI*.64, .82, 1.8],
   ['light-tank', 4*1.13+2*Math.PI*.39, .87, 1.48],
   ['medium-tank', 4*1.43+2*Math.PI*.47, 1.13, 1.87],
   ['heavy-tank', 4*1.75+2*Math.PI*.54, 1.40, 2.23],
@@ -103,6 +103,10 @@ canvas.onpointermove=e=>{if(!drag)return;yaw-=(e.clientX-drag[0])*.009;pitch=Mat
 canvas.onpointerup=canvas.onpointercancel=()=>drag=null;
 new ResizeObserver(draw).observe(canvas);
 setLevel(0).then(()=>{
+  const query=new URLSearchParams(location.search);
+  if(units.some(([id])=>id===query.get('unit')))setFamily(query.get('unit'));
+  if(Object.hasOwn(views[0].levels[0].actions,query.get('clip')))setClip(query.get('clip'));
+  if(['three','map','side'].includes(query.get('view')))setView(query.get('view'));
   window.review={setLevel,setClip,setFamily,setView,paused,frame};
   let last=performance.now();
   function tick(t){const dt=Math.min(.1,(t-last)/1000);last=t;if(playing&&!document.hidden)frame(time+speed*dt);requestAnimationFrame(tick)}

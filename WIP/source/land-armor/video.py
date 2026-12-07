@@ -15,7 +15,7 @@ title, text = font(22), font(15)
 shots = [
     ('heavy-tank','Heavy tank','Walk','Normal travel','three',2.45),
     ('artillery','Field artillery','Idle','Parked','three',1.45),
-    ('artillery','Field artillery','Walk','Towing pose','side',2.00),
+    ('artillery','Field artillery','Run','Hurried travel  ←','side',2.00),
     ('light-tank','Light tank','Run','Hurried travel','three',2.35),
     ('medium-tank','Medium tank','Reverse','Reverse','side',2.05),
     ('heavy-tank','Heavy tank','Retreat','Retreat','three',2.7),

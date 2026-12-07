@@ -186,6 +186,11 @@ def artillery(lod):
         else:s.tube((x-.04,0,r),(x+.04,0,r),.49,SEAM,10)
         s.tube((x-.15,0,r),(x+.16,0,r),.149,OLIVE,14 if not lod else 8)
         s.tube((x+.16*sign,0,r),(x+.196*sign,0,r),.091,METAL,10 if not lod else 6)
+        if lod<2:
+            # One painted spoke tip makes wheel direction readable at review speed.
+            xx=x+sign*.106
+            stripe=[(xx,-.042,r+.37),(xx,.042,r+.37),(xx,.042,r+.43),(xx,-.042,r+.43)]
+            s.patch(stripe if sign>0 else stripe[::-1],LINEN)
         a=(sign*.245,.28,.74);end=(sign*1.08,2.13,.14)
         s.joint('Trail.'+str(sign),a,'Carriage');s.bar(a,end,.175,.21,OLIVE)
         s.box(end,(.32,.34,.16),SEAM)

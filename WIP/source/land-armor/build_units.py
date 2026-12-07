@@ -27,7 +27,7 @@ def animate(s,rig,name,particles):
             amp={'Idle':.001,'Walk':.012,'Run':.029,'Retreat':.018,'Reverse':.009}[clip]
             if name=='artillery':
                 for sign in (-1,1):
-                    prefix=str(sign);key('Wheel.'+prefix,'rotation_euler',(-forward*a,0,0))
+                    prefix=str(sign);key('Wheel.'+prefix,'rotation_euler',(forward*a,0,0))
                     key('Trail.'+prefix,'rotation_euler',((.225+amp*sin(a)) if forward else 0,0,sign*.48 if forward else 0))
                 key('Carriage','rotation_euler',(amp*sin(a)*bool(forward),amp*.6*sin(2*a)*bool(forward),0))
             else:
@@ -48,15 +48,23 @@ def animate(s,rig,name,particles):
                 if active:
                     fade=min(1,max(0,(life-.04)/.1),max(0,(.94-life)/.20))
                     if name=='artillery':
-                        x,y=.90,-.23;direction=-1
+                        # Barrel leads toward -Y. Dust rises at the tire contact
+                        # and drifts back toward the folded trails on +Y.
+                        y=.12+life*(1.12+.18*vary)
+                        if kind=='Dust':
+                            loc=(sign*(.90+.17*life),y,.055+.19*life)
+                            size=(.10+.47*life)*fade
+                        else:
+                            loc=(sign*(.90+.21*life),y,.04+.85*life*(1-life))
+                            size=(.075+.013*vary)*fade
                     else:
-                        x,run,r,_,_,_,roof,_=SPECS[name];y=run;direction=1
-                    if kind=='Soot':
-                        loc=(x*.48+.27*life,y*.72+life*.84,roof+.07+life*(1.37+.14*vary));size=(.23+.82*life)*fade
-                    elif kind=='Dust':
-                        loc=(sign*(x+.47*life),y+direction*life*(1.55+.24*vary),.11+.47*life);size=(.18+.85*life)*fade
-                    else:
-                        loc=(sign*(x+.44*life),y+direction*1.45*life,.07+2.55*life*(1-life));size=(.106+.024*vary)*fade
+                        x,run,r,_,_,_,roof,_=SPECS[name]
+                        if kind=='Soot':
+                            loc=(x*.48+.27*life,run*.72+life*.84,roof+.07+life*(1.37+.14*vary));size=(.23+.82*life)*fade
+                        elif kind=='Dust':
+                            loc=(sign*(x+.47*life),run+life*(1.55+.24*vary),.11+.47*life);size=(.18+.85*life)*fade
+                        else:
+                            loc=(sign*(x+.44*life),run+1.45*life,.07+2.55*life*(1-life));size=(.106+.024*vary)*fade
                 key(bn,'location',loc);key(bn,'scale',(max(size,.00001),)*3)
         for curve in act.fcurves:
             for k in curve.keyframe_points:k.interpolation='LINEAR'

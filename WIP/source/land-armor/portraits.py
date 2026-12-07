@@ -4,7 +4,8 @@ from mathutils import Vector
 from pathlib import Path
 src=Path(__file__).resolve().parent
 assets=src.parents[1]/'assets/land-armor'
-for name in ['artillery','light-tank','medium-tank','heavy-tank']:
+families=sys.argv[sys.argv.index('--')+1:] if '--' in sys.argv else []
+for name in families or ['artillery','light-tank','medium-tank','heavy-tank']:
     bpy.ops.wm.open_mainfile(filepath=str(assets/name/(name+'.blend')))
     s=bpy.context.scene
     bpy.ops.mesh.primitive_plane_add(size=200,location=(0,0,-.013))

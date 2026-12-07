@@ -5,7 +5,7 @@ import struct
 from pathlib import Path
 
 root = Path(__file__).resolve().parents[2] / 'assets/land-armor'
-for family, turns in [('artillery', -1), ('light-tank', 3), ('medium-tank', 4), ('heavy-tank', 5)]:
+for family, turns in [('artillery', 1), ('light-tank', 3), ('medium-tank', 4), ('heavy-tank', 5)]:
     counts = []
     for lod in range(3):
         data = (root/family/f'{family}-lod{lod}.glb').read_bytes()
@@ -55,6 +55,11 @@ for family, turns in [('artillery', -1), ('light-tank', 3), ('medium-tank', 4), 
                     # Every wheel pivots on X. Wrap each quaternion delta at the shortest arc.
                     phases = [2*math.atan2(q[0],q[3]) for q in values]
                     wheels.append(sum(math.remainder(y-x,math.tau) for x,y in zip(phases,phases[1:]))/math.tau)
+                if family=='artillery' and clip=='Run' and bone.startswith(('Dust.','Clod.')) and path=='translation':
+                    # In rig space the barrel points down Y and the trails point up Y.
+                    assert min(v[1] for v in values)>.10
+                    assert max(v[1] for v in values)>1.0
+                    assert max(v[2] for v in values)<.27
                 if bone.startswith('Shoe.') and path=='translation' and any(math.dist(v,left)>.1 for v in values):
                     moving_pads += 1
                 if bone.startswith(('Soot.','Dust.','Clod.')) and path=='scale' and max(max(v) for v in values)>.01:
