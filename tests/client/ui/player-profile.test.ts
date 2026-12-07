@@ -39,7 +39,7 @@ describe('player profile data', () => {
     expect(first.countries.get(1)?.controlled).toBe(1);
   });
 
-  it('synchronizes public records through the wire without disclosing foreign military or development totals', () => {
+  it('synchronizes public records through the wire without disclosing foreign military totals', () => {
     const { state, world, graph } = fixture();
     state.provinceOwners[13] = 2;
     state.armies.enemy = army('enemy', 2, 500, 100, 3);
@@ -61,9 +61,7 @@ describe('player profile data', () => {
       ownCountry: replica.ownCountry } as unknown as RemoteGameSession;
     expect(projectPlayerProfile(session, 2)).toMatchObject({ own: false, campaign: { combatStartedAtTick: 1 } });
     expect(projectPlayerProfile(session, 2)?.military).toBeUndefined();
-    expect(projectPlayerProfile(session, 2)?.development).toBeUndefined();
     expect(projectPlayerProfile(session, 1)?.military).toMatchObject({ landUnits: 3, navalUnits: 0, formations: 1, condition: 1 });
-    expect(projectPlayerProfile(session, 1)?.development).toMatchObject({ industryCapacity: 1 });
   });
 
   it('opens your own profile from any panel and keeps foreign profiles in Diplomacy', () => {

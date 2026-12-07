@@ -73,7 +73,6 @@ describe('strategic strike', () => {
       const s = session();
       const province = ownUrbanProvince(s);
       if (buildingId === 'missileSite') {
-        s.state.countries[SPAIN].phase = 3;
         s.state.countries[SPAIN].technologies!.artillery = 8;
       }
       const cost = { ...emptyStockpile(), ...BUILDINGS[buildingId].cost };

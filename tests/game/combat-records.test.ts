@@ -124,7 +124,7 @@ describe('authoritative campaign combat records', () => {
     expect(context.state.combatRecords?.countries).toEqual({});
   });
 
-  it('marks migrated campaigns, persists totals in the real save envelope, and retains defeated records', async () => {
+  it('marks migrated campaigns, persists totals in the real save envelope, and retains records for countries without territory', async () => {
     const { state, world } = war();
     delete state.combatRecords;
     const migrated = parseGameState(JSON.parse(JSON.stringify(state)));
@@ -141,7 +141,7 @@ describe('authoritative campaign combat records', () => {
       const saved = await persistence.load();
       expect(saved?.runtime.state.combatRecords).toEqual(migrated.combatRecords);
       const runtime = new GameRuntime(world, saved!.runtime);
-      expect(runtime.projection(1).countries[2]).toMatchObject({ alive: false, combatRecord: { kills: 0, deaths: 3 } });
+      expect(runtime.projection(1).countries[2]).toMatchObject({ territory: { controlled: 0 }, combatRecord: { kills: 0, deaths: 3 } });
     } finally {
       await rm(directory, { recursive: true, force: true });
     }

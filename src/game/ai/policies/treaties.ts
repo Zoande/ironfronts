@@ -50,7 +50,6 @@ function initiate(ctx: SimContext, intel: DiplomacyAssessment, from: number, now
   const neighbors = intel.neighbors.get(from) ?? new Set<number>();
   let best: { to: number; kind: TreatyKind; days: number; interest: number } | undefined;
   for (const to of new Set([...foes, ...neighbors])) {
-    if (!intel.live.has(to)) continue;
     const previous = pairTreaties(state, from, to);
     if (previous.some(t => t.status === 'pending' || (t.fromCountryId === from && now - t.createdAtEpochMs < 120 * MINUTE))) continue;
     const war = relationOf(state, from, to) === 'war';
@@ -77,12 +76,11 @@ export function stepAiTreaties(ctx: SimContext, now: number, staggerOverdue = fa
   const { state } = ctx;
   maintainTreaties(state, now);
   const schedule = state.treatyAiSchedule ??= {};
-  const active = new Set(Object.values(state.provinceOwners));
   let intel: DiplomacyAssessment | undefined;
   const proposals = Object.values(state.treaties ?? {}).filter(t => t.status === 'pending');
   const offers = Object.values(state.resourceTradeProposals ?? {}).filter(t => t.status === 'pending');
   for (const country of Object.values(state.countries)) {
-    if (country.controller === 'player' || !active.has(country.id)) continue;
+    if (country.controller === 'player') continue;
     const offset = (Math.imul(country.id, 0x9e3779b1) >>> 0) / 0x100000000;
     const timer = schedule[country.id] ??= { checkAt: now + offset * MINUTE, offerAt: now + (5 + offset * 40) * MINUTE };
     if (staggerOverdue && timer.checkAt < now) timer.checkAt = now + offset * MINUTE;

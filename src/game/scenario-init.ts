@@ -23,7 +23,6 @@ import { makeGroup } from './units/army';
 import { buildLandGraph, nearestNode, type LandGraph } from './movement/graph';
 import { wrappedDistance } from './geometry';
 import { mulberry32, hashString } from './rng';
-import { qualifyingPhaseFromBuildings } from './phase';
 import { initialTechnologyLevels } from './technology';
 import { seedProvinceOutput } from './economy/province-output';
 import { ensureCountryEconomy } from './economy/shortages';
@@ -334,13 +333,6 @@ export function initGameState(
     nextEventId: 1,
   };
   seedProvinceOutput(state, world);
-  // Set once up front from the buildings just assigned above, rather than
-  // left absent for parseGameState's migration to fill in later — the two
-  // must agree, or a freshly-initialised game and the same game reloaded
-  // from disk would disagree about a country's phase.
-  for (const country of Object.values(state.countries)) {
-    country.phase = qualifyingPhaseFromBuildings(state, country.id);
-  }
 
   const startCamera = computeStartCamera(
     world, playerProvinces, playerComponent, graph, capitalProvince,

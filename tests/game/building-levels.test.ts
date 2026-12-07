@@ -6,7 +6,7 @@ import type { SimContext } from '../../src/game/sim-context';
 function context(): SimContext {
   return {
     state: {
-      countries: { 1: { phase: 3, technologies: { barracks: 8, tankPlant: 1, ordnance: 1 }, stockpile: { funds: 100_000, manpower: 0, food: 0, stone: 100_000, metal: 100_000, oil: 0 } } },
+      countries: { 1: { technologies: { barracks: 8, tankPlant: 1, ordnance: 1 }, stockpile: { funds: 100_000, manpower: 0, food: 0, stone: 100_000, metal: 100_000, oil: 0 } } },
       provinceOwners: { 10: 1 },
       provinceBuildings: { 10: { barracks: 1, tankPlant: 1, ordnance: 1, missileSite: 1 } },
       provinceEconomies: { 10: { productionCapacity: 1 } },

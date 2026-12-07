@@ -57,8 +57,6 @@ export const GAME_PACE = {
     troopHealingPerHour: 0.025 / 24,
   },
   strategic: {
-    phase2FallbackHours: 72,
-    phase3FallbackHours: 168,
     warheadHours: 168,
     devastationHours: 6 * 24,
   },

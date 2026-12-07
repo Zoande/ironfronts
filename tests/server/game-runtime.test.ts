@@ -327,6 +327,35 @@ describe('single authoritative game runtime', () => {
     expect(wire(partial, cancelled).marketOrders).toEqual({});
   });
 
+  it('keeps a commander’s seat, diplomacy and open market orders after losing the last province', () => {
+    const runtime = new GameRuntime(tinyWorld());
+    expect(runtime.join('alpha', 1).ok).toBe(true);
+    expect(runtime.join('bravo', 2).ok).toBe(true);
+    const { state } = runtime.session;
+    state.countries[2].stockpile.oil = 100;
+    const order = runtime.command(2, { type: 'marketPlaceOrder', side: 'sell', resource: 'oil', priceCents: 500, amount: 10 });
+    expect(order.ok).toBe(true);
+    for (const province of runtime.world.provinces) {
+      if (state.provinceOwners[province.id] === 2) state.provinceOwners[province.id] = 1;
+    }
+
+    expect(runtime.join('bravo', 2)).toEqual({ ok: true, countryId: 2 });
+    expect(runtime.lobby('bravo')).toMatchObject({
+      assignedCountryId: 2, countries: expect.arrayContaining([expect.objectContaining({ id: 2, claimed: true, startingCities: 0 })]),
+    });
+    const view = projectionSchema.parse(runtime.projection(1));
+    expect(view.countries[2].territory?.controlled).toBe(0);
+    expect(view.diplomacy?.treatyQuotes?.[2].articles.rightOfWay.unavailable).toBeUndefined();
+    expect(view.marketOrders?.[order.orderId!]).toMatchObject({ countryId: 2, remaining: 10 });
+    expect(runtime.command(1, { type: 'marketFillOrder', orderId: order.orderId!, amount: 10 }).ok).toBe(true);
+    expect(runtime.command(2, { type: 'sendDiplomaticMessage', targetCountryId: 1, body: 'Requesting passage.' }).ok).toBe(true);
+    const offer = runtime.command(2, { type: 'proposeTreaty', targetCountryId: 1, durationDays: 1,
+      articles: { from: [], to: [{ kind: 'rightOfWay' }] } });
+    expect(offer.ok).toBe(true);
+    expect(runtime.command(1, { type: 'respondTreaty', action: 'accept', treatyId: offer.orderId! }).ok).toBe(true);
+    expect(hasPassage(state, 2, 1)).toBe(true);
+  });
+
   it('cancels the projected active training order once and promotes the next order', () => {
     const runtime = new GameRuntime(tinyWorld());
     const { state } = runtime.session;
@@ -579,7 +608,7 @@ describe('single authoritative game runtime', () => {
     expect(occupied.manpower).toBeCloseTo(developed.manpower * 0.25);
   });
 
-  it('builds and restores rural Recruitment Offices and Forts at phase one through level five', () => {
+  it('builds and restores rural Recruitment Offices and Forts through level five', () => {
     const provinceId = 1;
     const original = tinyWorld();
     const world = { ...original, provinces: original.provinces.map((province) => (
@@ -588,7 +617,6 @@ describe('single authoritative game runtime', () => {
     const runtime = new GameRuntime(world);
     const state = runtime.session.state;
     const country = state.countries[1];
-    expect(country.phase).toBe(1);
     const baseManpower = runtime.projection(1).provinceEconomies![provinceId].manpower;
     expect(runtime.catalogs.buildings.find((building) => building.id === 'recruitmentOffice')?.tiers).toHaveLength(5);
     expect(runtime.catalogs.buildings.find((building) => building.id === 'fort')?.tiers).toHaveLength(5);

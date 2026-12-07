@@ -49,7 +49,7 @@ describe('authoritative diplomacy domain', () => {
       type: 'sendDiplomaticMessage', countryId: 1, targetCountryId: 3, body: 'AI target',
     }).ok).toBe(false);
     expect(c.command({
-      type: 'sendDiplomaticMessage', countryId: 1, targetCountryId: 4, body: 'Dead target',
+      type: 'sendDiplomaticMessage', countryId: 1, targetCountryId: 99, body: 'Unknown target',
     }).ok).toBe(false);
     expect(c.command({
       type: 'sendDiplomaticMessage', countryId: 1, targetCountryId: 1, body: 'Self target',

@@ -11,7 +11,7 @@ Anti-Air trains at Ordnance Workshops. Cruisers build at Shipyards. Both researc
 
 ## Aircraft and bases
 
-Aircraft completing production wait grounded at their own Airbase. Airbases are available in any owned province. Facility research caps Airbase upgrades at III. Airbases offer unrestricted parking capacity. All aircraft research advances sequentially without country-phase or elapsed-day requirements. Each aircraft branch reaches Level VIII.
+Aircraft completing production wait grounded at their own Airbase. Airbases are available in any owned province. Facility research caps Airbase upgrades at III. Airbases offer unrestricted parking capacity. Aircraft research advances one level at a time from the start of the campaign. Each aircraft branch reaches Level VIII.
 
 | Airbase level | Work hours | Funds | Stone | Metal | Training rate | Refuel time at 6× Combat |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |

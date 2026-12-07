@@ -56,24 +56,24 @@ export class GameRuntime {
       const owner = this.session.state.provinceOwners[province.id];
       cityCounts.set(owner, (cityCounts.get(owner) ?? 0) + 1);
     }
-    const aliveCountryIds = new Set(Object.values(this.session.state.provinceOwners));
+    const territorialCountryIds = new Set(Object.values(this.session.state.provinceOwners));
+    const assignedCountryId = accountId ? this.seatsByAccount.get(accountId) ?? null : null;
     return {
       gameId: config.gameId,
       name: config.gameName,
       gameVersion: config.gameVersion,
       protocolVersion: PROTOCOL_VERSION,
-      assignedCountryId: accountId ? this.seatsByAccount.get(accountId) ?? null : null,
+      assignedCountryId,
       // The lobby map shows every territorial country. `join` still enforces
       // the scenario's five-city eligibility list authoritatively.
       countries: Object.values(this.session.state.countries)
-        .filter((country) => aliveCountryIds.has(country.id))
+        .filter((country) => country.id === assignedCountryId || territorialCountryIds.has(country.id))
         .sort((a, b) => a.id - b.id)
         .map((country) => ({
           id: country.id,
           name: country.name,
           color: country.color,
           startingCities: cityCounts.get(country.id) ?? 0,
-          alive: true,
           claimed: this.accountsByCountry.has(country.id),
         })),
     };

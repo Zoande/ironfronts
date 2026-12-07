@@ -26,7 +26,6 @@ export interface PublicCountry {
   username?: string;
   color: string;
   controller: 'player' | 'ai' | 'neutral';
-  alive: boolean;
   territory?: CountryTerritory;
   power?: CountryPower;
   combatRecord?: CombatRecord;

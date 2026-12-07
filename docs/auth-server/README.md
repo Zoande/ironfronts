@@ -128,7 +128,7 @@ Returns the authenticated account’s commander profile.
 
 ### `GET /v2/game`
 
-Requires an authenticated browser session. The lobby includes playable countries, alive/claimed state, and the caller’s seat. This route, Join, and Connect accept `?gameId=world-at-war-2` or `?gameId=europe-at-war-1`. Omit it to use World at War.
+Requires an authenticated browser session. The lobby includes playable countries, seat availability, and the caller’s seat. This route, Join, and Connect accept `?gameId=world-at-war-2` or `?gameId=europe-at-war-1`. Omit it to use World at War.
 
 ### `POST /v2/game/join`
 
@@ -154,7 +154,7 @@ Requires authentication and an existing assignment. The body may be `{}`. Succes
 {
   "ticket": "<signed single-use token>",
   "websocketUrl": "ws://127.0.0.1:3002/v2/game",
-  "protocolVersion": 18
+  "protocolVersion": 19
 }
 ```
 

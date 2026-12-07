@@ -1,7 +1,7 @@
 import type { PROTOCOL_VERSION } from './version';
 import { z } from 'zod';
 
-export interface LobbyCountry { id: number; name: string; color: string; startingCities: number; alive: boolean; claimed: boolean }
+export interface LobbyCountry { id: number; name: string; color: string; startingCities: number; claimed: boolean }
 export interface GameLobby {
   gameId: string;
   name: string;

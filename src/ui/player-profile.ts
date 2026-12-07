@@ -90,9 +90,7 @@ function countryIdentity(view: PlayerProfileView): HTMLElement {
   copy.append(text('h3', country.name));
   if (country.username) copy.append(text('p', country.username, 'ifg-profile__commander'));
   const badges = el('div', 'ifg-profile__badges');
-  const status = text('span', country.alive ? 'Active' : 'Defeated');
-  if (!country.alive) status.dataset.tone = 'negative';
-  badges.append(text('span', controllerNames[country.controller]), status);
+  badges.append(text('span', controllerNames[country.controller]));
   const relation = text('span', view.own ? 'Your command' : relationNames[view.relation]);
   relation.dataset.tone = view.own || view.relation === 'allied' ? 'positive' : view.relation === 'war' ? 'negative' : 'neutral';
   badges.append(relation);
@@ -249,8 +247,8 @@ export function createPlayerProfileWindow(
     for (const action of controls) {
       action.button.hidden = action.own !== view.own;
       action.button.disabled = action.id === 'locate' ? !view.country.territory?.locate
-        : action.id === 'message' ? !view.fresh || !view.country.alive || view.country.controller !== 'player'
-        : action.id === 'treaties' ? !view.fresh || !view.country.alive
+        : action.id === 'message' ? !view.fresh || view.country.controller !== 'player'
+        : action.id === 'treaties' ? !view.fresh
         : false;
     }
     if (switching) {

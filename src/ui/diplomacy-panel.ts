@@ -46,7 +46,6 @@ export function diplomacyRelationLabel(relation: DiplomacyRelation): string {
 }
 
 export function diplomacyContactBlock(country: DiplomacyCountryView): string | null {
-  if (!country.alive) return 'This country has been defeated. Its diplomatic channel is closed.';
   if (country.controller !== 'player') {
     return 'Text cables require another player. Treaty proposals are handled by AI.';
   }
@@ -193,7 +192,7 @@ export function createDiplomacyPanel(actions: DiplomacyPanelActions): DiplomacyP
     if (!request || !wasOpen || renderedView?.selectedCountryId !== request.countryId) return;
     pendingCableAction = undefined;
     const country = renderedView.countries.find(entry => entry.id === request.countryId);
-    if (!country?.alive) return;
+    if (!country) return;
     if (request.action === 'message') {
       if (!diplomacyContactBlock(country)) body.querySelector<HTMLTextAreaElement>('.ifg-dip__composer textarea')?.focus();
     } else {
@@ -475,12 +474,11 @@ export function createDiplomacyPanel(actions: DiplomacyPanelActions): DiplomacyP
       const relationshipActions = node('div', 'ifg-dip__relationship-actions');
       const propose = treatyButton('Propose Treaty', true);
       propose.prepend(createIcon('nav-diplomacy'));
-      propose.disabled = !country.alive;
       propose.addEventListener('click', () => showTreaty(country, null));
       const declareWar = treatyButton('Declare War');
       declareWar.classList.add('is-danger');
       declareWar.prepend(createIcon('cmd-attack'));
-      declareWar.disabled = busy || !country.alive || country.relation === 'war';
+      declareWar.disabled = busy || country.relation === 'war';
       declareWar.addEventListener('click', () => actions.declareWar(country.id, country.name));
       relationshipActions.append(propose, declareWar);
       controls.append(relationshipActions);

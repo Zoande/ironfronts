@@ -74,7 +74,6 @@ export function campaignMapCoordinates(
 }
 
 function unavailableReason(country: LobbyCountry): string {
-  if (!country.alive) return `${country.name} · No controlled territory · Unavailable`;
   if (country.claimed) return `${country.name} · Already claimed · Unavailable`;
   return `${country.name} · ${country.startingCities}/${MIN_STARTING_CITIES} starting cities · Unavailable`;
 }

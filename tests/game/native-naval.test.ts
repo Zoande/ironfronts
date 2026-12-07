@@ -277,7 +277,6 @@ describe('native fleet and stealth rules', () => {
   it('requires a finished coastal Shipyard to train warships and launches them into water', () => {
     const c=setup();c.state.provinceBuildings[10].ordnance=1;
     for(const key of Object.keys(c.state.countries[1].stockpile)) (c.state.countries[1].stockpile as unknown as Record<string,number>)[key]=100000;
-    c.state.countries[1].phase = 2;
     expect(navalLaunchPoint(c.world,10)).not.toBeNull();
     expect(queueUnit(c, 10, 'destroyer', 1)).toMatchObject({ ok: false, reason: expect.stringContaining('Shipyard') });
     expect(queueBuilding(c, 11, 'shipyard', 1)).toMatchObject({ ok: false, reason: expect.stringContaining('sea access') });

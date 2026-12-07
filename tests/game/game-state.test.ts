@@ -18,7 +18,7 @@ function minimalState(): GameState {
       24: {
         id: 24, name: 'Spain', color: '#8EB0BB', controller: 'player',
         stockpile: { ...emptyStockpile(), funds: 100 },
-        income: emptyStockpile(), industryCapacity: 10, warheads: 0, phase: 2,
+        income: emptyStockpile(), industryCapacity: 10, warheads: 0,
       },
     },
     provinceOwners: { 294: 24, 295: 0 },
@@ -74,10 +74,20 @@ describe('game-state serialization', () => {
     expect(() => deserializeGameState(bad)).toThrow(/version/);
   });
 
-  it('discards the retired campaign outcome field from old saves', () => {
-    const legacy = { ...minimalState(), outcome: { result: 'victory', reason: 'legacy', atGameHours: 4 } };
+  it('loads older saves without carrying forward retired progression and result fields', () => {
+    const state = minimalState();
+    const legacy = {
+      ...state,
+      outcome: { result: 'victory', reason: 'legacy', atGameHours: 4 },
+      countries: { 24: { ...state.countries[24], phase: 3 } },
+      clock: { ...state.clock, researchHours: 168, cadence: { incomeHours: 0.1, supplyHours: 0.2, phaseHours: 0.3 } },
+    };
     const restored = deserializeGameState(JSON.stringify(legacy));
     expect(restored).not.toHaveProperty('outcome');
+    expect(restored.countries[24]).not.toHaveProperty('phase');
+    expect(restored.clock).not.toHaveProperty('researchHours');
+    expect(restored.clock.cadence).toEqual({ incomeHours: 0.1, supplyHours: 0.2 });
+    expect(restored.countries[24].stockpile.funds).toBe(100);
   });
 
   it('has no functions, class instances, or nested prototypes', () => {

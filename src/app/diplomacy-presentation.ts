@@ -62,7 +62,7 @@ export function createDiplomacyPresentation(uiStore: UiStore, pushNotification: 
     }
     bootstrapped = true;
 
-    const countryKey = publicCountries.map(country => [country.id, country.name, country.color, country.alive, country.controller, country.username,
+    const countryKey = publicCountries.map(country => [country.id, country.name, country.color, country.controller, country.username,
       diplomacyRelation(session, country.id)]);
     const home = projection.countries[viewer];
     const signature = JSON.stringify([viewer, selected, home?.name, home?.color, home?.username, countryKey, messages.map(m => [m.id, readMessages.has(m.id)]),
@@ -79,8 +79,8 @@ export function createDiplomacyPresentation(uiStore: UiStore, pushNotification: 
     for (const item of messages) {
       if (item.toCountryId === viewer && !readMessages.has(item.id)) unread.set(item.fromCountryId, (unread.get(item.fromCountryId) ?? 0) + 1);
     }
-    const countries = publicCountries.map(({ id, name, color, controller, username, alive }) => ({
-      id, name, color, controller, username, alive, relation: diplomacyRelation(session, id),
+    const countries = publicCountries.map(({ id, name, color, controller, username }) => ({
+      id, name, color, controller, username, relation: diplomacyRelation(session, id),
       unreadCount: unread.get(id) ?? 0, incomingProposalCount: attention.get(id) ?? 0,
       treatyKinds: [...new Set(treaties.filter(t => t.status === 'active' && (t.fromCountryId === id || t.toCountryId === id))
         .flatMap(treatyKinds).filter(kind => kind !== 'tradeAccord'))],

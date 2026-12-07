@@ -1,8 +1,8 @@
-# Gameplay protocol v18
+# Gameplay protocol v19
 
 ## Authentication
 
-The game server accepts WebSocket upgrades at `/v2/game` from the configured browser origin. Open the socket and send `authenticate` with protocol version 18 and a fresh ticket from the auth service. The game checks the campaign scope, ticket expiry, replay store, active account session, and authoritative seat. Successful authentication sends `hello` with capabilities and the world descriptor, then a filtered `baseline` and debug state. Deploy the matching v18 client, auth and game services together; older clients must reload. [Auth server](../auth-server/README.md)
+The game server accepts WebSocket upgrades at `/v2/game` from the configured browser origin. Open the socket and send `authenticate` with protocol version 19 and a fresh ticket from the auth service. The game checks the campaign scope, ticket expiry, replay store, active account session, and authoritative seat. Successful authentication sends `hello` with capabilities and the world descriptor, then a filtered `baseline` and debug state. Deploy the matching v19 client, auth and game services together; older clients must reload. [Auth server](../auth-server/README.md)
 
 ## Commands
 
@@ -36,6 +36,8 @@ On the final part, the server revalidates the whole assembled selection's owners
 A delta names its `fromRevision` and `revision`. The client applies changes only from its installed revision. A revision mismatch or an acknowledgement timeout can trigger one resync request. The client gives the resync five seconds, then reconnects if needed. Reconnection obtains a fresh ticket and current baseline. A different world identity requires a new campaign launch.
 
 Nested messages validate concrete projections, catalogs, timeline, routes, market entries, treaties, and events. Events have monotonic IDs and carry the applicable ownership and location fields. The publisher keeps bounded per-country event backlogs, and the client deduplicates delivered IDs. [Server message schema](../../packages/protocol/src/server-schema.ts)
+
+Country projections describe current territory. Commanders keep their assigned seats and diplomatic and market access after losing their last province.
 
 ## Connection limits
 

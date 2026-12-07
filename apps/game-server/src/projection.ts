@@ -35,7 +35,6 @@ export function projectFor(
       name: country.name,
       color: country.color,
       controller: country.controller,
-      alive: (nationalTerritory?.controlled ?? 0) > 0,
       territory: nationalTerritory,
       power: projectNationalPower(state, country.id, controlled),
       combatRecord: record ? { ...record } : { kills: 0, deaths: 0 },
@@ -266,7 +265,6 @@ export function projectFor(
       coverage: { ...(own.coverage ?? {}) }, reserveHours: { ...(own.reserveHours ?? {}) },
       shortages: structuredClone(own.shortages ?? {}),
       warheads: Math.floor(own.warheads ?? 0),
-      phase: own.phase ?? 1,
       technologies: own.technologies ?? initialTechnologyLevels(),
       researchSlots: (own.researchSlots ?? [own.research ?? null, null]).map((research) =>
         research ? { ...research } : null),
@@ -276,7 +274,7 @@ export function projectFor(
     diplomacy,
     marketOrders: Object.fromEntries(Object.values(state.market?.orders ?? {}).flatMap((order) => {
       const maker = state.countries[order.countryId];
-      return maker && countries[order.countryId]?.alive ? [[order.id, { ...order, fillable: marketFillableAmount(maker, order) }]] : [];
+      return maker ? [[order.id, { ...order, fillable: marketFillableAmount(maker, order) }]] : [];
     })),
     marketSummary: { prices: state.market?.prices ?? {}, history: state.market?.history[viewerCountryId] ?? [] },
   });

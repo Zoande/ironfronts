@@ -385,8 +385,6 @@ export function openTreatyDialog(
 
   function unavailable(side: TreatySide, kind: TreatyKind): string | undefined {
     const view = readView();
-    const currentCountry = view.countries.find(item => item.id === country.id) ?? country;
-    if (!currentCountry.alive) return 'This country no longer holds territory.';
     const committing = isMutualArticle(kind) ? undefined : side === 'from' ? view.viewerCountryId ?? undefined : country.id;
     if (view.treaties?.some(t => (!amending || t.id !== initial?.id) && (t.status === 'active' || t.status === 'pending')
       && treatyHasArticle(t, kind, committing))) return 'This commitment is already pending or active.';

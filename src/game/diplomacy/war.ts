@@ -31,9 +31,8 @@ export function declareTreatyWar(state: GameState, aggressor: number, defender: 
   }
   beginWar(state, aggressor, defender, now);
   if (!defenders.size) return;
-  const live = new Set(Object.values(state.provinceOwners));
   for (const partner of defenders) {
-    if (partner !== aggressor && live.has(partner) && relationOf(state, aggressor, partner) !== 'war') {
+    if (partner !== aggressor && state.countries[partner] && relationOf(state, aggressor, partner) !== 'war') {
       beginWar(state, aggressor, partner, now);
     }
   }

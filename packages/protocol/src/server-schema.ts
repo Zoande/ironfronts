@@ -19,7 +19,7 @@ const stockpile = z.object({ funds: finite, manpower: finite, food: finite, ston
 const profile = z.object({ soft: nonnegative, light: nonnegative, heavy: nonnegative, ship: nonnegative.optional(), submarine: nonnegative.optional(), aircraft: nonnegative.optional() });
 const country = z.object({
   id: integer, name: z.string(), username: z.string().optional(), color: z.string(),
-  controller: z.enum(['player', 'ai', 'neutral']), alive: z.boolean(),
+  controller: z.enum(['player', 'ai', 'neutral']),
   territory: z.object({ controlled: integer, homeland: integer, retained: integer, rank: integer.positive().nullable(),
     capital: z.object({ name: z.string().optional(), controlled: z.boolean() }).optional(), locate: point.optional() }).optional(),
   power: countryPower.optional(),
@@ -99,7 +99,7 @@ const timeline = z.object({ elapsedSeconds: nonnegative, speed: finite.min(1).ma
   sampledAtEpochMs: finite, generation: integer });
 const ownCountry = z.object({ id: integer, name: z.string(), color: z.string(), controller: z.enum(['player', 'ai', 'neutral']),
   power: countryPower.optional(),
-  stockpile, stockpileCap: stockpile.optional(), income: stockpile, industryCapacity: nonnegative, warheads: nonnegative.optional(), phase: integer.optional(),
+  stockpile, stockpileCap: stockpile.optional(), income: stockpile, industryCapacity: nonnegative, warheads: nonnegative.optional(),
   marketReserved: stockpile.optional(),
   technologies: z.object({
     infantry: technologyLevel, navy: technologyLevel,

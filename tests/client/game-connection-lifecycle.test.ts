@@ -15,7 +15,7 @@ class Socket extends EventTarget {
   open(){this.readyState=1;this.dispatchEvent(new Event('open'));}
   message(data:unknown){this.dispatchEvent(new MessageEvent('message',{data:JSON.stringify(data)}));}
 }
-const state = () => ({ simulationTick:0,viewerCountryId:1,startCamera:{x:0,z:0,distance:1},countries:{1:{id:1,name:'A',color:'#fff',controller:'player',alive:true}},
+const state = () => ({ simulationTick:0,viewerCountryId:1,startCamera:{x:0,z:0,distance:1},countries:{1:{id:1,name:'A',color:'#fff',controller:'player'}},
   provinceOwners:{},provinceBuildings:{},provinceActions:{},productionQueues:{},constructionQueues:{},rallyPoints:{},armies:{},ownCountry:null,relations:{} });
 function handshake(socket: Socket, revision=0, debugEnabled=false, capabilities: string[] = [],
   armies: Record<string, ProjectedArmy> = {}) {

@@ -8,7 +8,7 @@ import {buildOptions} from '../../src/game/construction';
 describe('compiled campaign opening economies',()=>{
  it('repairs a legacy campaign once while preserving seats, progress, armies and conquered land',async()=>{
   const {world}=await loadWorld('public/world');const rt=new GameRuntime(world);
-  const country=rt.lobby().countries.find(c=>c.startingCities>=5&&c.alive)!;
+  const country=rt.lobby().countries.find(c=>c.startingCities>=5)!;
   expect(rt.join('campaign-qa',country.id).ok).toBe(true);
   const snapshot=rt.snapshot();snapshot.state.clock.gameTimeHours=14*24;
   const original=world.provinces.filter(p=>!p.urban&&world.provinceOwner(p.id)===country.id).sort((a,b)=>a.id-b.id);
@@ -29,10 +29,10 @@ describe('compiled campaign opening economies',()=>{
 
  it.each(['public/world','public/europe'])('seeds every province with one resource and makes opening Industry affordable in cities in %s',async directory=>{
   const {world}=await loadWorld(directory);const rt=new GameRuntime(world);
-  const countries=rt.lobby().countries.filter(c=>c.startingCities>=5&&c.alive);
+  const countries=rt.lobby().countries.filter(c=>c.startingCities>=5);
   expect(countries.length).toBeGreaterThan(0);
   const openingUpkeep = computeUpkeep(rt.session.state);
-  for (const country of rt.lobby().countries.filter(c => c.alive)) {
+  for (const country of rt.lobby().countries) {
     const owned = world.provinces.filter(p => world.provinceOwner(p.id) === country.id);
     const produced = new Set(owned.map(p => {
       const economy = rt.session.state.provinceEconomies![p.id];

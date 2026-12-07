@@ -170,7 +170,6 @@ export interface DiplomacyCountryView {
   readonly username?: string;
   readonly color: string;
   readonly controller: 'player' | 'ai' | 'neutral';
-  readonly alive: boolean;
   readonly relation: DiplomacyRelation;
   /** Messages received since this cable was last opened. */
   readonly unreadCount?: number;
@@ -433,7 +432,6 @@ export interface StrategicUiState {
   /** Progression tier — 1, 2, or 3. See game/phase.ts. Not to be confused
    *  with `phase` above (lobby/loading/in-game) — named distinctly for that
    *  reason. */
-  readonly countryPhase?: number;
   readonly technology: TechnologyView;
 }
 

@@ -118,7 +118,6 @@ export function bindSessionPresentation(
   uiStore.patch({
     playerCountry: playerIdentity(),
     resources: playerResourceLines(session),
-    countryPhase: session.ownCountry.phase,
     technology: technologyView(session),
   });
 
@@ -159,7 +158,6 @@ export function bindSessionPresentation(
     uiStore.patch({
       playerCountry: playerIdentity(),
       resources: playerResourceLines(session),
-      countryPhase: session.ownCountry.phase,
       technology: nextTechnology,
     });
     presentation.syncArmyMarkers();

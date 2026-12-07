@@ -17,20 +17,20 @@ try {
     const { mountGameUi } = await import('/src/ui/shell/game-ui.ts');
     const { createUiStore, createInitialState } = await import('/src/ui/ui-state.ts');
     const { createPlayerProfilePresentation } = await import('/src/app/player-profile-presentation.ts');
-    const germany = { id: 1, name: 'Germany', username: 'WestCommand', color: '#556e55', controller: 'player', alive: true };
-    const france = { id: 2, name: 'France', username: 'FrontCommand', color: '#687e9a', controller: 'player', alive: true, relation: 'war' };
-    const italy = { id: 3, name: 'Italy', color: '#92835b', controller: 'ai', alive: true, relation: 'neutral' };
+    const germany = { id: 1, name: 'Germany', username: 'WestCommand', color: '#556e55', controller: 'player' };
+    const france = { id: 2, name: 'France', username: 'FrontCommand', color: '#687e9a', controller: 'player', relation: 'war' };
+    const italy = { id: 3, name: 'Italy', color: '#92835b', controller: 'ai', relation: 'neutral' };
     const otherCountries = ['Belgium', 'Poland', 'Denmark', 'Portugal', 'Spain', 'Norway', 'Sweden', 'Greece', 'Romania', 'Türkiye', 'United Kingdom', 'United States']
       .map((name, index) => ({ ...italy, id: index + 4, name }));
     const countries = [france, italy, ...otherCountries];
-    const ownCountry = { phase: 2, industryCapacity: 18, technologies: {}, researchSlots: [] };
+    const ownCountry = { industryCapacity: 18, technologies: {}, researchSlots: [] };
     const session = {
       state: {
         campaignProfile: { landProvinces: 1200, rankedCountries: 35 },
         countries: {
           1: { ...germany, combatRecord: { kills: 12, deaths: 8 }, territory: { rank: 1, controlled: 195, homeland: 170, retained: 156, capital: { name: 'Berlin', controlled: true }, locate: { x: 10, z: 2 } } },
           2: { ...france, combatRecord: { kills: 128, deaths: 80 }, territory: { rank: 3, controlled: 153, homeland: 146, retained: 133, capital: { name: 'Paris', controlled: true }, locate: { x: 20, z: 4 } } },
-          3: { ...italy, combatRecord: { kills: 0, deaths: 0 }, territory: { rank: 9, controlled: 71, homeland: 71, retained: 71, capital: { name: 'Rome', controlled: true }, locate: { x: 30, z: 6 } } },
+          3: { ...italy, combatRecord: { kills: 0, deaths: 0 }, territory: { rank: null, controlled: 0, homeland: 71, retained: 0, capital: { name: 'Rome', controlled: false }, locate: { x: 30, z: 6 } } },
         },
         relations: { '1:2': 'war' },
         ownCountry,
@@ -102,6 +102,8 @@ try {
   await profile.getByRole('heading', { name: 'Italy', exact: true }).waitFor();
   assert(await frenchCable.isVisible());
   assert(await profile.getByRole('button', { name: 'Send Message' }).isDisabled());
+  assert(await profile.getByRole('button', { name: 'Treaties' }).isEnabled());
+  assert.equal(await profile.getByText('Defeated', { exact: true }).count(), 0);
   await page.keyboard.press('Escape');
   assert(await profile.isHidden());
   assert(await italianFlag.evaluate(node => node === document.activeElement));
@@ -156,7 +158,8 @@ try {
   await treaty.evaluate(node => node.close());
 
   await page.locator('.ifg-dip__home').getByRole('button', { name: 'Open player profile for Germany, player WestCommand', exact: true }).click();
-  await profile.getByRole('heading', { name: 'National Development' }).waitFor();
+  await profile.getByRole('heading', { name: 'Military Intelligence' }).waitFor();
+  assert.equal(await profile.getByText('National Development').count(), 0);
   assert(await profile.getByText('53', { exact: true }).isVisible());
   await page.screenshot({ path: 'artifacts/player-profile-own.png' });
   await profile.getByRole('button', { name: 'Close player profile' }).click();

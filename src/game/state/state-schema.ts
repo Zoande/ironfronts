@@ -5,7 +5,6 @@ import { baseUnitId, legacyAircraftMaxHp, legacyTrainingCost, retiredUnitLevel, 
 import { inferLegacyTechnologyLevels, technologyCost } from '../technology';
 import { technologyLevelCap, TECHNOLOGY_BRANCHES } from '../technology-branches';
 import { BUILDING_IDS } from '../building-ids';
-import { qualifyingPhaseFromBuildings } from '../phase';
 import { createTransportManifestation, transportType } from '../naval/transport';
 import { MAX_ARMY_WAIT_MS } from '../movement/delay-schedule';
 import { ensureArmyNameOrigin, SUPPLY_CAPACITY_PER_UNIT, type ArmyStack } from '../units/army';
@@ -89,9 +88,9 @@ const stateSchema = z.object({ version: z.literal(4), aircraftBalanceVersion: z.
   fogOfWar: z.boolean(), economyEnabled: z.boolean(),
   clock: z.object({
     gameTimeHours: positive, startDate: z.string(),
-    combatHours: positive.optional(), researchHours: positive.optional(),
+    combatHours: positive.optional(),
     initialEpochMs: number.min(-8.64e15).max(8.64e15).optional(), generation: id.optional(), pendingHours: positive.optional(),
-    cadence: z.object({ incomeHours: positive, supplyHours: positive, phaseHours: positive.optional() }).optional(),
+    cadence: z.object({ incomeHours: positive, supplyHours: positive }).optional(),
     visualEpochMs: number.min(-8.64e15).max(8.64e15).optional(),
     visualAnchorRealEpochMs: number.min(-8.64e15).max(8.64e15).optional(),
     visualUtcOffsetMinutes: number.int().min(-840).max(840).optional(),
@@ -107,7 +106,7 @@ const stateSchema = z.object({ version: z.literal(4), aircraftBalanceVersion: z.
   stockpileCapBaseline: z.object({ day: id, average: stockpile }).optional(),
   countries: record(z.object({ id, name: z.string(), color: z.string(), controller: z.enum(['player', 'ai', 'neutral']), stockpile, stockpileCap: stockpile.optional(), income: stockpile, industryCapacity: positive, upkeep: stockpile.optional(), netIncome: signedStockpile.optional(),
     coverage: upkeepCoverage.optional(), supplyPayment: supplyPayment.optional(), supplyCoverage: upkeepCoverage.optional(),
-    reserveHours: z.object({ funds: positive.nullable(), food: positive.nullable(), metal: positive.nullable(), oil: positive.nullable() }).optional(), shortages: z.object({ funds: shortage, food: shortage, metal: shortage, oil: shortage }).optional(), warheads: positive.default(0), phase: id.optional(), technologies: technologyLevelsSchema.optional(), research: research.optional(), researchSlots: z.array(research.nullable()).max(2).optional() })),
+    reserveHours: z.object({ funds: positive.nullable(), food: positive.nullable(), metal: positive.nullable(), oil: positive.nullable() }).optional(), shortages: z.object({ funds: shortage, food: shortage, metal: shortage, oil: shortage }).optional(), warheads: positive.default(0), technologies: technologyLevelsSchema.optional(), research: research.optional(), researchSlots: z.array(research.nullable()).max(2).optional() })),
   provinceOwners: record(id), provinceBuildings: record(z.object({
     barracks: id.max(8), tankPlant: id.max(8), ordnance: id.max(8), missileSite: id.max(8).default(0),
     industry: id.max(5).optional(), recruitmentOffice: id.max(5).optional(), fort: id.max(5).optional(), shipyard: id.max(8).optional(), airbase: id.max(3).optional(),
@@ -195,10 +194,6 @@ export function parseGameState(input: unknown, initialEpochMs = INITIAL_GAME_EPO
       funds: { severity: 0, notifiedThreshold: 0 }, food: { severity: 0, notifiedThreshold: 0 },
       metal: { severity: 0, notifiedThreshold: 0 }, oil: { severity: 0, notifiedThreshold: 0 },
     };
-    // Computed from buildings already owned, not defaulted to 1 — an existing
-    // save with an Ordnance Workshop or Missile Site must not be retroactively
-    // locked out of what it already has.
-    country.phase ??= qualifyingPhaseFromBuildings(parsed as unknown as GameState, country.id);
     const sharedFleet = country.technologies?.battleship === undefined && country.technologies?.destroyer === undefined;
     country.technologies ??= inferLegacyTechnologyLevels(parsed as unknown as GameState, country.id);
     country.technologies.navy ??= 1;

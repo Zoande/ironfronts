@@ -96,12 +96,9 @@ export function stepAiMarket(state: GameState, nowMs: number, staggerOverdue = f
   if (!state.economyEnabled) return;
   const book = marketState(state);
   const active = new Set(Object.values(state.provinceOwners));
+  for (const army of Object.values(state.armies)) active.add(army.ownerCountryId);
   const ordersByCountry = new Map<number, string[]>();
   for (const order of Object.values(book.orders)) {
-    if (!active.has(order.countryId)) {
-      cancelMarketOrder(state, order.countryId, order.id);
-      continue;
-    }
     const orders = ordersByCountry.get(order.countryId) ?? [];
     orders.push(order.id);
     ordersByCountry.set(order.countryId, orders);
@@ -130,7 +127,7 @@ export function stepAiMarket(state: GameState, nowMs: number, staggerOverdue = f
       const amount = side === 'sell' ? plan.amount
         : Math.min(plan.amount, marketWholeUnits(buyBudget / marketTotals(1, priceCents).gross));
       if (amount < MIN_AI_LOT) return false;
-      const result = placeMarketOrder(state, country.id, side, resource, amount, priceCents, active);
+      const result = placeMarketOrder(state, country.id, side, resource, amount, priceCents);
       if (!result.ok) return false;
       posted++;
       if (side === 'buy') buyBudget -= marketTotals(amount, priceCents).gross;

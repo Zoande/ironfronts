@@ -23,7 +23,6 @@ export function assessDiplomacy(state: GameState, world: WorldData) {
   };
   const neighbors = new Map<number, Set<number>>();
   const enemies = new Map<number, Set<number>>();
-  const live = new Set(Object.values(state.provinceOwners));
   const link = (index: Map<number, Set<number>>, a: number, b: number): void => {
     if (!index.has(a)) index.set(a, new Set());
     index.get(a)!.add(b);
@@ -39,9 +38,9 @@ export function assessDiplomacy(state: GameState, world: WorldData) {
   for (const [key, relation] of Object.entries(state.relations)) {
     if (relation !== 'war') continue;
     const [a, b] = key.split(':').map(Number);
-    if (live.has(a) && live.has(b) && areHostile(state, a, b)) { link(enemies, a, b); link(enemies, b, a); }
+    if (state.countries[a] && state.countries[b] && areHostile(state, a, b)) { link(enemies, a, b); link(enemies, b, a); }
   }
-  return { strengthFor, neighbors, enemies, live, world };
+  return { strengthFor, neighbors, enemies, world };
 }
 
 export type DiplomacyAssessment = ReturnType<typeof assessDiplomacy>;
@@ -49,7 +48,7 @@ export type DiplomacyAssessment = ReturnType<typeof assessDiplomacy>;
 export function assessTreaty(
   state: GameState, intel: DiplomacyAssessment, from: number, to: number, kind: TreatyKind, replacingId?: string,
 ): TreatyAssessment {
-  if (!intel.live.has(from) || !intel.live.has(to)) return { base: 0, penaltyPerDay: 0, unavailable: 'A country no longer holds territory.' };
+  if (!state.countries[from] || !state.countries[to]) return { base: 0, penaltyPerDay: 0, unavailable: 'Unknown country.' };
   let unavailable = treatyArticleIssue(state, from, to, kind, replacingId);
   if (!isMutualArticle(kind) && unavailable === 'A treaty of this type is already pending or active.') unavailable = undefined;
   const known = intel.strengthFor(to);
@@ -120,6 +119,6 @@ export function assessTreatyPackage(state: GameState, intel: DiplomacyAssessment
 
 export function treatyQuotesFor(state: GameState, world: WorldData, viewer: number) {
   const intel = assessDiplomacy(state, world);
-  return Object.fromEntries([...intel.live].filter(id => id > 0 && id !== viewer)
+  return Object.fromEntries(Object.values(state.countries).map(country => country.id).filter(id => id !== viewer)
     .map(countryId => [countryId, assessTreatyPackage(state, intel, viewer, countryId)]));
 }

@@ -36,7 +36,6 @@ import { stepTroopHealing, troopsEligibleToHeal } from '../combat/healing';
 import { stepAirMovement } from '../air/operations';
 import { reconcileAirbases } from '../air/emergency';
 import { stepSupply } from '../combat/supply';
-import { stepPhaseProgression } from '../phase';
 import { stepWarheads } from '../strike';
 import { stepTechnology } from '../technology';
 import { stepAi } from '../ai/simple-ai';
@@ -212,13 +211,11 @@ export class GameSession {
     const resourceHours = baseHours * speeds.resources;
     const researchHours = baseHours * speeds.research;
     clock.combatHours = (clock.combatHours ?? clock.gameTimeHours) + combatHours;
-    clock.researchHours = (clock.researchHours ?? clock.gameTimeHours) + researchHours;
     clock.gameTimeHours += dtHours;
 
     const cadence = clock.cadence ??= { incomeHours: 0, supplyHours: 0 };
     cadence.incomeHours += resourceHours;
     cadence.supplyHours += resourceHours;
-    cadence.phaseHours = (cadence.phaseHours ?? 0) + researchHours;
 
     // --- economy -------------------------------------------------
     if (this.state.economyEnabled) {
@@ -227,10 +224,6 @@ export class GameSession {
         cadence.incomeHours %= INCOME_RECOMPUTE_INTERVAL;
         if (newDay) this.refreshEconomy();
         else recomputeIncome(this.state, this.world);
-      }
-      if (cadence.phaseHours + 1e-12 >= INCOME_RECOMPUTE_INTERVAL) {
-        cadence.phaseHours %= INCOME_RECOMPUTE_INTERVAL;
-        stepPhaseProgression(this);
       }
       applyIncome(this.state, resourceHours);
     }

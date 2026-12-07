@@ -31,8 +31,6 @@ describe('centralized multiweek pacing', () => {
   });
 
   it('centralizes long strategic timers in real simulation hours', () => {
-    expect(GAME_PACE.strategic.phase2FallbackHours).toBe(72);
-    expect(GAME_PACE.strategic.phase3FallbackHours).toBe(168);
     expect(GAME_PACE.strategic.warheadHours).toBe(168);
     expect(GAME_PACE.strategic.devastationHours).toBe(144);
     expect(GAME_PACE.movement.navalDwellHours).toBe(0.5);

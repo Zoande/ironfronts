@@ -403,11 +403,7 @@ export function mountMenu(handlers: MenuHandlers): { show(): void; updateLobbies
       name.textContent = country.name;
       const meta = document.createElement('span');
       meta.className = 'ifm__country-meta';
-      meta.textContent = claimable
-        ? `${country.startingCities} cities`
-        : !country.alive ? 'no territory'
-          : country.claimed ? 'claimed'
-            : `${country.startingCities} cities`;
+      meta.textContent = country.claimed ? 'claimed' : `${country.startingCities} cities`;
       button.append(swatch, name, meta);
       button.addEventListener('click', () => {
         const picked = currentLobby?.countries.find((c) => c.id === country.id);

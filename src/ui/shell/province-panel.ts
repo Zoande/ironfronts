@@ -11,9 +11,6 @@ import { createProvinceQueue } from './province-queue';
 import { createProvinceWorkshop } from './province-workshop';
 import { bindWindowDrag } from '../window-drag';
 
-/** Mirrors game/phase.ts's PHASE_LABELS — kept local rather than imported
- *  since the UI only ever sees the projected tier number, never game-core. */
-
 const PROVINCE_FIELDS = ['Allegiance', 'Terrain'] as const;
 type ProvinceFieldKey = (typeof PROVINCE_FIELDS)[number];
 
@@ -210,7 +207,7 @@ export function createProvincePanel(
 
   let pvFlagKey = '';
 
-  function render(state: Pick<StrategicUiState, 'selectedProvince' | 'countryPhase'>): void {
+  function render(state: Pick<StrategicUiState, 'selectedProvince'>): void {
     const province = state.selectedProvince;
     workshop.render(province);
     selection.hidden = !province;

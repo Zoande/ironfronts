@@ -1,11 +1,9 @@
 import type { RemoteGameSession } from '../client/remote-session';
-import { PHASE_LABELS } from '../game/phase';
-import { researchProjectLabel, TECHNOLOGY_BRANCHES } from '../game/technology';
 import type { PlayerProfileView } from '../ui/state/player-profile';
 import type { UiStore } from '../ui/ui-state';
 import { diplomacyRelation } from './diplomacy-presentation';
 
-type ProfileSession = Pick<RemoteGameSession, 'state' | 'playerCountryId' | 'ownCountry' | 'fresh'>;
+type ProfileSession = Pick<RemoteGameSession, 'state' | 'playerCountryId' | 'fresh'>;
 
 export function projectPlayerProfile(session: ProfileSession, countryId: number): PlayerProfileView | null {
   const { state } = session;
@@ -35,15 +33,6 @@ export function projectPlayerProfile(session: ProfileSession, countryId: number)
   profile.military = {
     landUnits, navalUnits, formations, condition: maxHp > 0 ? hp / maxHp : null,
     supply: supplyCapacity > 0 ? supply / supplyCapacity : null,
-  };
-  const national = session.ownCountry;
-  profile.development = {
-    phase: PHASE_LABELS[national.phase as keyof typeof PHASE_LABELS] ?? null,
-    industryCapacity: national.industryCapacity,
-    advancedBranches: TECHNOLOGY_BRANCHES.filter(branch => (national.technologies?.[branch] ?? 1) > 1).length,
-    totalBranches: TECHNOLOGY_BRANCHES.length,
-    research: (national.researchSlots ?? []).flatMap(project =>
-      project ? [`${researchProjectLabel(project)} · Level ${project.targetLevel}`] : []),
   };
   return profile;
 }

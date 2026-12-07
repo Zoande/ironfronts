@@ -8,7 +8,7 @@ function worldProjection(): PlayerProjection {
     simulationTick: 10,
     viewerCountryId: 1,
     startCamera: { x: 0, z: 0, distance: 900 },
-    countries: { 1: { id: 1, name: 'A', color: '#f00', controller: 'player', alive: true } },
+    countries: { 1: { id: 1, name: 'A', color: '#f00', controller: 'player' } },
     ownCountry: { id: 1 },
     provinceOwners,
     provinceBuildings: {}, provinceActions: {}, productionQueues: {},

@@ -1,6 +1,6 @@
 # Development audit fixes
 
-This change addresses audit findings IF-01 through IF-28, except IF-12, which was deliberately excluded. It adds no workflow triggers for commits to `development`. The gameplay changes are limited to the requested merge rules, modest AI improvements, fair information, storage minimum and removal of phase gates.
+This change addresses audit findings IF-01 through IF-28, except IF-12, which was deliberately excluded. It adds no workflow triggers for commits to `development`. The gameplay changes are limited to the requested merge rules, modest AI improvements, fair information, storage minimum and simplified research availability.
 
 ## Requested gameplay rules
 
@@ -8,7 +8,7 @@ This change addresses audit findings IF-01 through IF-28, except IF-12, which wa
 - **Easy AI:** ordinary recruitment still orders at most one unit per country per economic pass. It distributes work among facilities and accounts for the upkeep of queued troops. Specialized air recruitment has small planning budgets, and an unproductive AI patrol can return after ten quiet minutes. These changes do not give the AI human-level planning or larger recruiting throughput.
 - **Fair information:** hidden enemies are absent from AI planning. Unidentified contacts reveal only the same owner and position available to a player. Strength estimates use visible troop roles and damage; a contact gets a fixed uncertain estimate rather than its hidden army size.
 - **Storage:** funds, manpower, food, stone, metal and oil each have capacity `max(50,000, domestic hourly income × 78 × Resources speed)`. The world average has no influence. Warheads retain their separate inventory rule.
-- **Research:** each branch progresses to its next level after the previous one, with the existing costs, research duration and research-slot limit. Country phase, buildings and campaign age do not block research. Country phase no longer blocks construction or unit training either; their normal research, location and production-facility requirements remain. Legacy phase metadata stays readable in old saves. No campaign-ending or victory mechanic is introduced.
+- **Research:** each branch progresses to its next level after the previous one, with the existing costs, research duration and research-slot limit. Research can begin on day one. Construction and training retain their research, location and facility requirements.
 
 ## Full audit coverage
 
@@ -45,7 +45,7 @@ This change addresses audit findings IF-01 through IF-28, except IF-12, which wa
 
 ## Deployment and compatibility
 
-Deploy the matching frontend, auth service and game services together for protocol 18. Older clients must reload before connecting; large delay batches must never be interpreted by an older server as independent scheduling requests.
+Deploy the frontend, auth service and game services at the same [protocol version](game-server/protocol.md). Older clients must reload before connecting; large delay batches must never be interpreted by an older server as independent scheduling requests.
 
 The new adjacency check changes the aggregate world identity even when the map looks the same. Existing saves made with a recognized earlier hash need a deliberate one-time migration: verify the deployed map and adjacency files, then use `GAME_ALLOW_LEGACY_WORLD_HASH=true`. The server validates restoration and creates a recoverable backup before writing the updated identity. Unrecognized or invalid saves still stop startup; they are never permission to start a fresh campaign. Remove the flag after the successful migration. See [game operations](game-server/operations.md).
 

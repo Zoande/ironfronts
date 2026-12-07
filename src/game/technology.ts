@@ -159,7 +159,7 @@ export function chooseAiResearch(country: CountryState): void {
     && !slots.some((research) => research && (research.branch === branch
       || (research.targetLevel > levels[branch] && legacyResearchCovers(research, branch)))));
   if (available.length) {
-    startResearch(country, available[(country.id + (country.phase ?? 1) + levels.infantry) % available.length]);
+    startResearch(country, available[(country.id + levels.infantry) % available.length]);
   }
 }
 

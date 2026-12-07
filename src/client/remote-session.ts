@@ -49,7 +49,6 @@ interface OwnCountry {
   /** Ready strategic warheads (whole count). Absent on pre-strike projections. */
   warheads?: number;
   /** Progression tier — 1, 2, or 3. See game/phase.ts. */
-  phase?: number;
   technologies?: Record<TechnologyBranch, number>;
   researchSlots?: Array<import('../game/game-state').ResearchState | null>;
 }

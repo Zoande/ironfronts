@@ -21,7 +21,6 @@ function country(overrides: Partial<DiplomacyCountryView> = {}): DiplomacyCountr
     id: 2,
     name: 'France',
     color: '#456f9f',
-    alive: true,
     controller: 'player',
     relation: 'neutral',
     unreadCount: 0,
@@ -39,7 +38,6 @@ describe('diplomacy side drawer', () => {
 
   it('identifies unavailable text cables and directs AI countries to treaty proposals', () => {
     expect(diplomacyContactBlock(country())).toBeNull();
-    expect(diplomacyContactBlock(country({ alive: false }))).toMatch(/defeated/i);
     expect(diplomacyContactBlock(country({ controller: 'ai' }))).toMatch(/treaty proposals are handled by AI/i);
     expect(diplomacyContactBlock(country({ controller: 'neutral' }))).toMatch(/another player/i);
   });

@@ -14,11 +14,4 @@ export interface PlayerProfileView {
     condition: number | null;
     supply: number | null;
   };
-  development?: {
-    phase: string | null;
-    industryCapacity: number;
-    advancedBranches: number;
-    totalBranches: number;
-    research: readonly string[];
-  };
 }

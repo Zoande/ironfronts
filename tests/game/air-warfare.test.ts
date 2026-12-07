@@ -20,7 +20,6 @@ describe('air combat domains', () => {
   it('has AI build a base, train an aircraft and an AA battery, then choose air missions', () => {
     const ctx = fixture();
     const country = ctx.state.countries[1];
-    country.phase = 2;
     country.controller = 'ai';
     Object.assign(country.stockpile, { funds: 25000, stone: 5000, metal: 3000, oil: 1000, manpower: 500 });
     const situation = () => assess(ctx, aiMemory(ctx.state), 1, indexArmies(ctx.state), indexProvinces(ctx));
@@ -49,14 +48,13 @@ describe('air combat domains', () => {
     expect(patrol.air.mission).toEqual({ kind: 'patrol', center: { x: 100, z: 100 } });
   });
 
-  it('trains the Naval Bomber without a phase gate and uses friendly detection to strike submarines', () => {
+  it('trains the Naval Bomber at campaign start and uses friendly detection to strike submarines', () => {
     const sim = fixture();
     const ctx = { ...sim, world: { ...sim.world, provinceAt: (x: number) => x < 125 ? 10 : -1 } };
     Object.assign(ctx.state, { fogOfWar: true });
     const country = ctx.state.countries[1];
     Object.assign(country.stockpile, { funds: 12000, metal: 2200, oil: 1000, manpower: 500 });
     ctx.state.provinceBuildings[10].airbase = 1;
-    country.phase = 1;
     expect(producibleUnits(ctx, 10, 1)).toContain('naval-bomber');
     const sub = army('sub', 2, 200, 100, 0, 'submarine', 1);
     sub.status = 'atSea';
@@ -408,7 +406,6 @@ describe('air combat domains', () => {
     const ctx = { ...sim, world: { ...sim.world, provinces: sim.world.provinces.map(province => ({ ...province, urban: false })) } };
     const country = ctx.state.countries[1];
     Object.assign(country.stockpile, { funds: 25000, stone: 5000, metal: 3000, oil: 1000, manpower: 500 });
-    country.phase = 1;
     expect(queueBuilding(ctx, 10, 'airbase', 1).ok).toBe(true);
     expect(stepConstruction(ctx, 7)).toMatchObject([{ buildingId: 'airbase' }]);
     ctx.state.armies.land = army('land', 1);
