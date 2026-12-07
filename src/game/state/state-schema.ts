@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import type { GameState } from './game-state';
 import { INITIAL_GAME_EPOCH_MS } from '../time';
-import { legacyMilitiaTrainingCost, UNIT_TYPE_BY_ID } from '../units/unit-catalog';
+import { legacyTrainingCost, UNIT_TYPE_BY_ID } from '../units/unit-catalog';
 import { inferLegacyTechnologyLevels } from '../technology';
 import { TECHNOLOGY_BRANCHES } from '../technology-branches';
 import { BUILDING_IDS } from '../building-ids';
@@ -196,7 +196,7 @@ export function parseGameState(input: unknown, initialEpochMs = INITIAL_GAME_EPO
   for (const queue of Object.values(parsed.productionQueues)) {
     for (const order of queue) {
       order.unitTypeId = activeUnitId(order.unitTypeId);
-      order.paidCost ??= legacyMilitiaTrainingCost(order.unitTypeId);
+      order.paidCost ??= legacyTrainingCost(order.unitTypeId);
     }
   }
   for (const army of Object.values(parsed.armies)) {

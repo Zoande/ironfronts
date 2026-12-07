@@ -15,6 +15,7 @@ import type { SimContext } from './sim-context';
 import type { ProductionOrder } from './game-state';
 import type { BuildingId } from './units/unit-types';
 import { BASE_UNIT_IDS, UNIT_TYPE_BY_ID, unitType } from './units/unit-catalog';
+import { GAME_PACE } from './pacing';
 import { TECHNOLOGY_LABELS, TECHNOLOGY_MAX_LEVEL, technologyLevels } from './technology';
 import { generatedArmyName, makeGroup, mergeStacks, type ArmyStack } from './units/army';
 import { nearestNode } from './movement/graph';
@@ -33,7 +34,7 @@ function buildingLevel(session: SimContext, provinceId: number, building: Buildi
 }
 
 /** Work per training-clock hour at each finished facility level. */
-export const UNIT_PRODUCTION_RATE_BY_LEVEL = [0, 1, 1.5, 2, 3, 4, 6, 10, 16] as const;
+export const UNIT_PRODUCTION_RATE_BY_LEVEL = GAME_PACE.training.facilityWorkRateByLevel;
 
 export function unitProductionWorkRate(
   session: SimContext, provinceId: number, unitTypeId: string,

@@ -36,6 +36,12 @@ export const GAME_PACE = {
     /** Thirty real minutes at 1x: troops must assemble transport before sailing. */
     navalDwellHours: 0.5,
   },
+  training: {
+    /** Level I infantry in a Level I Barracks takes 15 wall-clock minutes at 2×. */
+    infantryBaseWorkHours: 0.5,
+    landUnitWorkMultiplierByLevel: [0, 1, 3, 6, 12, 24, 48, 96, 160],
+    facilityWorkRateByLevel: [0, 1, 1.5, 2, 3, 4, 6, 10, 16],
+  },
   combat: {
     /** A 1v1 infantry fight lasts roughly 1.5 hours at full readiness. */
     damageScale: 12.5,

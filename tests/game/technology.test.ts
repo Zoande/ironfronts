@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { inferLegacyTechnologyLevels, initialTechnologyLevels, startResearch, stepTechnology, TECHNOLOGY_HOURS_BY_LEVEL, technologyCost } from '../../src/game/technology';
 import { producibleUnits, queueUnit, stepProduction, unitProductionWorkRate } from '../../src/game/production';
 import { DEFAULT_SIMULATION_SPEEDS } from '../../src/game/session/simulation-speeds';
-import { UNIT_TYPE_BY_ID } from '../../src/game/units/unit-catalog';
+import { BASE_UNIT_IDS, UNIT_TYPE_BY_ID, unitType } from '../../src/game/units/unit-catalog';
 import { parseGameState } from '../../src/game/state-schema';
 import { army, fixture } from '../helpers/simulation';
 
@@ -73,15 +73,19 @@ describe('technology progression', () => {
     expect(stepProduction(ctx, 100)).toMatchObject([{ unitTypeId: 'infantry-l4' }]);
   });
 
-  it('trains Level VIII Infantry in 40 hours at a Level I Barracks and 2.5 hours at Level VIII', () => {
+  it('applies each infantry and Barracks multiplier to the 15-minute Level I baseline', () => {
     const ctx = fixture();
-    const hours = (id: string) => UNIT_TYPE_BY_ID.get(id)!.buildWork
-      / unitProductionWorkRate(ctx, 10, id) / DEFAULT_SIMULATION_SPEEDS.training;
-    ctx.state.provinceBuildings[10].barracks = 1;
-    expect(hours('infantry-l8')).toBe(40);
-    ctx.state.provinceBuildings[10].barracks = 8;
-    expect(hours('infantry-l8')).toBe(2.5);
-    expect(hours('infantry') * 3600).toBe(56.25);
+    const baseMinutes = [15, 45, 90, 180, 360, 720, 1_440, 2_400];
+    const facilityBoosts = [1, 1.5, 2, 3, 4, 6, 10, 16];
+    for (const [index, boost] of facilityBoosts.entries()) {
+      ctx.state.provinceBuildings[10].barracks = index + 1;
+      for (const [unitIndex, minutes] of baseMinutes.entries()) {
+        const id = unitIndex === 0 ? 'infantry' : `infantry-l${unitIndex + 1}`;
+        const hours = unitType(id).buildWork / unitProductionWorkRate(ctx, 10, id)
+          / DEFAULT_SIMULATION_SPEEDS.training;
+        expect(hours * 60).toBeCloseTo(minutes / boost, 10);
+      }
+    }
   });
 
   it('makes advanced variants materially stronger and slower to train', () => {
@@ -91,9 +95,41 @@ describe('technology progression', () => {
     expect(eighth.buildTimeHours).toBeGreaterThanOrEqual(72);
     expect(eighth.maxHp).toBeGreaterThan(first.maxHp * 2);
     expect(eighth.attack.heavy).toBeGreaterThan(first.attack.heavy * 2);
-    expect(eighth.buildCost.funds).toBeGreaterThan(first.buildCost.funds! * 7);
+    expect(eighth.buildCost.funds).toBe(first.buildCost.funds! * 4);
   });
 
+
+  it.each(BASE_UNIT_IDS)('scales %s firepower, equipment costs, and manpower separately', (id) => {
+    const base = unitType(id);
+    const max = unitType(`${id}-l8`);
+    for (const key of ['soft', 'light', 'heavy', 'ship', 'submarine'] as const) {
+      expect(max.attack[key]).toBeCloseTo(base.attack[key]! * 6, 2);
+      expect(max.defense[key]).toBeCloseTo(base.defense[key]! * 6, 2);
+    }
+    for (const [resource, value] of Object.entries(base.buildCost)) {
+      expect(max.buildCost[resource as keyof typeof max.buildCost])
+        .toBeCloseTo(value * (resource === 'manpower' ? 1.3 : 4), 2);
+    }
+    for (let level = 2; level < 8; level++) {
+      const current = unitType(`${id}-l${level}`);
+      const next = unitType(`${id}-l${level + 1}`);
+      expect(next.attack.soft).toBeGreaterThan(current.attack.soft);
+      expect(next.buildCost.funds!).toBeGreaterThan(current.buildCost.funds!);
+      expect(next.buildCost.manpower!).toBeGreaterThan(current.buildCost.manpower!);
+    }
+  });
+
+  it('restores old paid training at its original work and refund cost', () => {
+    const ctx = fixture();
+    ctx.state.productionQueues[10] = [
+      { id: 'ord-1', unitTypeId: 'infantry-l8', ownerCountryId: 1, totalWork: 72, progressWork: 15 },
+      { id: 'ord-2', unitTypeId: 'infantry-l8', ownerCountryId: 1, totalWork: 80, progressWork: 0,
+        paidCost: { funds: 1_400, manpower: 58.5, food: 140 } },
+    ];
+    const [legacy, recorded] = parseGameState(ctx.state).productionQueues[10];
+    expect(legacy).toMatchObject({ totalWork: 72, progressWork: 15, paidCost: { funds: 2_824.5 } });
+    expect(recorded).toMatchObject({ totalWork: 80, paidCost: { funds: 1_400, manpower: 58.5 } });
+  });
 
   it('infers legacy technology floors from buildings, units, and missile prerequisites', () => {
     const ctx = fixture();

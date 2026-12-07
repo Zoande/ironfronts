@@ -15,7 +15,7 @@
 
 import { GAME_PACE } from '../pacing';
 import { COMBAT_DAMAGE_SCALE } from '../combat/constants';
-import type { DamageProfile, UnitType } from './unit-types';
+import type { DamageProfile, ResourceCost, UnitType } from './unit-types';
 
 /** Continuous HP per timeline hour, integrated every simulation step. */
 function damagePerHour(soft: number, light: number, heavy: number, ship = heavy * .2, submarine = heavy * .04): DamageProfile {
@@ -44,10 +44,10 @@ const LAND_UNIT_TYPES: readonly UnitType[] = [
     visionInner: 90,
     engagementRange: 0,
     buildCost: { funds: 350, manpower: 45, food: 35 },
-    buildWork: 0.5,
+    buildWork: GAME_PACE.training.infantryBaseWorkHours,
     upkeep: { fundsPerHour: 0.5, foodPerHour: 0.5 },
     cost: { funds: 350, manpower: 45, food: 35 },
-    buildTimeHours: 0.5,
+    buildTimeHours: GAME_PACE.training.infantryBaseWorkHours,
     requiredBuilding: 'barracks',
     stackPriority: 10,
   },
@@ -180,10 +180,17 @@ function vessel(id: 'battleship' | 'destroyer' | 'submarine', name: string, hp: 
 const scaled = (value: number, factor: number): number => Math.round(value * factor * 100) / 100;
 const scaleRecord = <T extends object>(record: T, factor: number): T =>
   Object.fromEntries(Object.entries(record).map(([key, value]) => [key, scaled(Number(value ?? 0), factor)])) as T;
-const unitCostFactor = (level: number): number => {
-  const step = level - 1;
-  return 1 + step * 0.45 + step * step * 0.08;
-};
+// Separate manpower from equipment and supply costs so higher-level units
+// use roughly the same personnel while investing more in their firepower.
+const RESOURCE_COST_MULTIPLIER = [0, 1, 1.25, 1.5, 1.75, 2, 2.5, 3.25, 4] as const;
+const MANPOWER_COST_MULTIPLIER = [0, 1, 1.04, 1.08, 1.12, 1.16, 1.2, 1.25, 1.3] as const;
+const DAMAGE_MULTIPLIER = [0, 1, 1.5, 2, 2.5, 3.25, 4, 5, 6] as const;
+
+function leveledTrainingCost(baseCost: ResourceCost, level: number): ResourceCost {
+  const cost = scaleRecord(baseCost, RESOURCE_COST_MULTIPLIER[level]);
+  return baseCost.manpower === undefined ? cost
+    : { ...cost, manpower: scaled(baseCost.manpower, MANPOWER_COST_MULTIPLIER[level]) };
+}
 
 const infantry = LAND_UNIT_TYPES[0];
 const militiaCost = scaleRecord(infantry.buildCost, 0.5);
@@ -204,9 +211,6 @@ const BASE_UNIT_TYPES: readonly UnitType[] = [
     { funds: 2100, manpower: 30, metal: 220, oil: 70 }, 3),
 ];
 
-/** Gives infantry 15 min to 40 h at the default live speed in a level-1 Barracks. */
-const LEVEL_TIME_MULTIPLIER = [0, 1, 3, 6, 12, 24, 48, 96, 160] as const;
-
 /** Eight separately stackable troop levels sharing one family portrait/model. */
 export const UNIT_TYPES: readonly UnitType[] = BASE_UNIT_TYPES.flatMap((base) =>
   Array.from({ length: 8 }, (_, index): UnitType => {
@@ -214,12 +218,12 @@ export const UNIT_TYPES: readonly UnitType[] = BASE_UNIT_TYPES.flatMap((base) =>
     if (level === 1) return base;
     const statStep = level - 1;
     const hpFactor = 1 + statStep * 0.16;
-    const damageFactor = 1 + statStep * 0.18;
+    const damageFactor = DAMAGE_MULTIPLIER[level];
     const upkeepFactor = 1 + statStep * 0.2;
     const work = base.domain === 'naval'
       ? scaled(base.buildWork, 1 + statStep * statStep * .4)
-      : base.buildWork * LEVEL_TIME_MULTIPLIER[level];
-    const buildCost = scaleRecord(base.buildCost, unitCostFactor(level));
+      : base.buildWork * GAME_PACE.training.landUnitWorkMultiplierByLevel[level];
+    const buildCost = leveledTrainingCost(base.buildCost, level);
     return {
       ...base,
       id: `${base.id}-l${level}`,
@@ -250,11 +254,15 @@ export function baseUnitId(id: string): string {
 export const UNIT_TYPE_BY_ID: ReadonlyMap<string, UnitType> =
   new Map(UNIT_TYPES.map((unit) => [unit.id, unit]));
 
-/** Orders in saves predating the militia rebalance were charged this price. */
-export function legacyMilitiaTrainingCost(id: string): UnitType['buildCost'] | undefined {
+/** Prices for saved orders that predate recording the amount paid. */
+export function legacyTrainingCost(id: string): ResourceCost | undefined {
   const type = UNIT_TYPE_BY_ID.get(id);
-  if (type?.baseId !== 'militia') return undefined;
-  return scaleRecord({ funds: 220, manpower: 35, food: 25 }, unitCostFactor(type.level));
+  if (!type) return undefined;
+  const baseCost = type.baseId === 'militia'
+    ? { funds: 220, manpower: 35, food: 25 }
+    : unitType(type.baseId).buildCost;
+  const step = type.level - 1;
+  return scaleRecord(baseCost, 1 + step * 0.45 + step * step * 0.08);
 }
 
 export function unitType(id: string): UnitType {
