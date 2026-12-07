@@ -144,7 +144,7 @@ const combatCountries = { attacker: integer, defender: integer };
 const event = z.discriminatedUnion('kind', [
   z.object({ ...locatedEvent, kind: z.literal('unitCompleted'), ownerCountryId: integer, provinceId: integer, unitTypeId: z.string(), armyId: z.string() }),
   z.object({ ...locatedEvent, kind: z.literal('buildingCompleted'), ownerCountryId: integer, provinceId: integer, buildingId }),
-  z.object({ ...locatedEvent, kind: z.literal('capture'), provinceId: integer, fromCountryId: integer, toCountryId: integer }),
+  z.object({ ...locatedEvent, kind: z.literal('capture'), provinceId: integer, fromCountryId: integer, toCountryId: integer, liberatedByCountryId: integer.optional() }),
   ...(['engaged', 'combatPulse', 'retreat', 'battleEnded'] as const).map((kind) =>
     z.object({ ...locatedEvent, ...combatCountries, kind: z.literal(kind), battleId: z.string(), frontId: z.string() })),
   z.object({ ...locatedEvent, ...combatCountries, kind: z.literal('reinforced'), battleId: z.string(), frontId: z.string(), armyId: z.string() }),

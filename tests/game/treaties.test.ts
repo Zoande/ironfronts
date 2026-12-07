@@ -5,7 +5,7 @@ import { deserializeGameState } from '../../src/game/state-schema';
 import { areHostile, hasPassage, sharesVision } from '../../src/game/diplomacy/treaty-effects';
 import { REAL_DAY_MS, packageAcceptance, singleTreatyTerms, treatyKinds, type TreatyKind } from '../../src/game/treaty-rules';
 import { computeArmyVisibility } from '../../src/game/visibility';
-import { stepCombat } from '../../src/game/combat';
+import { stepCapture, stepCombat } from '../../src/game/combat';
 import { stepMovement } from '../../src/game/units/movement';
 import { movementEdgeAllowed } from '../../src/game/movement/policy';
 import { assessDiplomacy, assessTreatyPackage } from '../../src/game/diplomacy/assessment';
@@ -36,6 +36,28 @@ function sign(sim: ReturnType<typeof campaign>, from: number, to: number, kind: 
   expect(respond(sim, to, proposal.orderId!, 'accept').ok).toBe(true);
   return proposal.orderId!;
 }
+
+describe('liberating treaty partners’ core provinces', () => {
+  it.each(['alliance', 'defensivePact', 'rightOfWay'] as const)('uses the starting owner with %s', (kind) => {
+    const base = campaign();
+    const sim = { ...base, world: { ...base.world, provinceOwner: (id: number) => id === 11 ? 3 : id === 10 ? 1 : 0 } };
+    setRelation(sim.state, 1, 2, 'war', START);
+    const proposal = propose(sim, 1, 3, kind);
+    expect(proposal.ok).toBe(true);
+    expect(applyCommand(sim, { type: 'respondTreaty', countryId: 3, treatyId: proposal.orderId!, action: 'accept' }).ok).toBe(true);
+    sim.state.armies.liberty = army('liberty', 1, 300, 100, 1);
+    sim.state.rallyPoints[11] = { x: 300, z: 100 };
+
+    const liberated = kind !== 'rightOfWay';
+    expect(stepCapture(sim)).toEqual([{
+      provinceId: 11, fromCountryId: 2, toCountryId: liberated ? 3 : 1,
+      ...(liberated ? { liberatedByCountryId: 1 } : {}),
+    }]);
+    expect(sim.state.provinceOwners[11]).toBe(liberated ? 3 : 1);
+    expect(sim.state.rallyPoints[11]).toBeUndefined();
+    expect(stepCapture(sim)).toEqual([]);
+  });
+});
 
 describe('bilateral treaties', () => {
   it('turns an amendment into a reverse proposal and locks cancellation until real days pass', () => {

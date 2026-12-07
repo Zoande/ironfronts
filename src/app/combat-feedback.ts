@@ -294,9 +294,15 @@ export function createCombatFeedback(
     for (const cap of session.pendingCaptures.splice(0)) {
       if (selection.selectedProvinceId === cap.provinceId) selection.refreshProvince();
       // Only surface captures the player is involved in.
-      if (cap.toCountryId !== player && cap.fromCountryId !== player) continue;
+      if (cap.toCountryId !== player && cap.fromCountryId !== player && cap.liberatedByCountryId !== player) continue;
       const to = session.state.countries[cap.toCountryId]?.name ?? '?';
       const from = session.state.countries[cap.fromCountryId]?.name ?? '?';
+      if (cap.liberatedByCountryId !== undefined && cap.fromCountryId !== player) {
+        const liberator = session.state.countries[cap.liberatedByCountryId]?.name ?? 'Your partner';
+        pushNotification('combat', 'Province liberated',
+          cap.liberatedByCountryId === player ? `Returned the province to ${to}.` : `${liberator} returned the province to you.`);
+        continue;
+      }
       pushNotification('combat',
         cap.toCountryId === player ? 'Province captured' : 'Province lost',
         cap.toCountryId === player ? `Taken from ${from}` : `${to} took it from you`);

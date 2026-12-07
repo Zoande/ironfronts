@@ -61,7 +61,7 @@ export class RemoteGameSession extends EventTarget {
     armyId?: string; targetArmyId?: string; battleId?: string; frontId?: string; x?: number; z?: number;
     provinceId?: number; survivorCountryId?: number | null;
   }> = [];
-  readonly pendingCaptures: Array<{ provinceId: number; fromCountryId: number; toCountryId: number }> = [];
+  readonly pendingCaptures: Array<{ provinceId: number; fromCountryId: number; toCountryId: number; liberatedByCountryId?: number }> = [];
   readonly pendingCommands = new Map<string, { command: CommandPayload; appliedRevision?: number }>();
   private readonly listeners = new AbortController();
 
@@ -94,6 +94,7 @@ export class RemoteGameSession extends EventTarget {
           provinceId: Number(detail.provinceId),
           fromCountryId: Number(detail.fromCountryId),
           toCountryId: Number(detail.toCountryId),
+          liberatedByCountryId: typeof detail.liberatedByCountryId === 'number' ? detail.liberatedByCountryId : undefined,
         });
       } else if ([
         'engaged', 'reinforced', 'combatPulse', 'retreat', 'destroyed', 'bombardment',
