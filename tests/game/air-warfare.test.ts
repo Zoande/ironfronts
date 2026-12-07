@@ -9,11 +9,45 @@ import { issueMoveOrder } from '../../src/game/movement/orders';
 import { applyCommand } from '../../src/game/commands';
 import { reconcileAirbases } from '../../src/game/air/emergency';
 import { stepAirMovement } from '../../src/game/air/operations';
+import { aiMemory, assess, indexArmies, indexProvinces } from '../../src/game/ai/assessment';
+import { commandAirForces, developAirForces } from '../../src/game/ai/policies/air-warfare';
 import { projectArmyView } from '../../src/game/player-view';
 import { stepMovement } from '../../src/game/units/movement';
 import { army, fixture } from '../helpers/simulation';
 
 describe('air combat domains', () => {
+  it('has AI build a base, train an aircraft and an AA battery, then choose air missions', () => {
+    const ctx = fixture();
+    const country = ctx.state.countries[1];
+    country.phase = 2;
+    country.controller = 'ai';
+    Object.assign(country.stockpile, { funds: 25000, stone: 5000, metal: 3000, oil: 1000, manpower: 500 });
+    const situation = () => assess(ctx, aiMemory(ctx.state), 1, indexArmies(ctx.state), indexProvinces(ctx));
+    developAirForces(ctx, situation(), []);
+    expect(ctx.state.constructionQueues[10]).toMatchObject([{ buildingId: 'airbase' }]);
+    stepConstruction(ctx, 10);
+    ctx.state.provinceBuildings[11] = { barracks: 0, tankPlant: 0, ordnance: 1, missileSite: 0 };
+    ctx.state.relations['1:2'] = 'war';
+    const enemy = army('enemy', 2, 180, 100, 0, 'light-fighter', 1);
+    enemy.air = { mode: 'airborne' };
+    ctx.state.armies.enemy = enemy;
+    developAirForces(ctx, situation(), [enemy]);
+    expect(ctx.state.productionQueues[10][0].unitTypeId).toBe('light-fighter');
+    expect(ctx.state.productionQueues[11][0].unitTypeId).toBe('anti-air');
+    const produced = stepProduction(ctx, 20).find(order => order.unitTypeId === 'light-fighter')!;
+    const wing = ctx.state.armies[produced.armyId];
+    expect(situation().armies).not.toContain(wing);
+    commandAirForces(ctx, situation(), [wing], [enemy]);
+    expect(wing.air?.mission).toMatchObject({ kind: 'attack', targetArmyId: enemy.id });
+
+    const patrol = army('patrol', 1, 100, 100, 0, 'light-fighter', 1);
+    patrol.air = { mode: 'grounded', homeProvinceId: 10 };
+    const other = army('other', 2, 125, 100);
+    ctx.state.armies = { ...ctx.state.armies, patrol, other };
+    commandAirForces(ctx, situation(), [patrol], [enemy, other]);
+    expect(patrol.air.mission).toEqual({ kind: 'patrol', center: { x: 100, z: 100 } });
+  });
+
   it('diverts after home capture and refuels at the closest reachable Airbase', () => {
     const ctx = fixture();
     ctx.state.provinceOwners[10] = 2;
