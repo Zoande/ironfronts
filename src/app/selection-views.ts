@@ -30,10 +30,20 @@ export function armyCommandAvailability(view: ProjectedArmy, fresh: boolean, tar
     delayDisabledReason,
     delayActive,
     canRetreat: ready && view.status === 'engaged' && Boolean(view.legalRetreatExits?.length),
-    canStop: canAct && Boolean(airborne || view.moveOrder || view.artillery?.targetArmyId || view.queuedOrders?.length || targetingMode),
+    canStop: canAct && Boolean(airborne || view.moveOrder || view.artillery?.targetArmyId || view.queuedOrders?.length
+      || view.air?.pendingMission || view.air?.pendingGroundOrder || targetingMode),
     canUpgrade: ready && view.upgradeQuote?.canStart === true,
     canSetStance: fresh && view.own,
   };
+}
+
+export function pendingAirOrderLabel(air: ProjectedArmy['air']): string | undefined {
+  if (air?.pendingGroundOrder) return `Truck move queued (${Math.round(air.pendingGroundOrder.x)}, ${Math.round(air.pendingGroundOrder.z)})`;
+  const pending = air?.pendingMission;
+  if (!pending) return undefined;
+  if (pending.kind === 'patrol') return `Patrol queued (${Math.round(pending.center.x)}, ${Math.round(pending.center.z)})`;
+  if (pending.kind === 'attack') return pending.repeat ? 'Repeat attack queued' : 'Attack queued';
+  return 'Flight to airbase queued';
 }
 
 /** Builds HUD views from the fog-filtered session and local selection details. */
@@ -86,9 +96,10 @@ export function createSelectionViews(session: RemoteGameSession) {
         submarine: (profile.submarine ?? 0) * (comp?.unitCount ?? 0),
         aircraft: (profile.aircraft ?? 0) * (comp?.unitCount ?? 0),
       } : undefined;
+    const queuedActivity = showQueueCount && view.queuedOrders?.length
+      ? `${view.queuedOrders.length} ${view.queuedOrders.length === 1 ? 'order' : 'orders'} queued` : null;
     const baseActivity = [isWaiting ? 'Delayed' : armyActivityLabel(view.status, awaitingMoveTarget, view.own),
-      showQueueCount && view.queuedOrders?.length
-        ? `${view.queuedOrders.length} ${view.queuedOrders.length === 1 ? 'order' : 'orders'} queued` : null].filter(Boolean).join(' · ');
+      queuedActivity].filter(Boolean).join(' · ');
     const refuelSeconds = view.air?.refuelRemaining ? realSecondsForHours(view.air.refuelRemaining, session.speedFor('combat')) : undefined;
     const airActivity = view.air?.lastError ?? (refuelSeconds !== undefined ? 'Refuelling'
       : comp?.airMode === 'grounded' ? 'Grounded'
@@ -101,7 +112,9 @@ export function createSelectionViews(session: RemoteGameSession) {
     const activity = !session.fresh ? 'Reconnecting ? state may be stale'
       : session.pendingForArmy(view.id) ? 'Order pending confirmation'
         : view.queuedOrderError ? `Queue stopped: ${view.queuedOrderError}`
-          : airActivity ?? (comp?.transport ? `${baseActivity} · Transport Level ${comp.transport.level}` : baseActivity);
+          : [airActivity ?? (comp?.transport ? `${baseActivity} · Transport Level ${comp.transport.level}` : baseActivity),
+            airActivity ? queuedActivity : null,
+            pendingAirOrderLabel(view.air)].filter(Boolean).join(' · ');
     const motionElapsedMs = view.motion?.sampledAtEpochMs === undefined
       ? 0 : Math.max(0, session.serverNow() - view.motion.sampledAtEpochMs);
     const motionDurationMs = view.motion?.durationMs ?? 0;

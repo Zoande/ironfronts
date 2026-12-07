@@ -19,7 +19,6 @@ import { generatedArmyName, makeGroup } from './units/army';
 import { mergeFormationAt } from './units/formation-merging';
 import { nearestNode } from './movement/graph';
 import { issueMoveOrder } from './units/movement';
-import { TECHNOLOGY_REQUIRED_PHASE } from './technology-branches';
 import { provinceQueueLimitReason } from './province-queue-limit';
 
 
@@ -57,7 +56,6 @@ export function producibleUnits(
   const tech = technologyLevels(country);
   for (const baseId of BASE_UNIT_IDS) {
     const base = UNIT_TYPE_BY_ID.get(baseId)!;
-    if ((country?.phase ?? 1) < (TECHNOLOGY_REQUIRED_PHASE[base.technology] ?? 1)) continue;
     const level = Math.min(tech[base.technology], unitLevelCap(baseId));
     const id = level === 1 ? baseId : `${baseId}-l${level}`;
     if (unitProductionWorkRate(session, provinceId, id) > 0) out.push(id);
@@ -83,8 +81,6 @@ export function queueUnit(
   }
   const country = session.state.countries[countryId];
   if (!country) return { ok: false, reason: 'Unknown country.' };
-  const phase = TECHNOLOGY_REQUIRED_PHASE[type.technology] ?? 1;
-  if ((country.phase ?? 1) < phase) return { ok: false, reason: `Requires Phase ${phase}.` };
   const highestLevel = Math.min(technologyLevels(country)[type.technology], unitLevelCap(type.baseId));
   if (type.level > highestLevel) {
     return { ok: false, reason: `Requires ${TECHNOLOGY_LABELS[type.technology]} Level ${type.level}.` };
@@ -190,6 +186,7 @@ function spawnUnit(
     id,
     ownerCountryId,
     name: generatedArmyName(`${unitType(unitTypeId).name} Det.`),
+    nameOrigin: { kind: 'generated' },
     x: nx,
     z: nz,
     graphNodeId: node >= 0 ? node : 0,

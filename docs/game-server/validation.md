@@ -59,9 +59,9 @@ When changing the server, preserve these properties:
 
 ### Secret required in production
 
-Symptom: startup throws that `TICKET_SECRET` or `INTERNAL_SERVICE_SECRET` is required.
+Symptom: startup throws that `TICKET_SECRET` or `INTERNAL_SERVICE_SECRET` must be a non-placeholder secret of at least 32 bytes.
 
-Cause: `NODE_ENV=production` with the built-in local fallback.
+Cause: `NODE_ENV=production` with an absent, blank, fallback, example, or short secret.
 
 Resolution: configure independent shared secrets. Ensure ticket issuer/caller configuration matches.
 
@@ -73,17 +73,17 @@ Cause: wrong working directory/`WORLD_DIRECTORY`, or incomplete world deployment
 
 Resolution: generate or deploy the whole package, then use an absolute `WORLD_DIRECTORY` when process working directory is uncertain.
 
-### Incompatible save archived
+### Incompatible save preserved
 
-Symptom: `incompatible_save_archived` warning followed by a fresh lobby/seat reset.
+Symptom: startup stops with `SaveCompatibilityError`; the existing save stays at `GAME_DATA_PATH`.
 
-Cause: version/game/world hash mismatch.
+Cause: an unsupported envelope/runtime version, game/world mismatch, malformed saved data, or failed runtime validation.
 
-Resolution: this is expected for an intentional incompatible ruleset/world reset. Otherwise stop the process, verify deployed artifacts and compatibility constants, then restore the archived file with its matching server/world version.
+Resolution: retain a backup and deploy the matching server/world version or repair the underlying issue. Recognized pre-adjacency world hashes have a narrowly scoped, explicitly backed-up migration via `GAME_ALLOW_LEGACY_WORLD_HASH=true`; follow [the migration procedure](operations.md#state-format-and-compatibility). The server never resets a saved campaign because restoration failed.
 
 ### Persisted country assignments are invalid
 
-Symptom: the server archives a readable snapshot during restore.
+Symptom: the server preserves a readable snapshot and stops during restore.
 
 Cause: duplicate country claims, empty account IDs, country IDs absent from restored state, or another invalid runtime reference.
 
@@ -109,7 +109,7 @@ The connection did not authenticate within five seconds. Obtain a fresh ticket a
 
 ### Invalid ticket, expired ticket, or reused ticket
 
-Check the shared secret, campaign audience, protocol v10, expiry, live auth session, and authoritative seat. Obtain a fresh ticket on every attempt. The persistent replay store also rejects reuse after restart. Check `AUTH_INTERNAL_ORIGIN` if the authority probe fails.
+Check the shared secret, campaign audience, protocol v18, expiry, live auth session, and authoritative seat. Obtain a fresh ticket on every attempt. The persistent replay store also rejects reuse after restart. Check `AUTH_INTERNAL_ORIGIN` if the authority probe fails.
 
 ### Client replica revision gap
 
@@ -126,8 +126,8 @@ Useful read-only checks:
 - `GET /health` for listener/runtime liveness and current transport revision.
 - `GET /internal/v2/lobby?accountId=...` with service credentials for seat/liveness state.
 - A fresh authenticated baseline for the exact per-country authoritative projection.
-- Structured logs for save failures and incompatible archive paths.
-- File timestamps/sizes for `game.json`, `.tmp`, and adjacent `.incompatible-backup-*` files.
+- Structured startup compatibility errors, save failures, and explicit migration backup paths.
+- File timestamps/sizes for `game.json`, `.tmp`, and adjacent `.migration-backup-*` files; retain older incompatible-save backups for recovery.
 
 If simulation appears frozen while health responds, compare `simulationTick` across two baselines/deltas. The civil clock can continue to display interpolated wall time independently and is not proof that simulation ticks are executing.
 
@@ -139,7 +139,7 @@ If simulation appears frozen while health responds, compare `simulationTick` acr
 4. Add only ownership gating/dispatch to `src/game/commands.ts`.
 5. Adapt the protocol payload in `GameRuntime.command` without accepting client country identity.
 6. Project any required authoritative result without leaking unrelated state.
-7. Update [Protocol v10](protocol.md), relevant simulation documentation, and focused coverage.
+7. Update [Protocol v18](protocol.md), relevant simulation documentation, and focused coverage.
 
 ## Adding a simulation system
 

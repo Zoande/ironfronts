@@ -80,43 +80,51 @@ export function scheduleArmyDelays(
   const now = ctx.wallTimeMs ?? Date.now();
   const rate = GAME_PACE.clock.simulationHoursPerRealSecond * (ctx.simulationSpeeds?.movement ?? 1);
   const eligible: { order: MoveOrder; travelMs: number }[] = [];
-  const skipped: string[] = [];
+  const skipped = new Map<string, string>();
+  const result = (ok: boolean, reason?: string): CommandResult => ({
+    ok, reason,
+    armyResults: requests.map(({ armyId }) => {
+      const failure = skipped.get(armyId) ?? (!ok ? reason : undefined);
+      return { armyId, ok: ok && !skipped.has(armyId), ...(failure ? { reason: failure } : {}) };
+    }),
+  });
   if (new Set(requests.map(request => request.armyId)).size !== requests.length) {
     return { ok: false, reason: 'Each army may be scheduled once per command.' };
   }
   for (const { armyId, orderSerial } of requests) {
     const army = ctx.state.armies[armyId];
     if (!army || army.ownerCountryId !== countryId) {
-      skipped.push('An army is no longer available.');
+      skipped.set(armyId, 'An army is no longer available.');
       continue;
     }
     const order = army.order;
     if (order?.serial !== orderSerial) {
-      skipped.push(`${army.name}: the movement order changed.`);
+      skipped.set(armyId, `${army.name}: the movement order changed.`);
       continue;
     }
     const travelHours = remainingOrderTravelHours(ctx, army);
     const reason = delayUnavailable(ctx, army, travelHours);
     if (reason) {
-      skipped.push(`${army.name}: ${reason}`);
+      skipped.set(armyId, `${army.name}: ${reason}`);
       continue;
     }
     if (schedule.kind !== 'resume' || activeMovementWait(order, now)) {
       eligible.push({ order, travelMs: Math.ceil(travelHours! / rate * 1_000) });
-    } else skipped.push(`${army.name}: the delay has already ended.`);
+    } else skipped.set(armyId, `${army.name}: the delay has already ended.`);
   }
-  if (eligible.length === 0) return { ok: false, reason: skipped[0] ?? 'No eligible armies.' };
-  const reason = skipped.length ? `${eligible.length} scheduled, ${skipped.length} skipped. ${skipped[0]}` : undefined;
+  const firstSkipped = skipped.values().next().value;
+  if (eligible.length === 0) return result(false, firstSkipped ?? 'No eligible armies.');
+  const reason = skipped.size ? `${eligible.length} scheduled, ${skipped.size} skipped. ${firstSkipped}` : undefined;
   if (schedule.kind === 'resume') {
     for (const { order } of eligible) releaseMovementWait(order, now);
-    return { ok: true, reason: skipped.length ? `${eligible.length} resumed, ${skipped.length} skipped. ${skipped[0]}` : undefined };
+    return result(true, skipped.size ? `${eligible.length} resumed, ${skipped.size} skipped. ${firstSkipped}` : undefined);
   }
   const { arrival, error } = planArmyArrival(now, eligible.map(entry => entry.travelMs), schedule);
-  if (error) return { ok: false, reason: error };
+  if (error) return result(false, error);
   for (const { order, travelMs } of eligible) {
     const resumeAtEpochMs = arrival - travelMs;
     if (resumeAtEpochMs > now) order.wait = { scheduledAtEpochMs: now, resumeAtEpochMs };
     else releaseMovementWait(order, now);
   }
-  return { ok: true, reason };
+  return result(true, reason);
 }

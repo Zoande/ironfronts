@@ -3,7 +3,7 @@ import { relationOf, type TradeLeg } from '../../game-state';
 import { AI_TREATY_ACCEPTANCE, isTerritorialArticle, packageAcceptance, singleTreatyTerms, treatyAcceptance, treatyArticles, treatyKinds,
   type Treaty, type TreatyKind, type TreatyTerms } from '../../treaty-rules';
 import { assessDiplomacy, assessTreaty, assessTreatyPackage, type DiplomacyAssessment } from '../../diplomacy/assessment';
-import { pairTreaties } from '../../diplomacy/treaty-effects';
+import { pairTreaties, maintainTreaties } from '../../diplomacy/treaty-effects';
 import { proposeTreaty, respondTreaty } from '../../diplomacy/treaties';
 import { MARKET_REFERENCE_CENTS } from '../../economy/market-rules';
 import { respondResourceTrade } from '../../trade';
@@ -75,6 +75,7 @@ function tradeValue(leg: TradeLeg): number {
 
 export function stepAiTreaties(ctx: SimContext, now: number, staggerOverdue = false): void {
   const { state } = ctx;
+  maintainTreaties(state, now);
   const schedule = state.treatyAiSchedule ??= {};
   const active = new Set(Object.values(state.provinceOwners));
   let intel: DiplomacyAssessment | undefined;

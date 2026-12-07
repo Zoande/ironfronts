@@ -51,6 +51,13 @@ export interface ResourceShortageState {
 
 export type ShortageLedger = Record<UpkeepResource, ResourceShortageState>;
 
+/** Funding accumulated since the last supply refresh; survives mid-interval saves. */
+export interface SupplyPaymentLedger {
+  hours: number;
+  paid: Record<UpkeepResource, number>;
+  required: Record<UpkeepResource, number>;
+}
+
 export interface ProvinceEconomy {
   resource?: PhysicalResource;
   /** Permanent scenario-start baseline; it transfers with the province. */
@@ -80,6 +87,9 @@ export interface CountryState {
   upkeep?: Stockpile;
   netIncome?: Stockpile;
   coverage?: Record<UpkeepResource, number>;
+  supplyPayment?: SupplyPaymentLedger;
+  /** Coverage of the most recently settled supply interval, distinct from the last income tick. */
+  supplyCoverage?: Record<UpkeepResource, number>;
   reserveHours?: Record<UpkeepResource, number | null>;
   shortages?: ShortageLedger;
   /** Abstract build-throughput stat, not a stockpile. */

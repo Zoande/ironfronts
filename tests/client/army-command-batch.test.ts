@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { CommandPayload } from '@ironfronts/protocol';
+import { GAMEPLAY_MAX_PAYLOAD_BYTES, MAX_DELAY_ARMIES_PER_COMMAND, clientMessageSchema, type CommandPayload } from '@ironfronts/protocol';
 import { RemoteGameSession } from '../../src/client/remote-session';
 import type { GameConnection } from '../../src/client/game-connection';
 import { projectFor } from '../../apps/game-server/src/projection';
@@ -30,6 +30,15 @@ function sessionWithWarConfirmation() {
 }
 
 describe('group army commands', () => {
+  it('keeps the largest allowed delay message inside the WebSocket byte budget', () => {
+    const command = { type: 'delayArmies', batch: { id: 'b'.repeat(100), index: 312, total: 313 }, armies: Array.from({ length: MAX_DELAY_ARMIES_PER_COMMAND }, (_, index) => ({
+      armyId: `${index}`.padEnd(100, '\u0000'), orderSerial: Number.MAX_SAFE_INTEGER,
+    })), schedule: { kind: 'arrival', arrivalEpochMs: Number.MAX_SAFE_INTEGER } };
+    const message = clientMessageSchema.parse({ type: 'command', commandId: 'c'.repeat(100), command });
+    expect(new TextEncoder().encode(JSON.stringify(message)).byteLength).toBeLessThan(GAMEPLAY_MAX_PAYLOAD_BYTES);
+    expect(clientMessageSchema.safeParse({ ...message, command: { ...command, armies: [...command.armies, command.armies[0]] } }).success).toBe(false);
+  });
+
   it('coalesces requests for the same declaration and retries each original army after approval', async () => {
     const { session, commands, prompts, send, warn } = sessionWithWarConfirmation();
     const pending = session.submitArmyCommands(commands, new AbortController().signal);

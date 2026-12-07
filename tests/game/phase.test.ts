@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { fixture } from '../helpers/simulation';
 import { buildOptions } from '../../src/game/construction';
-import { qualifyingPhaseFromBuildings, stepPhaseProgression, BUILDING_REQUIRED_PHASE } from '../../src/game/phase';
+import { qualifyingPhaseFromBuildings, stepPhaseProgression } from '../../src/game/phase';
 
 describe('qualifyingPhaseFromBuildings', () => {
   it('is Phase I with no qualifying buildings anywhere the country owns', () => {
@@ -57,34 +57,28 @@ describe('stepPhaseProgression', () => {
   });
 });
 
-describe('buildOptions phase gating', () => {
-  // fixture()'s province 10 already has a Barracks built, so it never
-  // appears in buildOptions regardless of phase (already-built buildings are
-  // filtered out for that reason, not a phase reason) — these tests use
-  // province 11, which starts with none.
-  it('marks Phase-II military buildings unavailable at Phase I', () => {
+describe('research-based availability without phase gates', () => {
+  it('allows researched facilities at the start without waiting for a country phase', () => {
     const ctx = fixture();
-    ctx.state.countries[1].phase = 1;
-    const options = buildOptions(ctx, 11, 1);
-    expect(options.find((option) => option.id === 'barracks')?.reason).not.toMatch(/phase/i);
-    expect(options.find((option) => option.id === 'tankPlant')?.reason).toMatch(/phase 2/i);
-    expect(options.find((option) => option.id === 'ordnance')?.reason).toMatch(/phase 2/i);
-  });
-
-  it('removes phase gating at Phase III while retaining technology gating', () => {
-    const ctx = fixture();
-    ctx.state.countries[1].phase = 3;
-    const options = buildOptions(ctx, 11, 1);
-    for (const id of ['barracks', 'tankPlant', 'ordnance'] as const) {
-      expect(options.find((option) => option.id === id)?.reason).not.toMatch(/phase/i);
+    const country = ctx.state.countries[1];
+    country.phase = 1;
+    for (const resource of Object.keys(country.stockpile) as Array<keyof typeof country.stockpile>) {
+      country.stockpile[resource] = 100_000;
     }
-    expect(options.find((option) => option.id === 'missileSite')?.reason).toMatch(/Artillery Level 8/i);
+    const options = buildOptions(ctx, 11, 1);
+    for (const id of ['barracks', 'tankPlant', 'ordnance', 'airbase'] as const) {
+      expect(options.find(option => option.id === id)).toMatchObject({ affordable: true });
+      expect(options.find(option => option.id === id)?.reason).toBeUndefined();
+    }
+    expect(options.find(option => option.id === 'missileSite')?.reason).toMatch(/Artillery Level 8/i);
   });
 
-  it('BUILDING_REQUIRED_PHASE matches the intended tiering', () => {
-    expect(BUILDING_REQUIRED_PHASE.barracks).toBe(1);
-    expect(BUILDING_REQUIRED_PHASE.tankPlant).toBe(2);
-    expect(BUILDING_REQUIRED_PHASE.ordnance).toBe(2);
-    expect(BUILDING_REQUIRED_PHASE.missileSite).toBe(3);
+  it('still requires the previous research level for higher facility construction', () => {
+    const ctx = fixture();
+    const country = ctx.state.countries[1];
+    country.phase = 1;
+    ctx.state.provinceBuildings[11] = { barracks: 0, tankPlant: 1, ordnance: 0, missileSite: 0 };
+    expect(buildOptions(ctx, 11, 1).find(option => option.id === 'tankPlant')?.reason)
+      .toBe('Requires Tank Plant research Level 2.');
   });
 });

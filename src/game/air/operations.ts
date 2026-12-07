@@ -220,7 +220,7 @@ function unpackStoppedAircraft(ctx: SimContext, army: ArmyStack): ArmyStack | un
     const capacity = groups.reduce((sum, group) => sum + group.count * SUPPLY_CAPACITY_PER_UNIT, 0);
     const supply = (army.supply ?? count * SUPPLY_CAPACITY_PER_UNIT) * capacity / (count * SUPPLY_CAPACITY_PER_UNIT);
     wing = { id, ownerCountryId: army.ownerCountryId, name: generatedArmyName('Aircraft Detachment'),
-      x: army.x, z: army.z, graphNodeId: army.graphNodeId, units: groups, status: 'idle', order: null,
+      nameOrigin: { kind: 'generated' }, x: army.x, z: army.z, graphNodeId: army.graphNodeId, units: groups, status: 'idle', order: null,
       supply, supplyCapacity: capacity, inSupply: army.inSupply, stance: army.stance };
     army.units = army.units.filter(group => !groups.includes(group));
     army.supplyCapacity = count * SUPPLY_CAPACITY_PER_UNIT - capacity;

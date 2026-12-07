@@ -78,7 +78,8 @@ describe('authoritative army delays', () => {
     c.state.armies.idle = army('idle');
     expect(move(500).ok).toBe(true);
     expect(move(100, 300, false, 'b').ok).toBe(true);
-    expect(delay(offset(minute), 'a', 'b', 'idle')).toMatchObject({ ok: true, reason: expect.stringContaining('1 skipped') });
+    expect(delay(offset(minute), 'a', 'b', 'idle')).toMatchObject({ ok: true, reason: expect.stringContaining('1 skipped'),
+      armyResults: [{ armyId: 'a', ok: true }, { armyId: 'b', ok: true }, { armyId: 'idle', ok: false, reason: expect.any(String) }] });
     const b = c.state.armies.b;
     const target = start + Math.max(travel(), travel('b')) + minute;
     expect(a.order!.wait!.resumeAtEpochMs + travel()).toBe(target);

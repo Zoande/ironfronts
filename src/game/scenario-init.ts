@@ -145,6 +145,7 @@ function spawnArmy(
     id,
     ownerCountryId,
     name,
+    nameOrigin: { kind: 'generated' },
     x: graph.nodeX[nodeId],
     z: graph.nodeZ[nodeId],
     graphNodeId: nodeId,

@@ -96,7 +96,7 @@ export function createCombatFeedback(
     for (const alert of session.pendingShortages.splice(0)) {
       const resource = alert.resource[0].toUpperCase() + alert.resource.slice(1);
       pushNotification('warning', `${resource} shortage`,
-        `National shortage pressure crossed ${alert.threshold}%. Unit penalties are now taking effect.`);
+        `National shortage pressure crossed ${alert.threshold}%. Unpaid upkeep is reducing supported army reserves; low reserves reduce effectiveness.`);
     }
 
     for (const done of session.pendingCompletions.splice(0)) {

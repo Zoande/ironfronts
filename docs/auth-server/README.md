@@ -21,10 +21,11 @@ npm run auth:dev
 | `SESSION_TTL_SECONDS` | `86400` | Positive browser-session lifetime in seconds. |
 | `AUTH_DATABASE_PATH` | `${DATA_DIRECTORY}/auth.sqlite` | Legacy SQLite path. The live EliteAuth database appends `.eliteauth`. |
 | `DATA_DIRECTORY` | `data` | Shared default persistence directory. |
-| `TICKET_SECRET` | insecure local fallback | HMAC ticket secret shared with the game server. Must be changed in production. |
-| `INTERNAL_SERVICE_SECRET` | insecure local fallback | Bearer secret shared with the game server. Must be changed in production. |
+| `TICKET_SECRET` | insecure local fallback | HMAC ticket secret shared with the game server. Production requires a non-placeholder value of at least 32 bytes. |
+| `INTERNAL_SERVICE_SECRET` | insecure local fallback | Bearer secret shared with the game server. Production requires a non-placeholder value of at least 32 bytes; generate it independently of the ticket secret. |
+| `AUTH_TRUSTED_PROXY_ADDRESSES` | unset | Comma-separated exact proxy IPs permitted to supply `X-Forwarded-For`; e.g. `127.0.0.1,::1` for the same-host proxy. No wildcard or subnet syntax. |
 | `IRONFRONTS_ADMIN_PASSWORD` | Unset | Optional password used to provision the reserved admin account. |
-| `NODE_ENV` | unset | `production` enables secure cookies and rejects fallback secrets. |
+| `NODE_ENV` | unset | `production` enables secure cookies and rejects blank, fallback, example, or short service secrets. |
 
 The database directory is created before opening SQLite. Start from the repository root or use an absolute database path.
 
@@ -88,7 +89,9 @@ Creates an account, creates a browser session, sets the cookie, and returns HTTP
 
 Uses the same body. On success returns HTTP 200, sets a fresh session cookie, and returns a session response. Invalid credentials return 401 with a generic error.
 
-Both registration and login are rate-limited independently by remote socket address and endpoint: 20 attempts in a fixed 15-minute window. Limits are in-memory and process-local. The implementation does not interpret proxy forwarding headers, so configure the network boundary deliberately.
+Both registration and login are rate-limited independently by client address and endpoint: 20 attempts in a fixed 15-minute window. Limits are in-memory and process-local. By default the identity is the socket peer and forwarding headers are ignored. When the immediate peer is in `AUTH_TRUSTED_PROXY_ADDRESSES`, the server reads `X-Forwarded-For` from right to left, crossing only explicitly trusted proxy hops, and uses the nearest untrusted client address. Malformed forwarding metadata falls back to the socket peer.
+
+For a same-host reverse proxy, set `AUTH_TRUSTED_PROXY_ADDRESSES=127.0.0.1,::1` on the auth service and configure the proxy to overwrite `X-Forwarded-For` with its observed client address, or correctly append that address to the chain. For multiple proxies, list only the actual trusted intermediary addresses. Keep direct access to the listener restricted. This prevents unrelated proxied players from sharing one login allowance while preserving the per-client limit. These address rules apply to both SimpleAuth and EliteAuth modes.
 
 ### `POST /v1/auth/logout`
 
@@ -151,7 +154,7 @@ Requires authentication and an existing assignment. The body may be `{}`. Succes
 {
   "ticket": "<signed single-use token>",
   "websocketUrl": "ws://127.0.0.1:3002/v2/game",
-  "protocolVersion": 16
+  "protocolVersion": 18
 }
 ```
 
@@ -186,7 +189,7 @@ A full recovery requires the live auth database and both campaign saves. The uns
 ## Current limitations
 
 - No email verification, password reset, MFA, account deletion, or session-list UI.
-- No distributed rate limiter or trusted-proxy IP extraction.
+- No distributed rate limiter; deployment proxy identities must be explicitly configured.
 - No CSRF token; unsafe requests rely on exact Origin validation plus SameSite cookies.
 - Session and API version remain v1 while game/lobby endpoints are v2.
 - A game-server outage is surfaced through the generic caught-error response rather than a distinct 502/503 class.

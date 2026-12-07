@@ -2,14 +2,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { GameConnection } from '../../src/client/game-connection';
 import { connectGame } from '../../src/client/auth-api';
 import { ArmyMotionInterpolator } from '../../src/rendering/army-motion';
-import { PROTOCOL_VERSION } from '@ironfronts/protocol';
+import { GAMEPLAY_MAX_PAYLOAD_BYTES, PROTOCOL_VERSION, clientMessageSchema } from '@ironfronts/protocol';
 import type { ProjectedArmy } from '@ironfronts/protocol';
 vi.mock('../../src/client/auth-api',()=>({connectGame:vi.fn()}));
 class Socket extends EventTarget {
   static CONNECTING=0; static OPEN=1; static instances:Socket[]=[];
   readyState=0; sent:unknown[]=[];
+  onSend?: (message: { type: string; commandId?: string; sentAt?: number }) => void;
   constructor(_url:string){super();Socket.instances.push(this);}
-  send(text:string){this.sent.push(JSON.parse(text));}
+  send(text:string){const message=JSON.parse(text);this.sent.push(message);this.onSend?.(message);}
   close=vi.fn(()=>{this.readyState=3;this.dispatchEvent(new Event('close'));});
   open(){this.readyState=1;this.dispatchEvent(new Event('open'));}
   message(data:unknown){this.dispatchEvent(new MessageEvent('message',{data:JSON.stringify(data)}));}
@@ -30,6 +31,12 @@ beforeEach(()=>{
 });
 afterEach(()=>{vi.useRealTimers();vi.unstubAllGlobals();});
 describe('connection handshake cleanup',()=>{
+  it('rejects the previous protocol before connecting or authenticating an unstaged client',async()=>{
+    vi.mocked(connectGame).mockResolvedValue({protocolVersion:PROTOCOL_VERSION-1,websocketUrl:'ws://localhost',ticket:'ticket'} as Awaited<ReturnType<typeof connectGame>>);
+    await expect(GameConnection.open()).rejects.toThrow(/Unsupported game protocol/);
+    expect(Socket.instances).toHaveLength(0);
+    expect(clientMessageSchema.safeParse({type:'authenticate',protocolVersion:PROTOCOL_VERSION-1,ticket:'ticket'}).success).toBe(false);
+  });
   it('presents server movement independently of browser wall-clock skew and never rewinds time on a pong',async()=>{
     let monotonic=0;
     const time=vi.spyOn(performance,'now').mockImplementation(()=>monotonic);
@@ -137,10 +144,71 @@ describe('connection handshake cleanup',()=>{
     handshake(Socket.instances[0],2,false,['client-diagnostics']);
     const connection=await opened;
     connection.reportDiagnostic('warn','test_browser_warning',{revision:2});
+    await vi.advanceTimersByTimeAsync(3_000);
     const diagnostics=Socket.instances[0].sent.filter((message)=>
       message && (message as {type?:string}).type==='clientDiagnostic') as Array<{event?:string}>;
     expect(diagnostics.some((message)=>message.event==='connection_attempt_started')).toBe(true);
     expect(diagnostics.some((message)=>message.event==='test_browser_warning')).toBe(true);
+    connection.reportDiagnostic('warn','large_optional_diagnostic',Object.fromEntries(
+      Array.from({length:30},(_,index)=>[`field-${index}`,'\u0000'.repeat(1_000)])));
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(Socket.instances[0].sent.every(message=>new TextEncoder().encode(JSON.stringify(message)).byteLength<=GAMEPLAY_MAX_PAYLOAD_BYTES)).toBe(true);
+    connection.close();
+  });
+  it('paces a large selection with diagnostics and starts each ACK deadline only after transmission',async()=>{
+    const opened=GameConnection.open(); await Promise.resolve();
+    handshake(Socket.instances[0],0,false,['client-diagnostics']);
+    const connection=await opened;
+    const socket=Socket.instances[0];
+    const transmitted:Array<{type:string;at:number}>=[];
+    socket.onSend=message=>{
+      transmitted.push({type:message.type,at:performance.now()});
+      if(message.type==='command') queueMicrotask(()=>socket.message({type:'commandAck',commandId:message.commandId,ok:true,appliedRevision:0}));
+      if(message.type==='ping') socket.message({type:'pong',sentAt:message.sentAt,serverEpochMs:performance.now()});
+    };
+    const results=Array.from({length:600},()=>vi.fn());
+    results.forEach((result,index)=>connection.command({type:'stopArmy',armyId:`army-${index}`},result));
+    expect(transmitted.filter(message=>message.type==='command')).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(45_000);
+    expect(transmitted.filter(message=>message.type==='command')).toHaveLength(600);
+    expect(results.every(result=>result.mock.calls.length===1 && result.mock.calls[0][0]===true)).toBe(true);
+    for(const message of transmitted) {
+      expect(transmitted.filter(candidate=>candidate.at>=message.at && candidate.at<message.at+10_000).length).toBeLessThan(240);
+    }
+    expect(socket.close).not.toHaveBeenCalled();
+    expect(connection.status).toBe('ready');
+    connection.close();
+  });
+  it('cancels unsent orders while retaining the outcome of an already transmitted order',async()=>{
+    const opened=GameConnection.open();await Promise.resolve();handshake(Socket.instances[0]);
+    const connection=await opened;
+    const socket=Socket.instances[0];
+    const lifetime=new AbortController();
+    const results=Array.from({length:5},()=>vi.fn());
+    const ids=results.map((result,index)=>connection.command({type:'stopArmy',armyId:`army-${index}`},result,lifetime.signal));
+    lifetime.abort();
+    socket.message({type:'commandAck',commandId:ids[0],ok:true});
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(socket.sent.filter(message=>(message as {type:string}).type==='command')).toHaveLength(1);
+    expect(results[0].mock.calls[0][0]).toBe(true);
+    expect(results.slice(1).every(result=>result.mock.calls[0][0]===false && /not|before/.test(result.mock.calls[0][1]))).toBe(true);
+    connection.close();
+  });
+  it('does not replay unsent commands after a disconnect and rejects oversized messages locally',async()=>{
+    const opened=GameConnection.open();await Promise.resolve();handshake(Socket.instances[0]);
+    const connection=await opened;
+    const sent=vi.fn(),queued=vi.fn(),oversized=vi.fn();
+    connection.command({type:'stopArmy',armyId:'a'},sent);
+    connection.command({type:'stopArmy',armyId:'b'},queued);
+    connection.command({type:'stopArmy',armyId:'x'.repeat(40_000)},oversized);
+    await Promise.resolve();
+    expect(oversized).toHaveBeenCalledWith(false,expect.stringContaining('too large'));
+    Socket.instances[0].close();
+    expect(queued).toHaveBeenCalledWith(false,expect.stringContaining('not sent'));
+    expect(sent).toHaveBeenCalledWith(false,expect.stringContaining('unknown'));
+    await vi.advanceTimersByTimeAsync(1_000);handshake(Socket.instances[1]);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(Socket.instances[1].sent.some(message=>(message as {type:string}).type==='command')).toBe(false);
     connection.close();
   });
 });

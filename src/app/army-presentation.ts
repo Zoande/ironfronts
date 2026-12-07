@@ -1,4 +1,5 @@
 import { EFFECT_KIND } from '../rendering/combat-effects';
+import { growFloat32Buffer } from '../rendering/buffer-capacity';
 import { queuedRouteSegments } from '../client/queued-orders';
 import { drawOrderRoute, orderRoutePoints } from '../rendering/order-route';
 import { ArmyOverlays } from '../rendering/army-overlays';
@@ -39,8 +40,8 @@ export function createArmyPresentation(
   const combatEffects = new CombatEffectPool(320);
   let lastCombatCameraDistance = 3_000;
 
-  const armyMarkerScratch = new Float32Array(28 * 1_024);
-  const armyModelScratch = new Float32Array(16 * 4_096);
+  let armyMarkerScratch: Float32Array = new Float32Array(28 * 1_024);
+  let armyModelScratch: Float32Array = new Float32Array(16 * 4_096);
   const armyMotionInterpolator = new ArmyMotionInterpolator();
   /**
    * buildArmyFormation/buildArmyCompositionRows only depend on an army's troop
@@ -182,7 +183,7 @@ export function createArmyPresentation(
       motion: { targetX: number; targetZ: number; remainingMs: number } | undefined,
       dotted: boolean,
     ): void {
-      if (count >= 1_024) return;
+      armyMarkerScratch = growFloat32Buffer(armyMarkerScratch, cursor + 28);
       armyMarkerScratch.fill(0, cursor, cursor + 28);
       armyMarkerScratch[cursor] = x;
       armyMarkerScratch[cursor + 1] = z;
@@ -284,17 +285,15 @@ export function createArmyPresentation(
     const displayedPositions = new Map<string, { x: number; z: number }>();
     const visionCountries = session.state.visionCountryIds;
     const visionCircles: VisionCircle[] = [];
-    let remainingSelected = selectedArmyIds.size;
     for (const army of armies) {
       const selected = selectedArmyIds.has(army.id);
-      if (selected) remainingSelected -= 1;
       const vision = visionCountries && army.vision ? { x: army.x, z: army.z, ...army.vision } : undefined;
       if (vision) visionCircles.push(vision);
       const identified = army.contact === 'visible';
       const markerColor = army.own ? army.ownerColor
         : relationTintedColor(army.ownerColor, diplomacyRelation(session, army.ownerCountryId));
       activeArmyIds.add(army.id);
-      if ((count >= 1_024 || clusterSuppressed.has(army.id))
+      if (clusterSuppressed.has(army.id)
         && !(army.own && (army.moveOrder || army.suspendedOrder))) continue;
       const moveRoute = army.moveRoute?.length
         ? army.moveRoute
@@ -351,7 +350,8 @@ export function createArmyPresentation(
           routeCursor += 8; routeCount++;
         }
       }
-      if (count >= 1_024 || clusterSuppressed.has(army.id)) continue;
+      if (clusterSuppressed.has(army.id)) continue;
+      armyMarkerScratch = growFloat32Buffer(armyMarkerScratch, cursor + 28);
       let formation: ReturnType<typeof buildArmyFormation> = [];
       let compositionRows: ReturnType<typeof buildArmyCompositionRows> = [];
       if (identified) {
@@ -406,19 +406,19 @@ export function createArmyPresentation(
         remainingMs: armyMotion.remainingMs,
       });
 
-      if (identified && selected && count + remainingSelected < 1_024 && army.artillery
+      if (identified && selected && army.artillery
         && (army.composition?.domain !== 'naval' || army.artillery.range > NAVAL_CONTACT_RADIUS)) {
         writeRangeRing(armyMotion.x, armyMotion.z, army.artillery.range, armyMotion, false);
-        if (army.moveOrder && count + remainingSelected < 1_024) {
+        if (army.moveOrder) {
           writeRangeRing(army.moveOrder.x, army.moveOrder.z, army.artillery.range, undefined, true);
         }
       }
-      if (identified && selected && count + remainingSelected < 1_024 && army.composition?.antiAirRange) {
+      if (identified && selected && army.composition?.antiAirRange) {
         writeRangeRing(armyMotion.x, armyMotion.z, army.composition.antiAirRange, armyMotion, true);
       }
-      if (identified && selected && army.air?.home && army.composition?.airMode !== 'truck' && count + remainingSelected < 1_024) {
+      if (identified && selected && army.air?.home && army.composition?.airMode !== 'truck') {
         writeRangeRing(army.air.home.x, army.air.home.z, army.air.radius, undefined, targetingMode === 'patrol');
-        if (army.air.patrolCenter && count + remainingSelected < 1_024) {
+        if (army.air.patrolCenter) {
           writeRangeRing(army.air.patrolCenter.x, army.air.patrolCenter.z, AIR_PATROL_RADIUS, undefined, true);
         }
       }
@@ -508,26 +508,23 @@ export function createArmyPresentation(
         // Tight so the stack reads as one force sitting on the road, not a mob
         // sprawled across it. Marching = a near-single-file column along the
         // heading with barely any lateral spread; resting = a small loose clump.
-        const restSlots: ReadonlyArray<readonly [number, number]> = [
-          [-5, 4.5], [5, 4.5], [-5, -5], [5, -5], [-15, 4.5], [15, 4.5], [-15, -5], [15, -5],
-        ];
-        const marchSlots: ReadonlyArray<readonly [number, number]> = [
-          [0, 13.5], [-.3, 4.5], [.3, -4.5], [0, -13.5], [-.3, -22.5], [.3, -31.5], [0, -40.5], [0, -49.5],
-        ];
-        const slots = marching ? marchSlots : restSlots;
+        const formationSlot = (index: number): readonly [number, number] => marching
+          ? [index % 3 === 1 ? -.3 : index % 3 === 2 ? .3 : 0, 13.5 - index * 9]
+          : [(index % 2 ? 1 : -1) * (5 + 10 * Math.floor(index / 4)), index % 4 < 2 ? 4.5 : -5];
         const jitterR = marching ? 0.9 : 1.9;
         const jitterF = marching ? 2.8 : 2.2;
         const familyCounts=new Map<number,number>();
         const province=renderer.provinceIdAtWorld(armyMotion.x,armyMotion.z);
         const rally=land && !closeCombat && !marching && fought.has(army.id) &&
           session.state.provinceOwners[province]===army.ownerCountryId ? renderer.provinceCenter(province) : null;
-        for (let index = 0; index < formation.length && modelCount < 4_096; index += 1) {
+        armyModelScratch = growFloat32Buffer(armyModelScratch, modelCursor + formation.length * 16);
+        for (let index = 0; index < formation.length; index += 1) {
           const group = formation[index];
           const ordinal=familyCounts.get(group.kind)??0;
           familyCounts.set(group.kind,ordinal+1);
           const modelKey=JSON.stringify([army.id,group.kind,ordinal]);
           const phase=hashUnit(modelKey);
-          const [slotR,slotF]=formation.length===1?[0,0]:slots[index];
+          const [slotR,slotF]=formation.length===1?[0,0]:formationSlot(index);
           const [fieldR,fieldF]=fieldSlot(index,group.kind,phase);
           const shoulder=land && marching && formation.length>1 ? (index%2===0?-1:1)*1.4 : 0;
           const jr = (hashUnit(modelKey+':r') - 0.5) * jitterR;
@@ -732,7 +729,8 @@ export function createArmyPresentation(
         // layer, type 4) so it keeps size and contrast against terrain at full
         // strategic zoom (F15c). A short world-space chevron just short of it
         // keeps the incoming route direction.
-        if (count < 1_024) {
+        {
+          armyMarkerScratch = growFloat32Buffer(armyMarkerScratch, cursor + 28);
           armyMarkerScratch.fill(0, cursor, cursor + 28);
           armyMarkerScratch[cursor] = tip.x;
           armyMarkerScratch[cursor + 1] = tip.z;
@@ -758,7 +756,6 @@ export function createArmyPresentation(
         && (session.state.provinceBuildings[selectedProvinceId]?.missileSite ?? 0) > 0);
     if (showMissileRange) {
       for (const [pidRaw, buildings] of Object.entries(session.state.provinceBuildings)) {
-        if (count >= 1_024) break;
         if (!buildings.missileSite) continue;
         const pid = Number(pidRaw);
         if (session.state.provinceOwners[pid] !== session.playerCountryId) continue;
@@ -768,11 +765,11 @@ export function createArmyPresentation(
       }
     }
     for (const [id, buildings] of Object.entries(session.state.provinceBuildings)) {
-      if (modelCursor >= armyModelScratch.length) break;
       if (!buildings.airbase || !session.ownsProvince(Number(id))) continue;
       const center = renderer.provinceCenter(Number(id));
       if (!center) continue;
       const [x, z] = center;
+      armyModelScratch = growFloat32Buffer(armyModelScratch, modelCursor + 16);
       armyModelScratch.set([x, z, packRgb('#a3a99c'), 18, 0, 1, 0, 0.6,
         0, hashUnit(`airbase:${id}`), 0, 0.6, x, z, 0, 0], modelCursor);
       modelCursor += 16;

@@ -1,0 +1,9 @@
+# Automatic formation merging
+
+Compatible friendly formations at the same exact position merge when their orders match. Different combat stances do not prevent a merge. The resulting stance comes from the input formation with the most surviving units, counted across all troop groups rather than by HP or group count. Equal counts use the lowest original army ID in lexical order. A simultaneous merge of three or more formations compares their sizes before any absorption; the growing recipient cannot overrule a larger original input.
+
+A custom player name takes precedence over automatically generated names, independently of stance or size. When several inputs have custom names, the oldest naming timestamp wins. Equal timestamps use the original naming army ID, then the current army ID. Name provenance and the original naming timestamp/ID survive saves and later merges. Repeating an unchanged custom name does not reset its age. If every name is generated, the largest input supplies the name, with the same count/ID tie rule as stance.
+
+Old saves did not record whether a name was custom or when it was entered. Migration recognizes the game's known automatic forms: ordinal Army names, numeric Garrison names, unit Detachment labels, numbered detachments and debug-generated unit labels. Other existing names are retained as custom with an explicit legacy flag and timestamp zero, ahead of newly entered custom names. Equal unknown ages use the saved army ID. Historical renames matching an automatic label cannot be distinguished retrospectively; all new explicit renames record their provenance even when the text matches an automatic label.
+
+Merge decisions preserve combined troop counts, HP, supply and transport hull damage. References to absorbed formations redirect to the surviving formation. The selected name and stance need not come from the formation whose ID survives.

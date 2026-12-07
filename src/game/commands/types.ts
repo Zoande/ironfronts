@@ -195,6 +195,8 @@ export interface CommandResult {
   readonly reason?: string;
   readonly orderId?: string;
   readonly armyId?: string;
+  /** Delay batches report the outcome of every requested army, including skips. */
+  readonly armyResults?: readonly { armyId: string; ok: boolean; reason?: string }[];
   readonly nodes?: number;
   readonly requiredWarCountryIds?: readonly number[];
   /** Set by a successful `strike` so `GameSession` can raise the combat event. */

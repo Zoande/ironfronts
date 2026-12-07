@@ -1,20 +1,8 @@
-/**
- * Progression tiers, 0 A.D.-style but Ironfronts-shaped: a country starts at
- * Phase I (Local Command) and advances to Phase II (Industrial Mobilization)
- * and Phase III (Total War) as it either invests in the qualifying industry
- * or as the war simply goes on long enough. Advancement is automatic and
- * monotonic — there is no player action to "click," and it can never go
- * backwards or get stuck, so it never becomes a trap state.
- *
- * Gating (see BUILDING_REQUIRED_PHASE) only touches which buildings can be
- * *newly started*. `qualifyingPhaseFromBuildings` is also the migration path
- * for existing saves: a country's initial phase is computed from what it has
- * already built, so nobody's existing Ordnance Workshop or Missile Site is
- * retroactively invalidated by this feature landing.
+/** Legacy country-development metadata retained for save compatibility.
+ * Research, construction and production never depend on this value.
  */
 import type { GameState } from './game-state';
 import type { SimContext } from './sim-context';
-import type { MilitaryBuildingId } from './units/unit-types';
 import { GAME_PACE } from './pacing';
 
 export const PHASE_MAX = 3;
@@ -25,21 +13,7 @@ export const PHASE_LABELS: Record<number, string> = {
   3: 'Phase III — Total War',
 };
 
-/** Minimum phase required to *start* each building. Barracks is available
- *  from turn one; the heavier industrial and strategic buildings require the
- *  country to have reached the matching tier first. */
-export const BUILDING_REQUIRED_PHASE: Record<MilitaryBuildingId, number> = {
-  barracks: 1,
-  tankPlant: 2,
-  ordnance: 2,
-  shipyard: 2,
-  airbase: 2,
-  missileSite: 3,
-};
-
-/** Game-hours before Phase II / III unlock on their own even without the
- *  qualifying industry, so a country that never builds heavy industry isn't
- *  permanently stuck at Phase I. Current pacing: 72 h (~3 days) and 168 h (~7 days). */
+/** Game-hours before legacy Phase II / III metadata advances. Current pacing: 72 h (~3 days) and 168 h (~7 days). */
 const PHASE_2_TIME_HOURS = GAME_PACE.strategic.phase2FallbackHours;
 const PHASE_3_TIME_HOURS = GAME_PACE.strategic.phase3FallbackHours;
 

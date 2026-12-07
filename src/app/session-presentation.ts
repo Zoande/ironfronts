@@ -13,7 +13,6 @@ import type { CampaignLaunch } from './launch-attempt';
 import type { Notify } from './notifications';
 import type { bindCampaignInspector } from './campaign-inspector';
 import { ARMY_INTERPOLATION_DELAY_MS } from '../rendering/army-motion';
-import { TECHNOLOGY_REQUIRED_PHASE } from '../game/technology-branches';
 
 export function bindSessionPresentation(
   renderer: WorldRenderer, session: RemoteGameSession, uiStore: UiStore,
@@ -212,12 +211,10 @@ const technologyView = (session: RemoteGameSession) => {
     const affordable = Object.entries(cost).every(([resource, amount]) =>
       stockpile[resource as keyof typeof stockpile] >= (amount ?? 0));
     const covering = slots.find((project) => project && project.targetLevel >= targetLevel && legacyResearchCovers(project, branch));
-    const phase = TECHNOLOGY_REQUIRED_PHASE[branch] ?? 1;
     return {
       level: targetLevel, etaSeconds: realSecondsForHours(TECHNOLOGY_HOURS_BY_LEVEL[targetLevel], speed),
       cost: cost as Partial<Record<'funds' | 'food' | 'metal' | 'oil', number>>, affordable,
-      lockedReason: (session.ownCountry.phase ?? 1) < phase ? `Requires Phase ${phase}`
-        : covering ? `Covered by current ${researchProjectLabel(covering)} research` : undefined,
+      lockedReason: covering ? `Covered by current ${researchProjectLabel(covering)} research` : undefined,
     };
   };
   const levelQuotes = Object.fromEntries(TECHNOLOGY_BRANCHES.map((branch) => [branch,

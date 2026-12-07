@@ -1,12 +1,15 @@
-import type {
-  CommandPayload, PlayerProjection, PresentationCatalogs, ProjectedArmy, QueuedArmyOrder,
-  CountryPower, MarketCommandPayload, ProvinceQueueKind, TreatyCommandPayload,
+import {
+  MAX_DELAY_ARMIES_PER_COMMAND, MAX_DELAY_ARMIES_PER_BATCH,
+  type ArmyCommandOutcome, type DelayBatchAcknowledgement,
+  type CommandPayload, type PlayerProjection, type PresentationCatalogs, type ProjectedArmy, type QueuedArmyOrder,
+  type CountryPower, type MarketCommandPayload, type ProvinceQueueKind, type TreatyCommandPayload,
 } from '@ironfronts/protocol';
 import { GameConnection } from './game-connection';
 import type { GameClockReading } from './game-clock';
 import type { TechnologyBranch } from '../game/technology-branches';
 import type { BuildingId } from '../game/building-ids';
 import type { MarketResource } from '../game/economy/market-rules';
+import type { DelayArmyOrder, DelaySchedule } from '../game/movement/delay-schedule';
 
 type PhysicalResource = 'food' | 'stone' | 'metal' | 'oil';
 type ArmyStance = 'attack' | 'attack-defend' | 'defend' | 'defend-retreat' | 'retreat';
@@ -17,6 +20,7 @@ export type GroupArmyCommand = Extract<CommandPayload, {
 }>;
 
 interface GroupCommandContext {
+  signal: AbortSignal;
   confirmWar(countryIds: readonly number[]): Promise<boolean>;
 }
 
@@ -247,7 +251,7 @@ export class RemoteGameSession extends EventTarget {
         // do not turn every click while reconnecting into another warning.
         if (!group && !isConnectionFailure(failure)) this.commandFailed(failure);
       }
-    });
+    }, group?.signal);
     this.pendingCommands.set(id, { command });
     this.rebuildAfterCommand(group);
     return { ok: true };
@@ -258,6 +262,7 @@ export class RemoteGameSession extends EventTarget {
     const decisions = new Map<number, Promise<boolean>>();
     let prompt = Promise.resolve(false);
     const group: GroupCommandContext = {
+      signal,
       confirmWar: async countryIds => {
         const missing = [...new Set(countryIds)].filter(id => !decisions.has(id));
         if (missing.length) {
@@ -268,9 +273,17 @@ export class RemoteGameSession extends EventTarget {
               return this.state.relations[`${from}:${to}`] === 'war';
             });
             if (atWar) return true;
-            return new Promise<boolean>(respond => this.dispatchEvent(new CustomEvent('war-confirmation', {
-              detail: { countryIds: missing, respond, signal },
-            })));
+            return new Promise<boolean>(resolve => {
+              const cancel = (): void => resolve(false);
+              const respond = (confirmed: boolean): void => {
+                signal.removeEventListener('abort', cancel);
+                resolve(confirmed && !signal.aborted);
+              };
+              signal.addEventListener('abort', cancel, { once: true });
+              this.dispatchEvent(new CustomEvent('war-confirmation', {
+                detail: { countryIds: missing, respond, signal },
+              }));
+            });
           });
           for (const id of missing) decisions.set(id, prompt);
         }
@@ -403,12 +416,58 @@ export class RemoteGameSession extends EventTarget {
     return this.send({ type: 'upgradeArmy', armyId, quoteKey, groups });
   }
   orderStop(armyId: string): boolean { this.send({ type: 'stopArmy', armyId }); return true; }
-  orderArmyDelay(armies: readonly import('../game/movement/delay-schedule').DelayArmyOrder[],
-    schedule: import('../game/movement/delay-schedule').DelaySchedule,
-  ): Promise<{ ok: boolean; reason?: string }> {
-    return new Promise(resolve => this.connection.command(
-      { type: 'delayArmies', armies: [...armies], schedule }, (ok, reason) => resolve({ ok, reason }),
-    ));
+  async orderArmyDelay(armies: readonly DelayArmyOrder[], schedule: DelaySchedule, signal?: AbortSignal,
+  ): Promise<{ ok: boolean; reason?: string; armyResults?: readonly ArmyCommandOutcome[] }> {
+    if (!armies.length) return { ok: false, reason: 'No eligible armies.' };
+    if (signal?.aborted) return { ok: false, reason: 'The delay selection was cancelled before it was sent.' };
+    if (armies.length > MAX_DELAY_ARMIES_PER_BATCH) {
+      return { ok: false, reason: `A delay selection is limited to ${MAX_DELAY_ARMIES_PER_BATCH} armies.` };
+    }
+    if (new Set(armies.map(army => army.armyId)).size !== armies.length) {
+      return { ok: false, reason: 'Each army may be scheduled once per selection.' };
+    }
+    type Receipt = { ok: boolean; reason?: string; armyResults?: readonly ArmyCommandOutcome[]; delayBatch?: DelayBatchAcknowledgement };
+    const outcome = (receipt: Receipt) => {
+      const armyResults = receipt.armyResults ?? armies.map(({ armyId }) => ({ armyId, ok: receipt.ok, reason: receipt.reason }));
+      return { ok: receipt.ok, reason: receipt.reason, armyResults };
+    };
+    if (armies.length <= MAX_DELAY_ARMIES_PER_COMMAND) {
+      return new Promise(resolve => this.connection.command(
+        { type: 'delayArmies', armies: [...armies], schedule },
+        (ok, reason, _wars, _revision, _armyId, armyResults) => resolve(outcome({ ok, reason, armyResults })), signal,
+      ));
+    }
+    if (!this.connection.stagedArmyDelays) return { ok: false, reason: 'Reconnect to the updated server before scheduling a large selection.' };
+    const batchId = crypto.randomUUID();
+    const total = Math.ceil(armies.length / MAX_DELAY_ARMIES_PER_COMMAND);
+    const failed = new AbortController();
+    const lifetime = signal ? AbortSignal.any([signal, failed.signal]) : failed.signal;
+    const cancel = (): void => this.connection.cancelArmyDelayBatch(batchId);
+    lifetime.addEventListener('abort', cancel, { once: true });
+    let failureReason: string | undefined;
+    try {
+      const pending: Array<Promise<Receipt>> = [];
+      for (let index = 0; index < total; index++) {
+        const chunk = armies.slice(index * MAX_DELAY_ARMIES_PER_COMMAND, (index + 1) * MAX_DELAY_ARMIES_PER_COMMAND);
+        pending.push(new Promise(resolve => this.connection.command(
+          { type: 'delayArmies', armies: [...chunk], schedule, batch: { id: batchId, index, total } },
+          (ok, reason, _wars, _revision, _armyId, armyResults, delayBatch) => {
+            const expected = index === total - 1 ? 'complete' : 'staged';
+            if (!ok || delayBatch?.id !== batchId || delayBatch.status !== expected) {
+              failureReason ??= reason ?? 'The server could not complete this delay selection. Refresh the battlefield before retrying.';
+              failed.abort();
+            }
+            resolve({ ok, reason, armyResults, delayBatch });
+          }, lifetime,
+        )));
+      }
+      const receipts = await Promise.all(pending);
+      const final = receipts.at(-1)!;
+      // Earlier acknowledgements confirm receipt only. All selected armies are
+      // scheduled together at final commit, using one authoritative wall time.
+      if (final.delayBatch?.id === batchId && final.delayBatch.status === 'complete') return outcome(final);
+      return outcome({ ok: false, reason: failureReason ?? 'The delay selection was cancelled before it was applied.' });
+    } finally { lifetime.removeEventListener('abort', cancel); }
   }
   renameArmy(armyId: string, name: string): void { this.send({ type: 'renameArmy', armyId, name }); }
   orderStance(armyId: string, stance: ArmyStance): boolean {

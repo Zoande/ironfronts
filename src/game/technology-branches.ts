@@ -9,10 +9,6 @@ export type TechnologyLevels = Record<TechnologyBranch, number>;
 export const TECHNOLOGY_MAX_LEVEL = 8;
 export const ARMORED_CAR_MAX_LEVEL = 5;
 
-export const TECHNOLOGY_REQUIRED_PHASE: Partial<Record<TechnologyBranch, number>> = {
-  cruiser: 2, airbase: 2, lightFighter: 2, mediumBomber: 2, heavyBomber: 3, navalBomber: 2,
-};
-
 export function technologyLevelCap(branch: TechnologyBranch): number {
   if (branch === 'airbase') return 3;
   return branch === 'armoredCar' ? ARMORED_CAR_MAX_LEVEL : TECHNOLOGY_MAX_LEVEL;

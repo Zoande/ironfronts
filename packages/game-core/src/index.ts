@@ -26,7 +26,7 @@ export { BUILDINGS } from '../../../src/game/construction';
 export { buildOptions } from '../../../src/game/construction';
 export { provinceQueueLimitReason } from '../../../src/game/province-queue-limit';
 export { producibleUnits, unitProductionWorkRate, UNIT_PRODUCTION_RATE_BY_LEVEL } from '../../../src/game/production';
-export { BUILDING_REQUIRED_PHASE, PHASE_LABELS, PHASE_MAX } from '../../../src/game/phase';
+export { PHASE_LABELS, PHASE_MAX } from '../../../src/game/phase';
 export {
   declareWar, endAlliance, proposeDiplomacy, respondDiplomacy, sendDiplomaticMessage,
 } from '../../../src/game/diplomacy';

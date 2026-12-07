@@ -3,6 +3,7 @@ import type { GameRuntime } from './runtime';
 import type { GameplayConnection } from './gameplay-gateway';
 import { diffProjection } from './projection';
 import { collectPendingEvents, eventsForCountry } from './event-feed';
+import { deliverBaseline } from './baseline-delivery';
 
 /** Connections advance only after an actual delivery; events can create an
  * otherwise empty delta. Baselines reconcile state after missed events. */
@@ -32,6 +33,7 @@ export class ProjectionPublisher {
     let delivered = false;
     const eventDelivery = new Map<number, { attempted: number; succeeded: number }>();
     for (const connection of connections) {
+      if (connection.pendingBaseline && !deliverBaseline(connection, connection.pendingBaseline, this.send)) continue;
       const projectionKey = `${connection.countryId}:${connection.debugEnabled ? 'debug' : 'player'}`;
       let next = projections.get(projectionKey);
       if (!next) {

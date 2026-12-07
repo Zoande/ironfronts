@@ -31,7 +31,7 @@ function encounter(family:string){
       a.x=100+(n===1?-1:1)*separation/2;
       a.status=status;
       a.moveOrder=status==='engaged'||status==='idle'?null:point(status==='retreating'?(n===1?40:160):(n===1?160:40));
-      const modifiers={frontageUsed:1,frontageLimit:1,coordination:1,stanceOutput:1,supply:1,protection:1,terrain:1,devastation:0};
+      const modifiers={frontageUsed:1,frontageLimit:1,coordination:1,stanceOutput:1,supply:1,protection:1,terrain:1,devastation:0,fortification:1};
       a.battleFronts=status==='engaged'?[{id:'a',directionNodeId:0,role:'attack',friendlyBaselineHp:1,
         enemyBaselineHp:1,friendlyHp:.8,enemyHp:.75,reinforcementCount:0,outgoingDamagePerGameHour:0,
         incomingDamagePerGameHour:0,friendlyCasualties:0,enemyCasualties:0,estimatedGameHours:null,

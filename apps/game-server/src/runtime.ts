@@ -210,6 +210,7 @@ export class GameRuntime {
     const id = `army-${this.session.state.nextArmyId++}`;
     this.session.state.armies[id] = {
       id, ownerCountryId: countryId, name: `${definition.name} ${id}`,
+      nameOrigin: { kind: 'generated' },
       x: aircraft ? province.center[0] : launch?.x ?? this.session.graph.nodeX[nodeId],
       z: aircraft ? province.center[1] : launch?.z ?? this.session.graph.nodeZ[nodeId], graphNodeId: Math.max(0, nodeId),
       ...(aircraft ? { air: { mode: 'grounded' as const, homeProvinceId: provinceId } } : {}),

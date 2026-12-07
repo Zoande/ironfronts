@@ -8,12 +8,13 @@ import { BUILDING_IDS } from '../building-ids';
 import { qualifyingPhaseFromBuildings } from '../phase';
 import { createTransportManifestation, transportType } from '../naval/transport';
 import { MAX_ARMY_WAIT_MS } from '../movement/delay-schedule';
-import { SUPPLY_CAPACITY_PER_UNIT, type ArmyStack } from '../units/army';
+import { ensureArmyNameOrigin, SUPPLY_CAPACITY_PER_UNIT, type ArmyStack } from '../units/army';
 import { rebuildMarketReservations } from '../economy/market';
 import { marketFillSchema, marketOrderSchema, marketPricesSchema } from '../economy/market-schema';
 import { MARKET_HISTORY_SIZE } from '../economy/market-rules';
 import { treatySchema } from '../treaty-schema';
 import { migrateLegacyTreaties } from '../diplomacy/treaties';
+import { normalizeDiplomacySequence } from '../diplomacy';
 
 const number = z.number().finite();
 const positive = number.nonnegative();
@@ -61,6 +62,11 @@ const order = z.object({ path: z.array(id), destX: number, destZ: number, intent
 const side = z.object({ countryId: id, directionNodeId: id, role: z.enum(['attack', 'defense']), armyIds: z.array(z.string()), entryMaxHpByArmy: record(positive) });
 const queue = z.object({ id: z.string(), ownerCountryId: id, progressWork: positive.optional(), totalWork: number.positive().optional(), progressHours: positive.optional(), totalHours: number.positive().optional(), targetTier: id.optional() });
 const shortage = z.object({ severity: positive.max(100), notifiedThreshold: z.union([z.literal(0), z.literal(25), z.literal(50), z.literal(75)]) });
+const upkeepAmounts = z.object({ funds: positive, food: positive, metal: positive, oil: positive });
+const upkeepCoverage = z.object({ funds: positive.max(1), food: positive.max(1), metal: positive.max(1), oil: positive.max(1) });
+const supplyPayment = z.object({ hours: positive, paid: upkeepAmounts, required: upkeepAmounts }).refine(payment =>
+  (['funds', 'food', 'metal', 'oil'] as const).every(resource => payment.paid[resource] <= payment.required[resource] + 1e-9),
+  'Recorded supply payments cannot exceed required upkeep.');
 const technologyBranch = z.enum([...TECHNOLOGY_BRANCHES, 'armored', 'hybrid', 'training', 'resources', 'resourceBuildings']);
 const technologyLevel = id.min(1).max(8);
 const technologyLevelsSchema = z.object({
@@ -99,7 +105,9 @@ const stateSchema = z.object({ version: z.literal(4), aircraftBalanceVersion: z.
   }).optional(),
   simulationTick: id,
   stockpileCapBaseline: z.object({ day: id, average: stockpile }).optional(),
-  countries: record(z.object({ id, name: z.string(), color: z.string(), controller: z.enum(['player', 'ai', 'neutral']), stockpile, stockpileCap: stockpile.optional(), income: stockpile, industryCapacity: positive, upkeep: stockpile.optional(), netIncome: signedStockpile.optional(), coverage: z.object({ funds: positive.max(1), food: positive.max(1), metal: positive.max(1), oil: positive.max(1) }).optional(), reserveHours: z.object({ funds: positive.nullable(), food: positive.nullable(), metal: positive.nullable(), oil: positive.nullable() }).optional(), shortages: z.object({ funds: shortage, food: shortage, metal: shortage, oil: shortage }).optional(), warheads: positive.default(0), phase: id.optional(), technologies: technologyLevelsSchema.optional(), research: research.optional(), researchSlots: z.array(research.nullable()).max(2).optional() })),
+  countries: record(z.object({ id, name: z.string(), color: z.string(), controller: z.enum(['player', 'ai', 'neutral']), stockpile, stockpileCap: stockpile.optional(), income: stockpile, industryCapacity: positive, upkeep: stockpile.optional(), netIncome: signedStockpile.optional(),
+    coverage: upkeepCoverage.optional(), supplyPayment: supplyPayment.optional(), supplyCoverage: upkeepCoverage.optional(),
+    reserveHours: z.object({ funds: positive.nullable(), food: positive.nullable(), metal: positive.nullable(), oil: positive.nullable() }).optional(), shortages: z.object({ funds: shortage, food: shortage, metal: shortage, oil: shortage }).optional(), warheads: positive.default(0), phase: id.optional(), technologies: technologyLevelsSchema.optional(), research: research.optional(), researchSlots: z.array(research.nullable()).max(2).optional() })),
   provinceOwners: record(id), provinceBuildings: record(z.object({
     barracks: id.max(8), tankPlant: id.max(8), ordnance: id.max(8), missileSite: id.max(8).default(0),
     industry: id.max(5).optional(), recruitmentOffice: id.max(5).optional(), fort: id.max(5).optional(), shipyard: id.max(8).optional(), airbase: id.max(3).optional(),
@@ -114,7 +122,10 @@ const stateSchema = z.object({ version: z.literal(4), aircraftBalanceVersion: z.
   }).optional(),
   queuedOrders: z.array(z.discriminatedUnion('kind', [point.extend({kind:z.literal('move')}),
   point.extend({kind:z.literal('attackProvince'),provinceId:z.number().int().nonnegative()}),
-  z.object({kind:z.literal('attackArmy'),targetArmyId:z.string().min(1)})])).max(32).optional(), queuedOrderError: z.string().nullable().optional(), id: z.string(), ownerCountryId: id, name: z.string(), graphNodeId: id,
+  z.object({kind:z.literal('attackArmy'),targetArmyId:z.string().min(1)})])).max(32).optional(), queuedOrderError: z.string().nullable().optional(), id: z.string(), ownerCountryId: id, name: z.string(),
+    nameOrigin: z.discriminatedUnion('kind', [z.object({ kind: z.literal('generated') }),
+      z.object({ kind: z.literal('custom'), namedAtEpochMs: positive, armyId: z.string().min(1), legacy: z.literal(true).optional() })]).optional(),
+    graphNodeId: id,
     edge: z.object({ from: id, to: id, edgeId: id.optional(), distanceAlongEdge: positive.optional() }).nullable().optional(),
     units: z.array(z.object({ typeId: unit, count: id, hp: positive, experience: positive })), status: z.enum(['idle', 'moving', 'engaged', 'retreating', 'extracting', 'embarking', 'atSea', 'disembarking']).transform(status => status === 'extracting' ? 'idle' : status), order: order.nullable(),
     airfieldStop: point.extend({ provinceId: id }).optional(),
@@ -302,6 +313,7 @@ export function parseGameState(input: unknown, initialEpochMs = INITIAL_GAME_EPO
     for (const movement of [army.order, army.suspendedOrder]) {
       if (movement && movement.serial === undefined) movement.serial = parsed.nextOrderId++;
     }
+    ensureArmyNameOrigin(army as ArmyStack);
     army.navalCrossing ??= null;
     const aircraft = army.units.filter(group => UNIT_TYPE_BY_ID.get(group.typeId)?.domain === 'air').length;
     if (army.air && aircraft !== army.units.length) throw new Error('Invalid aircraft formation.');
@@ -365,6 +377,7 @@ export function parseGameState(input: unknown, initialEpochMs = INITIAL_GAME_EPO
   }
   const state = { ...parsed, version: 4, aircraftBalanceVersion: 1 } as GameState;
   rebuildMarketReservations(state);
+  normalizeDiplomacySequence(state);
   migrateLegacyTreaties(state);
   return state;
 }

@@ -30,7 +30,7 @@ export function stepAi(
     const checks = due?.get(country.id) ?? { economy: true };
     const situation = assess(session, memory, country.id, armiesByOwner, provincesByOwner);
     const ownWings = (armiesByOwner.get(country.id) ?? []).filter(army => army.air);
-    const enemies = [...situation.enemyIds].flatMap(id => armiesByOwner.get(id) ?? []);
+    const enemies = situation.observedEnemies ?? [];
     if (allowMilitaryOrders) {
       commandAirForces(session, situation, ownWings, enemies);
       retreatBrokenStack(session, situation);

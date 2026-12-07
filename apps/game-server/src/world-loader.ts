@@ -17,7 +17,7 @@ function assetName(value: unknown, fallback?: string): string | undefined {
   return name;
 }
 
-export async function loadWorld(directory: string): Promise<{ world: WorldData; version: string; hash: string; legacyHash: string; artifactHashes: Record<string, string> }> {
+export async function loadWorld(directory: string): Promise<{ world: WorldData; version: string; hash: string; legacyHash: string; previousHash: string; artifactHashes: Record<string, string> }> {
   const packageDirectory = await realpath(directory);
   const manifestBytes = await readFile(path.join(packageDirectory, 'world.json'));
   const manifest = JSON.parse(manifestBytes.toString('utf8'));
@@ -59,11 +59,14 @@ export async function loadWorld(directory: string): Promise<{ world: WorldData; 
     ...Object.values(mandatory),
     ...(roadNetworkName ? [roadNetworkName] : []),
     ...(roadCenterlinesName ? [roadCenterlinesName] : []),
+    ...(provinceAdjacencyName ? [provinceAdjacencyName] : []),
   ].sort();
   const artifactHashes = Object.fromEntries(await Promise.all(artifactNames.map(async (name) => [
     name,
     createHash('sha256').update(await readAsset(name)).digest('hex'),
   ])));
+  const previousArtifactHashes = Object.fromEntries(Object.entries(artifactHashes)
+    .filter(([name]) => name !== provinceAdjacencyName));
   return {
     world: buildWorldData({
       worldWidth: manifest.world.width,
@@ -81,6 +84,9 @@ export async function loadWorld(directory: string): Promise<{ world: WorldData; 
     }),
     version: String(manifest.version),
     legacyHash: createHash('sha256').update(manifestBytes).digest('hex'),
+    // Recognition only: these older identities did not cover adjacency and
+    // require explicit operator approval before restoring a campaign.
+    previousHash: createHash('sha256').update(JSON.stringify(previousArtifactHashes)).digest('hex'),
     artifactHashes,
     hash: createHash('sha256').update(JSON.stringify(artifactHashes)).digest('hex'),
   };

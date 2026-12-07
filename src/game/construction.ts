@@ -2,7 +2,6 @@
 import type { SimContext } from './sim-context';
 import type { ConstructionOrder, ProvinceBuildings, Stockpile } from './game-state';
 import type { BuildingId } from './building-ids';
-import { BUILDING_REQUIRED_PHASE } from './phase';
 import { TECHNOLOGY_LABELS, technologyLevels } from './technology';
 import { shipyardLaunchPoint } from './naval/navigation';
 import { provinceQueueLimitReason } from './province-queue-limit';
@@ -126,8 +125,6 @@ function eligibility(ctx: SimContext, provinceId: number, buildingId: BuildingId
     if (targetTier > technology[branch]) {
       return { id: buildingId, targetTier, affordable: false, reason: `Requires ${TECHNOLOGY_LABELS[branch]} research Level ${targetTier}.` };
     }
-    const required = BUILDING_REQUIRED_PHASE[buildingId];
-    if ((ctx.state.countries[countryId]?.phase ?? 1) < required) return { id: buildingId, targetTier, affordable: false, reason: `Requires phase ${required}.` };
   }
   const recipe = def.tiers[targetTier - 1];
   const country = ctx.state.countries[countryId];

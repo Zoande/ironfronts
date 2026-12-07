@@ -57,7 +57,7 @@ It exposes session, login, register, logout, lobby, join, and game-connect opera
 `GameConnection` owns the WebSocket and exact authoritative replica.
 
 - Obtains a fresh connection descriptor/ticket from the auth server.
-- Requires protocol v10.
+- Requires protocol v18.
 - Opens the socket and authenticates immediately.
 - Times initial connection out after 10 seconds.
 - Runtime-validates every server message.

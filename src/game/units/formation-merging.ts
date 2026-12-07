@@ -1,6 +1,6 @@
 import type { SimContext } from '../sim-context';
 import { combatDomain, mergeTransportManifests } from '../naval/transport';
-import { isNativeNavy, mergeStacks, normalizeAircraftTrucks, type ArmyStack } from './army';
+import { ensureArmyNameOrigin, isNativeNavy, mergeStacks, normalizeAircraftTrucks, stackUnitCount, type ArmyStack } from './army';
 
 function orderKey(ctx: SimContext, army: ArmyStack): string {
   const { order, air } = army;
@@ -58,6 +58,30 @@ function absorb(ctx: SimContext, target: ArmyStack, source: ArmyStack): void {
   delete ctx.state.armies[source.id];
 }
 
+const compareId = (a: string, b: string): number => a < b ? -1 : a > b ? 1 : 0;
+
+/** Decide intent before absorption: accumulated recipient size is not an input. */
+function mergeGroup(ctx: SimContext, target: ArmyStack, members: readonly ArmyStack[], replacements: Map<string, string>): void {
+  const bySize = [...members].sort((a, b) => stackUnitCount(b) - stackUnitCount(a) || compareId(a.id, b.id));
+  const stance = bySize[0].stance ?? 'attack-defend';
+  const named = [...bySize].sort((a, b) => {
+    const left = ensureArmyNameOrigin(a), right = ensureArmyNameOrigin(b);
+    if (left.kind === 'custom' && right.kind === 'custom') {
+      return left.namedAtEpochMs - right.namedAtEpochMs || compareId(left.armyId, right.armyId) || compareId(a.id, b.id);
+    }
+    return Number(right.kind === 'custom') - Number(left.kind === 'custom');
+  })[0];
+  const name = named.name, nameOrigin = ensureArmyNameOrigin(named);
+  for (const source of members) {
+    if (source === target) continue;
+    absorb(ctx, target, source);
+    replacements.set(source.id, target.id);
+  }
+  target.stance = stance;
+  target.name = name;
+  target.nameOrigin = { ...nameOrigin };
+}
+
 function redirectTargets(ctx: SimContext, replacements: ReadonlyMap<string, string>): void {
   if (!replacements.size) return;
   for (const army of Object.values(ctx.state.armies)) {
@@ -87,32 +111,32 @@ function redirectTargets(ctx: SimContext, replacements: ReadonlyMap<string, stri
 export function mergeFormationAt(ctx: SimContext, source: ArmyStack): string {
   const key = mergeKey(ctx, source);
   if (key === undefined) return source.id;
-  const target = Object.values(ctx.state.armies).find(other => other !== source
-    && other.ownerCountryId === source.ownerCountryId && other.x === source.x && other.z === source.z
+  const members = Object.values(ctx.state.armies).filter(other =>
+    other.ownerCountryId === source.ownerCountryId && other.x === source.x && other.z === source.z
     && canShareNavigation(ctx, other, source) && mergeKey(ctx, other) === key);
+  const target = members.find(other => other !== source);
   if (!target) return source.id;
-  absorb(ctx, target, source);
-  redirectTargets(ctx, new Map([[source.id, target.id]]));
+  const replacements = new Map<string, string>();
+  mergeGroup(ctx, target, members, replacements);
+  redirectTargets(ctx, replacements);
   return target.id;
 }
 
 /** Reconcile formations already sharing an exact position, including stationary stacks in saves. */
 export function mergeCoLocatedFormations(ctx: SimContext): void {
-  const positions = new Map<string, ArmyStack[]>();
+  const groups = new Map<string, ArmyStack[][]>();
   const replacements = new Map<string, string>();
   for (const army of Object.values(ctx.state.armies)) {
-    const position = JSON.stringify([army.ownerCountryId, army.x, army.z]);
-    const occupants = positions.get(position);
-    if (!occupants) {
-      positions.set(position, [army]);
-      continue;
-    }
     const key = mergeKey(ctx, army);
-    const target = key === undefined ? undefined : occupants.find(other => canShareNavigation(ctx, other, army) && mergeKey(ctx, other) === key);
-    if (target) {
-      absorb(ctx, target, army);
-      replacements.set(army.id, target.id);
-    } else occupants.push(army);
+    if (key === undefined) continue;
+    const compatible = groups.get(key) ?? [];
+    const group = compatible.find(members => canShareNavigation(ctx, members[0], army));
+    if (group) group.push(army);
+    else compatible.push([army]);
+    groups.set(key, compatible);
+  }
+  for (const compatible of groups.values()) for (const members of compatible) {
+    if (members.length > 1) mergeGroup(ctx, members[0], members, replacements);
   }
   redirectTargets(ctx, replacements);
 }

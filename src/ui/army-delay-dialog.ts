@@ -21,6 +21,7 @@ export interface DelayArmyRow {
 
 interface DelayDialogOptions {
   signal: AbortSignal;
+  onDismiss?(): void;
   read(): { now: number; fresh: boolean; rows: readonly DelayArmyRow[] };
   submit(armies: readonly DelayArmyOrder[], schedule: DelaySchedule): Promise<{ ok: boolean; reason?: string }>;
 }
@@ -43,7 +44,7 @@ function setText(node: HTMLElement, value: string): void {
   if (node.textContent !== value) node.textContent = value;
 }
 
-export function showArmyDelayDialog({ read, submit, signal }: DelayDialogOptions): void {
+export function showArmyDelayDialog({ read, submit, signal, onDismiss }: DelayDialogOptions): void {
   if (signal.aborted) return;
   const initial = read();
   const group = initial.rows.length > 1;
@@ -207,6 +208,7 @@ export function showArmyDelayDialog({ read, submit, signal }: DelayDialogOptions
       ? 'Synchronize arrival' : 'Confirm delay');
     resume.hidden = runningWaits.length === 0;
     resume.disabled = sending || !fresh;
+    setText(cancel, sending ? 'Cancel remaining' : 'Cancel');
     return { rows: eligible, runningWaits, schedule };
   }
 
@@ -256,11 +258,13 @@ export function showArmyDelayDialog({ read, submit, signal }: DelayDialogOptions
   }
 
   function dismiss(): void {
+    if (closed) return;
     closed = true;
     window.clearInterval(timer);
     signal.removeEventListener('abort', dismiss);
     dialog.close();
     dialog.remove();
+    onDismiss?.();
   }
 
   for (const input of [hours.field, minutes.field]) input.addEventListener('input', updateOffset);

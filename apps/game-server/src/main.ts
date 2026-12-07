@@ -12,6 +12,7 @@ import {
   CLOCK_SYNC_INTERVAL_MS, SIMULATION_INTERVAL_MS, clampSimSpeed, offlineSimulationHours,
 } from './timing';
 import { GamePersistence, type PersistedGame } from './persistence';
+import { restoreCampaign } from './campaign-restore';
 import { createInternalApiServer } from './internal-api';
 import { GameplayGateway } from './gameplay-gateway';
 import { DiagnosticLog, type DiagnosticLevel } from './diagnostic-log';
@@ -53,39 +54,15 @@ if (config.diagnosticsPath) {
 
 const loaded = await loadWorld(config.worldDirectory);
 const gamePersistence = new GamePersistence(config.gameDataPath);
-let persisted = await gamePersistence.load();
-const currentWorld = persisted?.gameVersion === config.gameVersion && persisted.worldHash === loaded.hash;
-const migratableV2World = persisted?.gameVersion === 'world-at-war@2' && persisted.worldHash === loaded.legacyHash;
-if (persisted && (
-  persisted.formatVersion !== 2 || persisted.runtime?.version !== 2
-  || persisted.gameId !== config.gameId || !currentWorld && !migratableV2World
-)) {
-  const archivePath = await gamePersistence.archiveExisting();
-  log('warn', 'incompatible_save_archived', { archivePath, previousGameId: persisted.gameId });
-  persisted = null;
-}
-function buildRuntime(snapshot: PersistedGame['runtime'] | undefined): GameRuntime {
-  return new GameRuntime(loaded.world, snapshot);
-}
-
-let runtime: GameRuntime;
-try {
-  runtime = buildRuntime(persisted?.runtime);
-} catch (error) {
-  if (!persisted) throw error;
-  // The outer worldHash/gameVersion check above only guards the raw geography
-  // artifacts; it can't catch drift in the game-logic that derives the
-  // movement graph or resource-node placement from them (e.g. a graph node
-  // count that shifted since this save was created). Treat any restore
-  // failure as an incompatible save rather than crashing the server.
-  const archivePath = await gamePersistence.archiveExisting();
-  log('warn', 'incompatible_save_archived', {
-    archivePath, previousGameId: persisted.gameId,
-    reason: error instanceof Error ? error.message : String(error),
-  });
-  persisted = null;
-  runtime = buildRuntime(undefined);
-}
+const { runtime, persisted, migratedWorldHash, migrationBackupPath } = await restoreCampaign({
+  persistence: gamePersistence, gameId: config.gameId, gameVersion: config.gameVersion,
+  worldHash: loaded.hash, allowLegacyWorldHash: config.allowLegacyWorldHash,
+  legacyWorldHashes: [
+    { gameVersion: config.gameVersion, hash: loaded.previousHash },
+    { gameVersion: 'world-at-war@2', hash: loaded.legacyHash },
+  ],
+  createRuntime: (snapshot) => new GameRuntime(loaded.world, snapshot),
+});
 let offlineCatchupHours = 0;
 if (persisted) {
   const restartAt = Date.now();
@@ -122,7 +99,11 @@ function saveGameInBackground(): void {
     message: error instanceof Error ? error.message : String(error),
   }));
 }
-if (!persisted || offlineCatchupHours > 0) await saveGame();
+if (!persisted || migratedWorldHash || offlineCatchupHours > 0) await saveGame();
+if (migratedWorldHash) log('warn', 'legacy_world_identity_migrated', {
+  backupPath: migrationBackupPath, previousGameVersion: persisted?.gameVersion,
+  previousWorldHash: persisted?.worldHash, worldHash: loaded.hash,
+});
 
 const server = createInternalApiServer({
   runtime,

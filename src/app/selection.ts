@@ -59,9 +59,11 @@ export function createSelection(
   }
 
   function setArmySelection(ids: Iterable<string>, foreign = false, keepTargeting = false, pruned = false): void {
-    selectionLifetime.abort();
-    selectionLifetime = new AbortController();
     if (!pruned) {
+      // Automatic removal after a merge/loss must not cancel commands already
+      // issued to the other selected armies while their paced queue drains.
+      selectionLifetime.abort();
+      selectionLifetime = new AbortController();
       delayLifetime.abort();
       delayLifetime = new AbortController();
     }
@@ -428,7 +430,7 @@ export function createSelection(
     //    so a city with a garrison sitting on it is still selectable to queue
     //    production or start a building. Unless another stack is co-located
     //    (e.g. the two sides of a battle occupying the same node), in which
-    //    case the repeat click cycles to that other stack instead of dropping
+    //    case the repeat click cycles through all stacks instead of dropping
     //    the selection — otherwise the opposing force is never reachable.
     const hit = renderer.pickArmyAt(clientX, clientY);
     if (shiftKey && targetingMode === null && (hit || selectedArmyIds.size)) {
@@ -444,13 +446,19 @@ export function createSelection(
       }
       return true;
     }
-    if (hit && hit !== selectedArmyId) {
-      selectArmy(session, hit);
-      return true;
-    }
-    if (hit && hit === selectedArmyId) {
-      const other = renderer.pickArmiesAt(clientX, clientY).find((id) => id !== hit);
-      if (other) { selectArmy(session, other); return true; }
+    if (hit) {
+      // Rendering puts selected stacks first. Use a stable cycle independent
+      // of that changing order, while preserving the nearest hit on first pick.
+      const hits = [...new Set(renderer.pickArmiesAt(clientX, clientY))].sort();
+      if (hits.length > 1) {
+        const current = hits.indexOf(selectedArmyId ?? '');
+        selectArmy(session, current < 0 ? hit : hits[(current + 1) % hits.length]);
+        return true;
+      }
+      if (hit !== selectedArmyId) {
+        selectArmy(session, hit);
+        return true;
+      }
     }
     // 3. Nothing new picked — drop any army selection and let province
     //    selection proceed on this same click.
@@ -479,12 +487,14 @@ export function createSelection(
   function openDelayDialog(armies: readonly ProjectedArmy[]): void {
     delayLifetime.abort();
     delayLifetime = new AbortController();
-    const lifetime = AbortSignal.any([signal, delayLifetime.signal]);
+    const dialogLifetime = delayLifetime;
+    const lifetime = AbortSignal.any([signal, dialogLifetime.signal]);
     const opened = armies.map(army => ({
       id: army.id, name: army.name, orderSerial: army.movementDelay?.orderSerial,
     }));
     showArmyDelayDialog({
       signal: lifetime,
+      onDismiss: () => dialogLifetime.abort(),
       read: () => {
         const now = Math.floor(session.serverNow());
         const rows = opened.map((original): DelayArmyRow => {
@@ -510,7 +520,7 @@ export function createSelection(
       },
       submit: async (orders, schedule) => {
         if (lifetime.aborted || !session.fresh) return { ok: false, reason: 'Waiting for an update from the game server.' };
-        const result = await session.orderArmyDelay(orders, schedule);
+        const result = await session.orderArmyDelay(orders, schedule, lifetime);
         if (result.ok && !signal.aborted) {
           pushNotification(result.reason ? 'warning' : 'information',
             schedule.kind === 'resume' ? 'Movement resumed' : 'Movement schedule updated', result.reason);

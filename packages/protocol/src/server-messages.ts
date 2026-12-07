@@ -2,12 +2,15 @@ import type { PROTOCOL_VERSION } from './version';
 import type { BuildingId } from '../../../src/game/building-ids';
 import type { GameClockSync, PlayerProjection, PresentationCatalogs, ProjectionDelta, WorldDescriptor } from './projection';
 
+export interface ArmyCommandOutcome { armyId: string; ok: boolean; reason?: string }
+export interface DelayBatchAcknowledgement { id: string; status: 'staged' | 'complete' }
+
 export type ServerMessage =
   | { type: 'hello'; gameId: string; gameVersion: string; protocolVersion: typeof PROTOCOL_VERSION; capabilities: string[]; world: WorldDescriptor; countryId: number; debugEnabled: boolean; debugUnlockAvailable?: boolean }
   | { type: 'baseline'; revision: number; state: PlayerProjection; catalogs: PresentationCatalogs; clock: GameClockSync }
   | { type: 'delta'; fromRevision: number; revision: number; delta: ProjectionDelta; events: FilteredEvent[] }
   | { type: 'clockSync'; clock: GameClockSync }
-  | { type: 'commandAck'; commandId: string; ok: boolean; appliedRevision?: number; armyId?: string; reason?: string; requiredWarCountryIds?: readonly number[] }
+  | { type: 'commandAck'; commandId: string; ok: boolean; appliedRevision?: number; armyId?: string; reason?: string; requiredWarCountryIds?: readonly number[]; armyResults?: readonly ArmyCommandOutcome[]; delayBatch?: DelayBatchAcknowledgement }
   | { type: 'event'; event: FilteredEvent }
   | { type: 'pong'; sentAt: number; serverEpochMs: number }
   | { type: 'error'; code: string; message: string; retryable?: boolean }

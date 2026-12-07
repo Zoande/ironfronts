@@ -17,7 +17,7 @@ export type TreatyArticles = Record<TreatySide, TreatyArticle[]>;
 export const MAX_TREATY_ARTICLES_PER_SIDE = 32;
 export const MAX_TREATY_TRANSFER = 1_000_000;
 export const MAX_TREATY_NAME = 72;
-export const TREATY_STATUSES = ['pending', 'active', 'rejected', 'withdrawn', 'amended', 'cancelled', 'breached'] as const;
+export const TREATY_STATUSES = ['pending', 'active', 'completed', 'expired', 'rejected', 'withdrawn', 'amended', 'cancelled', 'breached'] as const;
 export type TreatyStatus = typeof TREATY_STATUSES[number];
 export const REAL_DAY_MS = 86_400_000;
 export const MAX_TREATY_DAYS = 30;
@@ -46,6 +46,10 @@ export interface TreatyAssessment {
 export interface TreatyQuotes {
   articles: Record<TreatyKind, TreatyAssessment>;
   transferScale: number;
+  /** Public bargaining values in coarse bands, shared by composer and AI decision. */
+  provinceValues?: Record<number, number>;
+  protectedProvinceIds?: number[];
+  recipientProvinceCount?: number;
 }
 
 export const TREATY_DETAILS: Record<LegacyTreatyKind, { label: string; description: string; color: string }> = {
@@ -115,10 +119,11 @@ export function treatyTitle(terms: TreatyTerms): string {
     : transfersTerritory ? 'Territorial Transfer' : 'Resource Exchange');
 }
 
-function treatyTransferValue(articles: readonly TreatyArticle[], valuePerProvince: number): number {
+function treatyTransferValue(articles: readonly TreatyArticle[], valuePerProvince: number, values?: Record<number, number>): number {
   return articles.reduce((total, article) => {
-    if (article.kind === 'provinceTransfer') return total + valuePerProvince;
-    if (article.kind === 'countryTransfer') return total + (article.provinceIds?.length ?? 0) * valuePerProvince;
+    if (article.kind === 'provinceTransfer') return total + (values?.[article.provinceId] ?? valuePerProvince);
+    if (article.kind === 'countryTransfer') return total + (article.provinceIds ?? []).reduce(
+      (sum, id) => sum + (values?.[id] ?? valuePerProvince), 0);
     if (article.kind !== 'transfer') return total;
     const price = article.resource === 'funds' ? 1 : article.resource === 'warheads' ? 10_000 : MARKET_REFERENCE_CENTS[article.resource] / 100;
     return total + article.amount * price;
@@ -127,6 +132,12 @@ function treatyTransferValue(articles: readonly TreatyArticle[], valuePerProvinc
 
 export function packageAcceptance(quotes: TreatyQuotes, terms: TreatyTerms): number {
   const articles = treatyArticles(terms);
+  const provinces = (side: readonly TreatyArticle[]): number[] => side.flatMap(article => article.kind === 'provinceTransfer'
+    ? [article.provinceId] : article.kind === 'countryTransfer' ? article.provinceIds ?? [] : []);
+  const outgoing = provinces(articles.to);
+  if (outgoing.some(id => quotes.protectedProvinceIds?.includes(id))) return 0;
+  if (outgoing.length && quotes.recipientProvinceCount !== undefined
+    && quotes.recipientProvinceCount - outgoing.length + provinces(articles.from).length <= 0) return 0;
   const kinds = treatyKinds(terms).filter(kind => kind !== 'tradeAccord');
   const settlements = kinds.includes('peace');
   let base = 62;
@@ -145,9 +156,12 @@ export function packageAcceptance(quotes: TreatyQuotes, terms: TreatyTerms): num
     base -= Math.max(0, kinds.length - 1) * 2;
   }
   const valuePerProvince = Math.max(25_000, quotes.transferScale * 2);
-  const gain = treatyTransferValue(articles.from, valuePerProvince);
-  const cost = treatyTransferValue(articles.to, valuePerProvince);
-  const scale = Math.max(quotes.transferScale, Math.min(gain, cost) * .3);
+  const gain = treatyTransferValue(articles.from, valuePerProvince, quotes.provinceValues);
+  const cost = treatyTransferValue(articles.to, valuePerProvince, quotes.provinceValues);
+  const territorial = [...articles.from, ...articles.to].some(isTerritorialArticle);
+  // National wealth must not make an unequal province swap look negligible.
+  const scale = territorial ? Math.max(2_500, Math.min(gain, cost) * .3)
+    : Math.max(quotes.transferScale, Math.min(gain, cost) * .3);
   base += Math.max(-40, Math.min(37, (gain - cost) / scale * 24));
   if (!kinds.length && gain && cost) base += 7;
   return treatyAcceptance({ base, penaltyPerDay }, terms.durationDays);

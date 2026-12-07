@@ -33,6 +33,10 @@ export function issueStop(session: SimContext, armyId: string): boolean {
     || army.status === 'embarking' || army.status === 'disembarking') return false;
   if (army.air && army.air.mode !== 'truck') return stopAirOperations(army);
   army.airDefenseTargetArmyId = undefined;
+  if (army.artillery) {
+    army.artillery.targetArmyId = null;
+    army.artillery.manualTarget = false;
+  }
   if (army.air) army.air.truckBaseId = undefined;
   army.airfieldStop = undefined;
   if (army.status === 'atSea') {
@@ -41,10 +45,6 @@ export function issueStop(session: SimContext, armyId: string): boolean {
     army.navalRoute = [];
     army.navalLandingNodeId = undefined;
     army.navalTargetArmyId = null;
-    if (army.artillery) {
-      army.artillery.targetArmyId = null;
-      army.artillery.manualTarget = false;
-    }
     return true;
   }
   army.edge = occupiedEdge(session, army);
