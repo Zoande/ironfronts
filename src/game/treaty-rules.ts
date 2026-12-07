@@ -7,8 +7,14 @@ export const TREATY_RESOURCES = ['funds', 'food', 'stone', 'metal', 'oil', 'warh
 export type TreatyResource = typeof TREATY_RESOURCES[number];
 export const TREATY_SIDES = ['from', 'to'] as const;
 export type TreatySide = typeof TREATY_SIDES[number];
-export type TreatyArticle = { kind: TreatyKind } | { kind: 'transfer'; resource: TreatyResource; amount: number };
+export type TerritorialTreatyArticle =
+  | { kind: 'provinceTransfer'; provinceId: number }
+  | { kind: 'countryTransfer'; countryId: number; provinceIds?: number[] };
+export type TerritorialTreatyKind = TerritorialTreatyArticle['kind'];
+export type TreatyArticle = { kind: TreatyKind } | { kind: 'transfer'; resource: TreatyResource; amount: number }
+  | TerritorialTreatyArticle;
 export type TreatyArticles = Record<TreatySide, TreatyArticle[]>;
+export const MAX_TREATY_ARTICLES_PER_SIDE = 32;
 export const MAX_TREATY_TRANSFER = 1_000_000;
 export const MAX_TREATY_NAME = 72;
 export const TREATY_STATUSES = ['pending', 'active', 'rejected', 'withdrawn', 'amended', 'cancelled', 'breached'] as const;
@@ -56,7 +62,25 @@ export const TREATY_RESOURCE_LABELS: Record<TreatyResource, string> = {
   funds: 'Funds', food: 'Food', stone: 'Stone', metal: 'Metal', oil: 'Oil', warheads: 'Warheads',
 };
 
-export function isMutualArticle(kind: TreatyKind): boolean {
+export const TERRITORIAL_TREATY_LABELS: Record<TerritorialTreatyKind, string> = {
+  provinceTransfer: 'Province Transfer',
+  countryTransfer: 'Country Transfer',
+};
+
+export function isTerritorialArticle(article: TreatyArticle): article is TerritorialTreatyArticle {
+  return article.kind === 'provinceTransfer' || article.kind === 'countryTransfer';
+}
+
+export function treatyArticleKey(article: TreatyArticle): string {
+  switch (article.kind) {
+    case 'transfer': return article.resource;
+    case 'provinceTransfer': return `province-${article.provinceId}`;
+    case 'countryTransfer': return `country-${article.countryId}`;
+    default: return article.kind;
+  }
+}
+
+export function isMutualArticle(kind: TreatyArticle['kind']): boolean {
   return kind === 'alliance' || kind === 'ceasefire' || kind === 'peace';
 }
 
@@ -73,7 +97,7 @@ export function singleTreatyTerms(kind: TreatyKind, durationDays: number): Treat
 export function treatyKinds(terms: TreatyTerms): LegacyTreatyKind[] {
   if (!terms.articles && terms.kind) return [terms.kind];
   const articles = treatyArticles(terms);
-  return [...new Set([...articles.from, ...articles.to].flatMap(article => article.kind === 'transfer' ? [] : [article.kind]))];
+  return [...new Set([...articles.from, ...articles.to].flatMap(article => article.kind === 'transfer' || isTerritorialArticle(article) ? [] : [article.kind]))];
 }
 
 export function treatyHasArticle(treaty: Treaty, kind: LegacyTreatyKind, committingCountry?: number): boolean {
@@ -85,11 +109,16 @@ export function treatyHasArticle(treaty: Treaty, kind: LegacyTreatyKind, committ
 
 export function treatyTitle(terms: TreatyTerms): string {
   const kinds = treatyKinds(terms);
-  return terms.name || (kinds.length === 1 ? TREATY_DETAILS[kinds[0]].label : kinds.length ? 'Diplomatic Treaty' : 'Resource Exchange');
+  const articles = treatyArticles(terms);
+  const transfersTerritory = [...articles.from, ...articles.to].some(isTerritorialArticle);
+  return terms.name || (kinds.length === 1 ? TREATY_DETAILS[kinds[0]].label : kinds.length ? 'Diplomatic Treaty'
+    : transfersTerritory ? 'Territorial Transfer' : 'Resource Exchange');
 }
 
-export function treatyTransferValue(articles: readonly TreatyArticle[]): number {
+function treatyTransferValue(articles: readonly TreatyArticle[], valuePerProvince: number): number {
   return articles.reduce((total, article) => {
+    if (article.kind === 'provinceTransfer') return total + valuePerProvince;
+    if (article.kind === 'countryTransfer') return total + (article.provinceIds?.length ?? 0) * valuePerProvince;
     if (article.kind !== 'transfer') return total;
     const price = article.resource === 'funds' ? 1 : article.resource === 'warheads' ? 10_000 : MARKET_REFERENCE_CENTS[article.resource] / 100;
     return total + article.amount * price;
@@ -115,7 +144,9 @@ export function packageAcceptance(quotes: TreatyQuotes, terms: TreatyTerms): num
     base /= kinds.length;
     base -= Math.max(0, kinds.length - 1) * 2;
   }
-  const gain = treatyTransferValue(articles.from), cost = treatyTransferValue(articles.to);
+  const valuePerProvince = Math.max(25_000, quotes.transferScale * 2);
+  const gain = treatyTransferValue(articles.from, valuePerProvince);
+  const cost = treatyTransferValue(articles.to, valuePerProvince);
   const scale = Math.max(quotes.transferScale, Math.min(gain, cost) * .3);
   base += Math.max(-40, Math.min(37, (gain - cost) / scale * 24));
   if (!kinds.length && gain && cost) base += 7;

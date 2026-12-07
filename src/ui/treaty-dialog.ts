@@ -1,8 +1,8 @@
 import type { TreatyCommandPayload } from '@ironfronts/protocol';
 import {
-  AI_TREATY_ACCEPTANCE, isMutualArticle, MAX_TREATY_DAYS, MAX_TREATY_NAME, MAX_TREATY_TRANSFER, packageAcceptance,
-  TREATY_DETAILS, TREATY_KINDS, TREATY_RESOURCE_LABELS, TREATY_RESOURCES, TREATY_SIDES, treatyArticles, treatyCancelableAt,
-  treatyHasArticle, treatyTitle, type LegacyTreatyKind, type Treaty, type TreatyArticle, type TreatyArticles, type TreatyKind,
+  AI_TREATY_ACCEPTANCE, isMutualArticle, isTerritorialArticle, MAX_TREATY_ARTICLES_PER_SIDE, MAX_TREATY_DAYS, MAX_TREATY_NAME, MAX_TREATY_TRANSFER, packageAcceptance,
+  TERRITORIAL_TREATY_LABELS, TREATY_DETAILS, TREATY_KINDS, TREATY_RESOURCE_LABELS, TREATY_RESOURCES, TREATY_SIDES, treatyArticles, treatyCancelableAt,
+  treatyArticleKey, treatyHasArticle, treatyTitle, type TerritorialTreatyArticle, type TerritorialTreatyKind, type LegacyTreatyKind, type Treaty, type TreatyArticle, type TreatyArticles, type TreatyKind,
   type TreatyResource, type TreatySide, type TreatyStatus,
 } from '../game/treaty-rules';
 import { createFlag } from './flags';
@@ -14,6 +14,10 @@ import './styles/treaty-composer.css';
 
 export type TreatySubmit = (command: TreatyCommandPayload) => Promise<{ ok: boolean; reason?: string }>;
 export type TreatyAction = Extract<TreatyCommandPayload, { type: 'respondTreaty' }>['action'];
+export interface TreatyTerritoryPicker {
+  pick(kind: TerritorialTreatyKind, giver: number, signal: AbortSignal): Promise<TerritorialTreatyArticle | null>;
+  name(article: TerritorialTreatyArticle): string;
+}
 
 export const TREATY_STATUS_LABELS: Record<TreatyStatus, string> = {
   pending: 'Awaiting approval', active: 'Active', rejected: 'Rejected', withdrawn: 'Withdrawn',
@@ -70,27 +74,31 @@ function resourceIcon(resource: TreatyResource): HTMLElement {
 }
 
 function articleName(article: TreatyArticle): string {
-  return article.kind === 'transfer' ? TREATY_RESOURCE_LABELS[article.resource] : TREATY_DETAILS[article.kind].label;
+  if (article.kind === 'transfer') return TREATY_RESOURCE_LABELS[article.resource];
+  return isTerritorialArticle(article) ? TERRITORIAL_TREATY_LABELS[article.kind] : TREATY_DETAILS[article.kind].label;
 }
 
 function articleBadge(article: TreatyArticle): HTMLElement {
   const badge = node('span', 'ifg-treaty__badge');
-  if (article.kind !== 'transfer') badge.style.setProperty('--article-accent', TREATY_DETAILS[article.kind].color);
-  badge.append(article.kind === 'transfer' ? resourceIcon(article.resource) : createIcon(TREATY_ICONS[article.kind]));
+  if (article.kind === 'transfer') badge.append(resourceIcon(article.resource));
+  else if (isTerritorialArticle(article)) badge.append(createIcon('mode-political'));
+  else {
+    badge.style.setProperty('--article-accent', TREATY_DETAILS[article.kind].color);
+    badge.append(createIcon(TREATY_ICONS[article.kind]));
+  }
   return badge;
-}
-
-function articleKey(article: TreatyArticle): string {
-  return article.kind === 'transfer' ? article.resource : article.kind;
 }
 
 export function openTreatyDialog(
   country: DiplomacyCountryView, initial: Treaty | null, readView: () => DiplomacyView,
   resources: () => readonly ResourceLine[], now: () => number, submit: TreatySubmit, onClose: () => void,
+  territory?: TreatyTerritoryPicker,
 ) {
   let drafting = initial === null;
   let amending = false;
   let busy = false;
+  const lifetime = new AbortController();
+  let picking = false;
   const articles: TreatyArticles = { from: [], to: [] };
   const viewAtOpen = readView();
   const viewerName = viewAtOpen.viewerName ?? 'Your command';
@@ -183,7 +191,7 @@ export function openTreatyDialog(
   }
 
   const rail = node('div', 'ifg-treaty__conditions');
-  const note = node('p', '', 'The minimum term starts on signing. Resource transfers settle once.');
+  const note = node('p', '', 'The minimum term starts on signing. Resources and territory transfer once on signing.');
   const score = node('section', 'ifg-treaty__score');
   const scoreValue = node('strong');
   const scoreBar = node('progress'); scoreBar.max = 100; scoreBar.setAttribute('aria-label', 'AI acceptance');
@@ -212,7 +220,28 @@ export function openTreatyDialog(
     return Math.max(0, Math.floor(resources().find(line => line.id === id)?.value ?? 0));
   }
 
-  const choices: Array<{ side: TreatySide; article: TreatyArticle; button: HTMLButtonElement; marker: HTMLElement }> = [];
+  type CatalogArticle = Exclude<TreatyArticle, TerritorialTreatyArticle>;
+  const choices: Array<{ side: TreatySide; article: CatalogArticle; button: HTMLButtonElement; marker: HTMLElement }> = [];
+  const territoryButtons: Array<{ side: TreatySide; button: HTMLButtonElement }> = [];
+  async function pickTerritory(kind: TerritorialTreatyKind, side: TreatySide, trigger: HTMLButtonElement): Promise<void> {
+    const giver = side === 'from' ? readView().viewerCountryId : country.id;
+    if (!territory || !giver || picking || busy) return;
+    picking = true;
+    dialog.close();
+    const article = await territory.pick(kind, giver, lifetime.signal);
+    if (lifetime.signal.aborted) return;
+    picking = false;
+    dialog.showModal();
+    feedback.textContent = '';
+    if (article && !articles[side].some(other => treatyArticleKey(article) === treatyArticleKey(other))) {
+      articles[side].push(article);
+      renderArticles();
+    } else if (article) {
+      feedback.textContent = 'This territory is already in the treaty.';
+    }
+    refresh();
+    trigger.focus({ preventScroll: true });
+  }
   function catalog(side: TreatySide): HTMLElement {
     const section = node('aside', `ifg-treaty__catalog is-${side}`);
     const catalogTitle = node('h3', '', side === 'from' ? 'Your articles' : `${country.name}’s articles`);
@@ -222,7 +251,7 @@ export function openTreatyDialog(
     ledger.setAttribute('role', 'group');
     ledger.setAttribute('aria-label', catalogTitle.textContent!);
     section.append(catalogHeading, ledger);
-    function option(article: TreatyArticle): void {
+    function option(article: CatalogArticle): void {
       const label = articleName(article);
       const button = treatyButton('');
       button.classList.add('ifg-treaty__catalog-item');
@@ -245,6 +274,18 @@ export function openTreatyDialog(
     for (const kind of TREATY_KINDS) option({ kind });
     ledger.append(node('h4', '', 'One-time transfers'));
     for (const resource of TREATY_RESOURCES) option({ kind: 'transfer', resource, amount: resource === 'funds' ? 1000 : resource === 'warheads' ? 1 : 100 });
+    if (territory) for (const kind of ['provinceTransfer', 'countryTransfer'] as const) {
+      const label = TERRITORIAL_TREATY_LABELS[kind];
+      const button = treatyButton('');
+      button.classList.add('ifg-treaty__catalog-item');
+      button.setAttribute('aria-label', `Add ${label} to ${countries[side]}’s commitments`);
+      const badge = node('span', 'ifg-treaty__badge');
+      badge.append(createIcon('mode-political'));
+      button.append(badge, node('span', 'ifg-treaty__catalog-label', label), node('span', 'ifg-treaty__plus', '+'));
+      button.addEventListener('click', () => void pickTerritory(kind, side, button));
+      territoryButtons.push({ side, button });
+      ledger.append(button);
+    }
     return section;
   }
   const yours = catalog('from'), theirs = catalog('to');
@@ -292,7 +333,9 @@ export function openTreatyDialog(
       for (const article of displayed[side]) {
         const card = node('article', 'ifg-treaty__article');
         card.dataset.kind = article.kind;
-        if (article.kind !== 'transfer') card.style.setProperty('--article-accent', TREATY_DETAILS[article.kind].color);
+        if (article.kind !== 'transfer' && !isTerritorialArticle(article)) {
+          card.style.setProperty('--article-accent', TREATY_DETAILS[article.kind].color);
+        }
         const heading = node('div', 'ifg-treaty__article-head');
         const label = articleName(article);
         heading.append(articleBadge(article), node('strong', '', label));
@@ -309,6 +352,12 @@ export function openTreatyDialog(
             amount.append(field);
           } else amount.append(node('strong', 'ifg-treaty__amount', article.amount.toLocaleString()));
           card.append(amount);
+        } else if (isTerritorialArticle(article)) {
+          const selectedName = territory?.name(article) ?? (article.kind === 'provinceTransfer'
+            ? `Province ${article.provinceId}` : `Country ${article.countryId}`);
+          const count = article.kind === 'countryTransfer' ? article.provinceIds?.length : undefined;
+          card.append(node('small', 'ifg-treaty__article-description',
+            count === undefined ? selectedName : `${selectedName} · ${count} starting ${count === 1 ? 'province' : 'provinces'}`));
         } else {
           card.append(node('small', 'ifg-treaty__article-description', TREATY_DETAILS[article.kind].description));
         }
@@ -317,11 +366,11 @@ export function openTreatyDialog(
           remove.setAttribute('aria-label', `Remove ${label} from ${countries[side]}`);
           remove.append(createIcon('close'));
           remove.addEventListener('click', () => {
-            const key = articleKey(article);
-            articles[side] = articles[side].filter(other => articleKey(other) !== key);
+            const key = treatyArticleKey(article);
+            articles[side] = articles[side].filter(other => treatyArticleKey(other) !== key);
             if (article.kind !== 'transfer' && isMutualArticle(article.kind)) {
               const otherSide = side === 'from' ? 'to' : 'from';
-              articles[otherSide] = articles[otherSide].filter(other => articleKey(other) !== key);
+              articles[otherSide] = articles[otherSide].filter(other => treatyArticleKey(other) !== key);
             }
             renderArticles(); refresh();
           });
@@ -427,7 +476,7 @@ export function openTreatyDialog(
       return;
     }
     for (const { side, article, button, marker } of choices) {
-      const added = articles[side].some(other => articleKey(other) === articleKey(article));
+      const added = articles[side].some(other => treatyArticleKey(other) === treatyArticleKey(article));
       const reason = added ? 'Already in the treaty.'
         : article.kind === 'transfer' ? undefined : unavailable(side, article.kind);
       button.disabled = busy || Boolean(reason);
@@ -435,13 +484,17 @@ export function openTreatyDialog(
       marker.textContent = added ? '✓' : reason ? '–' : '+';
       button.title = reason ?? (article.kind === 'transfer' ? 'Paid once when the treaty is signed.' : TREATY_DETAILS[article.kind].description);
     }
+    for (const { side, button } of territoryButtons) {
+      button.disabled = busy || picking || articles[side].length >= MAX_TREATY_ARTICLES_PER_SIDE;
+    }
     let issue = duration.validity.valid ? '' : `Choose a term between 1 and ${MAX_TREATY_DAYS} real days.`;
     for (const side of TREATY_SIDES) for (const article of articles[side]) {
       if (article.kind === 'transfer') {
         if (!Number.isInteger(article.amount) || article.amount < 1 || article.amount > MAX_TREATY_TRANSFER) issue ||= 'Enter whole quantities for the transfers.';
         else if (side === 'from' && article.amount > ownStock(article.resource)) issue ||= `You have ${ownStock(article.resource).toLocaleString()} ${TREATY_RESOURCE_LABELS[article.resource].toLowerCase()} available.`;
-      } else issue ||= unavailable(side, article.kind) ?? '';
+      } else if (!isTerritorialArticle(article)) issue ||= unavailable(side, article.kind) ?? '';
     }
+    if (TREATY_SIDES.some(side => articles[side].length > MAX_TREATY_ARTICLES_PER_SIDE)) issue ||= 'A side has too many treaty articles.';
     if (amending && current?.status !== 'pending') issue ||= 'The original proposal is no longer pending.';
     if (amending && current && (current.name ?? '') === name.value.trim() && current.durationDays === duration.valueAsNumber
       && JSON.stringify(oriented(current)) === JSON.stringify(articles)) issue ||= 'Change a term before sending the counterproposal.';
@@ -482,9 +535,18 @@ export function openTreatyDialog(
       durationDays: duration.valueAsNumber, amendId: amending ? initial?.id : undefined });
   });
   const timer = window.setInterval(refresh, 1_000);
-  dialog.addEventListener('close', () => { window.clearInterval(timer); dialog.remove(); onClose(); }, { once: true });
+  const dispose = (): void => {
+    if (lifetime.signal.aborted) return;
+    lifetime.abort();
+    window.clearInterval(timer);
+    dialog.remove();
+    onClose();
+  };
+  dialog.addEventListener('close', () => {
+    if (!picking && !dialog.open) dispose();
+  });
   document.body.append(dialog);
   renderArticles(); refresh();
   dialog.showModal();
-  return { refresh, close: () => dialog.close() };
+  return { refresh, close: dispose };
 }

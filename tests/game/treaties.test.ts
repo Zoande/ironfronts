@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
+import { commandPayloadSchema } from '../../packages/protocol/src/client-messages';
 import { applyCommand } from '../../src/game/commands';
 import { relationOf, setRelation } from '../../src/game/game-state';
 import { deserializeGameState } from '../../src/game/state-schema';
 import { areHostile, hasPassage, sharesVision } from '../../src/game/diplomacy/treaty-effects';
-import { REAL_DAY_MS, packageAcceptance, singleTreatyTerms, treatyKinds, type TreatyKind } from '../../src/game/treaty-rules';
+import { REAL_DAY_MS, packageAcceptance, singleTreatyTerms, treatyKinds, type TreatyArticle, type TreatyKind } from '../../src/game/treaty-rules';
 import { computeArmyVisibility } from '../../src/game/visibility';
 import { stepCapture, stepCombat } from '../../src/game/combat';
 import { stepMovement } from '../../src/game/units/movement';
@@ -36,6 +37,76 @@ function sign(sim: ReturnType<typeof campaign>, from: number, to: number, kind: 
   expect(respond(sim, to, proposal.orderId!, 'accept').ok).toBe(true);
   return proposal.orderId!;
 }
+
+describe('territorial treaty articles', () => {
+  function territoryCampaign() {
+    const base = campaign();
+    const sim = { ...base, world: { ...base.world, provinceOwner: (id: number) => id === 13 ? 1 : 3 } };
+    Object.assign(sim.state.provinceOwners, { 10: 1, 11: 2, 12: 1, 13: 2 });
+    return sim;
+  }
+
+  it('signs simultaneous transfers of a province and only the giver’s part of a country’s cores', () => {
+    const sim = territoryCampaign();
+    const payload = commandPayloadSchema.parse({ type: 'proposeTreaty', targetCountryId: 2, durationDays: 1,
+      articles: {
+        from: [{ kind: 'countryTransfer', countryId: 3, provinceIds: [11] }],
+        to: [{ kind: 'provinceTransfer', provinceId: 13 }],
+      },
+    });
+    if (payload.type !== 'proposeTreaty') throw new Error('Expected treaty proposal');
+    const proposed = applyCommand(sim, { ...payload, countryId: 1 });
+    expect(proposed.ok).toBe(true);
+    const id = proposed.orderId!;
+    expect(sim.state.treaties?.[id].articles).toMatchObject({
+      from: [{ kind: 'countryTransfer', countryId: 3, provinceIds: [10, 12] }],
+    });
+    expect(sim.state.provinceOwners).toEqual({ 10: 1, 11: 2, 12: 1, 13: 2 });
+    const buildings = structuredClone(sim.state.provinceBuildings);
+    sim.state.rallyPoints[10] = { x: 100, z: 100 };
+    sim.state.productionQueues[10] = [{ id: 'ord-1', unitTypeId: 'infantry', ownerCountryId: 1, totalWork: 1 }];
+    const restored = { ...sim, state: deserializeGameState(JSON.stringify(sim.state)) };
+    const accepted = applyCommand(restored, { type: 'respondTreaty', countryId: 2, treatyId: id, action: 'accept' });
+    expect(accepted.ok).toBe(true);
+    expect(restored.state.provinceOwners).toEqual({ 10: 2, 11: 2, 12: 2, 13: 1 });
+    expect(restored.state.provinceBuildings).toEqual(buildings);
+    expect(restored.state.rallyPoints[10]).toBeUndefined();
+    expect(restored.state.productionQueues[10]).toBeUndefined();
+    expect(applyCommand(restored, { type: 'respondTreaty', countryId: 2, treatyId: id, action: 'accept' }).ok).toBe(false);
+  });
+
+  it('rejects overlapping transfers and a province the giver does not hold', () => {
+    const sim = territoryCampaign();
+    const offer = (from: TreatyArticle[]) =>
+      applyCommand(sim, { type: 'proposeTreaty', countryId: 1, targetCountryId: 2,
+        durationDays: 1, articles: { from, to: [] } });
+    expect(offer([{ kind: 'provinceTransfer', provinceId: 11 }])).toMatchObject({ ok: false });
+    expect(offer([{ kind: 'countryTransfer', countryId: 3 }, { kind: 'provinceTransfer', provinceId: 10 }]))
+      .toMatchObject({ ok: false, reason: 'A province may be transferred only once in the same treaty.' });
+  });
+
+  it('revalidates country holdings before debiting funds or applying any ownership changes', () => {
+    const sim = territoryCampaign();
+    sim.state.countries[2].stockpile.funds = 1_000;
+    const result = applyCommand(sim, { type: 'proposeTreaty', countryId: 1, targetCountryId: 2,
+      durationDays: 1, articles: {
+        from: [{ kind: 'countryTransfer', countryId: 3 }],
+        to: [{ kind: 'transfer', resource: 'funds', amount: 500 }],
+      } });
+    expect(result.ok).toBe(true);
+    const id = result.orderId!;
+    sim.state.provinceOwners[11] = 1; // An extra core never silently joins the offer.
+    const accepted = applyCommand(sim, { type: 'respondTreaty', countryId: 2, treatyId: id, action: 'accept' });
+    expect(accepted).toMatchObject({ ok: false, reason: expect.stringContaining('has changed') });
+    expect(sim.state.countries[2].stockpile.funds).toBe(1_000);
+    expect(sim.state.provinceOwners[12]).toBe(1);
+    expect(sim.state.treaties?.[id].status).toBe('pending');
+    sim.state.provinceOwners[11] = 2;
+    sim.state.countries[2].stockpile.funds = 0;
+    expect(applyCommand(sim, { type: 'respondTreaty', countryId: 2, treatyId: id, action: 'accept' }).ok).toBe(false);
+    expect(sim.state.provinceOwners[12]).toBe(1);
+  });
+});
 
 describe('liberating treaty partners’ core provinces', () => {
   it.each(['alliance', 'defensivePact', 'rightOfWay'] as const)('uses the starting owner with %s', (kind) => {

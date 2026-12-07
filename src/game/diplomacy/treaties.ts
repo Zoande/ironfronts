@@ -1,15 +1,18 @@
 import { nextRecordId, validateCountries } from '../diplomacy';
 import { relationOf, setRelation, type GameState } from '../game-state';
+import { recomputeIncome } from '../economy';
+import { refreshStockpileCaps } from '../economy/stockpile-cap';
+import { transferProvinceOwnership } from '../province-ownership';
 import type { CommandResult } from '../commands/types';
 import type { SimContext } from '../sim-context';
-import { isMutualArticle, MAX_TREATY_DAYS, MAX_TREATY_NAME, MAX_TREATY_TRANSFER, REAL_DAY_MS, TREATY_KINDS,
-  TREATY_RESOURCES, TREATY_SIDES, treatyArticles, treatyCancelableAt, treatyHasArticle, treatyKinds,
+import { isMutualArticle, isTerritorialArticle, MAX_TREATY_ARTICLES_PER_SIDE, MAX_TREATY_DAYS, MAX_TREATY_NAME, MAX_TREATY_TRANSFER, REAL_DAY_MS, TREATY_KINDS,
+  TREATY_RESOURCES, TREATY_SIDES, treatyArticleKey, treatyArticles, treatyCancelableAt, treatyHasArticle, treatyKinds,
   type TreatyKind, type TreatyTerms } from '../treaty-rules';
 import { activeTreaty, pairTreaties, saveTreaty, withdrawDirectTrades } from './treaty-effects';
 import { returnTransportToAnchor } from '../movement/naval';
-import { settleTreatyTransfers, treatyPayerIssue } from './treaty-transfers';
+import { planTerritorialTransfers, settleTreatyTransfers, treatyPayerIssue } from './treaty-transfers';
 
-type TreatyContext = Pick<SimContext, 'state' | 'wallTimeMs' | 'world'>;
+type TreatyContext = Pick<SimContext, 'state' | 'wallTimeMs' | 'world' | 'simulationSpeeds'>;
 
 export function treatyArticleIssue(state: GameState, from: number, to: number, kind: TreatyKind,
   replacingId?: string, committingCountry?: number, settlesWar = false): string | undefined {
@@ -33,9 +36,10 @@ export function treatyProposalIssue(state: GameState, from: number, to: number, 
   const kinds = treatyKinds(terms);
   if (kinds.includes('peace') && kinds.includes('ceasefire')) return 'Choose a Peace Treaty or a Ceasefire.';
   for (const side of TREATY_SIDES) {
+    if (articles[side].length > MAX_TREATY_ARTICLES_PER_SIDE) return 'This side has too many treaty articles.';
     const seen = new Set<string>();
     for (const article of articles[side]) {
-      const key = article.kind === 'transfer' ? article.resource : article.kind;
+      const key = treatyArticleKey(article);
       if (seen.has(key)) return 'An article can appear only once per side.';
       seen.add(key);
       if (article.kind === 'transfer') {
@@ -44,6 +48,7 @@ export function treatyProposalIssue(state: GameState, from: number, to: number, 
         }
         continue;
       }
+      if (isTerritorialArticle(article)) continue;
       if (!TREATY_KINDS.includes(article.kind)) return 'Unknown treaty article.';
       const mutual = isMutualArticle(article.kind);
       if (mutual && !articles[side === 'from' ? 'to' : 'from'].some(other => other.kind === article.kind)) return 'This article requires both countries to commit.';
@@ -62,7 +67,11 @@ export function proposeTreaty(ctx: TreatyContext, from: number, to: number, term
   if (amendingId && (!original || original.status !== 'pending' || original.toCountryId !== from || original.fromCountryId !== to)) {
     return { ok: false, reason: 'Only the recipient can amend a pending treaty.' };
   }
-  const articles = treatyArticles(terms);
+  const reason = treatyProposalIssue(state, from, to, terms, original?.id);
+  if (reason) return { ok: false, reason };
+  const territory = planTerritorialTransfers(state, ctx.world, from, to, treatyArticles(terms), false);
+  if ('reason' in territory) return { ok: false, reason: territory.reason };
+  const { articles } = territory;
   const name = terms.name?.trim() || undefined;
   const identicalSide = (a: typeof articles.from, b: typeof articles.from): boolean =>
     a.map(article => JSON.stringify(article)).sort().join('|') === b.map(article => JSON.stringify(article)).sort().join('|');
@@ -70,8 +79,6 @@ export function proposeTreaty(ctx: TreatyContext, from: number, to: number, term
     && identicalSide(treatyArticles(original).from, articles.to) && identicalSide(treatyArticles(original).to, articles.from)) {
     return { ok: false, reason: 'Change the name, duration, or an article to send a counterproposal.' };
   }
-  const reason = treatyProposalIssue(state, from, to, terms, original?.id);
-  if (reason) return { ok: false, reason };
   const payment = treatyPayerIssue(state.countries[from], articles.from);
   if (payment) return { ok: false, reason: payment };
   const now = ctx.wallTimeMs ?? Date.now();
@@ -136,7 +143,10 @@ export function respondTreaty(ctx: TreatyContext, countryId: number, id: string,
   if (invalid) return invalid;
   const reason = treatyProposalIssue(state, from, to, treaty, treaty.id);
   if (reason) return { ok: false, reason };
-  const settlement = settleTreatyTransfers(state.countries[from], state.countries[to], treatyArticles(treaty));
+  const articles = treatyArticles(treaty);
+  const territory = planTerritorialTransfers(state, ctx.world, from, to, articles, true);
+  if ('reason' in territory) return { ok: false, reason: territory.reason };
+  const settlement = settleTreatyTransfers(state.countries[from], state.countries[to], articles);
   if (settlement) return { ok: false, reason: settlement };
   saveTreaty(state, { ...treaty, status: 'active', acceptedAtEpochMs: now });
   if (kinds.includes('peace')) {
@@ -149,6 +159,11 @@ export function respondTreaty(ctx: TreatyContext, countryId: number, id: string,
   }
   if (kinds.includes('alliance')) setRelation(state, from, to, 'allied', now);
   if (kinds.includes('ceasefire') || kinds.includes('peace')) haltOrdersBetween(ctx, from, to);
+  for (const [provinceId, receiver] of territory.destinations) transferProvinceOwnership(state, provinceId, receiver);
+  if (territory.destinations.size && state.economyEnabled) {
+    recomputeIncome(state, ctx.world);
+    refreshStockpileCaps(state, ctx.simulationSpeeds?.resources ?? 1);
+  }
   return { ok: true };
 }
 

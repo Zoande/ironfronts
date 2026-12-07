@@ -4,7 +4,7 @@ import { createIcon, type IconName } from './icons';
 import { bindWindowDrag } from './window-drag';
 import { TREATY_DETAILS, treatyCancelableAt, treatyKinds, treatyTitle, type Treaty } from '../game/treaty-rules';
 import { formatTreatyDays, formatTreatyTime, openTreatyDialog, treatyActionButton, treatyButton, treatyLabel,
-  TREATY_STATUS_LABELS, updateCancelButton, type TreatyAction, type TreatySubmit } from './treaty-dialog';
+  TREATY_STATUS_LABELS, updateCancelButton, type TreatyAction, type TreatySubmit, type TreatyTerritoryPicker } from './treaty-dialog';
 import type {
   DiplomacyCountryView, DiplomacyRelation, DiplomacyView,
   ResourceLine, TradeLegView, TradeProposalView, TradeResourceKey,
@@ -16,6 +16,7 @@ export interface DiplomacyPanelActions {
   openPlayerProfile(countryId: number, trigger: HTMLElement): void;
   sendMessage(countryId: number, body: string): void;
   submitTreaty: TreatySubmit;
+  treatyTerritory?: TreatyTerritoryPicker;
   declareWar(countryId: number, countryName: string): void;
   now(): number;
   resources(): readonly ResourceLine[];
@@ -180,7 +181,7 @@ export function createDiplomacyPanel(actions: DiplomacyPanelActions): DiplomacyP
 
   function showTreaty(country: DiplomacyCountryView, treaty: Treaty | null): void {
     if (modal || !renderedView) return;
-    modal = openTreatyDialog(country, treaty, () => renderedView!, actions.resources, actions.now, actions.submitTreaty, () => { modal = undefined; });
+    modal = openTreatyDialog(country, treaty, () => renderedView!, actions.resources, actions.now, actions.submitTreaty, () => { modal = undefined; }, actions.treatyTerritory);
   }
 
   function runCableAction(): void {

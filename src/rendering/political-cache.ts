@@ -16,6 +16,7 @@ export class PoliticalCache {
   private readonly bounds: Array<PixelBounds | undefined>;
   private readonly borderData: Float32Array;
   private readonly borderSegmentsByProvince: number[][];
+  private borderOwners: Uint32Array;
 
   constructor(
     manifest: WorldManifest,
@@ -24,6 +25,7 @@ export class PoliticalCache {
     private readonly countryColors: Float32Array,
     borderBuffer: ArrayBuffer,
   ) {
+    this.borderOwners = provinceOwners;
     this.width = manifest.fields.terrainAlbedo.width;
     this.height = manifest.fields.terrainAlbedo.height;
     this.colors = new Uint8Array(this.width * this.height * 4);
@@ -56,6 +58,14 @@ export class PoliticalCache {
       }
       this.updateBorderSegment(segment);
     }
+  }
+
+  /** Change the displayed borders while retaining live political tint. */
+  setBorderOwners(owners: Uint32Array, device: GPUDevice, borderBuffer: GPUBuffer): void {
+    if (this.borderOwners === owners) return;
+    this.borderOwners = owners;
+    for (let segment = 0; segment < this.borderData.length / 8; segment++) this.updateBorderSegment(segment);
+    device.queue.writeBuffer(borderBuffer, 0, this.borderData.buffer as ArrayBuffer);
   }
 
   update(provinceIds: number[], device: GPUDevice, colorTexture: GPUTexture, borderBuffer: GPUBuffer): void {
@@ -136,7 +146,7 @@ export class PoliticalCache {
     const provinceA = Math.round(this.borderData[offset + 4]);
     const provinceB = Math.round(this.borderData[offset + 5]);
     const heightAndFlag = Math.abs(this.borderData[offset + 6]);
-    this.borderData[offset + 6] = this.provinceOwners[provinceA] !== this.provinceOwners[provinceB]
+    this.borderData[offset + 6] = this.borderOwners[provinceA] !== this.borderOwners[provinceB]
       ? -heightAndFlag : heightAndFlag;
   }
 }

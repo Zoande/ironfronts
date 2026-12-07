@@ -82,9 +82,9 @@ fn lineVertex(@builtin(vertex_index) vertexIndex: u32, @builtin(instance_index) 
   if (lineParams.mode == 0u) {
     let provinceBordersVisible = (lineParams.enabled & 1u) != 0u;
     let countryBordersVisible = (lineParams.enabled & 2u) != 0u;
-    // A coastline has no province on its far side. Do not promote it to a
-    // political boundary merely because its implicit owner differs.
-    let countryBoundary = line.b.z < 0.0 && line.b.y > 0.5;
+    // The core-territory picker outlines islands as well as land borders.
+    let coreBorders = (lineParams.enabled & 4u) != 0u;
+    let countryBoundary = line.b.z < 0.0 && (line.b.y > 0.5 || coreBorders);
     if (countryBoundary && countryBordersVisible) {
       // Bold, high-contrast national outline: a near-black casing under a bright
       // bone line, thick and opaque at every zoom so ownership stays legible

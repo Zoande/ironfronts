@@ -205,7 +205,8 @@ describe('WGSL programs', () => {
     expect(terrainShader).toContain('balancedStrength,\n        0.85,\n        uniforms.interaction.z > 1.5');
     expect(terrainShader).toContain('fog * 0.39');
     expect(terrainShader).toContain('* select(overview * 0.82, 1.0, politicalMode || diplomacyMode)');
-    expect(lineShader).toContain('let countryBoundary = line.b.z < 0.0 && line.b.y > 0.5');
+    expect(lineShader).toContain('let countryBoundary = line.b.z < 0.0 && (line.b.y > 0.5 || coreBorders)');
+    expect(lineShader).toContain('(lineParams.enabled & 4u) != 0u');
     expect(lineShader).toContain('height0 = abs(line.b.z) + 0.8');
     expect(lineShader).toContain('(lineParams.enabled & 2u) != 0u');
     expect(lineShader).toContain('mix(0.82, 0.97, nearFactor)');

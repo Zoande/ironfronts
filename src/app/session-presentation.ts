@@ -19,6 +19,7 @@ export function bindSessionPresentation(
   selection: Selection, presentation: ArmyPresentation, pushNotification: Notify,
   syncDiplomacyView: ReturnType<typeof createDiplomacyPresentation>['syncDiplomacyView'],
   inspector: ReturnType<typeof bindCampaignInspector>, attempt: CampaignLaunch,
+  pickTreatyTerritory: (x: number, y: number) => boolean,
 ): void {
   const attemptListener = { signal: attempt.signal };
   const timeLink = required<HTMLButtonElement>('debug-time-link');
@@ -48,7 +49,7 @@ export function bindSessionPresentation(
   renderer.focusPlayerStart(x, z, distance);
 
   // The selection handler places armed orders and picks armies before province selection.
-  renderer.onMapClick = selection.mapClick;
+  renderer.onMapClick = (x, y, shift) => pickTreatyTerritory(x, y) || selection.mapClick(x, y, shift);
   session.addEventListener('war-confirmation', (event) => {
     const detail = (event as CustomEvent<{
       countryIds: number[]; respond: (confirmed: boolean) => void; signal?: AbortSignal;

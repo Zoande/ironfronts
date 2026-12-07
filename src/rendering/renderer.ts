@@ -208,6 +208,7 @@ export class WorldRenderer {
   private showBorders = true;
   private showCountryOverlay = true;
   private mapMode: MapMode = 'balanced';
+  private coreTerritoryView = false;
   private showProps = true;
   private showRoads = true;
   private showHiddenConnections = true;
@@ -586,6 +587,7 @@ export class WorldRenderer {
     );
     this.camera.pitch = this.initialized ? Math.max(0.85, this.camera.pitch) : PLAYER_START_PITCH;
     this.camera.useOrthographicMap();
+    if (this.coreTerritoryView) this.canvas2d.setCoreBorderOwners(this.scenarioProvinceOwners);
     this.canvas.dataset.renderer = 'canvas2d';
     this.refreshDiplomacyTexture();
     if (this.showConnections && this.connectionGraph) this.canvas2d.setDebugLines(this.connectionGraph, false);
@@ -737,6 +739,7 @@ export class WorldRenderer {
     this.barriers = createInstanceLayer(this.device, 'road barriers', barrierBuffer, this.manifest.buffers.barriers.count, 3, this.instanceLayout, true);
     this.signs = createInstanceLayer(this.device, 'road signs', signBuffer, this.manifest.buffers.signs.count, 4, this.instanceLayout, true);
     this.borders = createInstanceLayer(this.device, 'borders', borderBuffer, this.manifest.buffers.borders.count, 0, this.lineLayout);
+    if (this.coreTerritoryView) this.politicalCache.setBorderOwners(this.scenarioProvinceOwners, this.device, this.borders.buffer);
     this.createStrategicMarkerLayer();
     this.mapReferences = new MapReferenceLayer(this.device, this.lineLayout, this.manifest,
       this.provinceCenterById, this.connectionGraph, (x, z) => this.sampleHeight(x, z));
@@ -848,6 +851,25 @@ export class WorldRenderer {
 
   setMapMode(mode: MapMode): void {
     this.mapMode = mode;
+  }
+
+  startingProvinceOwner(provinceId: number): number {
+    return this.scenarioProvinceOwners[provinceId + 1] ?? 0;
+  }
+
+  setCoreTerritoryView(enabled: boolean): void {
+    if (this.coreTerritoryView === enabled) return;
+    this.coreTerritoryView = enabled;
+    if (this.canvas2d) this.canvas2d.setCoreBorderOwners(enabled ? this.scenarioProvinceOwners : undefined);
+    else if (this.deviceReady && this.borders) {
+      this.politicalCache.setBorderOwners(enabled ? this.scenarioProvinceOwners : this.provinceOwners,
+        this.device, this.borders.buffer);
+    }
+    this.updateBorderVisibility();
+  }
+
+  private get showCountryBorders(): boolean {
+    return this.coreTerritoryView || (this.showCountryOverlay && this.performanceLayers.countryBorders);
   }
 
   getCountries(): readonly CountryRecord[] {
@@ -1083,7 +1105,7 @@ export class WorldRenderer {
   private updateBorderVisibility(): void {
     if (!this.deviceReady || !this.borders) return;
     const flags = (this.showBorders ? 1 : 0)
-      | (this.showCountryOverlay && this.performanceLayers.countryBorders ? 2 : 0);
+      | (this.showCountryBorders ? 2 : 0) | (this.coreTerritoryView ? 4 : 0);
     this.device.queue.writeBuffer(this.borders.params, 8, new Uint32Array([flags]));
   }
 
@@ -1480,10 +1502,10 @@ export class WorldRenderer {
   };
 
   private updateUniforms(): void {
-    const tintMode = this.showCountryOverlay && this.performanceLayers.countryTint
+    const tintMode = this.coreTerritoryView ? 2 : this.showCountryOverlay && this.performanceLayers.countryTint
       ? this.mapMode === 'diplomacy' ? 3 : this.mapMode === 'political' ? 2 : this.mapMode === 'balanced' ? 1 : 0
       : 0;
-    const countryBordersEnabled = this.showCountryOverlay && this.performanceLayers.countryBorders ? 1 : 0;
+    const countryBordersEnabled = this.showCountryBorders ? 1 : 0;
     const lighting = this.environment.lighting;
     const skyColor = this.environment.skyColor;
     const values = packFrameUniforms({
@@ -1525,7 +1547,7 @@ export class WorldRenderer {
     }
     if (this.canvas2d) {
       this.frameWorkload = this.canvas2d.render({
-        quality: this.qualityPreset, layers: this.performanceLayers, mapMode: this.mapMode,
+        quality: this.qualityPreset, layers: this.performanceLayers, mapMode: this.coreTerritoryView ? 'political' : this.mapMode,
         countryOverlay: this.showCountryOverlay, borders: this.showBorders, roads: this.showRoads,
         hiddenConnections: this.showHiddenConnections, waterways: this.showWaterways, props: this.showProps,
         connections: this.showConnections, waterwayNetwork: this.showWaterwayNetwork,
@@ -1633,7 +1655,7 @@ export class WorldRenderer {
     if (labelsAboveProps) this.drawCountryLabels(pass, visibleLabelGlyphs);
 
     pass.setPipeline(this.linePipeline);
-    if (this.showBorders || (this.showCountryOverlay && this.performanceLayers.countryBorders)) {
+    if (this.showBorders || this.showCountryBorders) {
       this.drawChunkedInstances(pass, this.borders, this.manifest.borderChunks.ranges, 'borders', 6);
     }
     if (this.showConnections && this.connections) {

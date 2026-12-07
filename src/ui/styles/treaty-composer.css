@@ -461,3 +461,33 @@
   .ifg-treaty__layout[data-catalog="to"] .ifg-treaty__catalog.is-from { display: none; }
   .ifg-treaty__footer { position: sticky; bottom: -6px; z-index: 2; order: 3; border-top-width: 1px; }
 }
+
+.ifg-treaty-map-picking :is(.ifg-dip, .ifg-army-panel, .ifg-modes, .ifg-dock, .ifg-province-selection) {
+  display: none;
+}
+
+.ifg-treaty-map-prompt {
+  position: fixed;
+  z-index: 45;
+  top: max(72px, calc(env(safe-area-inset-top) + 60px));
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  width: min(520px, calc(100vw - 24px));
+  box-sizing: border-box;
+  padding: 12px 14px;
+  color: #ebe0c1;
+  background: #192323;
+  border: 1px solid #8e794c;
+  box-shadow: 0 4px 18px #0008;
+  font: 14px/1.35 var(--ifg-font, sans-serif);
+}
+
+.ifg-treaty-map-prompt p {
+  margin: 4px 0 0;
+  color: #c1c4b8;
+  font-size: 12px;
+}

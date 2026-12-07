@@ -16,7 +16,9 @@ Treaties have a minimum commitment of 1–30 real days from acceptance. Either p
 
 Each named treaty can contain multiple articles. An Alliance grants mutual passage and shared intelligence. Each side can grant Right of Way or Intelligence Sharing independently. A Defensive Pact calls only the attacked country's direct guarantors into the war. A Peace Treaty ends the war and blocks new declarations between the signatories while it remains active.
 
-Either side can commit funds, food, stone, metal, oil, or warheads as one-time transfers. The game checks every payment and receiving stockpile on acceptance, then settles the entire exchange together. Transfers settle once and cancelling the treaty leaves those balances settled.
+Capturing a starting province held by an enemy returns it to its original country when the capturing country has an active Alliance or Defensive Pact with that country.
+
+Either side can commit resources or territory as one-time transfers. Use **Province Transfer** to pick one province held by the giving party. **Country Transfer** opens the political map with starting borders and includes every core province of the selected country that the giver holds. The proposal records those provinces. If the set changes, update the proposal before signing. The game checks ownership, payments, and receiving stockpiles before applying the exchange. Transferred buildings go with their provinces, and the previous owner’s queues and rally points clear. Transfers settle once when both parties sign.
 
 Automated countries review incoming treaties on staggered real-time schedules. The composer shows their acceptance assessment based on relations, relative strength, threats, and the proposed commitment. Automated governments can respond, counter, or initiate their own proposals.
 
