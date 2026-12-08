@@ -60,7 +60,7 @@ describe('multi-army map presentation', () => {
       diplomacy: { treaties }, provinceBuildings: {} };
     const session = { state, playerCountryId: 1, serverNow: () => 0 } as unknown as RemoteGameSession;
     const setArmyMarkers = vi.fn<(markers: Float32Array, count: number) => void>();
-    const renderer = { unitAnimationTime: 0, provinceIdAtWorld: () => 1, setFieldworks: vi.fn(),
+    const renderer = { unitAnimationTime: 0, clearGroundPose:()=>true,vehicleGrade:()=>[0,0],provinceIdAtWorld: () => 1, setFieldworks: vi.fn(),
       manifest: { world: { width: 2000, wrapX: false } }, camera: { distance: 4000 },
       setArmyMarkers, setOrderRoutes: vi.fn(), setSelectedArmyCenter: vi.fn(), setCampaignVision: vi.fn(), setArtilleryTargets: vi.fn(),
     } as unknown as WorldRenderer;

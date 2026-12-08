@@ -16,14 +16,20 @@ families={
     'artillery':('land-armor/artillery','artillery',4.02),
     'heavy-tank':('land-armor/heavy-tank','heavy-tank',10.39),
     **{n:('land-armor/'+n,n,3.205) for n in ('airplane-truck','anti-air','airbase')},
-    **{n:('aircraft/'+n,n,1) for n in ('light-fighter','medium-bomber','heavy-bomber')},
+    **{n:('aircraft/'+n,n,1) for n in ('light-fighter','medium-bomber','heavy-bomber','naval-bomber')},
     **{n:('naval/'+n,n,1) for n in ('transport','battleship','destroyer','submarine','cruiser')},
 }
 def read(p):
     data=p.read_bytes();n=struct.unpack_from('<I',data,12)[0]
     return json.loads(data[20:20+n]),data[28+n:]
 def publish(family,lod,source):
-    g,raw=read(source);mesh=g['meshes'][0];prim=mesh['primitives'][0];prim.pop('material',None)
+    g,raw=read(source)
+    if family=='naval-bomber' and lod==0:
+        paint=next(image for image in g['images'] if image['name']=='maritime-paint')
+        view=g['bufferViews'][paint['bufferView']]
+        start=view.get('byteOffset',0)
+        (out/'naval-bomber-color.png').write_bytes(raw[start:start+view['byteLength']])
+    mesh=g['meshes'][0];prim=mesh['primitives'][0];prim.pop('material',None)
     g['meshes']=[mesh]
     for node in g['nodes']:
         if node.get('mesh',0)>0:
@@ -87,7 +93,7 @@ for name in args or [*families,'infantry','militia']:
         'cruiser':(.72,5,[0,2.4,15.8]), 'anti-air':(1.7,3.205,[0,2.95,2.1]),
         'airplane-truck':(1.4,3.205,[0,0,0]), 'heavy-tank':(2,10.39,[0,2.1,3.60]),
         'airbase':(1.38,1,[0,0,0]), 'light-fighter':(.70,1,[0,0,0]),
-        'medium-bomber':(.56,1,[0,0,0]), 'heavy-bomber':(.48,1,[0,0,0]),
+        'naval-bomber':(.48,1,[0,0,0]), 'medium-bomber':(.56,1,[0,0,0]), 'heavy-bomber':(.48,1,[0,0,0]),
     }
     template='armored-car' if name=='scout-car' else name
     if name in defaults:

@@ -95,7 +95,7 @@ try{
         const p=loading?anchor:travel?sailed((time-6)/6):destination;
         const status=loading?'embarking':travel?'atSea':'disembarking';
         const a=actor('cargo',1,p,['infantry','medium-tank','airplane-truck'],status,loading?'land':'naval');
-        a.composition.transport={kind:'transport',shipCount:3,health:1};
+        a.composition.transport={kind:'transport',shipCount:3,health:1,cargo:a.composition.groups.map(g=>({typeId:g.typeId,shipCount:g.count,health:g.health}))};
         if(!travel)a.navalPhase={kind:status,durationMs:6000,remainingMs:Math.max(0,(loading?6-time:18-time)*1000),sampledAtEpochMs:Date.now()};
         else{a.moveOrder=second.berth;a.moveRoute=[p,...waypoints.slice(1)];const next=sailed((time-6+.25)/6);a.motion={targetX:next.x,targetZ:next.z,durationMs:250,sampledAtEpochMs:Date.now()};}
         armies.cargo=a;
@@ -134,7 +134,7 @@ try{
         ship.motion={targetX:shipNext.x,targetZ:shipNext.z,durationMs:250,sampledAtEpochMs:Date.now()};
         const sortie=t=>point(first,first.length-18+t*6.4,-12+t*2.7);
         const p=sortie(seconds),next=sortie(seconds+.25);
-        const bomber=actor('bomber',1,p,['medium-bomber'],'moving','air');
+        const bomber=actor('bomber',1,p,['naval-bomber'],'moving','air');
         bomber.composition.airMode='airborne';bomber.moveOrder=next;
         bomber.motion={targetX:next.x,targetZ:next.z,durationMs:250,sampledAtEpochMs:Date.now()};
         armies.bomber=bomber;armies[ship.id]=ship;

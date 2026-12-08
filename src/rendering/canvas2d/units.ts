@@ -1,3 +1,4 @@
+import { isAircraftKind } from '../army-map-presentation';
 import { armyMarkerOpacity } from '../../shaders/army-marker-visibility';
 import { presentedArmyPosition, type ArmyPickEntry } from '../army-motion';
 import { EFFECT_KIND, EFFECT_STRIDE } from '../combat-effects';
@@ -30,7 +31,7 @@ function formationSymbol(ctx: CanvasRenderingContext2D, kind: number): void {
     ctx.arc(0, 0, 2.6, 0, Math.PI * 2);
     ctx.fill();
     return;
-  } else if (kind >= 14 && kind <= 16) {
+  } else if (isAircraftKind(kind)) {
     ctx.moveTo(0, -6);
     ctx.lineTo(0, 5);
     ctx.moveTo(-6, 2);

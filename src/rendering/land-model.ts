@@ -298,7 +298,7 @@ function bakePalettes(glb: ParsedGlb, authoredMuzzle: readonly number[]): { matr
 /** One resident atlas set per GPU device, shared by every family and LOD. */
 const atlasCache = new WeakMap<GPUDevice, Map<string,Promise<GPUTexture[]>>>();
 async function sharedAtlas(device: GPUDevice, family:string): Promise<GPUTexture[]> {
-  const palette=family==='infantry'||family==='militia'?family:'land';
+  const palette=family==='infantry'||family==='militia'||family==='naval-bomber'?family:'land';
   let cache=atlasCache.get(device);
   if(!cache){cache=new Map();atlasCache.set(device,cache);}
   let pending=cache.get(palette);

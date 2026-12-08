@@ -30,7 +30,7 @@ design.update(
     fins=[(0,[(6.85,.78),(7.81,1.69),(8.70,3.55),(9.82,4.59),(10.81,4.75),
               (11.32,4.31),(11.34,.66)],.24)],
 )
-out=root/'WIP/assets/naval-bomber'
+out=root/'unit-art/assets/aircraft/naval-bomber'
 out.mkdir(parents=True,exist_ok=True)
 with tempfile.TemporaryDirectory() as temp:
     texture=Path(temp)/'maritime-paint.png'

@@ -39,7 +39,7 @@ struct ShadowOut {
   }
   let offset=vec2f(local.x*cos(heading)-local.y*sin(heading),local.x*sin(heading)+local.y*cos(heading));
   let travel=select(0.0,clamp((uniforms.sunTime.w-unit.d.w)/max(.0001,unit.d.z),0.0,1.0),unit.d.z>0.0);
-  let aircraft=kind>=14u&&kind<=16u;
+  let aircraft=(kind>=14u&&kind<=16u)||kind==19u;
   var flight=vec4f(0);
   if(aircraft){flight=aircraftMotion(u32(unit.b.z),unit.c.y,unit.c.z);}
   let center=mix(unit.a.xy,unit.d.xy,travel)+vec2f(f32(i32(instance/params.count)-1)*uniforms.map.x,0);

@@ -435,6 +435,11 @@ export function createArmyPresentation(
           compositionRows = buildArmyCompositionRows(groups);
           armyPresentationCache.set(army.id, { key, formation, compositionRows });
         }
+        // A convoy uses one hull representative while escort families keep their own slots.
+        if(convoy){
+          const lead=formation.findIndex(g=>g.kind===5);
+          formation=formation.filter((g,i)=>g.kind!==5 || i===lead);
+        }
         if(site && formation.length && phaseInfo){
           formation=[...formation,{kind:5,count:1,health:army.composition?.health??1}];
         }

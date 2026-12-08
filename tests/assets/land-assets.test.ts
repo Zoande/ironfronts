@@ -36,7 +36,8 @@ describe('campaign assets shared by all graphics presets',()=>{
           const actions=glb.animations.map((a:{name:string})=>a.name);
           if(isAircraftKind(CAMPAIGN_MODELS.indexOf(family))){
             expect(actions).toEqual(expect.arrayContaining(['Cruise','BankLeft','BankRight']));
-            expect(names).toContain('Undercarriage');
+            if(family==='naval-bomber')expect(names).toEqual(expect.arrayContaining(['Airframe','Propeller.4']));
+            else expect(names).toContain('Undercarriage');
           } else {
             expect(actions).toEqual(expect.arrayContaining(family==='airbase'?['Idle']:['Walk','Idle']));
           }

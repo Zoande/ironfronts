@@ -73,7 +73,7 @@ fn landModelVertex(
   let retreating = (flags & 4u) != 0u;
   let kind = u32(model.a.w + .5);
   let ship = kind == 5u || (kind >= 9u && kind <= 12u);
-  let aircraft = kind >= 14u && kind <= 16u;
+  let aircraft = (kind >= 14u && kind <= 16u) || kind==19u;
   var flight=vec4f(0);
   if(aircraft){flight=aircraftMotion(flags,model.c.y,model.c.z);}
   let humanoid = kind == 0u || kind == 7u;
@@ -231,7 +231,7 @@ fn landModelVertex(
   }
   if(aircraft){
     let clearance=array<f32,3>(1.55,1.98,2.35);
-    ground=max(ground,SEA_LEVEL)+mix(clearance[kind-14u]*scale,17.0,flight.z);
+    ground=max(ground,SEA_LEVEL)+mix(select(clearance[min(2u,kind-14u)],1.76,kind==19u)*scale,17.0,flight.z);
   }
   if(ship){ground=SEA_LEVEL+oceanWaveHeight(centerXZ,1.0-bankAt(centerXZ/uniforms.map.xy));}
   let worldPosition = vec3f(centerXZ.x + rotated.x, ground + rotated.y + 0.12, centerXZ.y + rotated.z);
@@ -245,7 +245,7 @@ fn landModelVertex(
     * select(1.0,1.0-smoothstep(3.0,5.0,uniforms.sunTime.w-model.c.y),dead);
   output.selected = f32(flags & 1u);
   output.worldPosition = worldPosition;
-  output.colorLayer=select(select(0,3,kind==0u),4,kind==7u);
+  output.colorLayer=select(select(select(0,3,kind==0u),4,kind==7u),5,kind==19u);
   return output;
 }
 

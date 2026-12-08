@@ -1,3 +1,4 @@
+import { isAircraftKind } from '../rendering/army-map-presentation';
 import { landMuzzlePosition } from '../rendering/land-animation';
 import type { AudioManager } from '../audio/audio-manager';
 import type { RemoteGameSession } from '../client/remote-session';
@@ -32,7 +33,7 @@ export function createCombatFeedback(
     const data = entry.records;
     for (let i=0; i<data.length; i+=16) {
       const kind=data[i+3];
-      if (requestedKind===-1 && (kind<14||kind>16||!(data[i+6]&128)))continue;
+      if (requestedKind===-1 && (!isAircraftKind(kind)||!(data[i+6]&128)))continue;
       if (requestedKind !== undefined && requestedKind>=0 && requestedKind !== kind) continue;
       const duration=data[i+14], flags=data[i+6];
       const t=duration>0 ? Math.min(1,Math.max(0,(Date.now()-entry.at)/(1000*duration))) : 0;

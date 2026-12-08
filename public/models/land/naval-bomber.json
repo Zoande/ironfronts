@@ -1,0 +1,24 @@
+{
+  "scale": 0.48,
+  "stride": 1,
+  "muzzle": [
+    0,
+    0,
+    0
+  ],
+  "kind": "naval-bomber",
+  "lods": [
+    {
+      "lod": 0,
+      "triangles": 5542
+    },
+    {
+      "lod": 1,
+      "triangles": 1722
+    },
+    {
+      "lod": 2,
+      "triangles": 498
+    }
+  ]
+}

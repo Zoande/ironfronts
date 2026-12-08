@@ -4,7 +4,7 @@
 
 ## Starting point
 
-Development already has 19 campaign representations, three mesh detail levels per family, infantry fieldworks, ground engagement transitions, aircraft banking and landing gear, and clearance checks for ship hulls. The next work is how these pieces meet. Treat building HP and province morale from 1–100 as available at implementation. The naval bomber has a staged art asset and joins the campaign when its gameplay unit exists. [Unit art](../unit-art/README.md) · [Road engagement](assets/engagement/road-engagement.mp4) · [Roster reel](assets/roster/campaign-roster.mp4)
+The campaign has 20 registered representations, three mesh detail levels per family, infantry fieldworks, ground engagement transitions, aircraft banking and landing gear, and clearance checks for ship hulls. The next work is how these pieces meet. Treat building HP and province morale from 1–100 as available at implementation. The naval bomber uses its maritime flying-boat model in the campaign. [Unit art](../unit-art/README.md) · [Road engagement](assets/engagement/road-engagement.mp4) · [Roster reel](assets/roster/campaign-roster.mp4)
 
 ## 1. Put the whole formation on the map
 
