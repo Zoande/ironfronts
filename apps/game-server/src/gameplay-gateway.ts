@@ -1,6 +1,6 @@
 /** Gameplay WebSocket transport: upgrades, authentication, commands, and connections. */
 
-import type { IncomingMessage, Server as HttpServer } from 'node:http';
+import type { Server as HttpServer } from 'node:http';
 import { WebSocketServer, WebSocket } from 'ws';
 import {
   PROTOCOL_VERSION, GAMEPLAY_MAX_PAYLOAD_BYTES, clientMessageSchema,
@@ -14,6 +14,8 @@ import { createAuthenticatedDispatch } from './authenticated-dispatch';
 import { config } from './config';
 import type { AuthoritativeGameClock } from './game-clock';
 import { deliverBaseline } from './baseline-delivery';
+import { diagnosticMessage, failureFields } from '../../server/diagnostic-log';
+import { browserDiagnostic } from './diagnostic-context';
 import type { SessionEndReason } from '../../server/eliteauth-session';
 
 const DEBUG_MESSAGE_TYPES = new Set([
@@ -103,8 +105,7 @@ export class GameplayGateway {
         const url = new URL(target, 'http://localhost');
         if (url.pathname !== '/v2/game' || request.headers.origin !== options.clientOrigin) {
           options.log('warn', 'websocket_upgrade_rejected', {
-            path: url.pathname, origin: request.headers.origin ?? null,
-            remoteAddress: request.socket.remoteAddress ?? null,
+            correctPath: url.pathname === '/v2/game', allowedOrigin: request.headers.origin === options.clientOrigin,
           });
           socket.write('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
           socket.destroy();
@@ -116,13 +117,12 @@ export class GameplayGateway {
         );
       } catch (error) {
         options.log('warn', 'websocket_upgrade_failed', {
-          message: error instanceof Error ? error.message : 'Invalid WebSocket upgrade.',
-          remoteAddress: request.socket.remoteAddress ?? null,
+          ...failureFields(error),
         });
         socket.destroy();
       }
     });
-    this.sockets.on('connection', (socket, request) => this.handleConnection(socket, request));
+    this.sockets.on('connection', socket => this.handleConnection(socket));
   }
 
   send(connection: GameplayConnection, message: ServerMessage): boolean {
@@ -200,7 +200,7 @@ export class GameplayGateway {
     socket.send(payload, (error) => {
       if (error) this.options.log('warn', 'websocket_send_error', {
         socketId: this.socketIds.get(socket) ?? null,
-        messageType: message.type, message: error.message, bufferedAmount: socket.bufferedAmount,
+        messageType: message.type, ...failureFields(error), bufferedAmount: socket.bufferedAmount,
       });
     });
     if (message.type === 'hello' || message.type === 'baseline') {
@@ -209,10 +209,18 @@ export class GameplayGateway {
         payloadBytes: Buffer.byteLength(payload), bufferedBefore, bufferedAfter: socket.bufferedAmount,
       });
     }
+    if (this.options.clientLog && message.type !== 'hello' && message.type !== 'baseline'
+      && message.type !== 'clockSync' && message.type !== 'devDiagnostics' && message.type !== 'pong') {
+      this.options.log('debug', 'websocket_sent', {
+        socketId: this.socketIds.get(socket), messageType: message.type,
+        payloadBytes: Buffer.byteLength(payload), bufferedAmount: socket.bufferedAmount,
+        ...(message.type === 'delta' ? { fromRevision: message.fromRevision, revision: message.revision, eventCount: message.events.length } : {}),
+      });
+    }
     return true;
   }
 
-  private handleConnection(socket: WebSocket, request?: IncomingMessage): void {
+  private handleConnection(socket: WebSocket): void {
     const socketId = this.nextSocketId++;
     this.socketIds.set(socket, socketId);
     const openedAt = performance.now();
@@ -228,12 +236,7 @@ export class GameplayGateway {
     let connection: GameplayConnection | null = null;
     let authenticating = false;
     let stopWatching: (() => void) | undefined;
-    this.options.log('info', 'socket_opened', {
-      socketId,
-      remoteAddress: request?.socket.remoteAddress ?? null,
-      userAgent: request?.headers['user-agent'] ?? null,
-      origin: request?.headers.origin ?? null,
-    });
+    this.options.log('info', 'socket_opened', { socketId });
     const authenticationTimeout = setTimeout(() => {
       if (!connection) {
         this.sendSocket(socket, {
@@ -284,6 +287,12 @@ export class GameplayGateway {
           return;
         }
         const message = clientMessageSchema.parse(raw);
+        if (this.options.clientLog && message.type !== 'ping' && message.type !== 'clientDiagnostic') {
+          this.options.log('debug', 'websocket_received', {
+            socketId, messageType: message.type, authenticated: connection !== null,
+            ...(message.type === 'authenticate' ? { protocolVersion: message.protocolVersion } : {}),
+          });
+        }
         if (message.type === 'authenticate') {
           if (connection) throw new Error('Connection is already authenticated.');
           authenticating = true;
@@ -387,9 +396,10 @@ export class GameplayGateway {
             diagnosticWindowStarted = now;
             diagnosticCount = 0;
           }
-          if (++diagnosticCount <= 120) {
+          const context = browserDiagnostic(message.event, message.fields);
+          if (context && ++diagnosticCount <= 120) {
             this.options.clientLog?.(message.level, message.event, {
-              ...(message.fields ?? {}),
+              ...context,
               socketId, accountId: connection.accountId, countryId: connection.countryId,
               clientEpochMs: message.clientEpochMs,
               serverReceivedEpochMs: now,
@@ -403,7 +413,7 @@ export class GameplayGateway {
           socketId,
           accountId: connection?.accountId ?? null,
           countryId: connection?.countryId ?? null,
-          message: error instanceof Error ? error.message : String(error),
+          ...failureFields(error),
           receivedMessages,
         });
         this.sendSocket(socket, {
@@ -416,7 +426,7 @@ export class GameplayGateway {
     });
     socket.on('error', (error) => this.options.log('warn', 'socket_error', {
       socketId, accountId: connection?.accountId ?? null, countryId: connection?.countryId ?? null,
-      message: error.message, bufferedAmount: socket.bufferedAmount,
+      ...failureFields(error), bufferedAmount: socket.bufferedAmount,
     }));
     socket.on('close', (code, reason) => {
       stopWatching?.();
@@ -429,7 +439,7 @@ export class GameplayGateway {
           countryId: connection.countryId,
           socketId,
           code,
-          reason: reason.toString(),
+          reason: diagnosticMessage(reason.toString()),
           bufferedAmount: socket.bufferedAmount,
           connectedMilliseconds: performance.now() - openedAt,
           receivedMessages,
@@ -438,7 +448,7 @@ export class GameplayGateway {
         });
       } else {
         this.options.log('warn', 'unauthenticated_socket_closed', {
-          socketId, code, reason: reason.toString(), bufferedAmount: socket.bufferedAmount,
+          socketId, code, reason: diagnosticMessage(reason.toString()), bufferedAmount: socket.bufferedAmount,
           connectedMilliseconds: performance.now() - openedAt, receivedMessages, receivedBytes,
         });
       }

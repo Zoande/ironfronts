@@ -4,6 +4,7 @@ import type { CommandResult } from '@ironfronts/game-core';
 import type { GameplayConnection, GameplayGatewayOptions } from './gameplay-gateway';
 import { deliverBaseline } from './baseline-delivery';
 import { ArmyDelayBatches } from './army-delay-batches';
+import { commandContext, diagnosticId } from './diagnostic-context';
 
 function passwordMatches(supplied: string, expected: string | undefined): boolean {
   if (!expected) return false;
@@ -157,7 +158,8 @@ export function createAuthenticatedDispatch(options: GameplayGatewayOptions, tra
     transport.send(connection, acknowledgement);
     options.log(result.ok ? 'info' : 'warn', 'command_processed', {
       socketId, accountId: connection.accountId, countryId: connection.countryId,
-      commandId: message.commandId, commandType: message.command.type, ok: result.ok,
+      commandId: diagnosticId(message.commandId), commandType: message.command.type, ok: result.ok,
+      ...(options.clientLog ? { parameters: commandContext(message.command) } : {}),
       ...(staged ? { staged: true } : {}),
       reason: result.reason ?? null, revision: connection.revision,
       milliseconds: performance.now() - commandStarted,

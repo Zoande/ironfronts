@@ -2,7 +2,7 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { DiagnosticLog } from '../../apps/game-server/src/diagnostic-log';
+import { DiagnosticLog } from '../../apps/server/diagnostic-log';
 
 const directories: string[] = [];
 afterEach(async () => {

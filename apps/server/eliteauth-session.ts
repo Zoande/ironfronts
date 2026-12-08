@@ -10,7 +10,9 @@ const REQUEST_TIMEOUT_MS = 3_000;
 const RETRY_DELAY_MS = 500;
 const LAST_CONFIRMATION_LIMIT_MS = 12_000;
 
-export function createEliteAuthSessionAuthority(origin: string, secret: string) {
+export function createEliteAuthSessionAuthority(
+  origin: string, secret: string, onProbe?: (status: number | 'unavailable', durationMs: number) => void,
+) {
   const endpoint = new URL('/internal/eliteauth/game-session', origin);
   const localHttp = endpoint.protocol === 'http:'
     && ['127.0.0.1', '[::1]', 'localhost'].includes(endpoint.hostname);
@@ -24,6 +26,7 @@ export function createEliteAuthSessionAuthority(origin: string, secret: string) 
   async function probe(
     { accountId, sessionId, accountVersion }: Session, signal: AbortSignal, timeoutMs = REQUEST_TIMEOUT_MS,
   ): Promise<SessionStatus> {
+    const started = performance.now();
     const encoded = Buffer.from(JSON.stringify({ accountId, sessionId, accountVersion })).toString('base64url');
     try {
       const response = await fetch(endpoint, {
@@ -31,10 +34,13 @@ export function createEliteAuthSessionAuthority(origin: string, secret: string) 
         headers: { authorization, 'x-eliteauth-session': encoded },
         signal: AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]),
       });
+      onProbe?.(response.status, performance.now() - started);
       if (response.status === 204) return 'active';
       await response.body?.cancel();
       if (response.status === 401 || response.status === 403) return 'revoked';
-    } catch { /* An interrupted request does not establish revocation. */ }
+    } catch {
+      onProbe?.('unavailable', performance.now() - started);
+    }
     return 'unavailable';
   }
 
