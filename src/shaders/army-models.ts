@@ -91,7 +91,9 @@ fn transferProp(vertex:u32,m:ArmyModel,copy:f32)->ModelOut {
   let c=cos(m.b.w);let sn=sin(m.b.w);let rotation=mat2x2f(c,sn,-sn,c);
   let base=m.a.xy+select(vec2f(0),m.c.xy*clamp((uniforms.sunTime.w-m.c.z)/.46,0.,1.),cargoBox);
   let xz=base+rotation*local.xz;
-  let y=local.y+select(0.,heightAt(base/uniforms.map.xy)+1.85,cargoBox);
+  var handHeight=heightAt(base/uniforms.map.xy);
+  if(cargoBox && m.c.w>=0.){handHeight=mix(m.c.w,m.d.x,clamp((uniforms.sunTime.w-m.c.z)/.46,0.,1.));}
+  let y=local.y+select(0.,handHeight+1.85,cargoBox);
   let n=rotation*normal.xz;
   var out:ModelOut;
   out.position=uniforms.viewProjection*vec4f(xz.x+copy,y,xz.y,1.);

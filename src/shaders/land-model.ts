@@ -9,6 +9,7 @@ struct ArmyModelParams { count: u32, mode: u32, pad0: u32, pad1: u32 };
 @group(1) @binding(0) var<storage, read> armyModels: array<ArmyModel>;
 @group(1) @binding(1) var<uniform> armyModelParams: ArmyModelParams;
 
+struct Mount {pivot:vec4f, joints:vec4f};
 struct LandAnimationParams {
   clips: array<vec4u, 8>,
   jointCount: u32,
@@ -17,6 +18,7 @@ struct LandAnimationParams {
   pad2: u32,
   sizing: vec4f,
   turret: vec4f,
+  mounts:array<Mount,3>,
 };
 @group(2) @binding(0) var<storage, read> animationFrames: array<mat4x4f>;
 @group(2) @binding(1) var<uniform> animationParams: LandAnimationParams;
@@ -97,6 +99,22 @@ fn landModelVertex(
   if((flags&2048u)!=0u){state=3u;clock=clamp(uniforms.sunTime.w-model.c.z+.14,0.0,.95);}
   let dead=(flags&16u)!=0u;
   if(dead){state=6u;clock=(uniforms.sunTime.w-model.c.y)/2.0;}
+  var mountPivot=animationParams.turret.xyz;
+  var restYaw=0.;
+  var mountVertex=f32(joints.x)==animationParams.sizing.z || f32(joints.x)==animationParams.sizing.w;
+  if(ship && engaged && !dead && kind!=5u && kind!=11u){
+    var delay=0.;
+    for(var i=0u;i<3u;i++){
+      let m=animationParams.mounts[i];
+      if(f32(joints.x)==m.joints.x || f32(joints.x)==m.joints.y){
+        mountVertex=true;mountPivot=m.pivot.xyz;restYaw=m.pivot.w;delay=m.joints.z*.20;
+      }
+    }
+    if(mountVertex){
+      let periods=array<f32,4>(10.,4.,6.,7.);
+      clock=(uniforms.sunTime.w-delay)/periods[clamp(kind,9u,12u)-9u]+phase;state=3u;
+    }
+  }
   var skin=landSkin(state,clock,joints,weights);
   let blend=smoothstep(0.0,.3,uniforms.sunTime.w-model.c.z);
   if(aircraft){
@@ -157,12 +175,20 @@ fn landModelVertex(
   if(aircraft && f32(joints.x)==animationParams.turret.w){
     local*=1.0-smoothstep(.15,.83,flight.z);
   }
-  if(independentTurret && (f32(joints.x)==animationParams.sizing.z || f32(joints.x)==animationParams.sizing.w)){
-    let pivot=animationParams.turret.xyz*vec3f(1.0,1.0,-1.0)*scale;
+  if(independentTurret && mountVertex){
+    let pivot=mountPivot*vec3f(1.0,1.0,-1.0)*scale;
     let turn=model.b.w-model.b.x;
     let aim=model.b.x+(turn-round(turn/6.2831853)*6.2831853)*motion;
-    let delta=aim-model.c.w;let c=cos(delta);let s=sin(delta);
-    let offset=local-pivot;
+    let raw=aim-model.c.w-restYaw;
+    let delta=select(raw,clamp(atan2(sin(raw),cos(raw)),-2.62,2.62),ship);
+    let c=cos(delta);let s=sin(delta);
+    var offset=local-pivot;
+    if((flags&2048u)!=0u && f32(joints.x)==animationParams.sizing.w){
+      let angle=model.c.x;
+      let elevate=mat2x2f(cos(angle),sin(angle),-sin(angle),cos(angle));
+      offset=vec3f(offset.x,elevate*offset.yz);
+      localNormal=vec3f(localNormal.x,elevate*localNormal.yz);
+    }
     local=pivot+vec3f(offset.x*c-offset.z*s,offset.y,offset.x*s+offset.z*c);
     localNormal=vec3f(localNormal.x*c-localNormal.z*s,localNormal.y,localNormal.x*s+localNormal.z*c);
   }
@@ -199,7 +225,10 @@ fn landModelVertex(
   ));
   let centerXZ = mix(model.a.xy, model.d.xy, legTravel) + vec2f(copyOffset, 0.0) + select(vec2f(0),flight.xy,aircraft);
   var ground = heightAt(centerXZ / uniforms.map.xy);
-  if((flags&64u)!=0u && model.b.x<=-1.0 && !engaged && !ship && !aircraft && !dead){ground=-1.0-model.b.x;}
+  if((flags&64u)!=0u && (flags&2097152u)!=0u && !aircraft && !dead){
+    let packed=u32(-1.-model.b.x+.25);
+    ground=mix(f32(packed%4096u),f32(packed/4096u),legTravel)/16.;
+  }
   if(aircraft){
     let clearance=array<f32,3>(1.55,1.98,2.35);
     ground=max(ground,SEA_LEVEL)+mix(clearance[kind-14u]*scale,17.0,flight.z);

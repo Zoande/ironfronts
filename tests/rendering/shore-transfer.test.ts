@@ -22,3 +22,11 @@ it('reconstructs the same actor on the same ramp on rejoin and reverses the hand
   expect(actor(1,false).opacity).toBe(0);expect(actor(1,true).opacity).toBe(1);
   expect(actor(1,true).z).toBeCloseTo(queue.z);
 });
+
+it('samples a sailing hull and its turn at the moment it hands off to the berth',async()=>{
+  const {displayedVessel}=await import('../../src/rendering/shore-transfer');
+  const leg={x:499,z:10,endX:3,endZ:16,at:1,duration:.4,heading:Math.PI-.1,turnTo:-Math.PI+.1};
+  const middle=displayedVessel(leg,1.2,500);
+  expect(middle.x).toBeCloseTo(501);expect(middle.z).toBeCloseTo(13);
+  expect(Math.abs(middle.heading-Math.PI)).toBeLessThan(.02);
+});

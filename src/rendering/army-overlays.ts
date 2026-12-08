@@ -363,9 +363,13 @@ export class ArmyOverlays {
     if(this.landGhosts.length>=32)this.landGhosts.shift();
     this.landGhosts.push({records:copy,until:elapsed+5});
   }
-  landWeaponSocket(kind: number): { point: readonly number[]; scale: number; pivot:readonly number[] } | undefined {
-    const model = this.landUnits.find(unit=>unit.kind===kind)?.model;
-    return model ? { point: model.fireMuzzle, scale: model.metadata.scale, pivot:model.turretPivot } : undefined;
+  landWeaponSocket(kind:number,mount=0){
+    const model=this.landUnits.find(unit=>unit.kind===kind)?.model;
+    if(!model)return;
+    const extra=mount>0?model.extraMounts[mount-1]:undefined;
+    if(mount>0 && !extra)return;
+    return {point:extra?.point??model.fireMuzzle,pivot:extra?.pivot??model.turretPivot,scale:model.metadata.scale,
+      restYaw:extra?.restYaw??0,mountCount:1+model.extraMounts.length};
 
   }
 

@@ -1,4 +1,5 @@
-import { wrappedDistance } from '../game/geometry';
+import { wrappedDistance,wrappedDeltaX } from '../game/geometry';
+import { displayedYaw } from './exchange-pose';
 import type { GroundPose } from './ground-clearance';
 
 interface Point {x:number;z:number}
@@ -73,4 +74,13 @@ export function transferActor(site:TransferSite,queue:Point,index:number,count:n
   const heading=lift>0?site.heading:Math.atan2(entrance.x-queue.x,queue.z-entrance.z);
   return {x,z,heading:heading+(retreat?Math.PI:0),opacity:1-ease((step-.79)/.21),
     deck:lift>0?site.height+.18+(2.6-site.height-.18)*lift:-1,crate:foot && ((work && carryPhase<.51) || (step>0 && step<.81))};
+}
+
+export interface VesselLeg extends Point {
+  endX:number;endZ:number;at:number;duration:number;heading:number;turnTo:number;
+}
+export function displayedVessel(leg:VesselLeg,now:number,width:number):GroundPose{
+  const age=Math.max(0,now-leg.at),t=leg.duration>0?clamp(age/leg.duration):0;
+  return {x:leg.x+wrappedDeltaX(leg.x,leg.endX,width)*t,z:leg.z+(leg.endZ-leg.z)*t,
+    heading:displayedYaw(leg.heading,leg.turnTo,age)};
 }

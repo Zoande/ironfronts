@@ -15,6 +15,7 @@ export function createCombatFeedback(
   audio: AudioManager, pushNotification: Notify, combatEffects: CombatEffectPool,
   models: {
     cameraDistance(): number;
+    aimAtRelease?(key:string):number|undefined;
     reactNear?(x:number,z:number,delayMs:number):void;
     hasVisibleShooter(armyId: string): boolean;
     landBombardmentTargets: Map<string, { target: string; at: number; air?: boolean }>;
@@ -36,8 +37,8 @@ export function createCombatFeedback(
       const duration=data[i+14], flags=data[i+6];
       const t=duration>0 ? Math.min(1,Math.max(0,(Date.now()-entry.at)/(1000*duration))) : 0;
       const orbit=renderer.unitAnimationTime*.44+data[i+9]*Math.PI*2;
-      const radius=flags&64 ? 18 : 0;
-      return { kind, heading:data[i+11], height:flags&128 ? 17 : .4,
+      const radius=(flags&128) && (flags&64) ? 18 : 0;
+      return { kind, aim:models.aimAtRelease?.(JSON.stringify([id,kind,0])),pitch:flags&2048?data[i+8]:0,heading:data[i+11], height:flags&128 ? 17 : .4,
         x:data[i]+(data[i+12]-data[i])*t+Math.cos(orbit)*radius,
         z:data[i+1]+(data[i+13]-data[i+1])*t+Math.sin(orbit)*radius };
     }
@@ -57,7 +58,7 @@ export function createCombatFeedback(
       if(source){
         const heading=Math.atan2(wrappedDeltaX(source.x,end.x,width),source.z-end.z);
         const socket=cue.flak && renderer.landWeaponSocket(source.kind);
-        const from=socket?landMuzzlePosition(source.x,source.z,heading,socket.point,socket.scale,socket.pivot,source.heading):source;
+        const from=socket?landMuzzlePosition(source.x,source.z,source.aim??heading,socket.point,socket.scale,socket.pivot,source.heading,source.pitch):source;
         const dx=wrappedDeltaX(from.x,end.x,width),dz=end.z-from.z;
         const common={now,height:from.height,dir:Math.atan2(dz,dx)};
         if(cue.flak||end.height>8)combatEffects.spawn(EFFECT_KIND.muzzleFlash,from.x,from.z,{...common,worldSize:.7,lifetimeMs:90});

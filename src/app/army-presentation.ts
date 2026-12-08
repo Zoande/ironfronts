@@ -23,7 +23,7 @@ import { SpatialIndex } from '../game/spatial-index';
 import { relationKey } from '../game/game-state';
 import { treatyHasArticle } from '../game/treaty-rules';
 import { displayedPosition, displayedYaw, turnDelta } from '../rendering/exchange-pose';
-import { transferActor, transferProgress, shorePoint, type TransferSite } from '../rendering/shore-transfer';
+import { displayedVessel,type VesselLeg, transferActor, transferProgress, shorePoint, type TransferSite } from '../rendering/shore-transfer';
 import { ColumnRoute } from '../rendering/column-route';
 import { contactSize, GroundMotion, nearestClearSlot, type GroundPose } from '../rendering/ground-clearance';
 import { Fieldworks, approachAmount, fieldSlot, isFoot, deploymentSeconds } from '../rendering/engagement-motion';
@@ -50,8 +50,8 @@ export function createArmyPresentation(
 
   const armyMarkerScratch = new Float32Array(28 * 1_024);
   const armyModelScratch = new Float32Array(16 * 4_096);
-  const docks=new Map<string,{anchor:{x:number;z:number};site:TransferSite|null}>();
-  const lastVessels=new Map<string,{x:number;z:number;endX:number;endZ:number;at:number;heading:number;turnTo:number}>();
+  const docks=new Map<string,{anchor:{x:number;z:number};site:TransferSite|null;approach?:GroundPose}>();
+  const lastVessels=new Map<string,VesselLeg>();
   const shoreProps=new Float32Array(256*16);
   const meshDetails=new Float32Array(4096*2);
   const reactions=new Map<string,number>();
@@ -302,6 +302,25 @@ export function createArmyPresentation(
       ...[...selectedArmyIds].flatMap(id => session.state.armies[id] ? [session.state.armies[id]] : []),
       ...allArmies.filter(army => !selectedArmyIds.has(army.id)),
     ];
+    // Selection order can change the draw order. Berth priority follows the
+    // observed start of the operation, so reconnecting recreates the same queue.
+    const transfers=allArmies.filter(army=>army.contact==='visible' && army.navalPhase?.kind===army.status
+      && renderer.camera.distance<1900 && renderer.isWorldPointVisible(army.x,army.z,300));
+    const started=(army:typeof transfers[number])=>{
+      const phase=army.navalPhase!;
+      return phase.sampledAtEpochMs+phase.remainingMs-phase.durationMs;
+    };
+    transfers.sort((a,b)=>Math.round(started(a)/1000)-Math.round(started(b)/1000)||a.id.localeCompare(b.id));
+    for(const army of transfers){
+      const existing=docks.get(army.id);
+      if(existing && wrappedDistance(existing.anchor.x,existing.anchor.z,army.x,army.z,worldWidth)<=10)continue;
+      const occupied=Array.from(docks.entries()).flatMap(([id,d])=>id!==army.id&&d.site?[d.site.berth]:[]);
+      const site=renderer.transferSite(army.x,army.z,occupied);
+      const underway=lastVessels.get(army.id);
+      const approach=army.navalPhase?.kind==='disembarking' && underway && renderer.unitAnimationTime-underway.at<1.6
+        ? displayedVessel(underway,renderer.unitAnimationTime,worldWidth):undefined;
+      docks.set(army.id,{anchor:{x:army.x,z:army.z},site,approach});
+    }
     const ceasefirePairs = new Set((session.state.diplomacy?.treaties ?? [])
       .filter(treaty => treaty.status === 'active' && treatyHasArticle(treaty, 'ceasefire'))
       .map(treaty => relationKey(treaty.fromCountryId, treaty.toCountryId)));
@@ -356,16 +375,9 @@ export function createArmyPresentation(
           }
         : armyMotionRaw;
       const phaseInfo=identified && army.navalPhase?.kind===army.status ? army.navalPhase : undefined;
-      let site:TransferSite|null=null;
-      if(phaseInfo){
-        let dock=docks.get(army.id);
-        if(!dock||wrappedDistance(dock.anchor.x,dock.anchor.z,army.x,army.z,worldWidth)>10){
-          const occupied=Array.from(docks.entries()).flatMap(([id,d])=>id!==army.id&&d.site?[d.site.berth]:[]);
-          dock={anchor:{x:army.x,z:army.z},site:renderer.transferSite(army.x,army.z,occupied)};
-          docks.set(army.id,dock);
-        }
-        site=dock.site;activeDocks.add(army.id);
-      }
+      const reservation=phaseInfo?docks.get(army.id):undefined;
+      const site=reservation?.site,arrival=reservation?.approach;
+      if(reservation)activeDocks.add(army.id);
       const progress=phaseInfo?transferProgress(phaseInfo,motionNow):0;
       const unloading=phaseInfo?.kind==='disembarking';
       if(site){
@@ -606,7 +618,7 @@ export function createArmyPresentation(
           let legSeconds=armyMotion.remainingMs/1000;
           let placing=false, traversing=false;
           let modelHeading=heading,fromHeading=previousHeading??heading;
-          let transferAlpha=1,endAlpha=1,deck=-1;
+          let transferAlpha=1,endAlpha=1,deck=-1,endDeck=-1;
           const handling=!!(site && phaseInfo);
           if(site && phaseInfo){
             const now=renderer.unitAnimationTime;
@@ -616,7 +628,21 @@ export function createArmyPresentation(
               transferAlpha=unloading?Math.min(1,(1-progress)/.14):Math.min(1,progress/.10);
               const future=Math.min(1,progress+460/Math.max(1,phaseInfo.durationMs));
               endAlpha=unloading?Math.min(1,(1-future)/.14):Math.min(1,future/.10);
-              lastVessels.set(army.id,{x,z,endX:x,endZ:z,heading:modelHeading,turnTo:modelHeading,at:now});
+              if(unloading && arrival && progress*phaseInfo.durationMs<1250){
+                const approach=arrival,berth=site.berth;
+                const tween=(ms:number)=>{
+                  const t=Math.min(1,ms/1250),f=t*t*(3-2*t);
+                  return {x:approach.x+wrappedDeltaX(approach.x,berth.x,worldW)*f,z:approach.z+(berth.z-approach.z)*f,
+                    heading:dampAngle(approach.heading,site!.heading+Math.PI/2,f)};
+                };
+                const current=tween(progress*phaseInfo.durationMs),end=tween(progress*phaseInfo.durationMs+460);
+                const safe=renderer.placeNavalModel(5,{start:current,end},{start:berth,end:berth},{x:forwardX,z:forwardZ});
+                if(safe){
+                  x=safe.start.x;z=safe.start.z;targetX=safe.end.x;targetZ=safe.end.z;legSeconds=.46;
+                  fromHeading=current.heading;modelHeading=end.heading;
+                }
+              }
+              lastVessels.set(army.id,{x,z,endX:targetX,endZ:targetZ,heading:fromHeading,turnTo:modelHeading,at:now,duration:legSeconds});
             } else {
               const queue=shorePoint(site,-5-index*7,(index%2===0?-1:1)*2.4);
               const legal=nearestClearSlot({...queue,heading:site.heading},{...site.stage,heading:site.heading},
@@ -628,11 +654,15 @@ export function createArmyPresentation(
               if(start.deck<0 && renderer.clearGroundPose(x,z,start.heading,group.kind)){
                 fieldMotion.rebase(modelKey,start,now);
               }
-              modelHeading=end.heading;fromHeading=start.heading;transferAlpha=start.opacity;endAlpha=end.opacity;deck=start.deck;
+              modelHeading=end.heading;fromHeading=start.heading;transferAlpha=start.opacity;endAlpha=end.opacity;
+              if(start.deck>=0 || end.deck>=0){
+                deck=start.deck>=0?start.deck:renderer.sampleHeight(x,z);
+                endDeck=end.deck>=0?end.deck:renderer.sampleHeight(targetX,targetZ);
+              }
               traversing=Math.hypot(targetX-x,targetZ-z)>.025;
               if(start.crate && transferAlpha>.1){
                 const cx=x+.64*Math.sin(start.heading),cz=z-.64*Math.cos(start.heading);
-                prop([cx,cz,3,1,0,transferAlpha,0,start.heading,targetX-x,targetZ-z,now]);
+                prop([cx,cz,3,1,0,transferAlpha,0,start.heading,targetX-x,targetZ-z,now,deck,endDeck]);
               }
             }
           } else if(land){
@@ -702,8 +732,7 @@ export function createArmyPresentation(
           if(!handling && group.kind===5){
             const prev=lastVessels.get(army.id),now=renderer.unitAnimationTime;
             if(prev && now-prev.at<1.6){
-              const age=now-prev.at,t=Math.min(1,Math.max(0,age/.46));
-              const start={x:prev.x+wrappedDeltaX(prev.x,prev.endX,worldW)*t,z:prev.z+(prev.endZ-prev.z)*t};
+              const start=displayedVessel(prev,now,worldW);
               const d=wrappedDistance(start.x,start.z,targetX,targetZ,worldW);
               const speed=legSeconds>.01?wrappedDistance(x,z,targetX,targetZ,worldW)/legSeconds:0;
               const fraction=Math.min(1,.46*Math.max(14,speed*1.35+d*.6)/Math.max(.001,d));
@@ -711,19 +740,24 @@ export function createArmyPresentation(
               const safe=renderer.placeNavalModel(5,{start,end:next},{start,end:start},{x:forwardX,z:forwardZ});
               if(safe){
                 x=safe.start.x;z=safe.start.z;targetX=safe.end.x;targetZ=safe.end.z;legSeconds=.46;
-                fromHeading=displayedYaw(prev.heading,prev.turnTo,age);
+                fromHeading=start.heading;
                 modelHeading=dampAngle(fromHeading,modelHeading,.55);
-                lastVessels.set(army.id,{x,z,endX:targetX,endZ:targetZ,at:now,heading:fromHeading,turnTo:modelHeading});
               }
-              if(d<1)lastVessels.delete(army.id);
             }
+            lastVessels.set(army.id,{x,z,endX:targetX,endZ:targetZ,at:now,duration:legSeconds,heading:fromHeading,turnTo:modelHeading});
           }
           const modelMarching = handling ? traversing : land ? !waiting && traversing && !placing && (!closeCombat || Math.hypot(targetX-x,targetZ-z)>1.4) : marching;
           activeModelKeys.add(modelKey);
           meshDetails[modelCount*2]=isFoot(group.kind)?(reactions.get(modelKey)??-1)+1:fromHeading;
           meshDetails[modelCount*2+1]=transferAlpha===endAlpha?transferAlpha:
             -1-(Math.round(transferAlpha*255)|(Math.round(endAlpha*255)<<8));
-          if(deck>=0)meshDetails[modelCount*2]=-1-deck;
+          if(deck>=0){
+            const quantize=(h:number)=>Math.max(0,Math.min(4095,Math.round(h*16)));
+            meshDetails[modelCount*2]=-1-(quantize(deck)+4096*quantize(endDeck));
+          }
+          if(handling && Math.max(transferAlpha,endAlpha)>.1){
+            armyPickScratch.push({id:army.id,x,z,targetX,targetZ,remainingMs:legSeconds*1000});
+          }
           const previous = previousArmyModelPositions.get(modelKey) ?? { x, z };
           let previousX = previous.x;
           const worldWidth = renderer.manifest.world.width;
@@ -741,7 +775,8 @@ export function createArmyPresentation(
             | (army.status === 'retreating' ? 4 : 0)
             | (army.composition?.airMode === 'airborne' ? 128 : 0)
             | (army.composition?.airMode === 'airborne' && army.status === 'idle' ? 64 : 0)
-            | (handling ? 64 : 0) | (placing ? 32 : 0) | (group.kind!==17 && !placing && (army.status === 'engaged' || (opponent && (!marching || navalPulse))) ? 8 : 0);
+            | (handling ? 64 : 0) | (deck>=0 ? 1<<21 : 0) | (placing ? 32 : 0) | (group.kind!==17 && !placing && (army.status === 'engaged' || (opponent && (!marching || navalPulse))) ? 8 : 0);
+          let elevation=0;
           const flakTarget=group.kind===13 && observed?.air && Date.now()-observed.at<1400
             ? session.state.armies[observed.target] : undefined;
           if(flakTarget?.contact==='visible'){
@@ -750,6 +785,13 @@ export function createArmyPresentation(
             const orbit=renderer.unitAnimationTime*.44+(plane?.[9]??0)*2*Math.PI;
             const radius=plane && (plane[6]&64)?18:0;
             const desired=Math.atan2(wrappedDeltaX(x,flakTarget.x+radius*Math.cos(orbit),worldW),z-flakTarget.z-radius*Math.sin(orbit));
+            const socket=renderer.landWeaponSocket(group.kind);
+            if(socket){
+              const d=wrappedDistance(x,z,flakTarget.x,flakTarget.z,worldW);
+              const nominal=Math.atan2(socket.point[1]-socket.pivot[1],socket.point[2]-socket.pivot[2]);
+              const targetHeight=17+renderer.sampleHeight(flakTarget.x,flakTarget.z)-renderer.sampleHeight(x,z);
+              elevation=Math.max(-.35,Math.min(.78,Math.atan2(targetHeight-socket.pivot[1]*socket.scale,Math.max(1,d))-nominal));
+            }
             const prior=turns.get(modelKey),time=renderer.unitAnimationTime;
             const start=prior?displayedYaw(prior.from,prior.to,time-prior.at):fromHeading;
             meshDetails[modelCount*2]=start;
@@ -793,7 +835,7 @@ export function createArmyPresentation(
             }
           }
           landTravel.set(modelKey, travelled);
-          armyModelScratch[modelCursor + 8] = travelled;
+          armyModelScratch[modelCursor + 8] = flakTarget?.contact==='visible'?elevation:travelled;
           armyModelScratch[modelCursor + 9] = phase;
           if (!aircraft && group.kind !== 5) {
             landCombatVisuals.set(modelKey, { recordOffset: modelCursor, key:modelKey, synced:renderer.unitAnimationTime, armyId: army.id, kind: group.kind, x, z, heading:modelHeading, phase,
@@ -828,12 +870,13 @@ export function createArmyPresentation(
       const candidates = visual.targetArmyId ? aimTargets.get(visual.targetArmyId) : undefined;
       const target = candidates?.reduce((a,b)=>wrappedDistance(visual.x,visual.z,a.x,a.z,aimWorldWidth)<wrappedDistance(visual.x,visual.z,b.x,b.z,aimWorldWidth)?a:b);
       if (visual.firing && target) {
-        let dx = target.x - visual.x;
+        const point=fieldworks.get(target.key)??target;
+        let dx = point.x - visual.x;
         if (aimWorldWidth) dx -= Math.round(dx / aimWorldWidth) * aimWorldWidth;
         visual.targetKey=target.key;
         const prior=turns.get(key);
         const start=prior?displayedYaw(prior.from,prior.to,visual.synced-prior.at):visual.hullHeading;
-        const desired=Math.atan2(dx, -(target.z - visual.z));
+        const desired=Math.atan2(dx, -(point.z - visual.z));
         visual.heading=start+Math.max(-1.5,Math.min(1.5,turnDelta(start,desired)));
         turns.set(key,{from:start,to:visual.heading,at:visual.synced});
         if(!isFoot(visual.kind))meshDetails[visual.recordOffset/8]=start;
@@ -993,7 +1036,7 @@ export function createArmyPresentation(
   const landCombatVisuals = new Map<string, {
     recordOffset: number; key:string; synced:number; targetKey?:string; armyId: string; kind: number; x: number; z: number; heading: number; phase: number; hullHeading:number; firing:boolean; targetArmyId?:string;
   }>();
-  const scheduledLandShots = new Map<string, number>();
+  const scheduledLandShots = new Map<string, number[]>();
   const landTravel = new Map<string, number>();
   const turns=new Map<string,{from:number;to:number;at:number}>();
   function spawnOngoingBattleFx(session: RemoteGameSession, renderer: WorldRenderer): void {
@@ -1025,24 +1068,32 @@ export function createArmyPresentation(
     for(const [key,visual] of landCombatVisuals){
       const target=visual.targetKey && landCombatVisuals.get(visual.targetKey);
       if(!visual.firing || !target || !renderer.isWorldPointVisible(visual.x,visual.z,40))continue;
-      const shot=nextLandShot(nowSeconds-.12,visual.phase,visual.kind);
-      if(shot.at>nowSeconds || scheduledLandShots.get(key)===shot.cycle)continue;
-      const socket=renderer.landWeaponSocket(visual.kind),turn=turns.get(key);
-      if(!socket || !turn)continue;
+      const primary=renderer.landWeaponSocket(visual.kind),turn=turns.get(key);
+      if(!primary || !turn)continue;
       const aim=displayedYaw(turn.from,turn.to,nowSeconds-turn.at);
       const source=displayedPosition(armyModelScratch,visual.recordOffset,nowSeconds-visual.synced);
-      const hit=displayedPosition(armyModelScratch,target.recordOffset,nowSeconds-target.synced);
+      const targetPose=displayedPosition(armyModelScratch,target.recordOffset,nowSeconds-target.synced);
+      const hit=fieldworks.get(target.key)??targetPose;
       const dx=wrappedDeltaX(source.x,hit.x,worldWidth),dz=hit.z-source.z;
       if(Math.abs(turnDelta(aim,Math.atan2(dx,-dz)))>.22)continue;
-      scheduledLandShots.set(key,shot.cycle);
-      const muzzle=landMuzzlePosition(source.x,source.z,aim,socket.point,socket.scale,
-        isFoot(visual.kind)?[0,0,0]:socket.pivot,isFoot(visual.kind)?aim:visual.hullHeading);
-      const bank=fieldworks.get(target.key);
-      const tx=bank?.x??hit.x,tz=bank?.z??hit.z;
-      const water=renderer.provinceIdAtWorld(tx,tz)<0;
-      const flight=combatEffects.spawnWeaponShot(visual.kind,muzzle.x,muzzle.z,muzzle.x+wrappedDeltaX(muzzle.x,tx,worldWidth),tz,
-        {now,height:muzzle.height},water);
-      if(flight && isFoot(target.kind))reactions.set(target.key,nowSeconds+flight/1000);
+      const released=scheduledLandShots.get(key)??[];
+      for(let mount=0;mount<(primary.mountCount??1);mount++){
+        const clock=nowSeconds-mount*.20;
+        const shot=nextLandShot(clock-.12,visual.phase,visual.kind);
+        if(shot.at>clock || released[mount]===shot.cycle)continue;
+        const socket=mount===0?primary:renderer.landWeaponSocket(visual.kind,mount);
+        if(!socket)continue;
+        const rest=socket.restYaw??0;
+        if(visual.kind>=9 && visual.kind<=12 && Math.abs(turnDelta(visual.hullHeading+rest,aim))>2.62)continue;
+        released[mount]=shot.cycle;
+        scheduledLandShots.set(key,released);
+        const muzzle=landMuzzlePosition(source.x,source.z,aim-rest,socket.point,socket.scale,
+          isFoot(visual.kind)?[0,0,0]:socket.pivot,isFoot(visual.kind)?aim:visual.hullHeading);
+        const water=renderer.provinceIdAtWorld(hit.x,hit.z)<0;
+        const flight=combatEffects.spawnWeaponShot(visual.kind,muzzle.x,muzzle.z,muzzle.x+wrappedDeltaX(muzzle.x,hit.x,worldWidth),hit.z,
+          {now,height:muzzle.height},water);
+        if(flight && isFoot(target.kind))reactions.set(target.key,nowSeconds+flight/1000);
+      }
     }
     for(const key of scheduledLandShots.keys())if(!landCombatVisuals.get(key)?.firing)scheduledLandShots.delete(key);
     for(const [key,entry] of landBombardmentTargets)if(now-entry.at>10000)landBombardmentTargets.delete(key);
@@ -1051,6 +1102,10 @@ export function createArmyPresentation(
 
   const feedback = createCombatFeedback(session, renderer, selection, audio, pushNotification, combatEffects, {
     cameraDistance: () => lastCombatCameraDistance,
+    aimAtRelease:key=>{
+      const turn=turns.get(key);
+      return turn?displayedYaw(turn.from,turn.to,renderer.unitAnimationTime-turn.at):undefined;
+    },
     reactNear:(x,z,delay)=>{
       let radius=9,nearest:string|undefined;
       for(const [key,actor] of landCombatVisuals){

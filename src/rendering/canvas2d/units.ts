@@ -81,6 +81,7 @@ function formationSymbol(ctx: CanvasRenderingContext2D, kind: number): void {
 
 export class UnitMap {
   private markers: Float32Array = new Float32Array(0);
+  private modelDetails?:Float32Array;
   private models: Float32Array = new Float32Array(0);
   private routes: Float32Array = new Float32Array(0);
   private artilleryTargets: Float32Array = new Float32Array(0);
@@ -104,8 +105,9 @@ export class UnitMap {
 
   setMarkers(
     records: Float32Array, count: number, picks: ReadonlyArray<ArmyPickEntry> | undefined, elapsed: number,
-    models?: Float32Array, modelCount = 0,
+    models?: Float32Array, modelCount = 0, details?:Float32Array,
   ): void {
+    this.modelDetails=details;
     this.markers = records.subarray(0, count * MARKER_STRIDE);
     if (models) this.models = models.subarray(0, modelCount * MODEL_STRIDE);
     else this.models = new Float32Array(0);
@@ -145,7 +147,7 @@ export class UnitMap {
         }
       }
     }
-    return hits.sort((a, b) => a.distance - b.distance).map((hit) => hit.id);
+    return [...new Set(hits.sort((a, b) => a.distance - b.distance).map((hit) => hit.id))];
   }
 
   draw(ctx: CanvasRenderingContext2D, view: MapView, distance: number, elapsed: number, beauty: boolean): number {
@@ -384,13 +386,18 @@ export class UnitMap {
         const duration = this.models[i + 14];
         const fraction = duration > 0 ? Math.min(1, Math.max(0, (elapsed - this.markerTime) / duration)) : 0;
         const orbit = elapsed * 0.44 + this.models[i + 9] * Math.PI * 2;
-        const radius = this.models[i + 6] & 64 ? 18 : 0;
+        const radius = (this.models[i+6]&192)===192 ? 18 : 0;
         const x = normalizeX(this.models[i] + (this.models[i + 12] - this.models[i]) * fraction
           + Math.cos(orbit) * radius, this.world) + offset;
         const z = this.models[i + 1] + (this.models[i + 13] - this.models[i + 1]) * fraction + Math.sin(orbit) * radius;
         if (!view.visible(x, z, 10)) continue;
         const [px, py] = view.point(x, z);
+        const code=this.modelDetails?.[2*i/MODEL_STRIDE+1]??1;
+        const pair=-1-code,t=Math.min(1,Math.max(0,(elapsed-this.markerTime)/.46));
+        const alpha=code>=0?code:((pair&255)*(1-t)+(pair>>>8)*t)/255;
+        if(alpha<.01)continue;
         ctx.save();
+        ctx.globalAlpha*=alpha;
         ctx.translate(px, py);
         ctx.fillStyle = '#141b18';
         ctx.strokeStyle = color(this.models[i + 2]);

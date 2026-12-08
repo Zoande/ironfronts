@@ -19,10 +19,12 @@ export function landStateForFlags(flags: number): number {
 
 export function landMuzzlePosition(
   x: number, z: number, heading: number, socket: readonly number[], scale: number,
-  pivot: readonly number[] = [0,0,0], hullHeading = heading,
+  pivot: readonly number[] = [0,0,0], hullHeading = heading, pitch=0,
 ): { x: number; z: number; height: number } {
-  const right = (socket[0]-pivot[0]) * scale, forward = (socket[2]-pivot[2]) * scale;
+  const right=(socket[0]-pivot[0])*scale,dy=(socket[1]-pivot[1])*scale,dz=(socket[2]-pivot[2])*scale;
+  const forward=dz*Math.cos(pitch)-dy*Math.sin(pitch);
+  const height=pivot[1]*scale+dy*Math.cos(pitch)+dz*Math.sin(pitch);
   const px=pivot[0]*scale,pz=pivot[2]*scale;
   return { x: x + px*Math.cos(hullHeading)+pz*Math.sin(hullHeading) + right * Math.cos(heading) + forward * Math.sin(heading),
-    z: z + px*Math.sin(hullHeading)-pz*Math.cos(hullHeading) + right * Math.sin(heading) - forward * Math.cos(heading), height: socket[1] * scale };
+    z: z + px*Math.sin(hullHeading)-pz*Math.cos(hullHeading) + right * Math.sin(heading) - forward * Math.cos(heading), height };
 }

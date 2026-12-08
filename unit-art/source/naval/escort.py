@@ -24,11 +24,12 @@ def turret(s,y,z,w,length,barrels,reach,forward=True,primary=False):
     # Three sloped armor plates form the roof, with the barbette visible below.
     direction=-1 if forward else 1
     h=w*.46
-    if primary:
-        s.bones["Turret"]=((0,y,z),"Hull")
-        s.bones["Gun"]=((0,y+direction*length*.38,z+h*.74),"Turret")
-        s.bones["Muzzle"]=((0,y+direction*reach,z+h*.90),"Gun")
-        s.group="Turret"
+    ordinal=sum(k.startswith("Turret") for k in s.bones)
+    suffix="" if primary else str(ordinal)
+    s.bones["Turret"+suffix]=((0,y,z),"Hull")
+    s.bones["Gun"+suffix]=((0,y+direction*length*.38,z+h*.74),"Turret"+suffix)
+    s.bones["Muzzle"+suffix]=((0,y+direction*reach,z+h*.90),"Gun"+suffix)
+    s.group="Turret"+suffix
     if s.lod<2:
         s.pipe((0,y,z-.05),(0,y,z+.23),w*.46,STEEL,14 if s.lod==0 else 8)
     base=z+.19 if s.lod<2 else z
@@ -37,8 +38,7 @@ def turret(s,y,z,w,length,barrels,reach,forward=True,primary=False):
         profile=[(-.42,-.50),(.42,-.50),(.47,.42),(-.47,.42)]
     s.skin([[(x*w*scale,y+dy*length*scale,height) for x,dy in profile]
             for scale,height in [(1,base),(.82,base+h)]],12,STEEL)
-    if primary:
-        s.group="Gun"
+    s.group="Gun"+suffix
     for i in range(barrels):
         x=(i-(barrels-1)*.5)*w*.215
         a=(x,y+direction*length*.36,base+h*.58)

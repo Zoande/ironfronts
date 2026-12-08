@@ -45,6 +45,7 @@ import {
   extractFrustumPlanes, sphereIntersectsFrustum, sphereIntersectsHorizontalWorldWindow, WORLD_COPY_INDICES, worldCopies,
 } from './visibility';
 import { sampleWrappedField } from './world-sampling';
+import { collectMapNavigation } from '../graphics/map-navigation';
 import { findTransferSite, type TransferSite } from './shore-transfer';
 import { GroundClearance, contactSize } from './ground-clearance';
 import { NavalModelWater, type NavalModelLeg } from './naval-model-placement';
@@ -160,6 +161,8 @@ export class WorldRenderer {
   /** Static road junction and small-town markers. */
   private mapMarkers?: InstanceLayer;
   private mapReferences?: MapReferenceLayer;
+  private fallbackPorts:ReadonlyArray<{x:number;z:number}>=[];
+  private nearbyPortQuery?:{x:number;z:number;sites:TransferSite[]};
   private readonly staticQuays=new Map<{x:number;z:number},TransferSite|null>();
   private armyOverlays?: ArmyOverlays;
   private static readonly ARMY_MODEL_RANGE_BASE = 1_900;
@@ -579,6 +582,9 @@ export class WorldRenderer {
   }
 
   private async initializeCanvas2d(buffers: CanvasWorldAssetBuffers, report: ProgressReporter): Promise<void> {
+    this.fallbackPorts=this.connectionGraph?collectMapNavigation(this.connectionGraph,this.provinceCenterById.values(),this.manifest.world).ports:[];
+    this.nearbyPortQuery=undefined;
+    this.staticQuays.clear();
     report('Preparing Canvas 2D operational map', 0.78);
     const { CanvasMapRenderer } = await import('./canvas2d/renderer');
     this.ensureLive();
@@ -795,6 +801,7 @@ export class WorldRenderer {
     this.armyOverlays = undefined;
     this.mapReferences = undefined;
     this.staticQuays.clear();
+    this.nearbyPortQuery=undefined;
     if (!this.deviceReady) return;
     this.deviceReady = false;
     this.device.removeEventListener('uncapturederror', this.onUncapturedError);
@@ -1183,7 +1190,7 @@ export class WorldRenderer {
   transferSite(x:number,z:number,occupied:readonly {x:number;z:number}[]){
     const width=this.manifest.world.width;
     let nearest=18,port:{x:number;z:number}|undefined;
-    for(const p of this.mapReferences?.ports??[]){
+    for(const p of this.mapReferences?.ports??this.fallbackPorts){
       const dx=p.x-x,d=Math.hypot(dx-width*Math.round(dx/width),p.z-z);
       if(d<nearest){nearest=d;port=p;}
     }
@@ -1199,16 +1206,20 @@ export class WorldRenderer {
   }
 
   nearbyQuays():TransferSite[]{
-    if(this.camera.distance>350 || !this.mapReferences)return [];
+    if(this.camera.distance>350)return [];
     const [x,,z]=this.camera.target,width=this.manifest.world.width;
-    const local=this.mapReferences.ports.map(port=>{
+    const cached=this.nearbyPortQuery;
+    if(cached && Math.hypot(x-cached.x,z-cached.z)<10)return cached.sites;
+    const local=(this.mapReferences?.ports??this.fallbackPorts).map(port=>{
       const dx=port.x-x;
       return {port,d:Math.hypot(dx-width*Math.round(dx/width),port.z-z)};
     }).filter(p=>p.d<155).sort((a,b)=>a.d-b.d).slice(0,3);
-    return local.flatMap(({port})=>{
+    const sites=local.flatMap(({port})=>{
       const site=this.transferSite(port.x,port.z,[]);
       return site?[site]:[];
     });
+    this.nearbyPortQuery={x,z,sites};
+    return sites;
   }
 
   clearGroundPose(x:number, z:number, heading:number, kind:number, pad=0):boolean {
@@ -1246,7 +1257,7 @@ export class WorldRenderer {
     records: Float32Array, count: number, pickList?: ReadonlyArray<ArmyPickEntry>,
     modelRecords?: Float32Array, modelCount?: number, details?:Float32Array,
   ): void {
-    this.canvas2d?.units.setMarkers(records, count, pickList, this.elapsed, modelRecords, modelCount);
+    this.canvas2d?.units.setMarkers(records, count, pickList, this.elapsed, modelRecords, modelCount,details);
     this.armyOverlays?.setArmyMarkers(records, count, pickList, this.elapsed, modelRecords, modelCount,details);
   }
 
@@ -1257,9 +1268,10 @@ export class WorldRenderer {
 
   get unitAnimationTime(): number { return this.elapsed; }
 
-  landWeaponSocket(kind: number): { point: readonly number[]; scale: number; pivot: readonly number[] } | undefined {
-    if (this.canvas2d) return { point: [0, 0, 0], scale: 1, pivot: [0, 0, 0] };
-    return this.armyOverlays?.landWeaponSocket(kind);
+  landWeaponSocket(kind:number,mount=0){
+    if(this.canvas2d)return {point:[0,0,0],scale:1,pivot:[0,0,0],restYaw:0,mountCount:1};
+    return this.armyOverlays?.landWeaponSocket(kind,mount);
+
   }
 
   /** World-space ground point under a screen coordinate, or null over sky. */
@@ -2116,7 +2128,7 @@ export class WorldRenderer {
     return { raycastMs, hoverUiMs: performance.now() - hoverStarted };
   }
 
-  private sampleHeight(worldX: number, worldZ: number): number {
+  sampleHeight(worldX: number, worldZ: number): number {
     return sampleWrappedField(
       this.heightData,
       this.manifest.fields.height,
