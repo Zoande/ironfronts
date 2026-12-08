@@ -120,8 +120,8 @@ export function stepNavalCrossing(
   }
   const finalSeaLeg = crossing.fromNodeId === crossing.toNodeId;
   if (army.status === 'embarking') {
-    crossing.hoursRemaining -= dtHours;
-    if (crossing.hoursRemaining <= 0) army.status = 'atSea';
+    crossing.hoursRemaining = Math.max(0, crossing.hoursRemaining - dtHours);
+    if (crossing.hoursRemaining === 0) army.status = 'atSea';
     return;
   }
   if (army.status === 'atSea') {
@@ -176,7 +176,7 @@ export function stepNavalCrossing(
     }
     return;
   }
-  crossing.hoursRemaining -= dtHours;
+  crossing.hoursRemaining = Math.max(0, crossing.hoursRemaining - dtHours);
   if (crossing.hoursRemaining > 0) return;
   endTransportManifestation(army);
   army.navalCrossing = null;
