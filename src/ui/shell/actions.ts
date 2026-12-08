@@ -1,6 +1,7 @@
 import type { FrameRateCap, QualityLevel } from '../../graphics/quality';
 import type { ArmyPanelCommand } from '../army';
 import type { MapMode, NavId, TechnologyBranch } from '../ui-state';
+import type { TreatyQuotes } from '../../game/treaty-rules';
 import type { MarketCommandPayload, ProvinceQueueKind, TreatyCommandPayload } from '@ironfronts/protocol';
 
 export interface GameUiActions {
@@ -14,6 +15,7 @@ export interface GameUiActions {
   closePlayerProfile(): void;
   sendDiplomaticMessage(countryId: number, body: string): void;
   treatyTerritory?: import('../treaty-dialog').TreatyTerritoryPicker;
+  treatyQuote(countryId: number): TreatyQuotes | undefined;
   submitTreaty(command: TreatyCommandPayload): Promise<{ ok: boolean; reason?: string }>;
   declareWar(countryId: number, countryName: string): void;
   diplomacyNow(): number;

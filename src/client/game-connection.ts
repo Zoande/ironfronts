@@ -1,14 +1,19 @@
 import {
-  PROTOCOL_VERSION, serverMessageSchema, type ClientMessage, type CommandPayload, type FilteredEvent,
+  PROTOCOL_VERSION, GAMEPLAY_MAX_PAYLOAD_BYTES, serverMessageSchema, type ClientMessage, type CommandPayload, type FilteredEvent,
   type PlayerProjection, type PresentationCatalogs, type ServerMessage, type WorldDescriptor,
+  type ArmyCommandOutcome, type DelayBatchAcknowledgement,
 } from '@ironfronts/protocol';
 import { NORMAL_GAME_SPEED } from '../game/pacing';
 import { connectGame } from './auth-api';
+import { refreshClientOnce } from './refresh-client';
 import { applyDelta } from './replica-store';
 import { InterpolatedGameClock, type GameClockReading } from './game-clock';
+import { CommandQueue } from './command-queue';
 
 type ResultCallback = (
   ok: boolean, reason?: string, wars?: readonly number[], appliedRevision?: number, armyId?: string,
+  armyResults?: readonly ArmyCommandOutcome[],
+  delayBatch?: DelayBatchAcknowledgement,
 ) => void;
 interface PendingCommand { timer: number; settle: ResultCallback; startedAt: number; commandType: string }
 type DiagnosticFields = Record<string, string | number | boolean | null>;
@@ -29,6 +34,7 @@ export class GameConnection extends EventTarget {
   /** Granted by the authenticated server handshake for this connection. */
   debugEnabled = false;
   authoritativeOrderQueues = false;
+  stagedArmyDelays = false;
   debugUnlockAvailable = false;
   devSimSpeed: number = NORMAL_GAME_SPEED;
   devSimSpeedEnabled = false;
@@ -50,6 +56,8 @@ export class GameConnection extends EventTarget {
   private serverSampleAt = 0;
   private lastServerNow = 0;
   private readonly pending = new Map<string, PendingCommand>();
+  private readonly commandQueue = new CommandQueue(() =>
+    !this.closed && this.status === 'ready' && this.socket?.readyState === WebSocket.OPEN);
   private readonly seenEvents = new Set<string>();
   private connectedAtMs = 0;
   private receivedMessages = 0;
@@ -62,6 +70,8 @@ export class GameConnection extends EventTarget {
     clientEpochMs: number; fields: DiagnosticFields;
   }> = [];
   private diagnosticUploadEnabled = false;
+  private diagnosticTimer?: number;
+  private readonly diagnosticSentAt: number[] = [];
   private gameId = 'world-at-war-2';
 
   static async open(onStage?: (stage: string) => void, gameId = 'world-at-war-2'): Promise<GameConnection> {
@@ -93,6 +103,7 @@ export class GameConnection extends EventTarget {
     const attempt = ++this.attempt;
     this.diagnosticUploadEnabled = false;
     this.authoritativeOrderQueues = false;
+    this.stagedArmyDelays = false;
     if (this.debugEnabled || this.debugUnlockAvailable) {
       this.debugEnabled = false;
       this.debugUnlockAvailable = false;
@@ -117,7 +128,10 @@ export class GameConnection extends EventTarget {
       websocketUrl: new URL(descriptor.websocketUrl).origin,
     });
     if (this.closed || attempt !== this.attempt) return;
-    if (descriptor.protocolVersion !== PROTOCOL_VERSION) throw new Error('Unsupported game protocol. Reload the client.');
+    if (descriptor.protocolVersion !== PROTOCOL_VERSION) {
+      if (refreshClientOnce()) throw new Error('Updating the game client…');
+      throw new Error('The game client and server are on different versions. Try again shortly.');
+    }
     await new Promise<void>((resolve, reject) => {
       const socket = new WebSocket(descriptor.websocketUrl);
       this.socket = socket;
@@ -162,6 +176,7 @@ export class GameConnection extends EventTarget {
         if (message.type === 'hello') {
           hello = true;
           this.authoritativeOrderQueues = message.capabilities.includes('authoritative-order-queues');
+          this.stagedArmyDelays = message.capabilities.includes('staged-army-delays');
           this.diagnosticUploadEnabled = message.capabilities.includes('client-diagnostics');
           if (!this.diagnosticUploadEnabled) this.diagnosticBacklog.length = 0;
           this.debugEnabled = message.debugEnabled;
@@ -188,6 +203,7 @@ export class GameConnection extends EventTarget {
           this.lastServerNow = this.serverEpochMs;
           this.gameClock.synchronize(message.clock);
           this.setStatus('ready');
+          this.commandQueue.resume();
           this.flushDiagnosticBacklog();
           this.trace('info', 'baseline_applied', {
             attempt, revision: message.revision, armies: Object.keys(message.state.armies).length,
@@ -221,7 +237,7 @@ export class GameConnection extends EventTarget {
               milliseconds: performance.now() - pending.startedAt,
               appliedRevision: message.appliedRevision ?? null, reason: message.reason ?? null,
             });
-            pending.settle(message.ok, message.reason, message.requiredWarCountryIds, message.appliedRevision, message.armyId);
+            pending.settle(message.ok, message.reason, message.requiredWarCountryIds, message.appliedRevision, message.armyId, message.armyResults, message.delayBatch);
           }
         } else if (message.type === 'event') this.emitEvent(message.event);
         else if (message.type === 'clockSync') {
@@ -267,6 +283,8 @@ export class GameConnection extends EventTarget {
         window.clearTimeout(timeout); window.clearTimeout(this.resyncTimer);
         if (attempt !== this.attempt) return;
         window.clearInterval(this.heartbeat); this.heartbeat = undefined;
+        window.clearTimeout(this.diagnosticTimer); this.diagnosticTimer = undefined;
+        this.commandQueue.clear('Connection lost; queued order was not sent.');
         this.failPending('Connection lost; command outcome may be unknown.');
         if (!ready) { settleError(new Error('Game connection closed before the battlefield state arrived.')); return; }
         if (!this.closed) { this.setStatus('disconnected'); this.scheduleReconnect(1_000); }
@@ -330,27 +348,47 @@ export class GameConnection extends EventTarget {
     this.setStatus('resyncing'); this.send({ type: 'resync', afterRevision: this.revision });
     this.resyncTimer = window.setTimeout(() => this.socket?.close(4000, 'Resync timeout'), 5_000);
   }
-  command(command: CommandPayload, onResult: ResultCallback): string {
+  command(command: CommandPayload, onResult: ResultCallback, signal?: AbortSignal): string {
     const commandId = crypto.randomUUID();
     // The heartbeat owns stale-link detection. A shorter command threshold
     // rejected healthy sockets during brief server-load or scheduling lulls.
-    if (this.status !== 'ready' || this.socket?.readyState !== WebSocket.OPEN) {
+    if (this.closed || this.status !== 'ready' || this.socket?.readyState !== WebSocket.OPEN) {
       queueMicrotask(() => onResult(false, 'Connection unavailable.')); return commandId;
     }
+    const payload = JSON.stringify({ type: 'command', commandId, command } satisfies ClientMessage);
+    if (new TextEncoder().encode(payload).byteLength > GAMEPLAY_MAX_PAYLOAD_BYTES) {
+      queueMicrotask(() => onResult(false, 'This order is too large to send. Reduce the selection and try again.'));
+      return commandId;
+    }
+    this.commandQueue.enqueue(() => this.transmitCommand(commandId, command.type, payload, onResult),
+      reason => onResult(false, reason), signal);
+    return commandId;
+  }
+
+  private transmitCommand(commandId: string, commandType: string, payload: string, onResult: ResultCallback): void {
+    // Queue time is not network latency: start the acknowledgement deadline
+    // only when this specific command is actually sent.
     const timer = window.setTimeout(() => {
       this.pending.delete(commandId); this.resync();
       this.trace('error', 'command_ack_timeout', {
-        commandId, commandType: command.type, timeoutMilliseconds: COMMAND_ACK_TIMEOUT_MS,
+        commandId, commandType, timeoutMilliseconds: COMMAND_ACK_TIMEOUT_MS,
         revision: this.revision,
       });
       onResult(false, 'Command outcome unknown; synchronizing with the server.');
     }, COMMAND_ACK_TIMEOUT_MS);
-    this.pending.set(commandId, { timer, settle: onResult, startedAt: performance.now(), commandType: command.type });
-    this.trace('info', 'command_sent', { commandId, commandType: command.type, revision: this.revision });
-    this.send({ type: 'command', commandId, command }); return commandId;
+    this.pending.set(commandId, { timer, settle: onResult, startedAt: performance.now(), commandType });
+    try { this.socket!.send(payload); }
+    catch {
+      window.clearTimeout(timer); this.pending.delete(commandId);
+      queueMicrotask(() => onResult(false, 'Connection unavailable; order was not sent.'));
+      return;
+    }
+    this.trace('info', 'command_sent', { commandId, commandType, revision: this.revision });
   }
   reportDiagnostic(level: 'debug' | 'info' | 'warn' | 'error', event: string,
     fields: DiagnosticFields = {}): void { this.trace(level, event, fields); }
+
+  cancelArmyDelayBatch(batchId: string): void { this.send({ type: 'cancelArmyDelayBatch', batchId }); }
 
   private trace(level: 'debug' | 'info' | 'warn' | 'error', event: string,
     fields: DiagnosticFields = {}): void {
@@ -370,23 +408,37 @@ export class GameConnection extends EventTarget {
       return;
     }
     if (!this.diagnosticUploadEnabled) return;
-    this.transmitDiagnostic(entry);
+    this.diagnosticBacklog.push(entry);
+    if (this.diagnosticBacklog.length > 100) this.diagnosticBacklog.shift();
+    this.flushDiagnosticBacklog();
   }
 
   private transmitDiagnostic(entry: {
     level: 'debug' | 'info' | 'warn' | 'error'; event: string;
     clientEpochMs: number; fields: DiagnosticFields;
   }): void {
-    this.socket?.send(JSON.stringify({
+    const payload = JSON.stringify({
       type: 'clientDiagnostic', level: entry.level, event: entry.event,
       clientEpochMs: entry.clientEpochMs,
       fields: { browserSessionId: this.diagnosticSessionId, ...entry.fields },
-    } satisfies ClientMessage));
+    } satisfies ClientMessage);
+    // Diagnostic text may expand under JSON escaping; optional telemetry must
+    // never close the gameplay connection by exceeding its payload contract.
+    if (new TextEncoder().encode(payload).byteLength <= GAMEPLAY_MAX_PAYLOAD_BYTES) this.socket?.send(payload);
   }
 
   private flushDiagnosticBacklog(): void {
-    if (!this.diagnosticUploadEnabled || this.socket?.readyState !== WebSocket.OPEN) return;
-    for (const entry of this.diagnosticBacklog.splice(0)) this.transmitDiagnostic(entry);
+    window.clearTimeout(this.diagnosticTimer); this.diagnosticTimer = undefined;
+    if (!this.diagnosticUploadEnabled || this.status !== 'ready' || this.socket?.readyState !== WebSocket.OPEN) return;
+    const now = performance.now();
+    while (this.diagnosticSentAt.length && now - this.diagnosticSentAt[0] >= 1_000) this.diagnosticSentAt.shift();
+    while (this.diagnosticBacklog.length && this.diagnosticSentAt.length < 2) {
+      this.transmitDiagnostic(this.diagnosticBacklog.shift()!);
+      this.diagnosticSentAt.push(now);
+    }
+    if (this.diagnosticBacklog.length) {
+      this.diagnosticTimer = window.setTimeout(() => this.flushDiagnosticBacklog(), Math.max(1, 1_000 - (now - this.diagnosticSentAt[0])));
+    }
   }
   readEpochMs(): number { return this.gameClock.readEpochMs(); }
   readClock(): GameClockReading { return this.gameClock.read(); }
@@ -418,7 +470,9 @@ export class GameConnection extends EventTarget {
     if (this.closed && this.status === 'closed') return;
     this.closed = true; this.attempt++;
     window.clearTimeout(this.retryTimer); window.clearTimeout(this.resyncTimer); window.clearInterval(this.heartbeat);
+    window.clearTimeout(this.diagnosticTimer); this.diagnosticTimer = undefined;
     this.cancelConnect?.(); this.cancelConnect = undefined;
+    this.commandQueue.clear('Connection closed; queued order was not sent.');
     this.failPending('Connection closed.'); this.setStatus('closed');
     this.socket?.close(1000, 'Client closed'); this.socket = null;
   }

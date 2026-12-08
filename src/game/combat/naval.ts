@@ -7,26 +7,31 @@ import { areHostile } from '../diplomacy/treaty-effects';
 import { wrappedDistance } from '../geometry';
 import { computeArmyVisibility } from '../visibility';
 import { NAVAL_CONTACT_RADIUS } from './constants';
+import { canEnterNavalCombat, CONTACT_EPSILON } from './contact';
 import { mayInitiateCombat, revealFiringArmy } from './targeting';
 import { addDamage, applyPendingDamage, calculateDamage, type PendingDamage } from './damage';
 import type { CombatEvent } from './events';
 import { fortDefenseMultiplier } from './forts';
 import { isAirborne } from '../air/state';
+import { SpatialIndex } from '../spatial-index';
 
 export function stepNavalCombat(
   ctx: SimContext, dtHours: number, events: CombatEvent[], combatants?: Set<string>, airDefenseFired?: ReadonlySet<string>,
 ): Set<string> {
   const armies = Object.values(ctx.state.armies);
   for (const army of armies) army.navalCombatTargetArmyId = null;
+  const naval = new Set(armies.filter(army => combatDomain(army) === 'naval'));
+  if (!naval.size) return new Set();
+  const surface = new SpatialIndex(armies.filter(army => !isAirborne(army)), ctx.world.width);
+  const ships = new SpatialIndex(naval, ctx.world.width);
   const targets = new Map<ArmyStack, ArmyStack>();
   const manualBombardments = new Set<ArmyStack>();
-  const candidates = (army: ArmyStack): ArmyStack[] => armies.filter((other) => other !== army && !isAirborne(other)
-    && (combatDomain(army) === 'naval' || combatDomain(other) === 'naval')
+  const radius = NAVAL_CONTACT_RADIUS + CONTACT_EPSILON;
+  const candidates = (army: ArmyStack): ArmyStack[] => (naval.has(army) ? surface : ships)
+    .query(army.x, army.z, radius).filter((other) => other !== army
     && areHostile(ctx.state, army.ownerCountryId, other.ownerCountryId)
-    && !other.retreat?.protected && !army.retreat?.protected
-    && army.status !== 'embarking' && other.status !== 'embarking'
-    && !army.battleFrontIds?.length && !other.battleFrontIds?.length
-    && wrappedDistance(army.x, army.z, other.x, other.z, ctx.world.width) <= NAVAL_CONTACT_RADIUS)
+    && canEnterNavalCombat(army) && canEnterNavalCombat(other)
+    && wrappedDistance(army.x, army.z, other.x, other.z, ctx.world.width) <= radius)
     .sort((a, b) => Number(b.id === army.navalTargetArmyId) - Number(a.id === army.navalTargetArmyId)
       || wrappedDistance(army.x, army.z, a.x, a.z, ctx.world.width) - wrappedDistance(army.x, army.z, b.x, b.z, ctx.world.width)
       || a.id.localeCompare(b.id));

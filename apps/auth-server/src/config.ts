@@ -1,14 +1,10 @@
 import path from 'node:path';
+import { serviceSecret } from '../../server/service-secret';
+import { trustedProxyAddresses } from './client-address';
 
 function numberEnv(name: string, fallback: number): number {
   const value = Number(process.env[name] ?? fallback);
   if (!Number.isFinite(value) || value <= 0) throw new Error(`${name} must be a positive number.`);
-  return value;
-}
-
-function secret(name: string, fallback: string): string {
-  const value = process.env[name] ?? fallback;
-  if (process.env.NODE_ENV === 'production' && value === fallback) throw new Error(`${name} is required in production.`);
   return value;
 }
 
@@ -25,7 +21,8 @@ export const config = {
     process.cwd(),
     process.env.AUTH_DATABASE_PATH ?? path.join(process.env.DATA_DIRECTORY ?? 'data', 'auth.sqlite'),
   ),
-  ticketSecret: secret('TICKET_SECRET', 'ironfronts-local-ticket-secret-change-me'),
-  internalSecret: secret('INTERNAL_SERVICE_SECRET', 'ironfronts-local-service-secret-change-me'),
+  ticketSecret: serviceSecret('TICKET_SECRET', 'ironfronts-local-ticket-secret-change-me'),
+  internalSecret: serviceSecret('INTERNAL_SERVICE_SECRET', 'ironfronts-local-service-secret-change-me'),
+  trustedProxyAddresses: trustedProxyAddresses(process.env.AUTH_TRUSTED_PROXY_ADDRESSES),
   production: process.env.NODE_ENV === 'production',
 } as const;

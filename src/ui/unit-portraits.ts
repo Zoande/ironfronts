@@ -30,13 +30,14 @@ export const UNIT_ROLE_NOTE: Readonly<Record<string, string>> = {
   militia: 'Territorial infantry. Camouflage equals technology level. Armored cars with sufficient reveal level can detect it. Firing temporarily reveals its position.',
   'light-fighter': 'Fast interceptor with light ground attack capability.',
   'medium-bomber': 'Tactical aircraft for unarmored and light targets.',
-  'heavy-bomber': 'Long-range heavy-armor and naval bomber.',
+  'heavy-bomber': 'Long-range bomber for heavy armor.',
+  'naval-bomber': 'Maritime strike aircraft for ships and detected submarines.',
   'anti-air': 'Ranged anti-air gun. Fires at airborne enemies while stationary.',
   cruiser: 'Surface warship specializing in fleet air defense.',
   battleship: 'Heavy surface ship with ranged artillery. Strong against destroyers, vulnerable to submarines.',
   destroyer: 'Fast surface escort: reveal level equals technology level. Detects submarines within its vision radius and counters them with depth charges.',
   submarine: 'Concealed torpedo vessel. Holds fire until ordered to attack and returns fire when attacked. Firing temporarily reveals its position.',
-  transport: 'Fragile convoy carrying land troops. Hull strength and defensive firepower scale with Naval Logistics level.',
+  transport: 'Convoy carrying land troops. Hull strength and defensive firepower scale with Transport Ships research.',
   infantry: 'Cheap line infantry — slow, cheap to replace, holds ground and digs in.',
   'armored-car': 'Fast recon — wide view range, light gun, screens the advance.',
   'light-tank': 'Fast armour — strong against infantry and light targets, mid cost.',
@@ -60,7 +61,7 @@ export function createUnitPortrait(typeId: string, label: string): HTMLElement {
   frame.className = 'ifg-army-unit__portrait';
   frame.setAttribute('role', 'img');
   frame.setAttribute('aria-label', label);
-  const raster = rasterPortrait(portraitFamily(typeId));
+  const raster = rasterPortrait(unitFamilyId(typeId)) ?? rasterPortrait(portraitFamily(typeId));
   if (raster) {
     const img = document.createElement('img');
     img.src = raster;

@@ -11,11 +11,16 @@ import infantryTechUrl from './assets/units/infantry.png?url';
 import militiaUrl from './assets/units/militia.png?url';
 import commandosUrl from './assets/units/commandos.png?url';
 import battleshipUrl from './assets/units/battleship.png?url';
+import cruiserUrl from './assets/units/cruiser.png?url';
 import destroyerUrl from './assets/units/destroyer.png?url';
 import submarineUrl from './assets/units/submarine.png?url';
 import transportUrl from './assets/units/transport.png?url';
 import fighterUrl from './assets/units/fighter.png?url';
 import bomberUrl from './assets/units/bomber.png?url';
+import heavyBomberUrl from './assets/units/heavy-bomber.png?url';
+import navalBomberUrl from './assets/units/naval-bomber.png?url';
+import antiAirUrl from './assets/units/anti-air.png?url';
+import heavyTankUrl from './assets/units/heavy-tank.png?url';
 
 const svgRaw = import.meta.glob('./assets/icons/ironfronts/*.svg', {
   eager: true, query: '?raw', import: 'default',
@@ -41,17 +46,17 @@ export type IconName =
   | 'cmd-upgrade' | 'cmd-delay'
   | 'treaty-alliance' | 'treaty-defence' | 'treaty-passage' | 'treaty-ceasefire'
   | 'treaty-intelligence' | 'treaty-peace' | 'treaty-seal' | 'treaty-signatory' | 'treaty-warheads'
-  | 'unit-militia' | 'unit-infantry' | 'unit-armored-car' | 'unit-light-tank' | 'unit-medium-tank' | 'unit-artillery'
+  | 'unit-militia' | 'unit-infantry' | 'unit-armored-car' | 'unit-light-tank' | 'unit-medium-tank' | 'unit-heavy-tank' | 'unit-artillery'
   | 'unit-anti-air' | 'unit-cruiser'
   | 'unit-commandos' | 'unit-battleship' | 'unit-destroyer' | 'unit-submarine' | 'unit-transport'
-  | 'unit-fighter' | 'unit-bomber'
+  | 'unit-fighter' | 'unit-bomber' | 'unit-heavy-bomber' | 'unit-naval-bomber'
   | 'marker-infantry' | 'marker-armored-car'
   | 'marker-light-tank' | 'marker-medium-tank' | 'marker-artillery'
   | 'stat-health' | 'stat-attack' | 'stat-defence' | 'stat-speed' | 'stat-troops' | 'supply'
   | 'activity-embark' | 'activity-disembark'
   | 'structure-barracks' | 'structure-plant' | 'structure-ordnance' | 'structure-missile' | 'structure-industry'
   | 'structure-recruitment-office' | 'structure-fort'
-  | 'structure-shipyard' | 'structure-airbase'
+  | 'structure-shipyard' | 'structure-airbase' | 'structure-aircraft-factory'
   | 'stance-attack' | 'stance-attack-defend' | 'stance-defend'
   | 'stance-retreat' | 'stance-defend-retreat'
   | 'note-attacked';
@@ -71,13 +76,15 @@ const ICONS: Record<IconName, IconDef> = {
   'unit-militia': { kind: 'img', value: militiaUrl },
   'unit-commandos': { kind: 'img', value: commandosUrl },
   'unit-battleship': { kind: 'img', value: battleshipUrl },
-  'unit-anti-air': { kind: 'svg', value: svg('anti-air') },
-  'unit-cruiser': { kind: 'svg', value: svg('cruiser') },
+  'unit-anti-air': { kind: 'img', value: antiAirUrl },
+  'unit-cruiser': { kind: 'img', value: cruiserUrl },
   'unit-destroyer': { kind: 'img', value: destroyerUrl },
   'unit-submarine': { kind: 'img', value: submarineUrl },
   'unit-transport': { kind: 'img', value: transportUrl },
   'unit-fighter': { kind: 'img', value: fighterUrl },
   'unit-bomber': { kind: 'img', value: bomberUrl },
+  'unit-heavy-bomber': { kind: 'img', value: heavyBomberUrl },
+  'unit-naval-bomber': { kind: 'img', value: navalBomberUrl },
   'cmd-upgrade': { kind: 'img', value: ironfrontsPng('command-upgrade') },
   funds: { kind: 'img', value: ironfrontsPng('nav-economy') },
   manpower: { kind: 'img', value: ironfrontsPng('resource-manpower') },
@@ -127,6 +134,7 @@ const ICONS: Record<IconName, IconDef> = {
   'unit-armored-car': { kind: 'img', value: ironfrontsPng('unit-armored-car-icon') },
   'unit-light-tank': { kind: 'img', value: ironfrontsPng('unit-light-tank-icon') },
   'unit-medium-tank': { kind: 'img', value: ironfrontsPng('unit-medium-tank-icon') },
+  'unit-heavy-tank': { kind: 'img', value: heavyTankUrl },
   'unit-artillery': { kind: 'img', value: ironfrontsPng('unit-artillery-icon') },
   'marker-infantry': { kind: 'img', value: ironfrontsPng('marker-infantry') },
   'marker-armored-car': { kind: 'img', value: ironfrontsPng('marker-armored-car') },
@@ -144,7 +152,8 @@ const ICONS: Record<IconName, IconDef> = {
   'structure-barracks': { kind: 'img', value: ironfrontsPng('structure-barracks-icon') },
   'structure-plant': { kind: 'img', value: ironfrontsPng('structure-tank-plant-icon') },
   'structure-ordnance': { kind: 'img', value: ironfrontsPng('structure-ordnance-icon') },
-  'structure-airbase': { kind: 'svg', value: svg('airbase') },
+  'structure-airbase': { kind: 'img', value: ironfrontsPng('structure-airbase-icon') },
+  'structure-aircraft-factory': { kind: 'img', value: ironfrontsPng('structure-aircraft-factory-icon') },
   'structure-shipyard': { kind: 'img', value: ironfrontsPng('structure-shipyard-icon') },
   'structure-missile': { kind: 'img', value: ironfrontsPng('structure-missile-icon') },
   'structure-industry': { kind: 'img', value: ironfrontsPng('structure-industry-icon') },

@@ -15,6 +15,7 @@ import { createUnitPortrait, UNIT_ROLE_NOTE } from './unit-portraits';
 import { createRankInsignia, catalogueLevel } from './rank-insignia';
 import { createCountryFlag } from './flags';
 import { COMBAT_FRONTAGE } from '../game/combat/constants';
+import { UNSUPPORTED_RESERVE_HOURS } from '../game/combat/supply';
 import { formatEta } from './shell/dom';
 import type { ArmyActivityKind, ArmySelectionView, ArmyStackView, CombatStatus } from './ui-state';
 import { formatLocalArrival } from './army-delay-time';
@@ -58,11 +59,10 @@ export function createArmyCounter(army: ArmyStackView): HTMLElement {
 /** Detailed selected-stack readout for the contextual panel. */
 export function describeArmy(army: ArmyStackView): Array<[string, string]> {
   if (army.identified === false) {
-    // Contact only: we know where it is and whose it is, nothing more.
     return [
       ['Force', 'Unidentified'],
       ['Command', army.country],
-      ['Intel', 'Position only — strength unknown'],
+      ['Troop types', army.contactTypeCount?.toLocaleString() ?? 'Unknown'],
     ];
   }
   return [
@@ -89,17 +89,22 @@ const STANCE_OPTIONS: ReadonlyArray<{ command: ArmyPanelCommand; icon: IconName;
 
 export function supplyTooltip(supply: NonNullable<ArmyStackView['supply']>, speed = 1): TooltipContent {
   const percent = supply.capacity > 0 ? Math.max(0, Math.min(100, supply.current / supply.capacity * 100)) : 100;
+  const support = supply.capacity * supply.refillMultiplier;
+  const declining = supply.connected && supply.current > support;
+  const rate = !supply.connected ? -supply.depletionPerHour
+    : declining ? -supply.capacity / UNSUPPORTED_RESERVE_HOURS * (1 - supply.refillMultiplier)
+      : supply.current < support ? supply.capacity * supply.refillMultiplier : 0;
   return {
     title: `Supply ${Math.round(supply.current)} / ${Math.round(supply.capacity)} (${Math.round(percent)}%)`,
     description: supply.connected
-      ? 'Connected to a supply route. The reserve is refilling.'
+      ? declining ? 'Connected, but unpaid upkeep is gradually reducing the reserve.'
+        : 'Connected to a supply route. Paid upkeep over the supply interval supports this reserve.'
       : 'Disconnected from supply. The reserve is being consumed.',
     children: [
-      { label: supply.connected ? 'Refill' : 'Consumption', value: supply.connected
-        ? `+${Math.round(supply.capacity * supply.refillMultiplier * speed)} /h`
-        : `-${(supply.depletionPerHour * speed).toFixed(1)} /h` },
+      { label: rate >= 0 ? 'Refill' : 'Consumption', value: `${rate >= 0 ? '+' : ''}${Number((rate * speed).toFixed(1))} /h` },
+      { label: 'Supported reserve', value: `${Math.round(supply.refillMultiplier * 100)}%` },
       { label: 'Country shortfalls', value: supply.shortfalls.length
-        ? `${supply.shortfalls.join(', ')} (−${supply.shortfalls.length * 20}% refill)` : 'None' },
+        ? supply.shortfalls.join(', ') : 'None' },
       { label: 'Effectiveness', value: `${Math.round(supply.effectiveness * 100)}%`, content: {
         title: 'Low supply effects',
         description: 'Combat output, movement speed and vision use this multiplier.',
@@ -445,18 +450,28 @@ export function renderSelectedArmyPanel(
   compositionHeader.append(node('small', 'ifg-army-panel__eyebrow', 'Composition'), compositionStats);
   composition.append(compositionHeader);
   const unitRow = node('div', 'ifg-army-panel__units');
-  if (army.identified === false || !army.groups?.length) {
-    unitRow.append(node('span', 'ifg-army-panel__intel', 'Composition unavailable'));
+  if (army.identified === false) {
+    const intel = node('span', 'ifg-army-panel__intel');
+    const glyph = node('b', 'ifg-army-panel__intel-glyph', '?');
+    glyph.setAttribute('aria-hidden', 'true');
+    const count = army.contactTypeCount;
+    intel.append(glyph, node('span', undefined, count === undefined ? 'Composition unknown'
+      : `${count.toLocaleString()} troop ${count === 1 ? 'type' : 'types'}`));
+    unitRow.append(intel);
+  } else if (!army.groups?.length) {
+    unitRow.append(node('span', 'ifg-army-panel__intel', 'No troops'));
   } else {
     // Portrait-card strip — the drawing carries the identity, the name is
     // secondary, and the numbers / role move onto the hover tooltip. Tightens
     // to a denser grid once the stack fields more than four unit families.
     unitRow.classList.toggle('is-dense', army.groups.length > 4);
     const convoy = army.domain === 'naval' && army.transportLevel;
-    const displayedGroups = convoy ? [{
-      typeId: convoy > 1 ? `transport-l${convoy}` : 'transport',
-      label: `Convoy Level ${convoy}`, count: army.unitCount, health: army.health,
-      camouflageLevel: 0, revealLevel: 0,
+    const convoyType = convoy ? convoy > 1 ? `transport-l${convoy}` : 'transport' : undefined;
+    const displayedGroups = convoyType ? [...army.groups.filter(group => !group.cargo), {
+      typeId: convoyType,
+      label: `Convoy Level ${convoy}`, count: army.transportShipCount ?? army.unitCount,
+      health: army.transportHealth ?? army.health,
+      visualTypeId: undefined,
     }] : army.groups;
     for (const group of displayedGroups) {
       const health = Math.round(group.health * 100);
@@ -468,17 +483,14 @@ export function renderSelectedArmyPanel(
         unit.addEventListener('keydown', (event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); onInspectUnit(group.typeId); } });
       }
       const visual = node('span', 'ifg-army-unit__visual');
-      visual.append(createUnitPortrait('visualTypeId' in group && group.visualTypeId ? group.visualTypeId : group.typeId, group.label));
+      visual.append(createUnitPortrait(group.visualTypeId ?? group.typeId, group.label));
       const level = catalogueLevel(group.typeId);
       if (level > 1) visual.append(createRankInsignia(level, 'ifg-army-unit__rank'));
       visual.append(node('b', 'ifg-army-unit__count', `×${group.count}`));
       const details = node('span', 'ifg-army-unit__details');
       details.append(node('strong', undefined, group.label));
-      if (convoy) details.append(node('small', undefined, `Cargo: ${army.groups.map(item=>`${item.count} × ${item.label}`).join(', ')}`));
-      else {
-        const camouflage = (group.camouflageLevel ?? 0) > 0 ? `Camo ${group.camouflageLevel} · ` : '';
-        details.append(node('small', undefined, `${camouflage}Reveal ${group.revealLevel ?? 0}`));
-      }
+      if (group.typeId === convoyType) details.append(node('small', undefined,
+        `Cargo: ${army.groups.filter(item => item.cargo).map(item => `${item.count} × ${item.label}`).join(', ')}`));
       const condition = node('span', 'ifg-army-unit__condition');
       condition.dataset.state = health >= 66 ? 'ok' : health >= 33 ? 'worn' : 'spent';
       const conditionFill = node('i');

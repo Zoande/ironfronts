@@ -11,10 +11,6 @@ import { createProvinceQueue } from './province-queue';
 import { createProvinceWorkshop } from './province-workshop';
 import { bindWindowDrag } from '../window-drag';
 
-/** Mirrors game/phase.ts's PHASE_LABELS — kept local rather than imported
- *  since the UI only ever sees the projected tier number, never game-core. */
-const COUNTRY_PHASE_LABELS: Record<number, string> = { 1: 'Phase I', 2: 'Phase II', 3: 'Phase III' };
-
 const PROVINCE_FIELDS = ['Allegiance', 'Terrain'] as const;
 type ProvinceFieldKey = (typeof PROVINCE_FIELDS)[number];
 
@@ -30,6 +26,7 @@ const FACILITY_CHIPS: ReadonlyArray<{
   { key: 'recruitmentOffice', label: 'Recruitment Office' },
   { key: 'fort', label: 'Fort' },
   { key: 'airbase', label: 'Airbase' },
+  { key: 'aircraftFactory', label: 'Aircraft Factory' },
 ];
 
 /** Use the same facility artwork in the picker, queue, and dossier. */
@@ -40,7 +37,7 @@ const UNIT_PRODUCTION_ICON: Readonly<Partial<Record<string, IconName>>> = {
   'armored-car': 'unit-armored-car',
   'light-tank': 'unit-light-tank',
   'medium-tank': 'unit-medium-tank',
-  'heavy-tank': 'unit-medium-tank',
+  'heavy-tank': 'unit-heavy-tank',
 };
 
 export function createProvincePanel(
@@ -102,9 +99,9 @@ export function createProvincePanel(
     pvGrid.append(cell);
   }
 
-  // FACILITIES — production structures standing in the province (own only).
+  // Show the public count when close reconnaissance has not identified the buildings.
   const pvFacilities = el('div', 'ifg-card__facilities');
-  pvFacilities.append(el('small', 'ifg-card__restitle', 'Facilities'));
+  pvFacilities.append(el('small', 'ifg-card__restitle', 'Buildings'));
   const pvFacChips = el('div', 'ifg-card__facchips');
   const pvFacChipByKey = new Map<string, { card: HTMLElement; level: HTMLElement }>();
   for (const { key, label } of FACILITY_CHIPS) {
@@ -117,6 +114,13 @@ export function createProvincePanel(
     pvFacChipByKey.set(key, { card, level });
     pvFacChips.append(card);
   }
+  const unknownBuildings = el('div', 'ifg-facility-card ifg-facility-card--unknown');
+  const unknownBuildingCount = el('b', 'ifg-facility-card__name');
+  const unknownGlyph = el('span', 'ifg-facility-card__unknown-glyph', '?');
+  unknownGlyph.setAttribute('aria-hidden', 'true');
+  unknownBuildings.append(unknownGlyph, unknownBuildingCount);
+  const emptyFacilities = el('span', 'ifg-card__intel-summary', 'No buildings');
+  pvFacChips.append(unknownBuildings, emptyFacilities);
   pvFacilities.append(pvFacChips);
 
   const production = el('div', 'ifg-card__resources');
@@ -211,7 +215,7 @@ export function createProvincePanel(
 
   let pvFlagKey = '';
 
-  function render(state: Pick<StrategicUiState, 'selectedProvince' | 'countryPhase'>): void {
+  function render(state: Pick<StrategicUiState, 'selectedProvince'>): void {
     const province = state.selectedProvince;
     workshop.render(province);
     selection.hidden = !province;
@@ -254,6 +258,12 @@ export function createProvincePanel(
     }
 
     const buildings = province.buildings;
+    const knownFacilities = buildings != null;
+    const buildingCount = knownFacilities ? Object.values(buildings).filter(level => level > 0).length : province.buildingCount;
+    unknownBuildings.hidden = knownFacilities || buildingCount === 0;
+    unknownBuildingCount.textContent = buildingCount === undefined ? 'Buildings unknown'
+      : `${buildingCount} ${buildingCount === 1 ? 'building' : 'buildings'}`;
+    emptyFacilities.hidden = buildingCount !== 0;
     for (const { key } of FACILITY_CHIPS) {
       const chip = pvFacChipByKey.get(key)!;
       const level = buildings?.[key] ?? 0;
@@ -268,10 +278,9 @@ export function createProvincePanel(
     const training = province.queue ?? [];
     const construction = province.construction ?? [];
     pvRally.hidden = !(isOwn && prod.some(option => option.etaSeconds !== undefined) && province.rally);
-    const phase = isOwn && state.countryPhase ? COUNTRY_PHASE_LABELS[state.countryPhase] : undefined;
-    constructionQueue.heading.textContent = phase ? `Construction · ${phase}` : 'Construction';
-    trainingQueue.render(training, isOwn, pending);
-    constructionQueue.render(construction, isOwn, pending);
+    constructionQueue.heading.textContent = 'Construction';
+    trainingQueue.render(training, isOwn, pending, knownFacilities || isOwn);
+    constructionQueue.render(construction, isOwn, pending, knownFacilities || isOwn);
 
     const trainingHead = isOwn ? training[0] : undefined;
     const constructionHead = isOwn ? construction[0] : undefined;

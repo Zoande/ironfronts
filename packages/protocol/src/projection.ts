@@ -26,7 +26,6 @@ export interface PublicCountry {
   username?: string;
   color: string;
   controller: 'player' | 'ai' | 'neutral';
-  alive: boolean;
   territory?: CountryTerritory;
   power?: CountryPower;
   combatRecord?: CombatRecord;
@@ -113,6 +112,10 @@ export interface ProjectedArmy {
   own: boolean;
   contact: 'contact' | 'visible';
   air?: { homeProvinceId?: number; homeName?: string; home?: { x: number; z: number }; radius: number; mission?: string;
+    pendingMission?: { kind: 'transfer' | 'return' | 'divert'; provinceId: number }
+      | { kind: 'attack'; targetArmyId: string; repeat: boolean }
+      | { kind: 'patrol'; center: { x: number; z: number } };
+    pendingGroundOrder?: { x: number; z: number };
     patrolCenter?: { x: number; z: number }; repeat?: boolean; refuelRemaining?: number; refuelTotal?: number; lastError?: string };
   /** Detection radii projected only for forces that share the viewer's vision. */
   vision?: { inner: number; outer: number };
@@ -121,6 +124,8 @@ export interface ProjectedArmy {
    *  the client needs it to tell whether the stack is actually on a deposit's
    *  access node before offering Extract. */
   graphNodeId?: number;
+  /** Number of detectable troop types, available for unidentified contacts. */
+  contactTypeCount?: number;
   composition: null | {
     unitCount: number;
     health: number;
@@ -138,8 +143,8 @@ export interface ProjectedArmy {
     airDefensePerPass?: number;
     antiAirRange?: number;
     combatProfile?: {
-      attack: { soft: number; light: number; heavy: number; ship?: number; submarine?: number };
-      defense: { soft: number; light: number; heavy: number; ship?: number; submarine?: number };
+      attack: { soft: number; light: number; heavy: number; ship?: number; submarine?: number; aircraft?: number };
+      defense: { soft: number; light: number; heavy: number; ship?: number; submarine?: number; aircraft?: number };
     };
     transport?: {
       kind: 'transport'; level: number; shipCount: number; hp: number; maxHp: number; health: number;
@@ -237,7 +242,10 @@ export interface PlayerProjection {
   countries: Record<number, PublicCountry>;
   campaignProfile?: CampaignProfileContext;
   provinceOwners: Record<number, number>;
+  /** Full building details, present at owned provinces and in close recon range. */
   provinceBuildings: Record<number, ProvinceBuildings>;
+  /** Public count of completed buildings. Missing entries have zero buildings. */
+  provinceBuildingCounts?: Record<number, number>;
   provinceActions: Record<number, {
     production: ReadonlyArray<{ unitTypeId: string; available: boolean; affordable: boolean; reason?: string; workRate?: number }>;
     construction: ReadonlyArray<{ buildingId: BuildingId; available: boolean; affordable: boolean; targetTier?: number; reason?: string }>;
@@ -300,7 +308,7 @@ export interface WorldDescriptor {
   assetBaseUrl: string;
 }
 
-export type ProjectionCollection = 'countries' | 'provinceOwners' | 'provinceBuildings' | 'provinceEconomies' | 'provinceActions' | 'productionQueues' | 'constructionQueues' | 'rallyPoints' | 'armies' | 'relations' | 'marketOrders';
+export type ProjectionCollection = 'countries' | 'provinceOwners' | 'provinceBuildings' | 'provinceBuildingCounts' | 'provinceEconomies' | 'provinceActions' | 'productionQueues' | 'constructionQueues' | 'rallyPoints' | 'armies' | 'relations' | 'marketOrders';
 export type ProjectionDelta = {
   changed: Partial<Omit<PlayerProjection, ProjectionCollection>>;
   upserts: Partial<{ [K in ProjectionCollection]: Record<string, unknown> }>;

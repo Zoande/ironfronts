@@ -10,13 +10,15 @@ import { mountCommander } from './commander';
 import { mountCampaignMap, type CampaignMapController } from './campaign-map';
 import { safeLocalStorage } from '../app/dom';
 import { bindWindowDrag } from '../ui/window-drag';
+import { CAMPAIGN_CHOICES, type CampaignAvailability } from './campaign-availability';
 
 export interface MenuHandlers {
   /**
    * Called once the player commits to entering the world, with the typed
    * scenario + country selection. Nothing downstream re-reads the DOM.
    */
-  lobbies: readonly GameLobby[];
+  availability: CampaignAvailability;
+  onRetryLobbies: () => void;
   accountId: string;
   username: string;
   /** Persisted commander progression from the auth server's session response. */
@@ -40,7 +42,7 @@ export interface MenuHandlers {
  */
 const TRANSITION_TIMEOUT_MS = 600;
 
-export function mountMenu(handlers: MenuHandlers): { show(): void } {
+export function mountMenu(handlers: MenuHandlers): { show(): void; updateLobbies(availability: CampaignAvailability): void } {
   const root = requiredId<HTMLElement>('menu-root');
   const registry = root.querySelector<HTMLElement>('.ifm__registry');
   const registryHeader = registry?.querySelector<HTMLElement>('.ifm__registry-head');
@@ -51,54 +53,80 @@ export function mountMenu(handlers: MenuHandlers): { show(): void } {
   const newCampaign = requiredId<HTMLButtonElement>('ifm-new-campaign');
   const continueButton = requiredId<HTMLButtonElement>('ifm-continue');
   const otherButton = requiredId<HTMLButtonElement>('ifm-continue-other');
-  let currentLobby = handlers.lobbies[0];
-  const assignedLobbies = handlers.lobbies.filter((lobby) => resolveAssignedCountry(lobby));
+  let lobbies = handlers.availability.lobbies;
+  let currentLobby: GameLobby | undefined = lobbies[0];
   const lastGameKey = `ironfronts:last-entered-game:${handlers.accountId}`;
   let lastGameId: string | null = null;
   try { lastGameId = safeLocalStorage()?.getItem(lastGameKey) ?? null; } catch { /* Storage can be unavailable. */ }
-  const assignedLobby = assignedLobbies.find((lobby) => lobby.gameId === lastGameId) ?? assignedLobbies[0] ?? null;
-  const assignedCountry = assignedLobby ? resolveAssignedCountry(assignedLobby) : null;
+  let assignedLobby: GameLobby | null = null;
+  let assignedCountry: GameLobby['countries'][number] | null = null;
+  let otherLobby: GameLobby | undefined;
+  let otherCountry: GameLobby['countries'][number] | null = null;
   mountCommander({
     username: handlers.username,
     profile: handlers.profile,
     onLogout: handlers.onLogout,
   });
-  newCampaign.disabled = handlers.lobbies.length > 0 && assignedLobbies.length === handlers.lobbies.length;
-  newCampaign.classList.toggle('is-disabled', newCampaign.disabled);
-  if (newCampaign.disabled) newCampaign.title = 'All available campaigns have been joined';
-  continueButton.disabled = assignedCountry === null;
-  continueButton.title = assignedCountry ? `Continue ${assignedLobby?.name} as ${assignedCountry.name}` : 'No country assignment yet';
-  continueButton.setAttribute('aria-label', continueButton.title);
-  continueButton.classList.toggle('is-disabled', assignedCountry === null);
-  continueButton.classList.toggle('is-assigned', assignedCountry !== null);
-  requiredId<HTMLElement>('ifm-continue-detail').textContent = assignedCountry
-    ? `${assignedLobby?.name}: ${assignedCountry.name}. Resume where you left off.` : 'No field assignment.';
-  if (assignedCountry) {
-    continueButton.addEventListener('click', () => { currentLobby = assignedLobby!; void deploy(assignedCountry.id); });
-    const flagUrl = resolveFlagUrl(assignedCountry.name);
-    if (flagUrl) {
-      const icon = continueButton.querySelector<HTMLElement>('.ifm__icon');
-      // Quote the URL: resolveFlagUrl can return a data: URI whose commas /
-      // parens would break an unquoted url().
-      if (icon) icon.style.setProperty('--flag', `url("${flagUrl}")`);
-      else continueButton.classList.remove('is-assigned');
-    } else {
-      continueButton.classList.remove('is-assigned');
+  continueButton.addEventListener('click', () => {
+    if (assignedLobby && assignedCountry) { currentLobby = assignedLobby; void deploy(assignedCountry.id); }
+  });
+  otherButton.addEventListener('click', () => {
+    if (otherLobby && otherCountry) { currentLobby = otherLobby; void deploy(otherCountry.id); }
+  });
+  root.querySelectorAll<HTMLButtonElement>('[data-retry-lobbies]').forEach((button) => {
+    button.addEventListener('click', handlers.onRetryLobbies);
+  });
+
+  function updateLobbies(availability: CampaignAvailability): void {
+    lobbies = availability.lobbies;
+    currentLobby = lobbies.find((lobby) => lobby.gameId === currentLobby?.gameId) ?? lobbies[0];
+    const assignedLobbies = lobbies.filter((lobby) => resolveAssignedCountry(lobby));
+    assignedLobby = assignedLobbies.find((lobby) => lobby.gameId === lastGameId) ?? assignedLobbies[0] ?? null;
+    assignedCountry = assignedLobby ? resolveAssignedCountry(assignedLobby) : null;
+    otherLobby = assignedLobbies.find((lobby) => lobby !== assignedLobby);
+    otherCountry = otherLobby ? resolveAssignedCountry(otherLobby) : null;
+    // Keep theater selection reachable while a campaign is loading or needs a retry.
+    newCampaign.disabled = availability.loading.length === 0 && availability.unavailable.length === 0
+      && lobbies.length > 0 && assignedLobbies.length === lobbies.length;
+    newCampaign.classList.toggle('is-disabled', newCampaign.disabled);
+    newCampaign.title = newCampaign.disabled ? 'All available campaigns have been joined' : '';
+    continueButton.disabled = assignedCountry === null;
+    continueButton.title = assignedCountry ? `Continue ${assignedLobby?.name} as ${assignedCountry.name}` : 'No country assignment available';
+    continueButton.setAttribute('aria-label', continueButton.title);
+    continueButton.classList.toggle('is-disabled', assignedCountry === null);
+    requiredId<HTMLElement>('ifm-continue-detail').textContent = assignedCountry
+      ? `${assignedLobby?.name}: ${assignedCountry.name}. Resume where you left off.` : 'No field assignment available.';
+    otherButton.hidden = !otherLobby || !otherCountry;
+    if (otherLobby && otherCountry) {
+      requiredId<HTMLElement>('ifm-continue-other-detail').textContent = `${otherLobby.name}: ${otherCountry.name}`;
+      otherButton.setAttribute('aria-label', `Continue ${otherLobby.name} as ${otherCountry.name}`);
     }
-  }
-  const otherLobby = assignedLobbies.find((lobby) => lobby !== assignedLobby);
-  const otherCountry = otherLobby ? resolveAssignedCountry(otherLobby) : null;
-  otherButton.hidden = !otherLobby || !otherCountry;
-  if (otherLobby && otherCountry) {
-    requiredId<HTMLElement>('ifm-continue-other-detail').textContent = `${otherLobby.name}: ${otherCountry.name}`;
-    otherButton.setAttribute('aria-label', `Continue ${otherLobby.name} as ${otherCountry.name}`);
-    otherButton.addEventListener('click', () => { currentLobby = otherLobby; void deploy(otherCountry.id); });
-    const flagUrl = resolveFlagUrl(otherCountry.name);
-    if (flagUrl) {
-      const icon = otherButton.querySelector<HTMLElement>('.ifm__icon');
-      icon?.style.setProperty('--flag', `url("${flagUrl}")`);
-      otherButton.classList.add('is-assigned');
+    for (const [button, country] of [[continueButton, assignedCountry], [otherButton, otherCountry]] as const) {
+      const flagUrl = country ? resolveFlagUrl(country.name) : null;
+      const icon = button.querySelector<HTMLElement>('.ifm__icon');
+      button.classList.toggle('is-assigned', Boolean(flagUrl && icon));
+      // Quote data URLs because their commas and parentheses are CSS-significant.
+      if (flagUrl) icon?.style.setProperty('--flag', `url("${flagUrl}")`);
+      else icon?.style.removeProperty('--flag');
     }
+    const messages: string[] = [];
+    for (const campaign of CAMPAIGN_CHOICES) {
+      const button = requiredId<HTMLButtonElement>(campaign.buttonId);
+      const ready = lobbies.some((lobby) => lobby.gameId === campaign.gameId);
+      const failed = availability.unavailable.includes(campaign.gameId);
+      const status = ready ? '' : failed ? 'Temporarily unavailable' : 'Loading…';
+      button.disabled = !ready;
+      button.title = status;
+      const label = button.querySelector<HTMLElement>('[data-campaign-status]');
+      if (label) { label.textContent = status; label.hidden = ready; }
+      if (!ready) messages.push(`${campaign.name}: ${failed ? 'temporarily unavailable' : 'loading'}.`);
+    }
+    if (messages.length && lobbies.length) messages.push('Available campaigns can still be played.');
+    root.querySelectorAll<HTMLElement>('[data-lobby-notice]').forEach((notice) => { notice.hidden = messages.length === 0; });
+    root.querySelectorAll<HTMLElement>('[data-lobby-status]').forEach((status) => { status.textContent = messages.join(' '); });
+    root.querySelectorAll<HTMLButtonElement>('[data-retry-lobbies]').forEach((button) => {
+      button.hidden = availability.unavailable.length === 0;
+    });
   }
 
   let busy = false;
@@ -246,7 +274,7 @@ export function mountMenu(handlers: MenuHandlers): { show(): void } {
     card.addEventListener('click', () => { if (card.dataset.open) void openDossier(card.dataset.open); });
   });
   const chooseTheater = async (gameId: string): Promise<void> => {
-    const lobby = handlers.lobbies.find((item) => item.gameId === gameId);
+    const lobby = lobbies.find((item) => item.gameId === gameId);
     if (!lobby) return;
     currentLobby = lobby;
     selectedCountryId = null;
@@ -299,7 +327,7 @@ export function mountMenu(handlers: MenuHandlers): { show(): void } {
   let mapController: CampaignMapController | null = null;
 
   function updateConfirmEnabled(): void {
-    const country = selectedCountryId === null
+    const country = selectedCountryId === null || !currentLobby
       ? null
       : selectableCountries(currentLobby).find((c) => c.id === selectedCountryId) ?? null;
     if (confirmNation) {
@@ -332,7 +360,7 @@ export function mountMenu(handlers: MenuHandlers): { show(): void } {
   let nationListBuilt = false;
 
   function buildNationList(): void {
-    if (!countryListEl || nationListBuilt) return;
+    if (!currentLobby || !countryListEl || nationListBuilt) return;
     const selectableIds = new Set(selectableCountries(currentLobby).map((c) => c.id));
     // A one-city speck clutters the list without ever being a viable command —
     // it still exists on the map, just not as a list entry.
@@ -375,14 +403,10 @@ export function mountMenu(handlers: MenuHandlers): { show(): void } {
       name.textContent = country.name;
       const meta = document.createElement('span');
       meta.className = 'ifm__country-meta';
-      meta.textContent = claimable
-        ? `${country.startingCities} cities`
-        : !country.alive ? 'no territory'
-          : country.claimed ? 'claimed'
-            : `${country.startingCities} cities`;
+      meta.textContent = country.claimed ? 'claimed' : `${country.startingCities} cities`;
       button.append(swatch, name, meta);
       button.addEventListener('click', () => {
-        const picked = currentLobby.countries.find((c) => c.id === country.id);
+        const picked = currentLobby?.countries.find((c) => c.id === country.id);
         if (picked) selectCountry(picked);
       });
       li.append(button);
@@ -414,7 +438,7 @@ export function mountMenu(handlers: MenuHandlers): { show(): void } {
   countrySearchEl?.addEventListener('input', () => filterNationList(countrySearchEl.value));
 
   function openNationPicker(): void {
-    if (pickerOpen || !nationPicker) return;
+    if (!currentLobby || pickerOpen || !nationPicker) return;
     pickerOpen = true;
     nationPicker.hidden = false;
     document.getElementById('ifm-campaign')?.setAttribute('inert', '');
@@ -446,6 +470,7 @@ export function mountMenu(handlers: MenuHandlers): { show(): void } {
   }
 
   beginOperation?.addEventListener('click', () => {
+    if (!currentLobby) return;
     if (currentLobby.assignedCountryId !== null) void deploy(currentLobby.assignedCountryId);
     else openNationPicker();
   });
@@ -495,6 +520,8 @@ export function mountMenu(handlers: MenuHandlers): { show(): void } {
   }
 
   async function launch(countryId: number): Promise<void> {
+    const lobby = currentLobby;
+    if (!lobby) return;
     playCue('confirm');
     root.style.transition = 'opacity .5s ease';
     root.style.opacity = '0';
@@ -502,8 +529,9 @@ export function mountMenu(handlers: MenuHandlers): { show(): void } {
     try {
       root.hidden = true;
       if (brand) brand.hidden = false;
-      await handlers.onLaunch(currentLobby.gameId, countryId);
-      try { safeLocalStorage()?.setItem(lastGameKey, currentLobby.gameId); } catch { /* Storage can be unavailable. */ }
+      await handlers.onLaunch(lobby.gameId, countryId);
+      lastGameId = lobby.gameId;
+      try { safeLocalStorage()?.setItem(lastGameKey, lobby.gameId); } catch { /* Storage can be unavailable. */ }
     } catch (error) {
       // The launch was abandoned (e.g. "Return to Command"). Bring the menu
       // back on its primary screen with interaction fully restored.
@@ -530,7 +558,8 @@ export function mountMenu(handlers: MenuHandlers): { show(): void } {
   document.getElementById('ifm-apply-settings')?.addEventListener('click', () => {
     void closeDossier();
   });
-  return { show };
+  updateLobbies(handlers.availability);
+  return { show, updateLobbies };
 }
 
 function requiredId<T extends HTMLElement>(id: string): T {

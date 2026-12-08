@@ -10,18 +10,14 @@ export const MAX_DIPLOMACY_MESSAGE_LENGTH = 500;
 export const MAX_DIPLOMACY_MESSAGES_PER_PAIR = 50;
 export const MAX_DIPLOMACY_PROPOSALS_PER_PAIR = 50;
 
-export function isAlive(state: GameState, countryId: number): boolean {
-  return Object.values(state.provinceOwners).some((ownerId) => ownerId === countryId);
-}
-
 export function validateCountries(
   state: GameState, fromCountryId: number, toCountryId: number,
 ): CommandResult | null {
   if (fromCountryId === toCountryId) return { ok: false, reason: 'Cannot target your own country.' };
-  if (!state.countries[fromCountryId] || !isAlive(state, fromCountryId)) {
+  if (!state.countries[fromCountryId]) {
     return { ok: false, reason: 'Your country is unavailable.' };
   }
-  if (!state.countries[toCountryId] || !isAlive(state, toCountryId)) {
+  if (!state.countries[toCountryId]) {
     return { ok: false, reason: 'Target country is unavailable.' };
   }
   return null;
@@ -38,21 +34,24 @@ export function validatePlayerRecipient(
   return null;
 }
 
+/** Restore the shared high-water mark before legacy migration or history removal. */
+export function normalizeDiplomacySequence(state: GameState): number {
+  const ids = [
+    ...Object.keys(state.diplomacyMessages ?? {}),
+    ...Object.keys(state.diplomacyProposals ?? {}),
+    ...Object.keys(state.resourceTradeProposals ?? {}),
+    ...Object.keys(state.treaties ?? {}),
+  ];
+  state.nextDiplomacyId = ids.reduce((next, id) => {
+    const suffix = Number(id.slice(id.lastIndexOf('-') + 1));
+    return Number.isSafeInteger(suffix) ? Math.max(next, suffix + 1) : next;
+  }, Math.max(1, state.nextDiplomacyId ?? 1));
+  return state.nextDiplomacyId;
+}
+
 export function nextRecordId(state: GameState, prefix: 'message' | 'proposal' | 'trade' | 'treaty'): string {
-  if (state.nextDiplomacyId === undefined) {
-    const ids = [
-      ...Object.keys(state.diplomacyMessages ?? {}),
-      ...Object.keys(state.diplomacyProposals ?? {}),
-      ...Object.keys(state.resourceTradeProposals ?? {}),
-      ...Object.keys(state.treaties ?? {}),
-    ];
-    state.nextDiplomacyId = ids.reduce((next, id) => {
-      const suffix = Number(id.slice(id.lastIndexOf('-') + 1));
-      return Number.isSafeInteger(suffix) ? Math.max(next, suffix + 1) : next;
-    }, 1);
-  }
-  const sequence = state.nextDiplomacyId;
-  state.nextDiplomacyId += 1;
+  const sequence = state.nextDiplomacyId ?? normalizeDiplomacySequence(state);
+  state.nextDiplomacyId = sequence + 1;
   return `${prefix}-${sequence}`;
 }
 
@@ -145,14 +144,14 @@ export function respondDiplomacy(
     return { ok: false, reason: 'Only the proposal recipient may respond.' };
   }
   if (proposal.status !== 'pending') return { ok: false, reason: 'Diplomacy proposal is no longer pending.' };
-  if (!state.countries[respondingCountryId] || !isAlive(state, respondingCountryId)) {
+  if (!state.countries[respondingCountryId]) {
     return { ok: false, reason: 'Your country is unavailable.' };
   }
   if (accept && (activeTreaty(state, proposal.fromCountryId, proposal.toCountryId, 'ceasefire')
     || activeTreaty(state, proposal.fromCountryId, proposal.toCountryId, 'alliance'))) {
     return { ok: false, reason: 'Respond through the treaty channel.' };
   }
-  if (accept && (!state.countries[proposal.fromCountryId] || !isAlive(state, proposal.fromCountryId))) {
+  if (accept && !state.countries[proposal.fromCountryId]) {
     return { ok: false, reason: 'Proposing country is unavailable.' };
   }
 

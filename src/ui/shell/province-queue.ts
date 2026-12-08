@@ -46,18 +46,19 @@ export function createProvinceQueue(
 
   let previewOrders: readonly QueueItem[] = [];
 
-  function render(items: readonly QueueItem[], isOwn: boolean, pending: boolean): void {
-    const current = isOwn ? items[0] : undefined;
+  function render(items: readonly QueueItem[], isOwn: boolean, pending: boolean, known = isOwn): void {
+    const current = known ? items[0] : undefined;
     if (current?.orderId !== activeOrderId) {
       activeOrderId = current?.orderId;
       portrait.replaceChildren(current ? portraitFor(current) : emptyIcon);
     }
     active.classList.toggle('is-empty', !current);
-    const status = current?.label ?? (isOwn ? 'No active order' : 'Queue unknown');
+    const status = current?.label ?? (known ? 'No active order' : 'Queue unknown');
     if (name.textContent !== status) name.textContent = status;
     name.title = status;
-    eta.hidden = bar.hidden = cancel.hidden = !current;
-    cancel.disabled = pending;
+    eta.hidden = bar.hidden = !current;
+    cancel.hidden = !current || !isOwn;
+    cancel.disabled = pending || !isOwn;
     if (current) {
       const percent = Math.max(0, Math.min(100, Math.round(current.progress * 100)));
       eta.textContent = current.paused ? 'Facility required' : `${formatEta(current.etaSeconds)} left`;
@@ -67,6 +68,12 @@ export function createProvinceQueue(
       cancel.title = label === 'Construction'
         ? 'Cancel this order and any later levels of this building'
         : 'Cancel this training order';
+    } else {
+      eta.textContent = '';
+      bar.removeAttribute('aria-valuenow');
+      fill.style.width = '0%';
+      cancel.removeAttribute('aria-label');
+      cancel.removeAttribute('title');
     }
 
     // At most six thumbnails can fit. CSS clips all full rows after the first.

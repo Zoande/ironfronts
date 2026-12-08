@@ -52,7 +52,8 @@ describe('commander / service record', () => {
 
   it('exposes a server-authoritative XP entry point for future awards', () => {
     const store = readFileSync(path.join(root, 'apps/auth-server/src/auth-store.ts'), 'utf8');
-    expect(store).toContain('grantCommanderProgress(');
+    const profiles = readFileSync(path.join(root, 'apps/auth-server/src/commander-profiles.ts'), 'utf8');
+    expect(profiles).toContain('grantCommanderProgress(');
     expect(store).toContain('CREATE TABLE IF NOT EXISTS commander_profiles');
   });
 

@@ -30,7 +30,7 @@ const TABS: ReadonlyArray<{ id: WorkshopTab; label: string; icon: IconName }> = 
 
 const FACILITY_GROUPS: ReadonlyArray<{ label: string; ids: readonly BuildingId[] }> = [
   { label: 'Province economy', ids: ['industry', 'recruitmentOffice'] },
-  { label: 'Training facilities', ids: ['barracks', 'ordnance', 'tankPlant', 'shipyard', 'airbase'] },
+  { label: 'Military facilities', ids: ['barracks', 'ordnance', 'tankPlant', 'shipyard', 'aircraftFactory', 'airbase'] },
   { label: 'Strategic infrastructure', ids: ['fort', 'missileSite'] },
 ];
 

@@ -11,22 +11,19 @@
  *
  * Rules:
  *   own army         → full composition, orders, speed.
- *   VISIBLE foreign  → full *currently visible* composition, no orders.
+ *   VISIBLE foreign  → detected groups and their composition, no orders.
  *   CONTACT foreign  → position + owner only; composition withheld.
  *   HIDDEN foreign   → not projected at all (returns null / absent).
  *   resource node    → own-controlled always; foreign only inside friendly
  *                      vision; everything when fog is off.
  */
 
-import type { ContactLevel } from './visibility';
-import {
-  computeArmyVisibility,
-} from './visibility';
+import { computeArmyIntelligence, computeArmyVisibility, type ArmyIntelligence, type ContactLevel } from './visibility';
 import type { GameState } from './game-state';
 import type { WorldData } from './world-data';
 import type { ArmyStack, ArmyStatus, ArmyStance } from './units/army';
 import {
-  isAircraftTruckGroup, stackBaseSpeed, stackHealthFraction, stackHp, stackMaxHp, stackUnitCount,
+  isAircraftTruckGroup, isNativeNavy, stackBaseSpeed, stackHp, stackMaxHp, stackUnitCount,
 } from './units/army';
 import { unitType } from './units/unit-catalog';
 import { calculateFrontDamageRates, type CombatRateModifiers } from './combat';
@@ -35,14 +32,15 @@ import { armyParticipatesInFront } from './combat/membership';
 import { activeLandArtilleryFire } from './combat/artillery';
 import { NAVAL_CONTACT_RADIUS } from './combat/constants';
 import {
-  activeTransportStats, combatDomain, transportHealthFraction, transportHp,
-  transportMaxHp, transportShipCount,
+  activeTransportStats, combatDomain, fleetBaseSpeed, transportHealthFraction, transportHp,
+  transportMaxHp, transportShipCount, transportStatsForGroup,
 } from './naval/transport';
 import type { DamageProfile } from './units/unit-types';
 import { airMissionDestination, aircraftRadius } from './air/operations';
 import { provinceById } from './air/bases';
 import { profileFor } from './combat/damage';
 import { airReturnFire } from './air/combat';
+import { sharesVision } from './diplomacy/treaty-effects';
 
 export interface ProjectedGroup {
   readonly typeId: string;
@@ -54,7 +52,7 @@ export interface ProjectedGroup {
 
 export interface PlayerArmyView {
   readonly id: string;
-  /** The stack's own name when own/visible; a generic label at contact range. */
+  /** The stack's own name with full access; otherwise a generic label. */
   readonly name: string;
   readonly ownerCountryId: number;
   readonly ownerName: string;
@@ -64,12 +62,16 @@ export interface PlayerArmyView {
   readonly own: boolean;
   /** 'visible' or 'contact' — never 'hidden' (those don't project). */
   readonly contact: Exclude<ContactLevel, 'hidden'>;
+  /** Number of detectable troop types when the composition is still unknown. */
+  readonly contactTypeCount?: number;
   readonly air?: {
     readonly homeProvinceId?: number;
     readonly homeName?: string;
     readonly home?: { x: number; z: number };
     readonly radius: number;
     readonly mission?: string;
+    readonly pendingMission?: import('./air/state').AirMission;
+    readonly pendingGroundOrder?: { readonly x: number; readonly z: number };
     readonly patrolCenter?: { x: number; z: number };
     readonly repeat?: boolean;
     readonly refuelRemaining?: number;
@@ -168,13 +170,25 @@ function groupHealthFraction(typeId: string, count: number, hp: number): number 
   return Math.min(1, hp / (count * unitType(typeId).maxHp));
 }
 
+function contactTypeCount(army: ArmyStack): number {
+  const hasConvoy = combatDomain(army) === 'naval' && Boolean(army.transport);
+  const types = new Set(army.units.filter(group => group.count > 0 && group.hp > 0)
+    .map(group => hasConvoy && transportStatsForGroup(army, group.typeId) ? 'transport' : unitType(group.typeId).baseId));
+  return types.size;
+}
+
 function composition(army: ArmyStack): PlayerArmyView['composition'] {
   const domain = combatDomain(army);
   const transport = domain === 'naval' ? army.transport : null;
   const stats = transport ? activeTransportStats(army) : null;
   const count = stackUnitCount(army);
+  const ships = transport ? army.units.filter(group => !transportStatsForGroup(army, group.typeId)) : [];
+  const hp = transport ? transportHp(transport) + ships.reduce((total, group) => total + group.hp, 0) : stackHp(army);
+  const maxHp = transport ? transportMaxHp(transport)
+    + ships.reduce((total, group) => total + unitType(group.typeId).maxHp * group.count, 0) : stackMaxHp(army);
   const surfaceAircraft = domain === 'land' && (army.air || army.units.some(group => isAircraftTruckGroup(army, group)));
-  const aircraftProfile = surfaceAircraft ? army.units.reduce((profile, group) => {
+  const convoyProfile = stats && !ships.length ? { attack: stats.attack, defense: stats.defense } : undefined;
+  const manifestProfile = convoyProfile ?? (surfaceAircraft || transport ? army.units.reduce((profile, group) => {
     for (const role of ['attack', 'defense'] as const) {
       const damage = profileFor(army, role, group);
       for (const key of ['soft', 'light', 'heavy', 'ship', 'submarine', 'aircraft'] as const) {
@@ -183,23 +197,22 @@ function composition(army: ArmyStack): PlayerArmyView['composition'] {
     }
     return profile;
   }, { attack: { soft: 0, light: 0, heavy: 0, ship: 0, submarine: 0, aircraft: 0 },
-    defense: { soft: 0, light: 0, heavy: 0, ship: 0, submarine: 0, aircraft: 0 } }) : undefined;
+    defense: { soft: 0, light: 0, heavy: 0, ship: 0, submarine: 0, aircraft: 0 } }) : undefined);
   return {
-    unitCount: transport ? transportShipCount(transport) : stackUnitCount(army),
-    health: transport ? transportHealthFraction(transport) : stackHealthFraction(army),
-    hp: transport ? transportHp(transport) : stackHp(army),
-    maxHp: transport ? transportMaxHp(transport) : stackMaxHp(army),
+    unitCount: count,
+    health: maxHp > 0 ? Math.min(1, hp / maxHp) : 0,
+    hp, maxHp,
     stance: army.stance ?? 'attack-defend',
     inSupply: army.inSupply ?? true,
-    speed: Math.round((stats?.speed ?? stackBaseSpeed(army)) * supplyEffectiveness(army)),
+    speed: Math.round((domain === 'naval' ? fleetBaseSpeed(army) : stackBaseSpeed(army)) * supplyEffectiveness(army)),
     domain,
     ...(army.air ? { airMode: army.air.mode } : {}),
-    antiAirRange: !army.air && !transport
-      ? Math.max(0, ...army.units.map(group => unitType(group.typeId).airRange ?? 0)) || undefined : undefined,
+    antiAirRange: !army.air
+      ? Math.max(0, ...army.units.map(group =>
+        transportStatsForGroup(army, group.typeId) ? 0 : unitType(group.typeId).airRange ?? 0)) || undefined : undefined,
     airDefensePerPass: domain === 'air' ? undefined : army.units.reduce((total, group) =>
       total + (airReturnFire(army, group).aircraft ?? 0) * group.count, 0),
-    combatProfile: stats ? { attack: stats.attack, defense: stats.defense }
-      : aircraftProfile,
+    combatProfile: manifestProfile,
     transport: transport && stats ? {
       kind: 'transport', level: transport.level, shipCount: transportShipCount(transport),
       hp: transportHp(transport), maxHp: transportMaxHp(transport),
@@ -221,34 +234,37 @@ function composition(army: ArmyStack): PlayerArmyView['composition'] {
 
 /**
  * Project one army for the player, or `null` when the player may not know it
- * exists (hidden foreign army). `visibility` may be passed in when the caller
- * already computed the map this tick (avoids recomputing per selection).
+ * exists (hidden foreign army). Callers can share one intelligence scan
+ * across all of the projected armies.
  */
 export function projectArmyView(
   state: GameState,
   world: WorldData,
   viewerCountryId: number,
   armyId: string,
-  visibility?: Map<string, ContactLevel>,
+  intelligence?: ArmyIntelligence,
   gameHoursPerRealSecond = 1 / 3_600,
 ): PlayerArmyView | null {
   const army = state.armies[armyId];
   if (!army) return null;
 
   const own = army.ownerCountryId === viewerCountryId;
-  const level = own
-    ? 'visible'
-    : (visibility ?? computeArmyVisibility(state, world, viewerCountryId)).get(armyId) ?? 'hidden';
+  const observed = intelligence ?? (own ? undefined : computeArmyIntelligence(state, world, viewerCountryId));
+  const visibility = observed?.contacts;
+  const level = own ? 'visible' : visibility?.get(armyId) ?? 'hidden';
   if (level === 'hidden') return null;
 
   const owner = state.countries[army.ownerCountryId];
   const fullyVisible = own || level === 'visible';
-  // A fully identified foreign army exposes the same battle-level readout as
-  // an owned army. Contact-only stacks still reveal no combat composition.
+  const visibleGroups = observed?.partialGroups.get(armyId);
+  const visibleArmy = visibleGroups ? { ...army, units: [...visibleGroups] } : army;
+  // Observers can read a battle front when its visible formations expose all
+  // of their groups. Participants receive the authoritative battle readout.
   const fronts = fullyVisible ? (army.battleFrontIds ?? []).flatMap((frontId) => {
     const front = state.battleFronts?.[frontId];
     if (!front) return [];
     if (!armyParticipatesInFront(army.id, front)) return [];
+    if (!own && [...front.sideA.armyIds, ...front.sideB.armyIds].some(id => observed?.partialGroups.has(id))) return [];
     const friendly = front.sideA.countryId === army.ownerCountryId ? front.sideA : front.sideB;
     const enemy = friendly === front.sideA ? front.sideB : front.sideA;
     const hp = (ids: readonly string[]): number => ids.reduce(
@@ -291,9 +307,9 @@ export function projectArmyView(
       enemyModifiers: friendlyIsA ? rates.sideBModifiers : rates.sideAModifiers,
     }];
   }) : undefined;
-  const artilleryGroups = fullyVisible && !army.transport
-    ? army.units.filter((group) => unitType(group.typeId).engagementRange > 0) : [];
-  const navalContact = fullyVisible && combatDomain(army) === 'naval' && !army.transport ? NAVAL_CONTACT_RADIUS : 0;
+  const artilleryGroups = fullyVisible
+    ? visibleArmy.units.filter(group => !transportStatsForGroup(visibleArmy, group.typeId) && unitType(group.typeId).engagementRange > 0) : [];
+  const navalContact = fullyVisible && isNativeNavy(visibleArmy) ? NAVAL_CONTACT_RADIUS : 0;
   const artilleryRange = Math.max(navalContact, ...artilleryGroups.map((group) => unitType(group.typeId).engagementRange));
   const rangedFire = own ? activeLandArtilleryFire(state, army) : undefined;
   const targetContact = rangedFire
@@ -302,9 +318,12 @@ export function projectArmyView(
   const air = own ? army.air : undefined;
   const flightTarget = air && airMissionDestination({ state, world }, army, visibility);
   const home = air?.homeProvinceId === undefined ? undefined : provinceById(world, air.homeProvinceId);
+  // A generated or custom name can identify a concealed group. Use the same
+  // label for all scouted forces so it does not signal a concealed group.
+  const knowsName = own || !state.fogOfWar || sharesVision(state, viewerCountryId, army.ownerCountryId);
   return {
     id: army.id,
-    name: fullyVisible ? army.name : 'Unidentified force',
+    name: !fullyVisible ? 'Unidentified force' : knowsName ? army.name : 'Observed force',
     ownerCountryId: army.ownerCountryId,
     ownerName: owner?.name ?? `Country ${army.ownerCountryId}`,
     ownerColor: owner?.color ?? '#888888',
@@ -312,9 +331,10 @@ export function projectArmyView(
     z: army.z,
     own,
     contact: level,
+    ...(level === 'contact' ? { contactTypeCount: contactTypeCount(visibleArmy) } : {}),
     graphNodeId: own ? army.graphNodeId : undefined,
     status: fullyVisible ? army.status : 'unknown',
-    composition: fullyVisible ? composition(army) : null,
+    composition: fullyVisible ? composition(visibleArmy) : null,
     moveOrder: flightTarget ?? (own && army.order ? { x: army.order.destX, z: army.order.destZ } : null),
     moveRoute: flightTarget ? [{ x: army.x, z: army.z }, flightTarget] : [],
     moveIntent: flightTarget ? air?.mission?.kind === 'attack' ? 'attack' : 'move' : own && army.order ? army.order.intent : undefined,
@@ -324,6 +344,8 @@ export function projectArmyView(
       home: home ? { x: home.center[0], z: home.center[1] } : undefined,
       radius: aircraftRadius(army),
       mission: air.mission?.kind,
+      pendingMission: own && air.queued ? structuredClone(air.queued) : undefined,
+      pendingGroundOrder: own && air.groundOrder ? { x: air.groundOrder.x, z: air.groundOrder.z } : undefined,
       patrolCenter: air.mission?.kind === 'patrol' ? air.mission.center : undefined,
       repeat: air.mission?.kind === 'attack' ? air.mission.repeat : air.queued?.kind === 'attack' ? air.queued.repeat : undefined,
       refuelRemaining: air.refuelRemaining,
@@ -337,8 +359,8 @@ export function projectArmyView(
       capacity: supplyPlan.capacity,
       current: Math.max(0, Math.min(supplyPlan.capacity, army.supply ?? supplyPlan.capacity)),
       connected: army.inSupply ?? false,
-      refillMultiplier: supplyRefillMultiplier(owner),
-      shortfalls: supplyShortfalls(owner),
+      refillMultiplier: state.economyEnabled ? supplyRefillMultiplier(owner, army) : 1,
+      shortfalls: state.economyEnabled ? supplyShortfalls(owner, army) : [],
       effectiveness: supplyEffectiveness(army),
       depletionPerHour: supplyPlan.upkeepPerHour,
     } : undefined,

@@ -2,9 +2,9 @@
 
 The campaign timeline follows real time by default. Movement runs at 30×, training at 2×, construction at 7×, combat at 6×, research at 1× and resources at 3×. Daylight follows the separate real-time visual clock.
 
-Phase II and III become available through military development or at the day 3 and day 7 fallbacks. Military research has two concurrent slots and a full branch takes 176 game hours.
+Military research progresses one level at a time: complete the previous level, then pay the next level's normal cost and research time. It has two concurrent slots and a full branch takes 176 game hours. Research is available from the start. Construction uses researched facility levels and production uses the appropriate completed facility.
 
-In the debug inspector, Movement also controls retreats and naval transit. Training includes refits. Construction controls building queues. Combat includes troop healing, warhead accrual, reveal and devastation timers, and AI planning. Research includes the timed phase fallbacks. Resources controls production, stockpile limits, upkeep, shortages, and army supply. The two presets apply 1× or 50× to all six systems. The visual clock continues to follow real time.
+In the debug inspector, Movement also controls retreats and naval transit. Training includes refits. Construction controls building queues. Combat includes troop healing, warhead accrual, reveal and devastation timers, and AI planning. Research controls how quickly queued research completes. Resources controls production, stockpile limits, upkeep, shortages, and army supply. The two presets apply 1× or 50× to all six systems. The visual clock continues to follow real time.
 
 Idle and moving land armies recover continuously inside territory their country controls. At 6× combat speed, uninterrupted healing restores 15% of each surviving unit group's maximum HP in 24 real hours. At 12× it restores 30%. Healing pauses during combat, including bombardment, and while troops are in transit by sea or in foreign territory. Alliances and right of way do not grant healing. Recovery caps at full health for the surviving troops.
 
@@ -14,13 +14,13 @@ AI land forces can invade a player's starting provinces along a shared land bord
 
 ## Treaties
 
-Treaties have a minimum commitment of 1–30 real days from acceptance. Either party can cancel after that point. A ceasefire leaves the war in place and suspends combat and capture. A force entering the other signatory's territory breaks the ceasefire immediately. An encounter in neutral territory leaves it active.
+Ongoing treaties have a minimum commitment of 1–30 real days from acceptance. Either party can cancel after that point. Unanswered offers expire after two real days. A ceasefire leaves the war in place and suspends combat and capture. A force entering the other signatory's territory breaks the ceasefire immediately. An encounter in neutral territory leaves it active.
 
 Each named treaty can contain multiple articles. An Alliance grants mutual passage and shared intelligence. Each side can grant Right of Way or Intelligence Sharing independently. A Defensive Pact calls only the attacked country's direct guarantors into the war. A Peace Treaty ends the war and blocks new declarations between the signatories while it remains active.
 
 Capturing a starting province held by an enemy returns it to its original country when the capturing country has an active Alliance or Defensive Pact with that country.
 
-Either side can commit resources or territory as one-time transfers. Use **Province Transfer** to pick one province held by the giving party. **Country Transfer** opens the political map with starting borders and includes every core province of the selected country that the giver holds. The proposal records those provinces. If the set changes, update the proposal before signing. The game checks ownership, payments, and receiving stockpiles before applying the exchange. Transferred buildings go with their provinces, and the previous owner’s queues and rally points clear. Transfers settle once when both parties sign.
+Either side can commit resources or territory as one-time transfers. Use **Province Transfer** to pick one province held by the giving party. **Country Transfer** opens the political map with starting borders and includes every core province of the selected country that the giver holds. The proposal records those provinces. If the set changes, update the proposal before signing. The game checks ownership, payments, and storage under the final ownership before applying the exchange. A payment that will not fit is rejected without changing balances or territory. Transferred buildings go with their provinces, and the previous owner’s queues and rally points clear. Transfers settle once when both parties sign; a transfer-only agreement becomes Completed rather than an ongoing diplomatic commitment.
 
 Automated countries review incoming treaties on staggered real-time schedules. The composer shows their acceptance assessment based on relations, relative strength, threats, and the proposed commitment. Automated governments can respond, counter, or initiate their own proposals.
 
@@ -54,7 +54,19 @@ Recruitment Offices and Forts each have five levels available without research. 
 | IV | 5× | +100% | 2 | 16 h | 12,500 | 4,200 | 2,400 |
 | V | 8× | +200% | 3 | 32 h | 30,000 | 8,500 | 6,500 |
 
-The Technology panel governs military facilities, unit tiers, refits, and naval logistics. The Train tab shows the highest researched level of each unit. A finished facility can train it at any facility level. Facility levels I–VIII train at 1×, 1.5×, 2×, 3×, 4×, 6×, 10× and 16× respectively. Level I Infantry in a Level I Barracks is the 15-minute baseline at the default 2× training speed. Apply the unit’s work multiplier and divide by the facility’s speed boost. Level VIII Infantry takes 40 hours in a Level I Barracks and 2 hours 30 minutes in a Level VIII Barracks. Industry is available in Build without research. The Train and Build workshop shows both current jobs and previews the upcoming entries in each queue.
+The Technology panel governs unit tiers, refits, and naval logistics. The Experimental tab previews future Drone and Nuclear research. The Train tab shows the highest researched level of each unit. A finished facility can train it at any facility level. Building upgrades are available without research. Each production facility has five levels with 1×, 2×, 4×, 10×, and 16× training speed. Level I Infantry in a Level I Barracks is the 15-minute baseline at the default 2× training speed. Apply the unit’s work multiplier and divide by the facility’s speed boost. Level VII Infantry takes 24 hours in a Level I Barracks and 1 hour 30 minutes in a Level V Barracks. The Train and Build workshop shows current jobs and previews upcoming entries in each queue.
+
+New campaigns require Level I research for militia, anti-air, aircraft, warships, and transport ships. Transport Ships Level I enables land armies to embark. [Unit research times and costs](unit-balance.csv)
+
+| Level cap | Research lines |
+| --- | --- |
+| IV | Militia, Medium Bomber |
+| V | Armored Car, Transport Ships |
+| VI | Artillery, Anti-Air, Light Tank, Battleship, Cruiser |
+| VII | Infantry, Medium Tank, Heavy Tank |
+| VIII | Submarine, Destroyer, Light Fighter, Heavy Bomber, Naval Bomber |
+
+When campaigns reload, retired troop and hull levels map to the highest remaining level with the same percentage of health. Retired training orders retain their completion percentage and payment record. Active research for retired levels is refunded.
 
 
 ## National Power
@@ -65,6 +77,8 @@ The command bar shows your country's Power and a breakdown of military, territor
 
 Opening reserves give countries room to build and trade, and local income supports their starting garrisons. The balance check covers every nation with territory on both compiled maps.
 
-Each stockpile holds up to 78 real hours of gross production at the live Resources multiplier. Market reservations count toward that capacity. For a resource with zero domestic output, storage uses the average of all countries with territory, sampled at the start of each campaign day. Storage updates immediately when the Resources multiplier changes. Surplus stock above the new limit is discarded. Hover over a resource in the HUD to see its storage limit.
+Every national stockpile resource has a minimum capacity of 50,000, including manpower. Above that floor, capacity equals domestic hourly production × 78 × the live Resources multiplier. There is no world-average fallback. Market reservations count toward capacity. Storage updates immediately when the Resources multiplier changes; surplus above a reduced limit is discarded. Hover over a resource in the HUD to see its storage limit.
 
-Older saves retain stockpiles within the storage limits, ownership, military facilities, and military research. Existing engineers become infantry at the same level. Retired extraction construction and research orders are cleared, and base production is regenerated from the original map.
+Connected armies can replenish only the reserve supported by their own paid upkeep. Support is weighted by the funds, food, metal and oil that formation actually consumes, including doubled oil use while airborne. Unrelated resource shortages do not reduce its support. Existing reserves above that supported level decline gradually; completely unpaid upkeep exhausts a full connected reserve over 24 resource-hours. Funding restores fast replenishment, and the existing supply effectiveness thresholds apply. Disconnected armies still consume reserves at their normal upkeep rate. See [economy, diplomacy and easy AI rules](economy-diplomacy-ai.md) for precise limits and AI information rules.
+
+Older saves retain stockpiles within the storage limits, ownership, military facilities, and unit research. Older eight-level buildings map to the first new tier with at least the previous bonus. Outstanding building research and redundant construction orders are refunded. Retained construction orders keep their work and original cost. Existing engineers become infantry at the same level. Retired extraction construction and research orders are cleared, and base production is regenerated from the original map.

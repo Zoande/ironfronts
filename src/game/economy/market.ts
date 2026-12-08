@@ -87,15 +87,10 @@ function validAmount(amount: number): boolean {
   return Number.isInteger(amount) && amount >= 1 && amount <= MARKET_MAX_AMOUNT;
 }
 
-function tradingCountry(state: GameState, countryId: number, active: ReadonlySet<number>): CountryState | undefined {
-  return active.has(countryId) ? state.countries[countryId] : undefined;
-}
-
 export function placeMarketOrder(
   state: GameState, countryId: number, side: MarketSide, resource: MarketResource, amount: number, priceCents: number,
-  active: ReadonlySet<number> = new Set(Object.values(state.provinceOwners)),
 ): CommandResult {
-  const country = tradingCountry(state, countryId, active);
+  const country = state.countries[countryId];
   if (!country) return { ok: false, reason: 'Your country is unavailable.' };
   if (!MARKET_RESOURCES.includes(resource) || !MARKET_SIDES.includes(side)) return { ok: false, reason: 'Invalid offer.' };
   if (!validAmount(amount) || !Number.isInteger(priceCents) || priceCents < 1 || priceCents > MARKET_MAX_PRICE_CENTS) {
@@ -120,7 +115,7 @@ export function placeMarketOrder(
   reserve(country, order);
   book.orders[order.id] = order;
   const matches = orders.filter((candidate) => candidate.side !== side && candidate.resource === resource
-    && candidate.countryId !== countryId && active.has(candidate.countryId)
+    && candidate.countryId !== countryId && state.countries[candidate.countryId]
     && (side === 'buy' ? candidate.priceCents <= priceCents : candidate.priceCents >= priceCents)).sort(compareMarketOrders);
   for (const resting of matches) {
     if (!order.remaining) break;
@@ -138,9 +133,8 @@ export function fillMarketOrder(state: GameState, countryId: number, orderId: st
   if (!book || maker?.id !== orderId) return { ok: false, reason: 'This offer is no longer available.' };
   if (maker.countryId === countryId) return { ok: false, reason: 'You cannot trade with your own country.' };
   if (!validAmount(amount) || amount > maker.remaining) return { ok: false, reason: 'The available quantity has changed.' };
-  const active = new Set(Object.values(state.provinceOwners));
-  const makerCountry = tradingCountry(state, maker.countryId, active);
-  const takerCountry = tradingCountry(state, countryId, active);
+  const makerCountry = state.countries[maker.countryId];
+  const takerCountry = state.countries[countryId];
   if (!makerCountry || !takerCountry) return { ok: false, reason: 'A trading country is unavailable.' };
   const taker: MarketOrder = { ...maker, id: '', countryId, remaining: amount, side: maker.side === 'buy' ? 'sell' : 'buy' };
   const [key, held] = escrow(taker, amount);

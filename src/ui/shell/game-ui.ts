@@ -14,6 +14,7 @@ import '../game-ui.css';
 import { renderSelectedArmyPanel } from '../army';
 import { damagePerMinute, formatDamageRate } from '../combat-format';
 import { createFlag } from '../flags';
+import { createCommanderProgress } from '../commander-progress';
 import { createIcon, type IconName } from '../icons';
 import { createDiplomacyPanel } from '../diplomacy-panel';
 import { createPlayerProfileWindow } from '../player-profile';
@@ -150,7 +151,10 @@ export function mountGameUi(store: UiStore, actions: GameUiActions): GameUiHandl
   systemButton.append(createIcon('system'));
   systemButton.addEventListener('click', () => actions.togglePause(!store.get().paused));
 
-  topbar.append(countryBlock, powerPlate, resourceStrip, weatherChip, clockBlock, systemButton);
+  const command = el('div', 'ifg-topbar__command');
+  const commanderProgress = createCommanderProgress();
+  command.append(countryBlock, powerPlate, commanderProgress.element);
+  topbar.append(command, resourceStrip, weatherChip, clockBlock, systemButton);
 
   const dock = createCommandDock(actions.navSelect);
 
@@ -178,6 +182,7 @@ export function mountGameUi(store: UiStore, actions: GameUiActions): GameUiHandl
     openPlayerProfile: openProfile,
     sendMessage: actions.sendDiplomaticMessage,
     submitTreaty: actions.submitTreaty,
+    treatyQuote: actions.treatyQuote,
     treatyTerritory: actions.treatyTerritory,
     declareWar: actions.declareWar,
     now: actions.diplomacyNow,
@@ -277,6 +282,7 @@ export function mountGameUi(store: UiStore, actions: GameUiActions): GameUiHandl
   let armyKey = '';
   let flagKey = '';
   let displayedPower: number | null | undefined;
+  let displayedCommander: StrategicUiState['commanderProfile'] | undefined;
   let weatherKey = '';
 
   const render = (state: StrategicUiState): void => {
@@ -313,6 +319,10 @@ export function mountGameUi(store: UiStore, actions: GameUiActions): GameUiHandl
       const formatted = power === null ? '—' : powerNumberFormat.format(power);
       powerValue.textContent = formatted;
       powerPlate.setAttribute('aria-label', power === null ? 'Power unavailable' : `Power ${formatted}`);
+    }
+    if (displayedCommander !== state.commanderProfile) {
+      displayedCommander = state.commanderProfile;
+      commanderProgress.render(displayedCommander);
     }
 
     // Resources — icon + value chips.
@@ -354,22 +364,24 @@ export function mountGameUi(store: UiStore, actions: GameUiActions): GameUiHandl
                 label: 'Storage', value: `${numberFormat.format(current.value)} / ${numberFormat.format(current.stockpileCap)}`,
               }]),
               { label: 'Production', value: `${current.production ?? 0} /h` },
-              { label: 'Upkeep demand', value: `${current.upkeep ?? 0} /h`, content: {
+              ...(current.upkeep === undefined ? [] : [{ label: 'Upkeep demand', value: `${current.upkeep} /h`, content: {
                 title: `${current.label} demand`,
                 description: 'Completed units consume upkeep continuously. Reserves cover deficits before shortage pressure rises.',
-              } },
+              } }]),
               { label: 'Net', value: `${(current.delta ?? 0) >= 0 ? '+' : ''}${current.delta ?? 0} /h` },
-              { label: 'Coverage', value: `${percent}%` },
-              { label: 'Reserve horizon', value: current.reserveHours == null ? 'Stable' : formatEta(current.reserveHours * 3_600) },
-              { label: 'Pressure', value: `${pressure}%`, content: {
-                title: `${current.label} shortage pressure`,
-                description: pressure > 0 ? 'Unit penalties grow from catalog-defined curves.' : 'No active shortage penalty.',
-                children: [
-                  { label: 'Trend', value: percent < 100 ? 'Rising' : pressure > 0 ? 'Recovering' : 'Stable' },
-                  { label: 'Zero-supply collapse', value: formatEta(realSecondsForHours(24, actions.simulationSpeed?.('resources') ?? 1)) },
-                  { label: 'Full recovery', value: formatEta(realSecondsForHours(12, actions.simulationSpeed?.('resources') ?? 1)) },
-                ],
-              } },
+              ...(current.upkeep === undefined ? [] : [
+                { label: 'Coverage', value: `${percent}%` },
+                { label: 'Reserve horizon', value: current.reserveHours == null ? 'Stable' : formatEta(current.reserveHours * 3_600) },
+                { label: 'Pressure', value: `${pressure}%`, content: {
+                  title: `${current.label} shortage pressure`,
+                  description: 'Unpaid upkeep reduces the reserve each army can support. Existing reserves decline gradually; low reserves reduce combat, movement and vision.',
+                  children: [
+                    { label: 'Trend', value: percent < 100 ? 'Rising' : pressure > 0 ? 'Recovering' : 'Stable' },
+                    { label: 'Full reserve exhaustion at zero payment', value: formatEta(realSecondsForHours(24, actions.simulationSpeed?.('resources') ?? 1)) },
+                    { label: 'Pressure recovery at full payment', value: formatEta(realSecondsForHours(12, actions.simulationSpeed?.('resources') ?? 1)) },
+                  ],
+                } },
+              ]),
             ],
           };
         });

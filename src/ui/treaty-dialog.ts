@@ -3,7 +3,7 @@ import {
   AI_TREATY_ACCEPTANCE, isMutualArticle, isTerritorialArticle, MAX_TREATY_ARTICLES_PER_SIDE, MAX_TREATY_DAYS, MAX_TREATY_NAME, MAX_TREATY_TRANSFER, packageAcceptance,
   TERRITORIAL_TREATY_LABELS, TREATY_DETAILS, TREATY_KINDS, TREATY_RESOURCE_LABELS, TREATY_RESOURCES, TREATY_SIDES, treatyArticles, treatyCancelableAt,
   treatyArticleKey, treatyHasArticle, treatyTitle, type TerritorialTreatyArticle, type TerritorialTreatyKind, type LegacyTreatyKind, type Treaty, type TreatyArticle, type TreatyArticles, type TreatyKind,
-  type TreatyResource, type TreatySide, type TreatyStatus,
+  type TreatyQuotes, type TreatyResource, type TreatySide, type TreatyStatus,
 } from '../game/treaty-rules';
 import { createFlag } from './flags';
 import { createIcon, RESOURCE_ICON, type IconName } from './icons';
@@ -22,11 +22,18 @@ export interface TreatyTerritoryPicker {
 export const TREATY_STATUS_LABELS: Record<TreatyStatus, string> = {
   pending: 'Awaiting approval', active: 'Active', rejected: 'Rejected', withdrawn: 'Withdrawn',
   amended: 'Counterproposal sent', cancelled: 'Cancelled', breached: 'Breached',
+  completed: 'Completed', expired: 'Offer expired',
 };
 
 const timeFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 export const formatTreatyTime = (time: number): string => timeFormat.format(time);
 export const formatTreatyDays = (days: number): string => `${days} real ${days === 1 ? 'day' : 'days'}`;
+
+export function treatyPartnerId(treaty: Treaty, viewerCountryId: number | null): number | undefined {
+  if (treaty.fromCountryId === viewerCountryId) return treaty.toCountryId;
+  if (treaty.toCountryId === viewerCountryId) return treaty.fromCountryId;
+  return undefined;
+}
 
 const TREATY_ICONS: Record<LegacyTreatyKind, IconName> = {
   alliance: 'treaty-alliance',
@@ -90,10 +97,12 @@ function articleBadge(article: TreatyArticle): HTMLElement {
 }
 
 export function openTreatyDialog(
-  country: DiplomacyCountryView, initial: Treaty | null, readView: () => DiplomacyView,
+  country: DiplomacyCountryView, initial: Treaty | null, readView: () => DiplomacyView, readQuote: () => TreatyQuotes | undefined,
   resources: () => readonly ResourceLine[], now: () => number, submit: TreatySubmit, onClose: () => void,
   territory?: TreatyTerritoryPicker,
+  options?: { inline?: { chat(): void; amend(treaty: Treaty): void }; amend?: boolean },
 ) {
+  const inline = options?.inline;
   let drafting = initial === null;
   let amending = false;
   let busy = false;
@@ -104,11 +113,12 @@ export function openTreatyDialog(
   const viewerName = viewAtOpen.viewerName ?? 'Your command';
   const countries = { from: viewerName, to: country.name };
   const countryColors = {
-    from: viewAtOpen.countries.find(entry => entry.id === viewAtOpen.viewerCountryId)?.color ?? '#9e8957',
+    from: viewAtOpen.viewerIdentity?.color ?? '#9e8957',
     to: country.color,
   };
   const flagFor = (side: TreatySide) => createFlag(countries[side], countryColors[side], 'command');
-  const dialog = node('dialog', 'ifg-treaty');
+  const dialog = inline ? undefined : node('dialog', 'ifg-treaty');
+  const element = dialog ?? node('section', 'ifg-treaty ifg-treaty--inline');
   const header = node('header', 'ifg-treaty__header');
   const title = node('h2', 'ifg-treaty__mode', drafting ? 'Propose Treaty' : 'View Treaty');
   const heading = node('div', 'ifg-treaty__heading');
@@ -122,12 +132,16 @@ export function openTreatyDialog(
   const crest = node('span', 'ifg-treaty__crest');
   crest.append(createIcon('treaty-seal'));
   heading.append(title, parties);
-  const closeButton = treatyButton('');
-  closeButton.classList.add('ifg-treaty__close');
-  closeButton.setAttribute('aria-label', 'Close treaty');
-  closeButton.append(createIcon('close'));
-  header.append(crest, heading, closeButton);
-  bindWindowDrag(dialog, header);
+  header.append(crest, heading);
+  if (dialog) {
+    const closeButton = treatyButton('');
+    closeButton.classList.add('ifg-treaty__close');
+    closeButton.setAttribute('aria-label', 'Close treaty');
+    closeButton.append(createIcon('close'));
+    closeButton.addEventListener('click', () => dialog.close());
+    header.append(closeButton);
+    bindWindowDrag(dialog, header);
+  }
 
   const form = node('form', 'ifg-treaty__form');
   const layout = node('div', 'ifg-treaty__layout');
@@ -225,7 +239,7 @@ export function openTreatyDialog(
   const territoryButtons: Array<{ side: TreatySide; button: HTMLButtonElement }> = [];
   async function pickTerritory(kind: TerritorialTreatyKind, side: TreatySide, trigger: HTMLButtonElement): Promise<void> {
     const giver = side === 'from' ? readView().viewerCountryId : country.id;
-    if (!territory || !giver || picking || busy) return;
+    if (!dialog || !territory || !giver || picking || busy) return;
     picking = true;
     dialog.close();
     const article = await territory.pick(kind, giver, lifetime.signal);
@@ -312,10 +326,18 @@ export function openTreatyDialog(
   const submitButton = treatyButton('', true); submitButton.type = 'submit';
   const submitText = node('span', '', 'Send Proposal');
   submitButton.append(createIcon('treaty-seal'), submitText);
-  footer.append(notes, controls);
+  footer.append(notes);
+  if (inline) {
+    const chat = treatyButton('Open chat');
+    chat.classList.add('ifg-treaty__chat');
+    chat.prepend(createIcon('diplomacy'));
+    chat.addEventListener('click', inline.chat);
+    footer.append(chat);
+  }
+  footer.append(controls);
   sheet.append(footer);
   form.append(layout);
-  dialog.append(header, form);
+  element.append(header, form);
   let actionKey = '';
 
   const currentTreaty = () => readView().treaties?.find(item => item.id === initial?.id) ?? initial;
@@ -382,21 +404,6 @@ export function openTreatyDialog(
     }
   }
 
-  function unavailable(side: TreatySide, kind: TreatyKind): string | undefined {
-    const view = readView();
-    const currentCountry = view.countries.find(item => item.id === country.id) ?? country;
-    if (!currentCountry.alive) return 'This country no longer holds territory.';
-    const committing = isMutualArticle(kind) ? undefined : side === 'from' ? view.viewerCountryId ?? undefined : country.id;
-    if (view.treaties?.some(t => (!amending || t.id !== initial?.id) && (t.status === 'active' || t.status === 'pending')
-      && treatyHasArticle(t, kind, committing))) return 'This commitment is already pending or active.';
-    const endsWar = articles.from.some(article => article.kind === 'peace');
-    const hasCeasefire = articles.from.some(article => article.kind === 'ceasefire');
-    if ((kind === 'peace' && hasCeasefire) || (kind === 'ceasefire' && endsWar)) return 'Choose a Peace Treaty or Ceasefire.';
-    const reason = view.treatyQuotes?.articles[kind]?.unavailable;
-    if (endsWar && reason === 'End the war before proposing this article.') return undefined;
-    return reason;
-  }
-
   async function send(command: TreatyCommandPayload): Promise<void> {
     if (busy) return;
     busy = true;
@@ -404,14 +411,31 @@ export function openTreatyDialog(
     refresh();
     const result = await submit(command);
     busy = false;
-    if (!dialog.open) return;
-    if (result.ok) dialog.close();
-    else { feedback.textContent = result.reason ?? 'Treaty action was rejected.'; refresh(); }
+    if (lifetime.signal.aborted || (dialog && !dialog.open)) return;
+    if (result.ok && dialog) dialog.close();
+    else {
+      if (!result.ok) feedback.textContent = result.reason ?? 'Treaty action was rejected.';
+      refresh();
+    }
+  }
+
+  function beginAmendment(treaty: Treaty): void {
+    const terms = oriented(treaty);
+    articles.from = terms.from.map(article => ({ ...article }));
+    articles.to = terms.to.map(article => ({ ...article }));
+    name.value = treaty.name ?? '';
+    duration.value = String(treaty.durationDays);
+    amending = true;
+    drafting = true;
+    actionKey = '';
+    renderArticles();
+    refresh();
   }
 
   function detailActions(treaty: Treaty): void {
     const incoming = readView().viewerCountryId === treaty.toCountryId;
-    const key = `${treaty.status}:${now() >= treatyCancelableAt(treaty)}:${busy}`;
+    const locked = busy || Boolean(inline && readView().busy !== null);
+    const key = `${treaty.status}:${now() >= treatyCancelableAt(treaty)}:${locked}`;
     if (actionKey === key) return;
     actionKey = key;
     controls.replaceChildren();
@@ -420,7 +444,7 @@ export function openTreatyDialog(
       if (action === 'accept') button.prepend(createIcon('treaty-seal'));
       if (action === 'reject') button.classList.add('is-reject');
       if (action === 'cancel') updateCancelButton(button, treaty, now());
-      button.disabled ||= busy;
+      button.disabled ||= locked;
       button.addEventListener('click', () => void send({ type: 'respondTreaty', treatyId: treaty.id, action }));
       controls.append(button);
     };
@@ -429,15 +453,10 @@ export function openTreatyDialog(
     if (!incoming) { add('withdraw'); return; }
     add('reject');
     const amend = treatyButton('Propose Amendments');
-    amend.disabled = busy;
+    amend.disabled = locked;
     amend.addEventListener('click', () => {
-      const terms = oriented(treaty);
-      articles.from = terms.from.map(article => ({ ...article }));
-      articles.to = terms.to.map(article => ({ ...article }));
-      name.value = treaty.name ?? '';
-      duration.value = String(treaty.durationDays);
-      amending = true; drafting = true; actionKey = '';
-      renderArticles(); refresh();
+      if (inline) inline.amend(treaty);
+      else beginAmendment(treaty);
     });
     controls.append(amend);
     add('accept');
@@ -445,9 +464,9 @@ export function openTreatyDialog(
 
   function refresh(): void {
     const current = currentTreaty();
-    title.textContent = drafting ? (amending ? 'Amend Treaty' : 'Propose Treaty') : 'View Treaty';
-    dialog.setAttribute('aria-label', title.textContent);
-    dialog.classList.toggle('is-reading', !drafting);
+    title.textContent = drafting ? (amending ? 'Amend Treaty' : 'Propose Treaty') : inline ? 'Treaty overview' : 'View Treaty';
+    element.setAttribute('aria-label', title.textContent);
+    element.classList.toggle('is-reading', !drafting);
     layout.classList.toggle('is-detail', !drafting);
     yours.hidden = !drafting; theirs.hidden = !drafting; switcher.hidden = !drafting;
     metadata.hidden = !drafting; rail.hidden = !drafting; details.hidden = drafting;
@@ -475,6 +494,20 @@ export function openTreatyDialog(
       detailActions(current);
       return;
     }
+    const { treaties, viewerCountryId } = readView();
+    const pair = treaties?.filter(treaty => treatyPartnerId(treaty, viewerCountryId) === country.id
+      && (treaty.status === 'active' || treaty.status === 'pending') && (!amending || treaty.id !== initial?.id)) ?? [];
+    const assessment = readQuote();
+    const endsWar = articles.from.some(article => article.kind === 'peace');
+    const hasCeasefire = articles.from.some(article => article.kind === 'ceasefire');
+    function unavailable(side: TreatySide, kind: TreatyKind): string | undefined {
+      const committing = isMutualArticle(kind) ? undefined : side === 'from' ? viewerCountryId ?? undefined : country.id;
+      if (pair.some(treaty => treatyHasArticle(treaty, kind, committing))) return 'This commitment is already pending or active.';
+      if ((kind === 'peace' && hasCeasefire) || (kind === 'ceasefire' && endsWar)) return 'Choose a Peace Treaty or Ceasefire.';
+      const reason = assessment?.articles[kind]?.unavailable;
+      return endsWar && reason === 'End the war before proposing this article.' ? undefined : reason;
+    }
+
     for (const { side, article, button, marker } of choices) {
       const added = articles[side].some(other => treatyArticleKey(other) === treatyArticleKey(article));
       const reason = added ? 'Already in the treaty.'
@@ -500,17 +533,18 @@ export function openTreatyDialog(
       && JSON.stringify(oriented(current)) === JSON.stringify(articles)) issue ||= 'Change a term before sending the counterproposal.';
     constraint.textContent = issue;
     const count = articles.from.length + articles.to.length;
-    const assessment = readView().treatyQuotes;
     const rating = assessment && count && !issue ? packageAcceptance(assessment, { durationDays: duration.valueAsNumber || 1, articles }) : undefined;
     scoreBar.value = rating ?? 0;
     scoreValue.textContent = rating === undefined ? '—' : `${rating}%`;
     scoreNote.textContent = rating === undefined ? '' : rating >= AI_TREATY_ACCEPTANCE ? 'Likely to accept' : rating >= 35 ? 'May counter or reject' : 'Likely to reject';
+    if (rating !== undefined && [...articles.from, ...articles.to].some(isTerritorialArticle)) {
+      scoreNote.textContent += ' · Includes the public land-value quote';
+    }
     if (!controls.contains(submitButton)) controls.replaceChildren(submitButton);
     submitText.textContent = amending ? 'Send Counterproposal' : 'Send Proposal';
     submitButton.disabled = busy || !count || !duration.validity.valid || Boolean(issue);
   }
 
-  closeButton.addEventListener('click', () => dialog.close());
   duration.addEventListener('input', refresh);
   duration.addEventListener('keydown', event => {
     if (event.key !== 'Enter') return;
@@ -518,10 +552,10 @@ export function openTreatyDialog(
     if (duration.validity.valid) closeDuration();
   });
   name.addEventListener('input', refresh);
-  dialog.addEventListener('click', event => {
+  dialog?.addEventListener('click', event => {
     if (durationField.open && event.target instanceof Node && !durationField.contains(event.target)) durationField.open = false;
   });
-  dialog.addEventListener('keydown', event => {
+  dialog?.addEventListener('keydown', event => {
     event.stopPropagation();
     if (event.key === 'Escape' && durationField.open) {
       event.preventDefault();
@@ -534,19 +568,25 @@ export function openTreatyDialog(
     void send({ type: 'proposeTreaty', targetCountryId: country.id, name: name.value.trim(), articles,
       durationDays: duration.valueAsNumber, amendId: amending ? initial?.id : undefined });
   });
-  const timer = window.setInterval(refresh, 1_000);
+  const timer = dialog ? window.setInterval(refresh, 1_000) : undefined;
   const dispose = (): void => {
     if (lifetime.signal.aborted) return;
     lifetime.abort();
-    window.clearInterval(timer);
-    dialog.remove();
+    if (timer !== undefined) window.clearInterval(timer);
+    element.remove();
     onClose();
   };
-  dialog.addEventListener('close', () => {
-    if (!picking && !dialog.open) dispose();
-  });
-  document.body.append(dialog);
-  renderArticles(); refresh();
-  dialog.showModal();
-  return { refresh, close: dispose };
+  if (dialog) {
+    dialog.addEventListener('close', () => {
+      if (!picking && !dialog.open) dispose();
+    });
+    document.body.append(dialog);
+  }
+  if (options?.amend && initial) beginAmendment(initial);
+  else {
+    renderArticles();
+    refresh();
+  }
+  dialog?.showModal();
+  return { element, refresh, close: dispose };
 }

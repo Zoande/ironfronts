@@ -2,10 +2,12 @@ import { isAirborne } from '../air/state';
 import type { SimContext } from '../sim-context';
 import { areHostile } from '../diplomacy/treaty-effects';
 import { wrappedDistance } from '../geometry';
+import { transportStatsForGroup } from '../naval/transport';
 import { SpatialIndex } from '../spatial-index';
 import { unitType } from '../units/unit-catalog';
 import { computeArmyVisibility } from '../visibility';
 import { addDamage, calculateDamage, type PendingDamage } from './damage';
+import { allowsCombatInitiation } from './targeting';
 import type { CombatEvent } from './events';
 
 /** Dedicated air weapons are separate from surface bombardment and return fire. */
@@ -18,9 +20,10 @@ export function stepAntiAir(
   const index = new SpatialIndex(aircraft, ctx.world.width);
   const visibility = new Map<number, ReturnType<typeof computeArmyVisibility>>();
   for (const army of Object.values(ctx.state.armies)) {
-    if (army.air || army.transport || army.upgrade || army.battleFrontIds?.length || army.order && !army.order.wait
+    if (army.air || army.upgrade || army.battleFrontIds?.length || army.order && !army.order.wait
       || (army.status !== 'idle' && army.status !== 'atSea' && !army.order?.wait)) continue;
-    const guns = army.units.filter(group => (unitType(group.typeId).airRange ?? 0) > 0);
+    const guns = army.units.filter(group => !transportStatsForGroup(army, group.typeId)
+      && (unitType(group.typeId).airRange ?? 0) > 0);
     if (!guns.length) continue;
     const range = Math.max(...guns.map(group => unitType(group.typeId).airRange!));
     const nearby = index.query(army.x, army.z, range)
@@ -31,7 +34,8 @@ export function stepAntiAir(
     }
     const seen = visibility.get(army.ownerCountryId) ?? computeArmyVisibility(ctx.state, ctx.world, army.ownerCountryId);
     visibility.set(army.ownerCountryId, seen);
-    const targets = nearby.filter(candidate => (seen.get(candidate.id) ?? 'hidden') !== 'hidden')
+    const targets = nearby.filter(candidate => (seen.get(candidate.id) ?? 'hidden') !== 'hidden'
+      && allowsCombatInitiation(ctx, army, candidate))
       .map(candidate => ({ army: candidate, distance: wrappedDistance(army.x, army.z, candidate.x, candidate.z, ctx.world.width) }));
     const preferred = targets.find(candidate => candidate.army.id === army.airDefenseTargetArmyId);
     if (!preferred) army.airDefenseTargetArmyId = undefined;

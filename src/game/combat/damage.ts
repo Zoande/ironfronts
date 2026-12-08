@@ -1,4 +1,4 @@
-import { activeTransportStats, combatDomain, damageTransportCargo } from '../naval/transport';
+import { combatDomain, damageTransportCargo, transportStatsForGroup } from '../naval/transport';
 /** Pure frontage selection, armor-pool damage, and pooled casualty application. */
 
 import type { BattleRole, GameState } from '../game-state';
@@ -15,6 +15,8 @@ export interface GroupRef {
   readonly group: UnitGroup;
 }
 
+type DamageEntry = { ref: GroupRef; amount: number };
+
 export interface PendingDamage {
   readonly army: ArmyStack;
   readonly group: UnitGroup;
@@ -30,28 +32,38 @@ export const groundedAircraftCombatProfile: Readonly<Record<BattleRole, DamagePr
 };
 function groupArmor(army: ArmyStack, group: UnitGroup): ArmorClass {
   const domain = combatDomain(army);
-  if (domain === 'naval' && army.transport) return 'ship';
+  if (domain === 'naval' && transportStatsForGroup(army, group.typeId)) return 'ship';
   if (army.air || isAircraftTruckGroup(army, group)) return domain === 'air' ? 'aircraft' : 'soft';
   return unitType(group.typeId).armorClass;
 }
 function combatHp(army: ArmyStack, group: UnitGroup): number {
-  return combatDomain(army) === 'naval' && army.transport
-    ? army.transport.cargo.find((cargo) => cargo.cargoTypeId === group.typeId)?.shipHp.reduce((sum, hp) => sum + hp, 0) ?? 0
-    : group.hp;
+  const cargo = combatDomain(army) === 'naval' ? army.transport?.cargo.find(cargo => cargo.cargoTypeId === group.typeId) : undefined;
+  return cargo ? cargo.shipHp.reduce((sum, hp) => sum + hp, 0) : group.hp;
 }
 function combatMaxHp(army: ArmyStack, group: UnitGroup): number {
-  return group.count * ((combatDomain(army) === 'naval' ? activeTransportStats(army)?.maxHp : undefined) ?? unitType(group.typeId).maxHp);
+  return group.count * ((combatDomain(army) === 'naval' ? transportStatsForGroup(army, group.typeId)?.maxHp : undefined) ?? unitType(group.typeId).maxHp);
 }
-function armorHealth(armies: readonly ArmyStack[]): Record<ArmorClass, number> {
-  const result: Record<ArmorClass, number> = { soft: 0, light: 0, heavy: 0, ship: 0, submarine: 0, aircraft: 0 };
+function incomingDamageFactor(army: ArmyStack): number {
+  return stanceModifiers(army.stance).damageTaken / supplyEffectiveness(army);
+}
+
+function armorHealth(armies: readonly ArmyStack[]) {
+  const hp: Record<ArmorClass, number> = { soft: 0, light: 0, heavy: 0, ship: 0, submarine: 0, aircraft: 0 };
+  const weightedHp = { ...hp };
   for (const army of armies) {
-    for (const group of army.units) result[groupArmor(army, group)] += combatHp(army, group);
+    const protection = incomingDamageFactor(army);
+    for (const group of army.units) {
+      const armor = groupArmor(army, group);
+      const health = combatHp(army, group);
+      hp[armor] += health;
+      weightedHp[armor] += health * protection;
+    }
   }
-  return result;
+  return { hp, weightedHp };
 }
 
 export function profileFor(army: ArmyStack, role: BattleRole, group: UnitGroup): DamageProfile {
-  const transport = combatDomain(army) === 'naval' ? activeTransportStats(army) : null;
+  const transport = combatDomain(army) === 'naval' ? transportStatsForGroup(army, group.typeId) : null;
   if (!transport && (isAircraftTruckGroup(army, group) || army.air?.mode === 'grounded' && army.air.refuelRemaining)) {
     return groundedAircraftCombatProfile[role];
   }
@@ -60,18 +72,17 @@ export function profileFor(army: ArmyStack, role: BattleRole, group: UnitGroup):
 }
 
 /**
- * Rank individual candidates by expected output and return proportional damage
- * against every target group. Overflow strength remains in the HP pools but
- * contributes no firepower.
+ * Select the firing line that deals the most damage after coordination.
+ * Every defending group remains in its armor's HP pool.
  */
-export function calculateDamage(
+export function calculateFrontageDamage(
   attackers: readonly ArmyStack[], role: BattleRole, defenders: readonly ArmyStack[], dtHours: number,
   fortification?: (army: ArmyStack) => number,
   weaponProfile?: (army: ArmyStack, group: UnitGroup) => DamageProfile,
-): Array<{ ref: GroupRef; amount: number }> {
-  const hp = armorHealth(defenders);
+): { damage: DamageEntry[]; frontageUsed: number; coordination: number } {
+  const { hp, weightedHp } = armorHealth(defenders);
   const total = ARMOR_CLASSES.reduce((sum, armor) => sum + hp[armor], 0);
-  if (total <= 0) return [];
+  if (total <= 0) return { damage: [], frontageUsed: 0, coordination: 1 };
   const ratio: Record<ArmorClass, number> = {
     soft: hp.soft / total, light: hp.light / total, heavy: hp.heavy / total, ship: hp.ship / total, submarine: hp.submarine / total,
     aircraft: hp.aircraft / total,
@@ -100,9 +111,10 @@ export function calculateDamage(
       const pool = pooledByType.get(group.typeId)!;
       const health = pool.maxHp > 0 ? Math.max(MIN_COMBAT_EFFECTIVENESS, Math.min(1, pool.hp / pool.maxHp)) : 0;
       const profile = weaponProfile ? weaponProfile(army, group) : profileFor(army, role, group);
-      const score = health * outputFactor * (
-        ARMOR_CLASSES.reduce((sum, armor) => sum + (profile[armor] ?? 0) * ratio[armor], 0)
-      );
+      const score = health * outputFactor * ARMOR_CLASSES.reduce(
+        (sum, armor) => sum + (profile[armor] ?? 0) * weightedHp[armor], 0,
+      ) / total;
+      if (score <= 0) continue;
       for (let ordinal = 0; ordinal < Math.min(group.count, COMBAT_FRONTAGE); ordinal += 1) {
         candidates.push({ profile, health, outputFactor, typeId: group.typeId, armyId: army.id, ordinal, score });
       }
@@ -111,28 +123,47 @@ export function calculateDamage(
   candidates.sort((a, b) => b.score - a.score
     || a.typeId.localeCompare(b.typeId) || a.armyId.localeCompare(b.armyId)
     || a.ordinal - b.ordinal);
-  const selected = candidates.slice(0, COMBAT_FRONTAGE);
+  const ranked = candidates.slice(0, COMBAT_FRONTAGE);
+  let frontageUsed = 0;
+  let cumulativeOutput = 0;
+  let bestOutput = 0;
+  // Several support units can improve the line together even if one cannot.
+  for (const [index, unit] of ranked.entries()) {
+    cumulativeOutput += unit.score;
+    const size = index + 1;
+    const output = cumulativeOutput / Math.sqrt(size);
+    if (output > bestOutput) {
+      bestOutput = output;
+      frontageUsed = size;
+    }
+  }
+  const coordination = 1 / Math.sqrt(Math.max(1, frontageUsed));
   const fire: Record<ArmorClass, number> = { soft: 0, light: 0, heavy: 0, ship: 0, submarine: 0, aircraft: 0 };
-  for (const unit of selected) {
+  for (const unit of ranked.slice(0, frontageUsed)) {
     for (const armor of ARMOR_CLASSES) fire[armor] += (unit.profile[armor] ?? 0) * unit.health * unit.outputFactor;
   }
 
-  // A ten-unit frontage adds firepower sublinearly; equal large forces take longer.
-  const coordination = 1 / Math.sqrt(Math.max(1, selected.length));
-  const result: Array<{ ref: GroupRef; amount: number }> = [];
+  const damage: DamageEntry[] = [];
   for (const armor of ARMOR_CLASSES) {
     const classDamage = fire[armor] * coordination * ratio[armor] * Math.max(0, dtHours);
     if (classDamage <= 0 || hp[armor] <= 0) continue;
     for (const army of defenders) {
-      const protectionFactor = stanceModifiers(army.stance).damageTaken
-        / supplyEffectiveness(army); // low supply weakens defense as well as output
+      const protectionFactor = incomingDamageFactor(army);
       for (const group of army.units) {
         if (groupArmor(army, group) !== armor) continue;
-        result.push({ ref: { army, group }, amount: classDamage * combatHp(army, group) / hp[armor] * protectionFactor });
+        damage.push({ ref: { army, group }, amount: classDamage * combatHp(army, group) / hp[armor] * protectionFactor });
       }
     }
   }
-  return result;
+  return { damage, frontageUsed, coordination };
+}
+
+export function calculateDamage(
+  attackers: readonly ArmyStack[], role: BattleRole, defenders: readonly ArmyStack[], dtHours: number,
+  fortification?: (army: ArmyStack) => number,
+  weaponProfile?: (army: ArmyStack, group: UnitGroup) => DamageProfile,
+): DamageEntry[] {
+  return calculateFrontageDamage(attackers, role, defenders, dtHours, fortification, weaponProfile).damage;
 }
 
 export function addDamage(
@@ -156,9 +187,10 @@ export function addDamage(
 export function applyPendingDamage(state: GameState, pending: Map<string, PendingDamage>): void {
   const unnormalized = new Set<string>();
   for (const item of pending.values()) {
-    if (item.army.transport) {
+    const hull = transportStatsForGroup(item.army, item.group.typeId);
+    if (hull) {
       const amount = combatDomain(item.army) === 'naval' ? item.amount
-        : item.amount * activeTransportStats(item.army)!.maxHp / unitType(item.group.typeId).maxHp;
+        : item.amount * hull.maxHp / unitType(item.group.typeId).maxHp;
       damageTransportCargo(item.army, item.group.typeId, amount); continue;
     }
     item.group.hp = Math.max(0, item.group.hp - item.amount);
@@ -167,6 +199,7 @@ export function applyPendingDamage(state: GameState, pending: Map<string, Pendin
   for (const item of pending.values()) {
     if (!unnormalized.delete(item.army.id)) continue;
     item.army.units = item.army.units.filter((group) => {
+      if (transportStatsForGroup(item.army, group.typeId)) return true;
       const maxHp = unitType(group.typeId).maxHp;
       group.count = Math.max(0, Math.min(group.count, Math.ceil(group.hp / maxHp)));
       return group.count > 0 && group.hp > 0;

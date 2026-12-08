@@ -100,7 +100,7 @@ describe('army selection and order queue', () => {
       { id: 'b', reason: 'Issue a movement order first.' }, { id: 'c', reason: 'Issue a movement order first.' }]);
     const orderSerial = modal.read().rows[0].orderSerial!;
     await modal.submit([{ armyId: 'a', orderSerial }], { kind: 'offset', waitMs: 0 });
-    expect(testSession.orderArmyDelay).toHaveBeenCalledWith([{ armyId: 'a', orderSerial }], { kind: 'offset', waitMs: 0 });
+    expect(testSession.orderArmyDelay).toHaveBeenCalledWith([{ armyId: 'a', orderSerial }], { kind: 'offset', waitMs: 0 }, modal.signal);
     expect(applyCommand(context, { type: 'moveArmy', armyId: 'a', x: 400, z: 100, countryId: 1 }).ok).toBe(true);
     delete context.state.armies.b;
     reproject();
@@ -111,6 +111,25 @@ describe('army selection and order queue', () => {
     expect(modal.read().rows[0].reason).toMatch(/game server/);
     click(30);
     expect(modal.signal.aborted).toBe(true);
+  });
+
+  it('cancels the delay dispatch lifetime when its dialog closes without cancelling a later dialog', () => {
+    const { click, select, context, reproject } = setup();
+    click(10);
+    expect(applyCommand(context, { type: 'moveArmy', armyId: 'a', x: 300, z: 100, countryId: 1 }).ok).toBe(true);
+    reproject();
+    select.handleArmyCommand('delay');
+    const first = vi.mocked(showArmyDelayDialog).mock.lastCall![0];
+    expect(first.signal.aborted).toBe(false);
+    first.onDismiss?.();
+    expect(first.signal.aborted).toBe(true);
+    select.handleArmyCommand('delay');
+    const second = vi.mocked(showArmyDelayDialog).mock.lastCall![0];
+    expect(second.signal.aborted).toBe(false);
+    first.onDismiss?.();
+    expect(second.signal.aborted).toBe(false);
+    second.onDismiss?.();
+    expect(second.signal.aborted).toBe(true);
   });
 
   it('toggles three owned armies, preserves overlap cycling and province selection, and inspects foreigners individually', () => {

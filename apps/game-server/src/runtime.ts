@@ -1,5 +1,5 @@
 import {
-  navalLaunchPoint, shipyardLaunchPoint, GameSession, UNIT_TYPES, BUILDINGS, nearestNode, unitType,
+  aircraftFacilitySiteBlock, operationalAirbase, navalLaunchPoint, shipyardLaunchPoint, GameSession, UNIT_TYPES, BUILDINGS, nearestNode, unitType,
   setWeatherMode, updateRealWeather, fitsStockpile, mergeFormationAt,
   type GameCommand, type GameState, type WorldData,
 } from '@ironfronts/game-core';
@@ -56,24 +56,24 @@ export class GameRuntime {
       const owner = this.session.state.provinceOwners[province.id];
       cityCounts.set(owner, (cityCounts.get(owner) ?? 0) + 1);
     }
-    const aliveCountryIds = new Set(Object.values(this.session.state.provinceOwners));
+    const territorialCountryIds = new Set(Object.values(this.session.state.provinceOwners));
+    const assignedCountryId = accountId ? this.seatsByAccount.get(accountId) ?? null : null;
     return {
       gameId: config.gameId,
       name: config.gameName,
       gameVersion: config.gameVersion,
       protocolVersion: PROTOCOL_VERSION,
-      assignedCountryId: accountId ? this.seatsByAccount.get(accountId) ?? null : null,
+      assignedCountryId,
       // The lobby map shows every territorial country. `join` still enforces
       // the scenario's five-city eligibility list authoritatively.
       countries: Object.values(this.session.state.countries)
-        .filter((country) => aliveCountryIds.has(country.id))
+        .filter((country) => country.id === assignedCountryId || territorialCountryIds.has(country.id))
         .sort((a, b) => a.id - b.id)
         .map((country) => ({
           id: country.id,
           name: country.name,
           color: country.color,
           startingCities: cityCounts.get(country.id) ?? 0,
-          alive: true,
           claimed: this.accountsByCountry.has(country.id),
         })),
     };
@@ -124,11 +124,11 @@ export class GameRuntime {
     });
     return { version: 2, state: this.session.snapshot(), seats };
   }
-  projection(countryId: number, simulationSpeedMultiplier = this.session.campaignMultiplier, debugProduction = false): PlayerProjection {
+  projection(countryId: number, simulationSpeedMultiplier = this.session.campaignMultiplier): PlayerProjection {
     const gameHoursPerRealSecond = SIMULATION_TICK_HOURS * 1_000 / SIMULATION_INTERVAL_MS
       * simulationSpeedMultiplier;
     const projection = projectFor(this.session.state, this.world, this.session.graph, countryId,
-      gameHoursPerRealSecond, Date.now(), debugProduction,
+      gameHoursPerRealSecond, Date.now(),
       simulationSpeedMultiplier === this.session.campaignMultiplier ? this.session.simulationSpeeds : undefined);
     for (const [id, username] of this.usernamesByCountry) {
       const country = projection.countries[id];
@@ -178,6 +178,8 @@ export class GameRuntime {
     if (buildingId === 'shipyard' && !shipyardLaunchPoint(this.world, provinceId)) {
       return { ok: false, message: 'Shipyards require a city with navigable sea access.' };
     }
+    const siteBlock = aircraftFacilitySiteBlock(buildingId, province.urban);
+    if (siteBlock) return { ok: false, message: siteBlock };
     const buildings = this.session.state.provinceBuildings[provinceId] ??= {
       barracks: 0, tankPlant: 0, ordnance: 0, missileSite: 0,
     };
@@ -201,8 +203,7 @@ export class GameRuntime {
     const launch = definition.domain === 'naval' ? navalLaunchPoint(this.world, provinceId) : null;
     if (definition.domain === 'naval' && !launch) return {ok:false,message:'Warships need a navigable coastal province.'};
     const aircraft = definition.domain === 'air';
-    if (aircraft && (this.session.state.provinceOwners[provinceId] !== countryId
-      || !this.session.state.provinceBuildings[provinceId]?.airbase)) {
+    if (aircraft && !operationalAirbase(this.session, countryId, provinceId)) {
       return { ok: false, message: 'Aircraft need an owned operational airbase.' };
     }
     const nodeId = nearestNode(this.session.graph, province.center[0], province.center[1]);
@@ -210,6 +211,7 @@ export class GameRuntime {
     const id = `army-${this.session.state.nextArmyId++}`;
     this.session.state.armies[id] = {
       id, ownerCountryId: countryId, name: `${definition.name} ${id}`,
+      nameOrigin: { kind: 'generated' },
       x: aircraft ? province.center[0] : launch?.x ?? this.session.graph.nodeX[nodeId],
       z: aircraft ? province.center[1] : launch?.z ?? this.session.graph.nodeZ[nodeId], graphNodeId: Math.max(0, nodeId),
       ...(aircraft ? { air: { mode: 'grounded' as const, homeProvinceId: provinceId } } : {}),

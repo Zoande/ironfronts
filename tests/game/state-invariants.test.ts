@@ -3,6 +3,7 @@ import { validateWorldState } from '../../src/game/state-invariants';
 import { parseGameState } from '../../src/game/state-schema';
 import { GAME_STATE_VERSION } from '../../src/game/game-state';
 import { fixture, army } from '../helpers/simulation';
+import { cancelProvinceOrder } from '../../src/game/commands/cancel-province-order';
 import { createTransportManifestation } from '../../src/game/naval/transport';
 
 describe('restored state invariants', () => {
@@ -66,9 +67,56 @@ describe('restored state invariants', () => {
     expect(restored.armies.a.units).toEqual([{ typeId: 'infantry', count: 5, hp: 400, experience: 0 }]);
     expect(restored.armies.a).not.toHaveProperty('extractingNodeId');
     expect(restored.constructionQueues[10]).toBeUndefined();
-    expect(restored.countries[1].researchSlots).toEqual([
-      null, { branch: 'barracks', targetLevel: 2, progressHours: 3, totalHours: 6, legacyFacilityUnlock: true },
+    expect(restored.countries[1].researchSlots).toEqual([null, null]);
+  });
+
+  it('compresses legacy building tiers once and preserves the price and progress of retained orders', () => {
+    const ctx = fixture();
+    const legacy = { ...ctx.state, buildingBalanceVersion: undefined };
+    Object.assign(legacy.provinceBuildings[10], { barracks: 2, tankPlant: 8, ordnance: 5, fort: 4, aircraftFactory: 3 });
+    legacy.constructionQueues[10] = [
+      { id: 'bld-1', buildingId: 'barracks', ownerCountryId: 1, targetTier: 3, progressWork: 7, totalWork: 14 },
+      { id: 'bld-2', buildingId: 'barracks', ownerCountryId: 1, targetTier: 4, progressWork: 13, totalWork: 26 },
+      { id: 'bld-3', buildingId: 'barracks', ownerCountryId: 1, targetTier: 5, progressWork: 0, totalWork: 42 },
+    ];
+    const fundsBefore = legacy.countries[1].stockpile.funds;
+    const restored = parseGameState(legacy);
+    expect(restored.provinceBuildings[10]).toMatchObject({ barracks: 2, tankPlant: 5, ordnance: 3, fort: 4, aircraftFactory: 3 });
+    expect(restored.constructionQueues[10]).toEqual([
+      { id: 'bld-2', buildingId: 'barracks', ownerCountryId: 1, targetTier: 3, progressWork: 13, totalWork: 26,
+        paidCost: { funds: 2_600, stone: 650 } },
     ]);
+    expect(restored.countries[1].stockpile.funds).toBe(fundsBefore + 1_700 + 4_000);
+    const reloaded = parseGameState(restored);
+    expect(reloaded.provinceBuildings).toEqual(restored.provinceBuildings);
+    expect(reloaded.constructionQueues).toEqual(restored.constructionQueues);
+    expect(reloaded.countries[1].stockpile).toEqual(restored.countries[1].stockpile);
+
+    const result = cancelProvinceOrder({ ...ctx, state: reloaded }, {
+      type: 'cancelProvinceOrder', queue: 'construction', provinceId: 10, countryId: 1, orderId: 'bld-2',
+    });
+    expect(result.ok).toBe(true);
+    expect(reloaded.countries[1].stockpile.funds).toBe(fundsBefore + 1_700 + 4_000 + 1_300);
+  });
+
+  it('refunds the original price of older airbase and factory orders after repricing', () => {
+    const ctx = fixture();
+    const legacy = { ...ctx.state, buildingBalanceVersion: undefined };
+    legacy.constructionQueues[10] = [
+      { id: 'bld-runway', buildingId: 'airbase', ownerCountryId: 1, totalWork: 7, progressWork: 3.5 },
+    ];
+    legacy.constructionQueues[11] = [
+      { id: 'bld-factory', buildingId: 'aircraftFactory', ownerCountryId: 1, totalWork: 84, progressWork: 42, targetTier: 4 },
+    ];
+    const restored = parseGameState(legacy);
+    expect(restored.constructionQueues[10][0].paidCost).toEqual({ funds: 2500, stone: 500, metal: 200 });
+    expect(restored.constructionQueues[11][0].paidCost).toEqual({ funds: 15000, stone: 3500, metal: 1800 });
+    for (const [provinceId, orderId] of [[10, 'bld-runway'], [11, 'bld-factory']] as const) {
+      expect(cancelProvinceOrder({ ...ctx, state: restored }, {
+        type: 'cancelProvinceOrder', queue: 'construction', provinceId, countryId: 1, orderId,
+      }).ok).toBe(true);
+    }
+    expect(restored.countries[1].stockpile).toMatchObject({ funds: 8750, stone: 2000, metal: 1000 });
   });
 
   it('rejects a persisted transport whose ship pool disagrees with its cargo HP', () => {

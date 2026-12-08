@@ -3,7 +3,7 @@ import { relationOf, type TradeLeg } from '../../game-state';
 import { AI_TREATY_ACCEPTANCE, isTerritorialArticle, packageAcceptance, singleTreatyTerms, treatyAcceptance, treatyArticles, treatyKinds,
   type Treaty, type TreatyKind, type TreatyTerms } from '../../treaty-rules';
 import { assessDiplomacy, assessTreaty, assessTreatyPackage, type DiplomacyAssessment } from '../../diplomacy/assessment';
-import { pairTreaties } from '../../diplomacy/treaty-effects';
+import { pairTreaties, maintainTreaties } from '../../diplomacy/treaty-effects';
 import { proposeTreaty, respondTreaty } from '../../diplomacy/treaties';
 import { MARKET_REFERENCE_CENTS } from '../../economy/market-rules';
 import { respondResourceTrade } from '../../trade';
@@ -50,7 +50,6 @@ function initiate(ctx: SimContext, intel: DiplomacyAssessment, from: number, now
   const neighbors = intel.neighbors.get(from) ?? new Set<number>();
   let best: { to: number; kind: TreatyKind; days: number; interest: number } | undefined;
   for (const to of new Set([...foes, ...neighbors])) {
-    if (!intel.live.has(to)) continue;
     const previous = pairTreaties(state, from, to);
     if (previous.some(t => t.status === 'pending' || (t.fromCountryId === from && now - t.createdAtEpochMs < 120 * MINUTE))) continue;
     const war = relationOf(state, from, to) === 'war';
@@ -75,13 +74,13 @@ function tradeValue(leg: TradeLeg): number {
 
 export function stepAiTreaties(ctx: SimContext, now: number, staggerOverdue = false): void {
   const { state } = ctx;
+  maintainTreaties(state, now);
   const schedule = state.treatyAiSchedule ??= {};
-  const active = new Set(Object.values(state.provinceOwners));
   let intel: DiplomacyAssessment | undefined;
   const proposals = Object.values(state.treaties ?? {}).filter(t => t.status === 'pending');
   const offers = Object.values(state.resourceTradeProposals ?? {}).filter(t => t.status === 'pending');
   for (const country of Object.values(state.countries)) {
-    if (country.controller === 'player' || !active.has(country.id)) continue;
+    if (country.controller === 'player') continue;
     const offset = (Math.imul(country.id, 0x9e3779b1) >>> 0) / 0x100000000;
     const timer = schedule[country.id] ??= { checkAt: now + offset * MINUTE, offerAt: now + (5 + offset * 40) * MINUTE };
     if (staggerOverdue && timer.checkAt < now) timer.checkAt = now + offset * MINUTE;

@@ -2,7 +2,16 @@ import type { DatabaseSync } from 'node:sqlite';
 import { type CommanderProfile, commanderProfileFromXp } from '@ironfronts/protocol';
 
 export class CommanderProfiles {
-  constructor(protected readonly database: DatabaseSync) {}
+  constructor(protected readonly database: DatabaseSync) {
+    database.exec(`
+      CREATE TABLE IF NOT EXISTS commander_campaign_xp (
+        account_id TEXT NOT NULL REFERENCES commander_profiles(account_id) ON DELETE CASCADE,
+        campaign_id TEXT NOT NULL,
+        xp INTEGER NOT NULL,
+        PRIMARY KEY (account_id, campaign_id)
+      ) STRICT
+    `);
+  }
 
   /**
    * Commander progression for an account, creating the default row
@@ -30,11 +39,31 @@ export class CommanderProfiles {
     return commanderProfileFromXp(row.xp, achievements);
   }
 
-  /**
-   * Award XP and/or achievements. No gameplay path calls this yet; it is the
-   * server-authoritative entry point for when XP is designed. Returns the
-   * updated profile.
-   */
+  /** Credit only the difference from the last saved total for each campaign. */
+  syncCampaignXp(campaignId: string, totals: ReadonlyArray<readonly [accountId: string, xp: number]>): void {
+    const previous = this.database.prepare('SELECT xp FROM commander_campaign_xp WHERE account_id = ? AND campaign_id = ?');
+    const save = this.database.prepare(`
+      INSERT INTO commander_campaign_xp (account_id, campaign_id, xp) VALUES (?, ?, ?)
+      ON CONFLICT(account_id, campaign_id) DO UPDATE SET xp = excluded.xp
+    `);
+    const credit = this.database.prepare('UPDATE commander_profiles SET xp = xp + ?, updated_at = ? WHERE account_id = ?');
+    this.database.exec('BEGIN IMMEDIATE');
+    try {
+      for (const [accountId, xp] of totals) {
+        const credited = (previous.get(accountId, campaignId) as { xp: number } | undefined)?.xp ?? 0;
+        if (xp <= credited) continue;
+        this.commanderProfile(accountId);
+        save.run(accountId, campaignId, xp);
+        credit.run(xp - credited, Date.now(), accountId);
+      }
+      this.database.exec('COMMIT');
+    } catch (error) {
+      this.database.exec('ROLLBACK');
+      throw error;
+    }
+  }
+
+  /** Award account-level XP and/or achievements outside campaign synchronization. */
   grantCommanderProgress(
     accountId: string,
     { xp = 0, achievements = [] }: { xp?: number; achievements?: string[] },

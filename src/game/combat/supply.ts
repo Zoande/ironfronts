@@ -1,5 +1,5 @@
 /**
- * Supply: connected armies refill one reserve; disconnected armies consume it.
+ * Supply: paid upkeep supports a connected reserve; unsupported reserves fade gradually.
  * Low reserves apply the same tiered penalty to combat and field operations.
  */
 import type { SimContext } from '../sim-context';
@@ -8,8 +8,12 @@ import type { ArmyStack } from '../units/army';
 import { ensureArmyRuntimeState, stackUnitCount, SUPPLY_CAPACITY_PER_UNIT } from '../units/army';
 import { unitType } from '../units/unit-catalog';
 import { nearestNode } from '../movement/graph';
-import { UPKEEP_RESOURCES } from '../economy/shortages';
+import { UPKEEP_RESOURCES, supplyPaidCoverage } from '../economy/shortages';
 import { operationalAirbase } from '../air/bases';
+import { isAirborne } from '../air/state';
+
+/** An entirely unsupported connected reserve runs down over one resource day. */
+export const UNSUPPORTED_RESERVE_HOURS = 24;
 
 /** Capacity per unit and local graph search radius for a supply route. */
 export { SUPPLY_CAPACITY_PER_UNIT } from '../units/army';
@@ -26,7 +30,7 @@ export function armySupplyPlan(army: ArmyStack): ArmySupplyPlan {
     const unit = unitType(group.typeId);
     upkeepPerHour += group.count * ((unit.upkeep.fundsPerHour ?? 0)
       + (unit.upkeep.foodPerHour ?? 0) + (unit.upkeep.metalPerHour ?? 0)
-      + (unit.upkeep.oilPerHour ?? 0));
+      + (unit.upkeep.oilPerHour ?? 0) * (isAirborne(army) ? 2 : 1));
   }
   const capacity = army.units.reduce((total, group) => total + group.count * SUPPLY_CAPACITY_PER_UNIT, 0);
   return { capacity, upkeepPerHour };
@@ -47,15 +51,29 @@ export function supplyEffectiveness(army: ArmyStack): number {
   return 0.4;
 }
 
-/** Only an empty reserve with a negative net flow slows replenishment. */
-export function supplyShortfalls(country: CountryState | undefined): UpkeepResource[] {
+/** Only resources this formation uses can be its supply shortfalls. */
+export function supplyShortfalls(country: CountryState | undefined, army: ArmyStack): UpkeepResource[] {
   if (!country) return [];
-  return UPKEEP_RESOURCES.filter((resource) => country.stockpile[resource] <= 0
-    && (country.netIncome?.[resource] ?? country.income[resource] - (country.upkeep?.[resource] ?? 0)) < 0);
+  const coverage = supplyPaidCoverage(country);
+  return UPKEEP_RESOURCES.filter(resource => (coverage?.[resource] ?? 1) < 1
+    && army.units.some(group => group.count > 0 && (unitType(group.typeId).upkeep[`${resource}PerHour`] ?? 0) > 0));
 }
 
-export function supplyRefillMultiplier(country: CountryState | undefined): number {
-  return 1 - supplyShortfalls(country).length * 0.2;
+/** Weight only the resources this force consumes; unrelated shortages do not hurt it. */
+export function supplyRefillMultiplier(
+  country: CountryState | undefined, army?: ArmyStack, coverage = supplyPaidCoverage(country),
+): number {
+  if (!coverage) return 1;
+  let required = 0;
+  let supported = 0;
+  for (const resource of UPKEEP_RESOURCES) {
+    const demand = army ? army.units.reduce((total, group) => total + group.count
+      * (unitType(group.typeId).upkeep[`${resource}PerHour`] ?? 0)
+      * (resource === 'oil' && isAirborne(army) ? 2 : 1), 0) : country?.upkeep?.[resource] ?? 0;
+    required += demand;
+    supported += demand * Math.max(0, Math.min(1, coverage[resource]));
+  }
+  return required > 0 ? supported / required : 1;
 }
 
 function connectedToSupply(ctx: SimContext, army: ArmyStack): boolean {
@@ -71,8 +89,9 @@ function connectedToSupply(ctx: SimContext, army: ArmyStack): boolean {
   const targets = new Set<number>();
   if (ctx.state.provinceOwners[capital] === owner) targets.add(capital);
   for (const province of ctx.world.provinces) {
-    if (province.coastal) targets.add(province.id);
+    if (province.coastal && ctx.state.provinceOwners[province.id] === owner) targets.add(province.id);
   }
+  if (!targets.size) return false;
   const sourceProvince = ctx.world.provinceAt(ctx.graph.nodeX[sourceNode], ctx.graph.nodeZ[sourceNode]);
   const sourceForeign = sourceProvince >= 0 && ctx.state.provinceOwners[sourceProvince] !== owner ? 1 : 0;
   const queue: Array<[number, number]> = [[sourceNode, sourceForeign]];
@@ -95,6 +114,13 @@ function connectedToSupply(ctx: SimContext, army: ArmyStack): boolean {
 }
 
 export function stepSupply(ctx: SimContext, dtHours = 0): void {
+  const elapsed = Math.max(0, dtHours);
+  const funding = new Map(Object.values(ctx.state.countries).map(country => [country.id, {
+    coverage: supplyPaidCoverage(country),
+    // Older snapshots can have a pending cadence but no recorded payments.
+    // Never credit the newly recorded funding across that unknown older time.
+    hours: country.supplyPayment ? Math.min(elapsed, country.supplyPayment.hours) : elapsed,
+  }]));
   for (const army of Object.values(ctx.state.armies)) {
     ensureArmyRuntimeState(army);
     const plan = armySupplyPlan(army);
@@ -102,8 +128,23 @@ export function stepSupply(ctx: SimContext, dtHours = 0): void {
     const connected = connectedToSupply(ctx, army);
     army.inSupply = connected;
     const current = Math.max(0, Math.min(plan.capacity, army.supply ?? plan.capacity));
-    army.supply = connected
-      ? Math.min(plan.capacity, current + plan.capacity * Math.max(0, dtHours) * supplyRefillMultiplier(ctx.state.countries[army.ownerCountryId]))
-      : Math.max(0, current - plan.upkeepPerHour * Math.max(0, dtHours));
+    const payment = funding.get(army.ownerCountryId);
+    const coverage = ctx.state.economyEnabled
+      ? supplyRefillMultiplier(ctx.state.countries[army.ownerCountryId], army, payment?.coverage) : 1;
+    const fundedHours = ctx.state.economyEnabled ? payment?.hours ?? elapsed : elapsed;
+    const supportedReserve = plan.capacity * coverage;
+    army.supply = !connected ? Math.max(0, current - plan.upkeepPerHour * elapsed)
+      : current > supportedReserve
+        ? Math.max(supportedReserve, current - plan.capacity / UNSUPPORTED_RESERVE_HOURS * (1 - coverage) * fundedHours)
+        : Math.min(supportedReserve, current + plan.capacity * coverage * fundedHours);
+  }
+  // All formations share the same interval. Consume it only after every army,
+  // and never during a zero-time connectivity/derived-state refresh.
+  if (elapsed > 0 && ctx.state.economyEnabled) {
+    for (const country of Object.values(ctx.state.countries)) {
+      if (!country.supplyPayment) continue;
+      country.supplyCoverage = funding.get(country.id)?.coverage;
+      delete country.supplyPayment;
+    }
   }
 }

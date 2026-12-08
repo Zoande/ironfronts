@@ -48,6 +48,7 @@ export function visualKindForUnit(typeId: string): number {
 function modelKindForUnit(typeId: string): ArmyModelKind {
   if (/^armored-car-l[4-8]$/.test(typeId)) return 4;
   typeId = typeId.replace(/-l[2-8]$/, '');
+  if (typeId === 'transport') return 5;
   if (typeId === 'armored-car') return 1;
   if (typeId === 'militia') return 7;
   if (typeId === 'light-tank') return 8;
@@ -57,7 +58,7 @@ function modelKindForUnit(typeId: string): ArmyModelKind {
   if (typeId === 'cruiser') return 12;
   if (typeId === 'anti-air') return 13;
   if (typeId === 'light-fighter') return 14;
-  if (typeId === 'medium-bomber') return 15;
+  if (typeId === 'medium-bomber' || typeId === 'naval-bomber') return 15;
   if (typeId === 'heavy-bomber') return 16;
   if (typeId === 'airplane-truck') return 17;
   if (typeId === 'medium-tank') return 2;

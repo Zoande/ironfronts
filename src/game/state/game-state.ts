@@ -38,9 +38,10 @@ export interface ResearchState {
   /** Navy research purchased before Battleships and Destroyers became separate branches. */
   legacyFleetUnlock?: boolean;
   /** Shared Military Facilities project paid for in a previous version. */
-  legacyFacilityUnlock?: boolean;
   /** Shared ground research paid for before the troop families separated. */
   legacyGroundUnlock?: 'armored' | 'hybrid';
+  /** Shared project started before Militia or Submarines had their own branch. */
+  legacyUnitUnlock?: 'militia' | 'submarine';
 }
 
 export interface ResourceShortageState {
@@ -50,6 +51,13 @@ export interface ResourceShortageState {
 }
 
 export type ShortageLedger = Record<UpkeepResource, ResourceShortageState>;
+
+/** Funding accumulated since the last supply refresh; survives mid-interval saves. */
+export interface SupplyPaymentLedger {
+  hours: number;
+  paid: Record<UpkeepResource, number>;
+  required: Record<UpkeepResource, number>;
+}
 
 export interface ProvinceEconomy {
   resource?: PhysicalResource;
@@ -71,6 +79,8 @@ export interface CountryState {
   readonly name: string;
   readonly color: string;
   controller: ControllerType;
+  /** Cumulative XP earned by the player holding this campaign seat. */
+  commanderXp?: number;
   stockpile: Stockpile;
   stockpileCap?: Stockpile;
   /** Offer escrow counts toward warehouse capacity and is unavailable for spending. */
@@ -80,6 +90,9 @@ export interface CountryState {
   upkeep?: Stockpile;
   netIncome?: Stockpile;
   coverage?: Record<UpkeepResource, number>;
+  supplyPayment?: SupplyPaymentLedger;
+  /** Coverage of the most recently settled supply interval, distinct from the last income tick. */
+  supplyCoverage?: Record<UpkeepResource, number>;
   reserveHours?: Record<UpkeepResource, number | null>;
   shortages?: ShortageLedger;
   /** Abstract build-throughput stat, not a stockpile. */
@@ -91,17 +104,7 @@ export interface CountryState {
    * bump — the save gate checks version/id, not shape).
    */
   warheads?: number;
-  /**
-   * Progression tier — 1 (Local Command), 2 (Industrial Mobilization), or 3
-   * (Total War). Gates the more advanced buildings (see phase.ts); advances
-   * automatically as the country invests in industry or as time passes, never
-   * by manual player action, so it can't get permanently stuck. Optional and
-   * defaulted on load (see state-schema.ts, computed from buildings already
-   * owned so no existing save is retroactively locked out of anything it has
-   * already built) — no GAME_VERSION bump.
-   */
-  phase?: number;
-  /** All branches begin at I. Two paid research projects may advance together. */
+  /** A level of zero means unresearched. Two paid projects may advance together. */
   technologies?: TechnologyLevels;
   /** Legacy single-slot field, migrated into researchSlots when a save loads. */
   research?: ResearchState;
@@ -114,6 +117,7 @@ export interface ProvinceBuildings {
   ordnance: number;
   shipyard?: number;
   airbase?: number;
+  aircraftFactory?: number;
   /** Rocket-launch site: accrues strategic warheads and defines the reach a
    *  strike can be aimed within. Additive field — pre-missile v2 saves default
    *  it to 0 on load (see GameSession.restore), no GAME_VERSION bump. */
@@ -128,6 +132,7 @@ export interface ProvinceBuildings {
 export interface ConstructionOrder {
   readonly id: string;
   readonly buildingId: keyof ProvinceBuildings;
+  readonly paidCost?: Partial<Stockpile>;
   readonly ownerCountryId: number;
   progressWork?: number;
   readonly totalWork?: number;
@@ -236,11 +241,10 @@ export interface GameClock {
   generation?: number;
   pendingHours?: number;
   /** Persisted cadence debt keeps slow systems stable across saves/restarts. */
-  cadence?: { incomeHours: number; supplyHours: number; phaseHours?: number };
+  cadence?: { incomeHours: number; supplyHours: number };
   /** Monotonic simulation time in hours since scenario start. Drives gameplay. */
   gameTimeHours: number;
   combatHours?: number;
-  researchHours?: number;
   readonly startDate: string;
   /** Visual world clock anchor. It advances at real 1x even while servers are down. */
   visualEpochMs?: number;
@@ -262,6 +266,8 @@ export interface WorldWeather {
 
 export interface GameState {
   readonly version: number;
+  readonly aircraftBalanceVersion?: 1;
+  readonly buildingBalanceVersion?: 1;
   readonly seed: number;
   readonly scenarioId: string;
   readonly mode: 'campaign' | 'sandbox';

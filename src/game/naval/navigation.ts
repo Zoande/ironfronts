@@ -2,27 +2,24 @@
 import type { SimContext } from '../sim-context';
 import type { WorldData } from '../world-data';
 import type { ArmyStack, MoveOrder } from '../units/army';
-import { stackBaseSpeed } from '../units/army';
+import { fleetBaseSpeed, transportStatsForGroup } from './transport';
 import { unitType } from '../units/unit-catalog';
-import { wrappedDistance, wrapX } from '../geometry';
-import { MinHeap } from '../movement/min-heap';
+import { wrappedDeltaX, wrappedDistance, wrapX } from '../geometry';
 import { supplyEffectiveness } from '../combat/supply';
 import { GAME_PACE } from '../pacing';
+import { areHostile, hasPassage } from '../diplomacy/treaty-effects';
+import { canAiEnterProvince } from '../ai/invasion-policy';
 import { isAirborne } from '../air/state';
 import { computeArmyVisibility } from '../visibility';
 import type { CommandResult } from '../commands/types';
+import { isWater, waterRoute } from './water-routing';
+import { navalCamouflagedContact } from '../combat/contact';
+import type { SpatialIndex } from '../spatial-index';
+
+export { clearWaterSegment, isWater, waterRoute } from './water-routing';
 type Point = { x: number; z: number };
 const launchCache = new WeakMap<WorldData, Map<number, Point | null>>();
-export function isWater(world: WorldData, point: Point): boolean {
-  return point.x >= 0 && point.x < world.width && point.z >= 0 && point.z < world.height && world.provinceAt(point.x, point.z) < 0;
-}
-function deltaX(a: number, b: number, width: number): number { return ((b - a + width * 1.5) % width) - width / 2; }
-export function clearWaterSegment(world: WorldData, a: Point, b: Point): boolean {
-  const dx = deltaX(a.x, b.x, world.width), dz = b.z - a.z;
-  const steps = Math.max(1, Math.ceil(Math.hypot(dx, dz) / 4));
-  for (let i = 0; i <= steps; i++) if (!isWater(world, { x: wrapX(a.x + dx * i / steps, world.width), z: a.z + dz * i / steps })) return false;
-  return true;
-}
+
 /** A nearby navigable launch belonging to this particular coastal province. Cached per immutable map. */
 export function navalLaunchPoint(world: WorldData, provinceId: number): Point | null {
   let cache = launchCache.get(world); if (!cache) { cache = new Map(); launchCache.set(world, cache); }
@@ -53,64 +50,19 @@ export function shipyardLaunchPoint(world: WorldData, provinceId: number): Point
     ? navalLaunchPoint(world, provinceId) : null;
 }
 
-/** Water-only A*. Direct routes stay exact; the coarse grid routes around continents/islands. */
-export function waterRoute(world: WorldData, start: Point, goal: Point): Point[] | null {
-  if (!isWater(world, start) || !isWater(world, goal)) return null;
-  if (clearWaterSegment(world, start, goal)) return [goal];
-  const nx = Math.ceil(world.width / 24), nz = Math.ceil(world.height / 24);
-  const sx = world.width / nx, sz = world.height / nz, size = nx * nz;
-  const point = (id: number): Point => ({ x: (id % nx + .5) * sx, z: (Math.floor(id / nx) + .5) * sz });
-  const near = (p: Point): number[] => {
-    const result: number[] = [];
-    const cx = Math.floor(p.x / sx), cz = Math.floor(p.z / sz);
-    for (let dz = -3; dz <= 3; dz++) for (let dx = -3; dx <= 3; dx++) {
-      const row = cz + dz; if (row < 0 || row >= nz) continue;
-      const id = row * nx + ((cx + dx + nx) % nx);
-      if (clearWaterSegment(world, p, point(id))) result.push(id);
-    }
-    return result;
-  };
-  const starts = near(start), ends = new Set(near(goal));
-  if (!starts.length || !ends.size) return null;
-  const cost = new Float64Array(size).fill(Infinity), previous = new Int32Array(size).fill(-1), closed = new Uint8Array(size);
-  const heap = new MinHeap();
-  for (const id of starts) { cost[id] = wrappedDistance(start.x, start.z, point(id).x, point(id).z, world.width); heap.push(cost[id], id); }
-  let expanded = 0;
-  while (heap.size && expanded < 200_000) {
-    const [, id] = heap.pop(); if (closed[id]) continue;
-    closed[id] = 1; expanded++;
-    const p = point(id);
-    if (ends.has(id)) {
-      const route: Point[] = [goal]; let current = id;
-      while (current >= 0) { route.push(point(current)); current = previous[current]; }
-      route.reverse();
-      // Remove grid zigzags only when the replacement segment is also entirely water.
-      const smooth: Point[] = []; let origin = start;
-      for (let i = 0; i < route.length;) {
-        let next = route.length - 1;
-        while (next > i && !clearWaterSegment(world, origin, route[next])) next--;
-        smooth.push(route[next]); origin = route[next]; i = next + 1;
-      }
-      return smooth;
-    }
-    const row = Math.floor(id / nx), col = id % nx;
-    for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
-      if ((!dx && !dz) || row + dz < 0 || row + dz >= nz) continue;
-      const next = (row + dz) * nx + (col + dx + nx) % nx;
-      if (closed[next]) continue;
-      const q = point(next), candidate = cost[id] + Math.hypot(dx * sx, dz * sz);
-      if (candidate >= cost[next] || !clearWaterSegment(world, p, q)) continue;
-      cost[next] = candidate; previous[next] = id;
-      heap.push(candidate + wrappedDistance(q.x, q.z, goal.x, goal.z, world.width), next);
-    }
-  }
-  return null;
+export function mayLandAt(ctx: SimContext, countryId: number, x: number, z: number): boolean {
+  const provinceId = ctx.world.provinceAt(x, z);
+  const ownerId = ctx.state.provinceOwners[provinceId] ?? 0;
+  return provinceId >= 0 && canAiEnterProvince(ctx, countryId, provinceId)
+    && (ownerId === 0 || hasPassage(ctx.state, countryId, ownerId) || areHostile(ctx.state, countryId, ownerId));
 }
 export function issueFleetMove(ctx: SimContext, army: ArmyStack, x: number, z: number, intent: 'move' | 'attack', target?: MoveOrder['target']): CommandResult {
   if (army.upgrade) return { ok: false, reason: 'Fleet is upgrading.' };
   const route = waterRoute(ctx.world, army, { x, z });
   if (!route) return { ok: false, reason: 'No navigable water route. Fleets cannot cross land.' };
   army.airDefenseTargetArmyId = undefined;
+  army.navalLandingNodeId = undefined;
+  army.airfieldStop = undefined;
   army.navalRoute = route; army.order = { serial: ctx.state.nextOrderId++, path: [], destX: x, destZ: z, intent, target, edgeProgress: 0 };
   army.status = 'atSea'; army.edge = null;
   army.navalTargetArmyId = intent === 'attack' && target?.kind === 'army' ? target.armyId : null;
@@ -125,10 +77,13 @@ export function fleetAttackRange(army: ArmyStack, target?: ArmyStack): number {
   const submerged = target && isSubmerged(target);
   return Math.max(24, ...army.units.map((group) => {
     const type = unitType(group.typeId);
-    return submerged && type.baseId === 'cruiser' ? 0 : type.engagementRange;
+    return transportStatsForGroup(army, group.typeId) || submerged && type.baseId === 'cruiser' ? 0 : type.engagementRange;
   }));
 }
-export function stepFleetMovement(ctx: SimContext, army: ArmyStack, dtHours: number): void {
+export function stepFleetMovement(
+  ctx: SimContext, army: ArmyStack, dtHours: number, positions: SpatialIndex<ArmyStack>,
+  heldContacts: Set<string>,
+): void {
   const pursued = army.navalTargetArmyId ? ctx.state.armies[army.navalTargetArmyId] : undefined;
   const target = pursued && !isAirborne(pursued) ? pursued : undefined;
   if (army.navalTargetArmyId && !target) {
@@ -156,14 +111,44 @@ export function stepFleetMovement(ctx: SimContext, army: ArmyStack, dtHours: num
       if (route) { army.navalRoute = route; Object.assign(army.order, {destX: target.x, destZ: target.z}); }
     }
   }
-  let budget = stackBaseSpeed(army) * GAME_PACE.movement.scale * supplyEffectiveness(army) * Math.max(0, dtHours);
+  let budget = fleetBaseSpeed(army) * GAME_PACE.movement.scale * supplyEffectiveness(army) * Math.max(0, dtHours);
   while (army.order && army.navalRoute?.length && budget > 0) {
     const next = army.navalRoute[0], distance = wrappedDistance(army.x, army.z, next.x, next.z, ctx.world.width);
     const fraction = distance > 0 ? Math.min(1, budget / distance) : 1;
-    army.x = wrapX(army.x + deltaX(army.x, next.x, ctx.world.width) * fraction, ctx.world.width);
-    army.z += (next.z - army.z) * fraction;
+    const point = {
+      x: wrapX(army.x + wrappedDeltaX(army.x, next.x, ctx.world.width) * fraction, ctx.world.width),
+      z: army.z + (next.z - army.z) * fraction,
+    };
+    const contact = navalCamouflagedContact(ctx, army, point, positions);
+    army.x = contact?.point.x ?? point.x;
+    army.z = contact?.point.z ?? point.z;
+    if (contact) {
+      heldContacts.add(contact.opponent.id);
+      return;
+    }
     budget -= distance;
-    if (fraction >= 1) army.navalRoute.shift(); else break;
+    if (fraction < 1) break;
+    army.x = next.x;
+    army.z = next.z;
+    army.navalRoute.shift();
   }
-  if (!army.navalRoute?.length) army.order = null;
+  if (army.navalRoute?.length) return;
+  const landing = army.navalLandingNodeId;
+  army.navalLandingNodeId = undefined;
+  if (landing === undefined || !army.order) {
+    army.order = null;
+    return;
+  }
+  const x = ctx.graph.nodeX[landing], z = ctx.graph.nodeZ[landing];
+  if (!mayLandAt(ctx, army.ownerCountryId, x, z)) {
+    army.order = null;
+    army.queuedOrderError = 'This landing port is no longer accessible.';
+    army.airfieldStop = undefined;
+    return;
+  }
+  army.x = x;
+  army.z = z;
+  army.graphNodeId = landing;
+  army.status = 'disembarking';
+  army.navalCrossing = { fromNodeId: landing, toNodeId: landing, hoursRemaining: GAME_PACE.movement.navalDwellHours };
 }

@@ -1,5 +1,56 @@
 import { relationKey, relationOf, type GameState } from '../game-state';
-import { treatyHasArticle, type Treaty, type LegacyTreatyKind } from '../treaty-rules';
+import { REAL_DAY_MS, treatyHasArticle, treatyKinds, type Treaty, type LegacyTreatyKind } from '../treaty-rules';
+import { normalizeDiplomacySequence } from '../diplomacy';
+
+export const MAX_PENDING_TREATIES_PER_PAIR = 4;
+export const MAX_PENDING_TREATIES_PER_SENDER = 24;
+export const MAX_PENDING_TREATIES = 512;
+export const MAX_RECENT_TREATY_HISTORY = 256;
+export const TREATY_OFFER_LIFETIME_MS = 2 * REAL_DAY_MS;
+
+/** Bounded hot history; retain one betrayal per directed pair so spam cannot erase trust. */
+export function maintainTreaties(state: GameState, now: number): void {
+  if (!state.treaties) return;
+  const all = Object.values(state.treaties).sort((a, b) => a.createdAtEpochMs - b.createdAtEpochMs || a.id.localeCompare(b.id));
+  const pairs = new Map<string, number>(), senders = new Map<number, number>();
+  let pending = 0;
+  let changed = false;
+  const live: Treaty[] = [], history: Treaty[] = [];
+  for (let treaty of all) {
+    if (treaty.status === 'active' && !treatyKinds(treaty).length) {
+      treaty = { ...treaty, status: 'completed', endedAtEpochMs: treaty.acceptedAtEpochMs ?? treaty.createdAtEpochMs };
+      changed = true;
+    }
+    if (treaty.status === 'pending') {
+      const pair = relationKey(treaty.fromCountryId, treaty.toCountryId);
+      if (now - treaty.createdAtEpochMs >= TREATY_OFFER_LIFETIME_MS || pending >= MAX_PENDING_TREATIES
+        || (pairs.get(pair) ?? 0) >= MAX_PENDING_TREATIES_PER_PAIR
+        || (senders.get(treaty.fromCountryId) ?? 0) >= MAX_PENDING_TREATIES_PER_SENDER) {
+        treaty = { ...treaty, status: 'expired', endedAtEpochMs: now };
+        changed = true;
+      } else {
+        pending += 1;
+        pairs.set(pair, (pairs.get(pair) ?? 0) + 1);
+        senders.set(treaty.fromCountryId, (senders.get(treaty.fromCountryId) ?? 0) + 1);
+      }
+    }
+    (treaty.status === 'pending' || treaty.status === 'active' ? live : history).push(treaty);
+  }
+  history.sort((a, b) => (b.endedAtEpochMs ?? b.createdAtEpochMs) - (a.endedAtEpochMs ?? a.createdAtEpochMs)
+    || b.id.localeCompare(a.id));
+  const breaches = new Set<string>();
+  const retained = history.filter((treaty, index) => {
+    const key = `${relationKey(treaty.fromCountryId, treaty.toCountryId)}:${treaty.endedByCountryId}`;
+    const latestBreach = treaty.status === 'breached' && !breaches.has(key);
+    if (latestBreach) breaches.add(key);
+    return index < MAX_RECENT_TREATY_HISTORY || latestBreach;
+  });
+  if (changed || retained.length !== history.length) {
+    // Compaction must never make a legacy allocator reuse a removed record ID.
+    normalizeDiplomacySequence(state);
+    state.treaties = Object.fromEntries([...live, ...retained].map(treaty => [treaty.id, treaty]));
+  }
+}
 
 interface TreatyIndex { pairs: Map<string, Treaty[]>; ceasefireCountries: Set<number> }
 const indexes = new WeakMap<Record<string, Treaty>, TreatyIndex>();
@@ -30,6 +81,7 @@ export function pairTreaties(state: GameState, a: number, b: number): readonly T
 
 export function saveTreaty(state: GameState, treaty: Treaty): void {
   state.treaties = { ...state.treaties, [treaty.id]: treaty };
+  maintainTreaties(state, treaty.endedAtEpochMs ?? treaty.acceptedAtEpochMs ?? treaty.createdAtEpochMs);
 }
 
 export function activeTreaty(state: GameState, a: number, b: number, kind: LegacyTreatyKind, committingCountry?: number): Treaty | undefined {

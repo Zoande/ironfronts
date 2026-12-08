@@ -1,0 +1,29 @@
+.ifg-commander-progress {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  color: #dbd3bd;
+  font: 600 10px/1 var(--ifg-sans);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.ifg-commander-progress__level {
+  color: var(--ifg-brass-lit);
+  letter-spacing: .07em;
+  text-transform: uppercase;
+}
+.ifg-commander-progress__track {
+  appearance: none;
+  width: 100%;
+  height: 7px;
+  border: 1px solid #625539;
+  border-radius: 2px;
+  overflow: hidden;
+  background: #100f0a;
+}
+.ifg-commander-progress__track::-webkit-progress-bar { background: #100f0a; }
+.ifg-commander-progress__track::-webkit-progress-value { background: linear-gradient(90deg, #9b723d, #e1bd74); }
+.ifg-commander-progress__track::-moz-progress-bar { background: linear-gradient(90deg, #9b723d, #e1bd74); }
+.ifg-commander-progress__amount { grid-column: 3; }

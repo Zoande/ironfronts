@@ -157,15 +157,14 @@ describe('ally-to-ally resource trade proposals', () => {
     }).ok).toBe(false);
   });
 
-  it('rejects self-target, dead/non-player targets, no-op offers, and out-of-range amounts', () => {
+  it('rejects self-targets, unknown or non-player targets, no-op offers, and out-of-range amounts', () => {
     const c = commandState();
     setRelation(c.state, 1, 2, 'allied');
     setRelation(c.state, 1, 3, 'allied');
-    setRelation(c.state, 1, 4, 'allied');
     const legs = { offer: { resource: 'metal' as const, amount: 100 }, request: { resource: 'oil' as const, amount: 100 } };
     expect(c.command({ type: 'proposeResourceTrade', countryId: 1, targetCountryId: 1, ...legs }).ok).toBe(false);
     expect(c.command({ type: 'proposeResourceTrade', countryId: 1, targetCountryId: 3, ...legs }).ok).toBe(false); // AI, not a player
-    expect(c.command({ type: 'proposeResourceTrade', countryId: 1, targetCountryId: 4, ...legs }).ok).toBe(false); // dead
+    expect(c.command({ type: 'proposeResourceTrade', countryId: 1, targetCountryId: 99, ...legs }).ok).toBe(false);
     expect(c.command({
       type: 'proposeResourceTrade', countryId: 1, targetCountryId: 2,
       offer: { resource: 'metal', amount: 0 }, request: { resource: 'oil', amount: 0 },
@@ -181,9 +180,10 @@ describe('ally-to-ally resource trade proposals', () => {
     expect(Object.values(c.state.resourceTradeProposals ?? {})).toHaveLength(0);
   });
 
-  it('atomically transfers both legs on accept and rejects a second response', () => {
+  it('atomically transfers both legs with an ally that has lost its territory and rejects a second response', () => {
     const c = commandState();
     setRelation(c.state, 1, 2, 'allied');
+    c.state.provinceOwners[20] = 1;
     expect(c.command({
       type: 'proposeResourceTrade', countryId: 1, targetCountryId: 2,
       offer: { resource: 'metal', amount: 150 }, request: { resource: 'oil', amount: 80 },

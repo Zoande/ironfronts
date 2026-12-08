@@ -12,8 +12,8 @@
 import type { FrameRateCap, QualityLevel } from '../../graphics/quality';
 import { initialTechnologyLevels, technologyLevelCap, TECHNOLOGY_BRANCHES, type TechnologyBranch } from '../../game/technology-branches';
 import type { ProvinceBuildings } from '../../game/state/game-state';
-import type { CountryPower, PlayerProjection } from '@ironfronts/protocol';
-import type { Treaty, TreatyKind, TreatyQuotes } from '../../game/treaty-rules';
+import type { CommanderProfile, CountryPower, PlayerProjection } from '@ironfronts/protocol';
+import type { Treaty, TreatyKind } from '../../game/treaty-rules';
 import type { UnitCategory } from '../../game/units/unit-types';
 import type { PlayerProfileView } from './player-profile';
 
@@ -112,25 +112,25 @@ export interface SelectedProvince {
   readonly ownerColor: string;
   readonly terrain: string;
   readonly dailyProduction?: import('@ironfronts/protocol').ProvinceDailyProduction;
-  /** True when the player commands this province — unlocks full detail. */
+  /** True when the player can issue commands for this province. */
   readonly isOwn?: boolean;
   /** Held by this player but not its original owner — produces less. */
   readonly occupied?: boolean;
   /** Province has sea access (drives the water / naval marker). */
   readonly coastal?: boolean;
-  /** Production facilities standing in this province (own provinces only). */
+  /** Public count of completed buildings. */
+  readonly buildingCount?: number;
+  /** Facilities revealed by ownership or close reconnaissance. */
   readonly buildings?: Readonly<ProvinceBuildings> | null;
   /** Units this province could ever build here. Locked ones (missing building)
    *  and unaffordable ones are both included (rendered disabled) so the
    *  player can see what exists and why it's out of reach right now. */
   readonly producible?: readonly ProvinceTrainingOption[];
-  /** Current production queue, own provinces only. Only the head order (index
-   *  0) is actively being worked and carries live progress/eta. */
+  /** Known production queue. Only the head order carries live progress and ETA. */
   readonly queue?: readonly QueueItem[];
   /** Catalogue with the server's placement, eligibility, and affordability. */
   readonly buildable?: readonly ProvinceBuildingOption[];
-  /** Buildings currently under construction here, own provinces only. Only the
-   *  head order (index 0) is actively being worked. */
+  /** Known construction queue. Only its head order is actively being worked. */
   readonly construction?: readonly QueueItem[];
   /** World-space rally point newly produced units march to, or null. */
   readonly rally?: { readonly x: number; readonly z: number } | null;
@@ -144,7 +144,7 @@ export type NavId =
 
 export type SidePanelId = 'diplomacy' | 'research' | 'trade';
 /** Tabs include future presentation-only services that have no server branch yet. */
-export type TechnologyCategory = 'infantry' | 'hybrid' | 'armored' | 'navy' | 'training' | 'airforce';
+export type TechnologyCategory = 'infantry' | 'hybrid' | 'armored' | 'navy' | 'experimental' | 'airforce';
 
 interface TechnologyQuote {
   readonly etaSeconds: number;
@@ -170,7 +170,6 @@ export interface DiplomacyCountryView {
   readonly username?: string;
   readonly color: string;
   readonly controller: 'player' | 'ai' | 'neutral';
-  readonly alive: boolean;
   readonly relation: DiplomacyRelation;
   /** Messages received since this cable was last opened. */
   readonly unreadCount?: number;
@@ -227,7 +226,6 @@ export interface DiplomacyView {
   readonly proposals: readonly DiplomacyProposalView[];
   readonly tradeProposals: readonly TradeProposalView[];
   readonly treaties?: readonly Treaty[];
-  readonly treatyQuotes?: TreatyQuotes;
   readonly viewerName?: string;
   readonly viewerIdentity?: Pick<DiplomacyCountryView, 'id' | 'name' | 'color' | 'username'>;
   readonly busy: DiplomacyBusyAction | null;
@@ -259,9 +257,8 @@ export type ArmyActivityKind = 'holding' | 'moving' | 'embarking' | 'atSea'
   | 'disembarking' | 'combat' | 'retreating' | 'delayed';
 
 export interface ArmyUnitGroupView {
+  readonly cargo?: boolean;
   readonly visualTypeId?: string;
-  readonly camouflageLevel?: number;
-  readonly revealLevel?: number;
   readonly typeId: string;
   readonly label: string;
   readonly count: number;
@@ -296,6 +293,7 @@ export interface ArmyStackView {
    * `unitCount` / `health` / `groups` carry no real data.
    */
   readonly identified?: boolean;
+  readonly contactTypeCount?: number;
   /** Optional pending move order, world-space target. */
   readonly moveOrder?: { readonly x: number; readonly z: number } | null;
   /** Per-unit-type composition. */
@@ -310,6 +308,8 @@ export interface ArmyStackView {
   readonly airHome?: string;
   readonly airRepeat?: boolean;
   readonly transportLevel?: number;
+  readonly transportShipCount?: number;
+  readonly transportHealth?: number;
   /** Aggregate armor-specific firepower across every surviving troop. */
   readonly attack?: { readonly soft: number; readonly light: number; readonly heavy: number; readonly ship?: number; readonly submarine?: number; readonly aircraft?: number };
   readonly defense?: { readonly soft: number; readonly light: number; readonly heavy: number; readonly ship?: number; readonly submarine?: number; readonly aircraft?: number };
@@ -413,6 +413,7 @@ export interface StrategicUiState {
   readonly activeSidePanel: SidePanelId | null;
   readonly diplomacy: DiplomacyView;
   readonly playerProfile: PlayerProfileView | null;
+  readonly commanderProfile: CommanderProfile | null;
   readonly market: {
     readonly viewerCountryId: number | null;
     readonly orders: NonNullable<PlayerProjection['marketOrders']>;
@@ -430,7 +431,6 @@ export interface StrategicUiState {
   /** Progression tier — 1, 2, or 3. See game/phase.ts. Not to be confused
    *  with `phase` above (lobby/loading/in-game) — named distinctly for that
    *  reason. */
-  readonly countryPhase?: number;
   readonly technology: TechnologyView;
 }
 
@@ -457,6 +457,7 @@ export function createInitialState(overrides: Partial<StrategicUiState> = {}): S
     notifications: [],
     activeSidePanel: null,
     playerProfile: null,
+    commanderProfile: null,
     diplomacy: {
       viewerCountryId: null,
       countries: [],

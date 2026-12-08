@@ -35,7 +35,7 @@ export type CanvasWorldAssetBuffers = Omit<WorldAssetBuffers, 'buildingBuffer' |
 
 function hex(buffer: ArrayBuffer): string { return [...new Uint8Array(buffer)].map((n) => n.toString(16).padStart(2, '0')).join(''); }
 export async function verifyWorldDescriptor(descriptor: WorldDescriptor): Promise<void> {
-  const required = ['world.json', 'province-details.json', 'province-owners.u32', 'province-ids.u16', 'surface.rgba8', 'height.f32', 'connections.f32', 'road-network.json', 'road-centerlines.f32'];
+  const required = ['world.json', 'province-details.json', 'province-owners.u32', 'province-ids.u16', 'province-adjacency.u32', 'surface.rgba8', 'height.f32', 'connections.f32', 'road-network.json', 'road-centerlines.f32'];
   if (required.some((name) => !/^[a-f0-9]{64}$/.test(descriptor.artifactHashes[name] ?? ''))) {
     throw new Error('Server did not identify every gameplay world artifact.');
   }
@@ -80,7 +80,7 @@ export function createWorldAssetReader(url = '/world', expectedHashes: Readonly<
 
   async function fetchChunkIndex(): Promise<Record<string, string[]> | null> {
     if (!chunkIndex) {
-      chunkIndex = fetch(worldAssetUrl('world-chunks.json'), { cache: 'force-cache' }).then(async (response) => {
+      chunkIndex = fetch(worldAssetUrl('world-chunks.json'), { cache: 'no-cache' }).then(async (response) => {
         if (response.status === 404) return null;
         if (!response.ok) throw new Error(`Unable to load world chunk index: ${response.status}`);
         // A dev server without a real static-file 404 (Vite's SPA fallback

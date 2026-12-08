@@ -5,16 +5,18 @@ import { createUnitPortrait, unitFamilyId, UNIT_ROLE_NOTE } from './unit-portrai
 import { realSecondsForHours, type SimulationSpeedTrack } from '../game/session/simulation-speeds';
 import { formatEta } from './shell/dom';
 import { transportType } from '../game/naval/transport';
-import type { BuildingId } from '../game/building-ids';
+import { FACILITY_IDS, type BuildingId } from '../game/building-ids';
 import { FORT_CAMOUFLAGE_LEVELS, FORT_DEFENSE_MULTIPLIERS, RECRUITMENT_MANPOWER_MULTIPLIERS } from '../game/building-effects';
 import { INDUSTRY_BONUSES } from '../game/economy/industry';
+import { AIRBASE_REFUEL_HOURS } from '../game/air/bases';
+import { GAME_PACE } from '../game/session/pacing';
 import { bindWindowDrag } from './window-drag';
 
 type CatalogRecord = Record<string, unknown>;
 
 export const BUILDING_ICON: Record<BuildingId, IconName> = {
   barracks: 'structure-barracks', tankPlant: 'structure-plant', ordnance: 'structure-ordnance',
-  shipyard: 'structure-shipyard', airbase: 'structure-airbase',
+  shipyard: 'structure-shipyard', airbase: 'structure-airbase', aircraftFactory: 'structure-aircraft-factory',
   missileSite: 'structure-missile', industry: 'structure-industry',
   recruitmentOffice: 'structure-recruitment-office', fort: 'structure-fort',
 };
@@ -22,16 +24,17 @@ export const BUILDING_ICON: Record<BuildingId, IconName> = {
 const BUILDING_DESCRIPTION: Record<BuildingId, string> = {
   barracks: 'Trains infantry and militia. Higher tiers train them faster.',
   tankPlant: 'Produces reconnaissance vehicles and tanks in cities. Higher tiers train them faster.',
-  ordnance: 'Trains artillery faster at higher tiers. Ordnance research also caps Missile Site upgrades.',
-  airbase: 'Trains and refuels aircraft. Higher levels speed up both services. Can be built in any owned province from Phase II.',
-  shipyard: 'Builds battleships, destroyers and submarines faster at higher tiers. Requires a city with navigable sea access.',
+  ordnance: 'Trains artillery and anti-air units. Higher tiers train them faster.',
+  airbase: 'Launches, lands, and refuels aircraft in non-city provinces. Higher levels shorten refuelling and are available without research.',
+  aircraftFactory: 'Produces aircraft in cities. Higher levels speed up production. The runway provides Level 1 Airbase service at every factory level.',
+  shipyard: 'Builds warships faster at higher tiers. Requires a city with navigable sea access.',
   missileSite: 'Stores strategic warheads and enables long-range strikes.',
   industry: 'Increases local funds and resource production in cities, up to level 5.',
   recruitmentOffice: 'Increases local manpower production. Available in any owned province without research.',
   fort: 'Boosts defensive fire from land armies positioned at the center of the province they control. From level 3, stationary garrisons appear as unidentified contacts until scouts identify them or the garrison fires.',
 };
 const BUILDING_UNLOCKS: Partial<Record<BuildingId, readonly [string, string][]>> = {
-  airbase: [['light-fighter', 'Light Fighter'], ['medium-bomber', 'Medium Bomber'], ['heavy-bomber', 'Heavy Bomber']],
+  aircraftFactory: [['light-fighter', 'Light Fighter'], ['medium-bomber', 'Medium Bomber'], ['heavy-bomber', 'Heavy Bomber'], ['naval-bomber', 'Naval Bomber']],
   barracks: [['infantry', 'Infantry'], ['militia', 'Militia']],
   tankPlant: [['armored-car', 'Armored car'], ['light-tank', 'Light tank'], ['medium-tank', 'Medium tank'], ['heavy-tank', 'Heavy tank']],
   ordnance: [['artillery', 'Artillery'], ['anti-air', 'Anti-Air']],
@@ -39,6 +42,9 @@ const BUILDING_UNLOCKS: Partial<Record<BuildingId, readonly [string, string][]>>
 };
 
 export function buildingBonuses(id: BuildingId, tier: number): string[] {
+  if (FACILITY_IDS.some(facility => facility === id)) {
+    return [`×${GAME_PACE.training.facilityWorkRateByLevel[tier] ?? 1} unit production`];
+  }
   if (id === 'industry') {
     const bonus = INDUSTRY_BONUSES[tier];
     return bonus ? [`+${bonus.resource}% output`, `+${bonus.funds}% funds`] : [];
@@ -140,6 +146,7 @@ export function createCatalogDossier(
     title.textContent = 'Unit information'; overlay.setAttribute('aria-label', `${name} information`);
     const attack = object(data, 'attack'); const defense = object(data, 'defense');
     const camouflage = n(data, 'camouflageLevel');
+    const reveal = n(data, 'revealLevel');
     const overview = document.createElement('div'); overview.className = 'ifg-dossier__stats';
     overview.append(
       stat('Hitpoints', String(n(data, 'maxHp'))),
@@ -149,7 +156,7 @@ export function createCatalogDossier(
       stat('Base training time', formatEta(realSecondsForHours(n(data, 'buildWork'), speedFor('training')))),
       stat('Armor', String(data.armorClass ?? 'soft')),
       ...(camouflage > 0 ? [stat('Camouflage level', String(camouflage))] : []),
-      stat('Reveal level', String(n(data, 'revealLevel'))),
+      ...(reveal > 0 ? [stat('Reveal level', String(reveal))] : []),
     );
     if (data.airDefense !== undefined) overview.append(stat('Air defense per attack', String(data.airDefense)));
     if (data.airRange) overview.append(stat('Anti-air range', String(data.airRange)),
@@ -193,6 +200,11 @@ export function createCatalogDossier(
     const buildHours = Number(tier.work ?? data.buildWork ?? 0);
     overview.append(stat('Type', String(data.kind ?? 'structure')), stat('Level', String(level)),
       stat('Construction time', formatEta(realSecondsForHours(buildHours, speedFor('construction')))));
+    if (id === 'airbase' || id === 'aircraftFactory') {
+      const runwayLevel = id === 'aircraftFactory' ? 1 : level;
+      const refuelHours = AIRBASE_REFUEL_HOURS[runwayLevel] ?? AIRBASE_REFUEL_HOURS[1];
+      overview.append(stat('Refuelling time', formatEta(realSecondsForHours(refuelHours, speedFor('combat')))));
+    }
     const unlockGrid = document.createElement('div'); unlockGrid.className = 'ifg-dossier__unlocks';
     for (const [family, label] of BUILDING_UNLOCKS[id] ?? []) {
       const tile = document.createElement('button'); tile.type = 'button';

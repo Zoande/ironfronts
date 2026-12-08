@@ -203,7 +203,7 @@ try {
     const seat = async (gameId, countryId) => {
       const lobby = await get('/v2/game?gameId=' + gameId).then((response) => response.json());
       const country = lobby.countries.find((value) =>
-        value.alive && !value.claimed && (countryId === undefined || value.id === countryId));
+        value.startingCities >= 5 && !value.claimed && (countryId === undefined || value.id === countryId));
       assert.ok(country);
       const joined = await post('/v2/game/join?gameId=' + gameId, { countryId: country.id });
       assert.equal(joined.status(), 200);

@@ -1,5 +1,6 @@
 import type { GameState } from '../game-state';
 import { areHostile } from '../diplomacy/treaty-effects';
+import { awardCommanderXp } from '../commander-xp';
 
 export interface CombatRecord {
   kills: number;
@@ -33,6 +34,8 @@ export function recordCombatCasualties(
   const remaining = casualties - shares.reduce((sum, share) => sum + share.whole, 0);
   for (const [index, share] of shares.entries()) {
     const kills = share.whole + Number(index < remaining);
-    if (kills > 0) (records[share.id] ??= { kills: 0, deaths: 0 }).kills += kills;
+    if (kills <= 0) continue;
+    (records[share.id] ??= { kills: 0, deaths: 0 }).kills += kills;
+    awardCommanderXp(state, share.id, 'kill', kills);
   }
 }

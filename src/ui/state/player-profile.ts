@@ -1,4 +1,4 @@
-import type { CampaignProfileContext, PublicCountry } from '@ironfronts/protocol';
+import type { CampaignProfileContext, CommanderProfile, PublicCountry } from '@ironfronts/protocol';
 import type { DiplomacyRelation } from './store';
 
 export interface PlayerProfileView {
@@ -7,18 +7,12 @@ export interface PlayerProfileView {
   relation: DiplomacyRelation;
   own: boolean;
   fresh: boolean;
+  commander?: CommanderProfile | null;
   military?: {
     landUnits: number;
     navalUnits: number;
     formations: number;
     condition: number | null;
     supply: number | null;
-  };
-  development?: {
-    phase: string | null;
-    industryCapacity: number;
-    advancedBranches: number;
-    totalBranches: number;
-    research: readonly string[];
   };
 }

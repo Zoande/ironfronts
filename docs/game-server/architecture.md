@@ -13,7 +13,7 @@ The game server is the sole writer of authoritative game state. Its major bounda
 | Runtime facade | Seat maps, lobby model, state projection, command adaptation | `apps/game-server/src/runtime.ts` |
 | Projection | Per-country fog filtering and change-only deltas | `apps/game-server/src/projection.ts` |
 | Event delivery | Drain domain event queues and filter them by country | `apps/game-server/src/event-feed.ts` |
-| Persistence | Serialized atomic JSON snapshots and incompatible-save archive | `apps/game-server/src/persistence.ts` |
+| Persistence | Serialized atomic JSON snapshots, explicit migration backups, and fail-closed restore | `apps/game-server/src/persistence.ts`, `campaign-restore.ts` |
 | World input | Load authoritative generated artifacts and calculate their aggregate identity | `apps/game-server/src/world-loader.ts` |
 | Shared protocol | Runtime-validated client input and TypeScript wire contracts | `packages/protocol/src` |
 | Game rules | Plain state, commands, movement, combat, economy and AI | `packages/game-core` and `src/game` |
@@ -26,15 +26,15 @@ Account credentials, login sessions, ticket issuance, and public lobby endpoints
 2. Load the world manifest, sidecar metadata, and required binary fields.
 3. Build the authoritative `WorldData`, movement graph inputs, and canonical roads and province metadata, then hash the declared gameplay artifacts and their sorted aggregate.
 4. Read `GAME_DATA_PATH` if it exists.
-5. Reject and archive the save when its format, runtime version, game ID, game version, or aggregate world identity differs.
-6. Restore `GameRuntime`, or initialize the configured World at War or Europe at War scenario.
+5. Validate the save envelope and campaign identity. Preserve the file and stop on incompatibility; recognized legacy world identities require an explicit migration opt-in.
+6. Restore `GameRuntime`, or initialize the configured scenario only when no save exists. An unexpected restore error preserves the existing campaign and stops startup.
 7. Restore the civil clock's original start epoch when a compatible save exists.
-8. Write an initial snapshot for a fresh game.
+8. Back up explicitly approved legacy identity migrations, then write an initial snapshot for a fresh game or a successfully migrated campaign.
 9. Attach internal HTTP and gameplay WebSocket handling to one Node HTTP server.
 10. Start simulation, projection publication, persistence, and clock-sync timers.
 11. Bind to `127.0.0.1` on `GAME_PORT`.
 
-Malformed world files, unreadable or malformed save data, and filesystem errors can prevent startup. If runtime restore rejects an otherwise readable save, the server archives it and initializes a fresh campaign.
+Malformed world files, unreadable or malformed save data, runtime validation failures, and filesystem errors prevent startup. None of these failures grants permission to replace a saved campaign. See [the explicit migration and recovery policy](operations.md#state-format-and-compatibility).
 
 ## State ownership
 
@@ -46,7 +46,7 @@ Commands cross the boundary in this order:
 2. The authenticated connection supplies `countryId`; clients cannot choose it in a command.
 3. `GameRuntime.command` performs world-bounds validation for coordinate commands and adapts the payload to a domain command.
 4. `GameSession.applyCommand` dispatches through the authoritative ownership gate.
-5. The relevant domain service validates current state and either commits all mutations or returns a failure.
+5. The relevant domain service validates current state and returns its outcome. Army delays may accept eligible entries and report per-army skips; other commands retain their existing domain semantics.
 6. The transport caches and returns a `commandAck` for that `commandId`.
 7. Successful commands request a background save; regular snapshots provide an additional durability bound.
 
@@ -64,7 +64,9 @@ At 250 ms intervals, the process:
 4. Sends state changes and event-only deltas with events filtered for that country.
 5. Advances connection and process revisions only after socket delivery accepts the message.
 
-The revision is a transport sequence and stays in memory. A reconnect establishes a new baseline at the current process revision. Projection construction owns visibility and privacy. Separate modules format routes and compute deltas from completed projections.
+The revision is a transport sequence and stays in memory. A reconnect establishes a new baseline at the current process revision. A resync or debug baseline rejected by transport backpressure stays pending, without changing the last accepted projection/revision. Publication retries that baseline before sending dependent deltas. Projection construction owns visibility and privacy. Separate modules format routes and compute deltas from completed projections.
+
+The browser sends all gameplay commands through one bounded FIFO at 75 ms intervals, preserving per-army order and leaving room within the transport limit for heartbeat and sampled diagnostics. Queued commands have no acknowledgement timer until sent; selection cancellation and disconnect reject unsent work explicitly. Delay messages contain at most 32 armies. Larger selections are staged with unchanged schedules and original order serials, then the whole selection is applied once at one authoritative server time. Intermediate receipts change no game state. Final per-army outcomes expose any skipped entries; cancellation/expiry/disconnect discards incomplete staging. The [gameplay protocol](protocol.md#large-delay-selections) defines the bounded staging and acknowledgement contract.
 
 ## Source organization and refactoring policy
 

@@ -1,7 +1,7 @@
 import { startArmyUpgrade } from './units/upgrades';
 import { relationOf } from './game-state';
 import { computeArmyVisibility } from './visibility';
-import { isNativeNavy } from './units/army';
+import { ensureArmyNameOrigin, isNativeNavy } from './units/army';
 import { unitType } from './units/unit-catalog';
 import { issuePatrol } from './air/operations';
 /** Authoritative gameplay command boundary and ownership gate. */
@@ -115,7 +115,8 @@ export function applyCommand(ctx: SimContext, command: GameCommand): CommandResu
       || order.x < 0 || order.x > ctx.world.width || order.z < 0 || order.z > ctx.world.height)) {
       return { ok: false, reason: 'Target is outside the world.' };
     }
-    if ((army.status === 'idle' || army.status === 'atSea') && !army.order && !army.queuedOrders?.length) {
+    if ((army.status === 'idle' || army.status === 'atSea') && !army.order && !army.queuedOrders?.length
+      && !army.air?.mission && !army.air?.queued && !army.air?.groundOrder && !army.air?.refuelRemaining) {
       const result = applyImmediateCommand(ctx, { ...command, enqueue: false });
       if (result.ok) army.queuedOrderError = null;
       return result;
@@ -162,7 +163,11 @@ function applyImmediateCommand(ctx: SimContext, command: GameCommand): CommandRe
     case 'renameArmy': {
       const name = command.name.trim();
       if (!name || name.length > 24) return { ok: false, reason: 'Army names must be 1 to 24 characters.' };
-      ctx.state.armies[command.armyId]!.name = name;
+      const army = ctx.state.armies[command.armyId]!;
+      if (army.name !== name || ensureArmyNameOrigin(army).kind !== 'custom') {
+        army.nameOrigin = { kind: 'custom', namedAtEpochMs: ctx.wallTimeMs ?? Date.now(), armyId: army.id };
+      }
+      army.name = name;
       return { ok: true };
     }
     case 'setStance':

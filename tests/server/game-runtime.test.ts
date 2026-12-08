@@ -15,6 +15,8 @@ import { beginTransportManifestation, damageTransport, endTransportManifestation
 import { army } from '../helpers/simulation';
 import { stepCombat } from '../../src/game/combat';
 import { hasPassage } from '../../src/game/diplomacy/treaty-effects';
+import { parseGameState } from '../../src/game/state-schema';
+import { unitType } from '../../src/game/units/unit-catalog';
 
 function tinyWorld(): WorldData {
   const provinces: WorldProvince[] = Array.from({ length: 12 }, (_, id) => ({
@@ -142,10 +144,10 @@ describe('single authoritative game runtime', () => {
     }
   });
 
-  it('merges debug-spawned aircraft at their shared airbase', () => {
+  it('merges debug-spawned aircraft at an aircraft factory runway', () => {
     const runtime = new GameRuntime(tinyWorld());
     runtime.session.state.armies = {};
-    expect(runtime.cheatBuild(4, 'airbase', 1).ok).toBe(true);
+    expect(runtime.cheatBuild(4, 'aircraftFactory', 1).ok).toBe(true);
     expect(runtime.cheatSpawnUnit(4, 1, 'light-fighter').ok).toBe(true);
     expect(runtime.cheatSpawnUnit(4, 1, 'medium-bomber').ok).toBe(true);
     const formations = Object.values(runtime.session.state.armies);
@@ -154,12 +156,87 @@ describe('single authoritative game runtime', () => {
     expect(formations[0].units.map(group => group.typeId)).toEqual(['light-fighter', 'medium-bomber']);
   });
 
+  it('restores legacy aviation buildings, aircraft, queues and research across the facility split', () => {
+    const map = tinyWorld();
+    const world = { ...map, provinces: map.provinces.map(province => ({ ...province, urban: province.id !== 1 })) };
+    const runtime = new GameRuntime(world);
+    expect(runtime.cheatBuild(4, 'aircraftFactory', 2).ok).toBe(true);
+    expect(runtime.cheatBuild(1, 'airbase', 3).ok).toBe(true);
+    expect(runtime.cheatSpawnUnit(4, 1, 'light-fighter').ok).toBe(true);
+    expect(runtime.cheatSpawnUnit(1, 1, 'light-fighter').ok).toBe(true);
+    const snapshot = runtime.snapshot();
+    const { state } = snapshot;
+    const city = state.provinceBuildings[4];
+    city.airbase = 2;
+    delete city.aircraftFactory;
+    const country = state.countries[1];
+    Object.assign(country.technologies!, { airbase: 2 });
+    Object.assign(country, { researchSlots: [{ branch: 'airbase', targetLevel: 3, progressHours: 4, totalHours: 10 }, null] });
+    state.constructionQueues[4] = [{ id: 'legacy-airbase-upgrade', buildingId: 'airbase', ownerCountryId: 1,
+      targetTier: 3, progressWork: 10, totalWork: 56 }];
+    const paidCost = unitType('light-fighter').buildCost;
+    state.productionQueues[4] = [{ id: 'city-aircraft', unitTypeId: 'light-fighter', ownerCountryId: 1,
+      progressWork: 1, totalWork: 2.5, paidCost }];
+    state.productionQueues[1] = [{ ...state.productionQueues[4][0], id: 'rural-aircraft' }];
+    const fundsBefore = country.stockpile.funds;
+
+    const restored = new GameRuntime(world, { ...snapshot, state: parseGameState(state) });
+    const after = restored.session.state;
+    expect(after.provinceBuildings[1].airbase).toBe(3);
+    expect(after.provinceBuildings[4]).toMatchObject({ aircraftFactory: 2 });
+    expect(after.provinceBuildings[4].airbase).toBeUndefined();
+    expect(after.armies).toEqual(state.armies);
+    expect(after.constructionQueues[4]).toEqual([{ ...state.constructionQueues[4][0], buildingId: 'aircraftFactory' }]);
+    expect(after.productionQueues[4]).toEqual(state.productionQueues[4]);
+    expect(after.productionQueues[1]).toBeUndefined();
+    expect(after.countries[1].stockpile.funds).toBe(fundsBefore + paidCost.funds! + 295);
+    expect(after.countries[1].technologies).not.toHaveProperty('aircraftFactory');
+    expect(after.countries[1].researchSlots?.[0]).toBeNull();
+
+    const wire = projectionSchema.parse(restored.projection(1));
+    expect(wire.provinceBuildings[4]?.aircraftFactory).toBe(2);
+    expect(wire.ownCountry?.technologies).not.toHaveProperty('aircraftFactory');
+    expect(wire.ownCountry?.researchSlots?.[0]).toBeNull();
+    for (const branch of ['barracks', 'tankPlant', 'ordnance', 'shipyard', 'aircraftFactory', 'airbase', 'drone', 'nuclear']) {
+      expect(commandPayloadSchema.safeParse({ type: 'research', branch }).success).toBe(false);
+    }
+    const loadedAgain = new GameRuntime(world, restored.snapshot());
+    expect(loadedAgain.session.state.countries[1].stockpile).toEqual(after.countries[1].stockpile);
+  });
+
+  it('removes concealed troops from the client replica when a detector moves out of range', () => {
+    const runtime = new GameRuntime(tinyWorld());
+    const { state } = runtime.session;
+    const mixed = army('mixed', 1, 220, 100, 2, 'infantry', 5);
+    mixed.units.push(makeGroup('militia-l2', 3));
+    const scout = army('scout', 2, 250, 100, 2, 'armored-car-l2', 1);
+    const observer = army('observer', 2, 250, 100, 2, 'infantry', 1);
+    state.fogOfWar = true;
+    state.armies = { mixed, scout, observer };
+
+    const before = projectionSchema.parse(runtime.projection(2));
+    expect(before.armies.mixed.composition).toMatchObject({ unitCount: 8,
+      groups: [{ typeId: 'infantry', count: 5 }, { typeId: 'militia-l2', count: 3 }] });
+    scout.z = 450;
+    const after = projectionSchema.parse(runtime.projection(2));
+    const wire = serverMessageSchema.parse({ type: 'delta', fromRevision: 1, revision: 2,
+      delta: diffProjection(before, after), events: [] });
+    if (wire.type !== 'delta') throw new Error('Expected an army visibility delta.');
+    const replica = applyDelta(before, wire.delta);
+    expect(replica.armies.mixed).toEqual(after.armies.mixed);
+    expect(replica.armies.mixed.composition).toMatchObject({ unitCount: 5, hp: 500, maxHp: 500,
+      groups: [{ typeId: 'infantry', count: 5 }] });
+    expect(runtime.projection(1).armies.mixed.composition?.unitCount).toBe(8);
+    mixed.units.pop();
+    expect(projectionSchema.parse(runtime.projection(2)).armies.mixed).toEqual(after.armies.mixed);
+  });
+
   it('saves missions and refuelling, redacts foreign flight plans, and resumes repeats without a duplicate pass', () => {
     const world = tinyWorld();
     const runtime = new GameRuntime(world);
     const { state } = runtime.session;
     Object.assign(state, { economyEnabled: false, fogOfWar: false });
-    expect(runtime.cheatBuild(4, 'airbase', 1).ok).toBe(true);
+    expect(runtime.cheatBuild(4, 'aircraftFactory', 1).ok).toBe(true);
     expect(runtime.cheatSpawnUnit(4, 1, 'light-fighter').ok).toBe(true);
     const wing = Object.values(state.armies).find(army => army.air)!;
     expect(wing.air).toMatchObject({ mode: 'grounded', homeProvinceId: 4 });
@@ -182,7 +259,7 @@ describe('single authoritative game runtime', () => {
     const inFlight = new GameRuntime(world, runtime.snapshot());
     inFlight.session.tick(0.012, { planAi: false });
     const afterPass = inFlight.session.state.armies.target.units[0].hp;
-    expect(afterPass).toBeCloseTo(335, 1);
+    expect(afterPass).toBeCloseTo(378, 1);
     const landed = inFlight.session.state.armies[wing.id];
     expect(landed.air).toMatchObject({ mode: 'grounded', queued: { kind: 'attack', repeat: true } });
     expect(landed.air?.refuelRemaining).toBeGreaterThan(1.9);
@@ -193,7 +270,7 @@ describe('single authoritative game runtime', () => {
     expect(reconnected.session.state.armies.target.units[0].hp).toBeGreaterThanOrEqual(afterPass);
     expect(reconnected.session.pendingCombat).toEqual([]);
     reconnected.session.tick(0.10, { planAi: false });
-    expect(reconnected.session.state.armies.target.units[0].hp).toBeLessThan(335);
+    expect(reconnected.session.state.armies.target.units[0].hp).toBeLessThan(378);
     expect(reconnected.session.pendingCombat.filter(event => event.kind === 'bombardment' && event.weapon === 'air')).toHaveLength(1);
 
     Object.assign(state, { fogOfWar: true });
@@ -207,8 +284,8 @@ describe('single authoritative game runtime', () => {
     const runtime = new GameRuntime(world);
     const { session } = runtime;
     Object.assign(session.state, { economyEnabled: false, fogOfWar: false });
-    runtime.cheatBuild(0, 'airbase', 1);
-    runtime.cheatBuild(5, 'airbase', 1);
+    runtime.cheatBuild(0, 'aircraftFactory', 1);
+    runtime.cheatBuild(5, 'aircraftFactory', 1);
     const ground = army('ground', 1, 80, 100, 0, 'light-fighter', 1);
     ground.air = { mode: 'grounded', homeProvinceId: 0, refuelRemaining: 2, refuelTotal: 2 };
     const truck = army('truck', 1, 220, 100, 2, 'light-fighter', 1);
@@ -218,8 +295,8 @@ describe('single authoritative game runtime', () => {
     for (const army of [ground, truck, wing]) army.units[0].hp = 50;
     session.state.armies = { ground, truck, wing };
     session.tick(0.01, { planAi: false });
-    expect(ground.units[0].hp).toBeCloseTo(50.00625, 8);
-    expect(truck.units[0].hp).toBeCloseTo(50.00625, 8);
+    expect(ground.units[0].hp).toBeCloseTo(50.0040625, 8);
+    expect(truck.units[0].hp).toBeCloseTo(50.0040625, 8);
     expect(wing.units[0].hp).toBe(50);
 
     session.state.relations['1:2'] = 'war';
@@ -327,6 +404,35 @@ describe('single authoritative game runtime', () => {
     expect(wire(partial, cancelled).marketOrders).toEqual({});
   });
 
+  it('keeps a commander’s seat, diplomacy and open market orders after losing the last province', () => {
+    const runtime = new GameRuntime(tinyWorld());
+    expect(runtime.join('alpha', 1).ok).toBe(true);
+    expect(runtime.join('bravo', 2).ok).toBe(true);
+    const { state } = runtime.session;
+    state.countries[2].stockpile.oil = 100;
+    const order = runtime.command(2, { type: 'marketPlaceOrder', side: 'sell', resource: 'oil', priceCents: 500, amount: 10 });
+    expect(order.ok).toBe(true);
+    for (const province of runtime.world.provinces) {
+      if (state.provinceOwners[province.id] === 2) state.provinceOwners[province.id] = 1;
+    }
+
+    expect(runtime.join('bravo', 2)).toEqual({ ok: true, countryId: 2 });
+    expect(runtime.lobby('bravo')).toMatchObject({
+      assignedCountryId: 2, countries: expect.arrayContaining([expect.objectContaining({ id: 2, claimed: true, startingCities: 0 })]),
+    });
+    const view = projectionSchema.parse(runtime.projection(1));
+    expect(view.countries[2].territory?.controlled).toBe(0);
+    expect(view.diplomacy?.treatyQuotes?.[2].articles.rightOfWay.unavailable).toBeUndefined();
+    expect(view.marketOrders?.[order.orderId!]).toMatchObject({ countryId: 2, remaining: 10 });
+    expect(runtime.command(1, { type: 'marketFillOrder', orderId: order.orderId!, amount: 10 }).ok).toBe(true);
+    expect(runtime.command(2, { type: 'sendDiplomaticMessage', targetCountryId: 1, body: 'Requesting passage.' }).ok).toBe(true);
+    const offer = runtime.command(2, { type: 'proposeTreaty', targetCountryId: 1, durationDays: 1,
+      articles: { from: [], to: [{ kind: 'rightOfWay' }] } });
+    expect(offer.ok).toBe(true);
+    expect(runtime.command(1, { type: 'respondTreaty', action: 'accept', treatyId: offer.orderId! }).ok).toBe(true);
+    expect(hasPassage(state, 2, 1)).toBe(true);
+  });
+
   it('cancels the projected active training order once and promotes the next order', () => {
     const runtime = new GameRuntime(tinyWorld());
     const { state } = runtime.session;
@@ -402,7 +508,7 @@ describe('single authoritative game runtime', () => {
     const runtime = new GameRuntime(tinyWorld());
     const before = projectFor(runtime.session.state, runtime.world, runtime.session.graph, 1);
     expect(before.ownCountry?.id).toBe(1);
-    expect(Object.keys(before.provinceBuildings).every((id) => before.provinceOwners[Number(id)] === 1)).toBe(true);
+    expect(Object.keys(before.provinceActions).every((id) => before.provinceOwners[Number(id)] === 1)).toBe(true);
     const foreign = Object.values(runtime.session.state.armies).find((army) => army.ownerCountryId === 2)!;
     foreign.x = 1_100;
     foreign.z = 450;
@@ -458,9 +564,9 @@ describe('single authoritative game runtime', () => {
     expect(runtime.command(1, { type: 'build', provinceId: 0, buildingId: 'industry' }).ok).toBe(true);
     expect(runtime.command(1, { type: 'research', branch: 'infantry' }).ok).toBe(true);
 
-    const cap = country.stockpileCap!.funds;
+    const domesticCap = country.income.funds * 78;
     session.setSimulationSpeed('resources', 10);
-    expect(country.stockpileCap!.funds).toBeCloseTo(cap * 10);
+    expect(country.stockpileCap!.funds).toBeCloseTo(Math.max(50_000, domesticCap * 10));
     country.stockpile.funds = 1_000;
     const before = runtime.projection(1);
     const training = before.productionQueues[0][0] as { workRate: number };
@@ -562,7 +668,7 @@ describe('single authoritative game runtime', () => {
     expect(full.construction.some(option => option.available)).toBe(true);
   });
 
-  it('projects daily production with Industry and redacts it when the province is lost', () => {
+  it('keeps daily production public and reflects Industry and occupation', () => {
     const runtime = new GameRuntime(tinyWorld());
     const before = runtime.projection(1).provinceEconomies![0];
     expect(before).toMatchObject({ resource: expect.any(String), amount: expect.any(Number) });
@@ -572,14 +678,14 @@ describe('single authoritative game runtime', () => {
     expect(developed.amount).toBeCloseTo(before.amount * 1.2);
     expect(developed.manpower).toBe(before.manpower);
     runtime.session.state.provinceOwners[0] = 2;
-    expect(runtime.projection(1).provinceEconomies![0]).toBeUndefined();
     const occupied = runtime.projection(2).provinceEconomies![0];
+    expect(runtime.projection(1).provinceEconomies![0]).toEqual(occupied);
     expect(occupied.funds).toBeCloseTo(developed.funds * 0.5);
     expect(occupied.amount).toBeCloseTo(developed.amount * 0.5);
     expect(occupied.manpower).toBeCloseTo(developed.manpower * 0.25);
   });
 
-  it('builds and restores rural Recruitment Offices and Forts at phase one through level five', () => {
+  it('builds and restores rural Recruitment Offices and Forts through level five', () => {
     const provinceId = 1;
     const original = tinyWorld();
     const world = { ...original, provinces: original.provinces.map((province) => (
@@ -588,7 +694,6 @@ describe('single authoritative game runtime', () => {
     const runtime = new GameRuntime(world);
     const state = runtime.session.state;
     const country = state.countries[1];
-    expect(country.phase).toBe(1);
     const baseManpower = runtime.projection(1).provinceEconomies![provinceId].manpower;
     expect(runtime.catalogs.buildings.find((building) => building.id === 'recruitmentOffice')?.tiers).toHaveLength(5);
     expect(runtime.catalogs.buildings.find((building) => building.id === 'fort')?.tiers).toHaveLength(5);
@@ -626,11 +731,12 @@ describe('single authoritative game runtime', () => {
     const runtime = new GameRuntime(tinyWorld());
     const country = runtime.session.state.countries[1];
     runtime.session.setCampaignSpeed(1);
-    const cap = country.income.funds * 78;
+    const cap = Math.max(50_000, country.income.funds * 78);
     expect(runtime.projection(1).ownCountry?.stockpileCap).toMatchObject({ funds: cap });
+    country.stockpile.funds = 1_000;
     expect(runtime.cheatGiveResource(1, 'funds', cap).ok).toBe(false);
-    runtime.session.setCampaignSpeed(2);
-    expect(runtime.projection(1).ownCountry?.stockpileCap).toMatchObject({ funds: cap * 2 });
+    runtime.session.setCampaignSpeed(10);
+    expect(runtime.projection(1).ownCountry?.stockpileCap).toMatchObject({ funds: Math.max(50_000, country.income.funds * 78 * 10) });
     expect(runtime.cheatGiveResource(1, 'funds', cap).ok).toBe(true);
     runtime.session.setCampaignSpeed(1);
     expect(country.stockpile.funds).toBe(cap);
@@ -672,8 +778,8 @@ describe('single authoritative game runtime', () => {
       expect(viewBob.ownCountry?.id).toBe(2);
       expect(viewAlice.countries[1].username).toBe('Alice');
       expect(viewBob.countries[2].username).toBe('Bob');
-      expect(Object.keys(viewAlice.provinceBuildings).every((p) => runtime.session.state.provinceOwners[Number(p)] === 1)).toBe(true);
-      expect(Object.keys(viewBob.provinceBuildings).every((p) => runtime.session.state.provinceOwners[Number(p)] === 2)).toBe(true);
+      expect(Object.keys(viewAlice.provinceActions).every((p) => runtime.session.state.provinceOwners[Number(p)] === 1)).toBe(true);
+      expect(Object.keys(viewBob.provinceActions).every((p) => runtime.session.state.provinceOwners[Number(p)] === 2)).toBe(true);
 
       const alice = runtime.session.state.countries[1];
       const bob = runtime.session.state.countries[2];

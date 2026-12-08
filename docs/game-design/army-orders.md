@@ -12,6 +12,10 @@ Choose Move or Attack and left-click to issue the order. Shift-click in targetin
 
 An army can store 32 pending orders. Its solid route shows the active path and dashed routes show queued intent where the target is visible. Invalid additions leave the active order and queue intact. A queued order that loses its target, becomes unreachable, or requires a new war stops the queue with a reason when it reaches the front. A successful immediate order replaces the previous route and queue. Stop clears both.
 
+Aircraft orders scheduled during refuelling appear in the activity readout and can be cancelled with Stop. Shift orders append behind active flights, refuelling and existing pending missions. An indefinite patrol continues holding its follow-up queue until that mission ends; Shift does not replace the patrol. Use an immediate order to replace it, or Stop to return and clear future orders.
+
+Compatible formations merge using the [formation merging rules](formation-merging.md): the largest original input supplies the stance, while the oldest custom name takes precedence over automatic names.
+
 ## Delay and synchronize arrival
 
 Delay schedules a real-time wait on an active order to a fixed destination. An army waits at its current position and resumes its existing route at normal speed. Use the delay fields or enter an arrival date and time in your local timezone. The current estimate includes any existing wait.

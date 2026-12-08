@@ -72,10 +72,6 @@ describe('strategic strike', () => {
     for (const buildingId of ['ordnance', 'missileSite'] as const) {
       const s = session();
       const province = ownUrbanProvince(s);
-      if (buildingId === 'missileSite') {
-        s.state.countries[SPAIN].phase = 3;
-        s.state.countries[SPAIN].technologies!.artillery = 8;
-      }
       const cost = { ...emptyStockpile(), ...BUILDINGS[buildingId].cost };
       s.state.provinceBuildings[province.id] = {
         barracks: 0, tankPlant: 0, ordnance: 0, missileSite: 0,

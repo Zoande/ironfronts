@@ -1,3 +1,4 @@
+import { armyMarkerOpacity } from '../../shaders/army-marker-visibility';
 import { presentedArmyPosition, type ArmyPickEntry } from '../army-motion';
 import { EFFECT_KIND, EFFECT_STRIDE } from '../combat-effects';
 import { ARMY_UNIT_SILHOUETTES_URL } from '../army-textures';
@@ -159,6 +160,7 @@ export class UnitMap {
       this.drawCombat(ctx, view, elapsed);
       if (distance < 700) this.drawFormations(ctx, view, elapsed);
     }
+    const counterOpacity = armyMarkerOpacity(distance);
     for (const offset of view.copies) {
       // Range rings first, then contacts and identified units, then selection.
       for (const pass of [0, 1, 2]) {
@@ -174,8 +176,10 @@ export class UnitMap {
           if (ring) {
             this.drawRange(ctx, view, x, z, this.markers[i + 4], color(this.markers[i + 2]), this.markers[i + 5] > 0.5);
           } else {
+            const opacity = state === 4 ? 1 : counterOpacity;
+            if (opacity === 0) continue;
             const [px, py] = view.point(x, z);
-            this.drawCounter(ctx, px, py, i, state, flags, distance, elapsed);
+            this.drawCounter(ctx, px, py, i, state, flags, distance, elapsed, opacity);
           }
           count++;
         }
@@ -185,9 +189,10 @@ export class UnitMap {
   }
 
   private drawCounter(
-    ctx: CanvasRenderingContext2D, x: number, y: number, i: number, state: number, flags: number, distance: number, elapsed: number,
+    ctx: CanvasRenderingContext2D, x: number, y: number, i: number, state: number, flags: number, distance: number, elapsed: number, opacity: number,
   ): void {
     ctx.save();
+    ctx.globalAlpha *= opacity;
     ctx.translate(Math.round(x), Math.round(y));
     const accent = color(this.markers[i + 2]);
     const selected = (flags & 1) !== 0, engaged = (flags & 2) !== 0, clustered = (flags & 4) !== 0;
@@ -217,7 +222,15 @@ export class UnitMap {
     }
     ctx.fillStyle = contact ? '#20272a' : '#18201f';
     ctx.fillRect(left, top, width, height);
-    ctx.strokeStyle = selected ? '#f5d894' : contact ? '#8b9895' : accent;
+    const foreign = (flags & 16) !== 0;
+    if (foreign) {
+      const currentAlpha = ctx.globalAlpha;
+      ctx.globalAlpha *= 0.45;
+      ctx.fillStyle = accent;
+      ctx.fillRect(left, top, width, height);
+      ctx.globalAlpha = currentAlpha;
+    }
+    ctx.strokeStyle = selected ? '#f5d894' : contact && !foreign ? '#8b9895' : accent;
     ctx.lineWidth = selected ? 2 : 1.4;
     if (contact) ctx.setLineDash([3, 2]);
     ctx.strokeRect(left, top, width, height);
@@ -241,10 +254,11 @@ export class UnitMap {
       ctx.fillStyle = this.markers[i + 5] < 0.35 ? '#be7462' : '#a9bd84';
       ctx.fillRect(left + 8, 8, (width - 13) * Math.max(0, Math.min(1, this.markers[i + 5])), 2);
       if (engaged) {
-        ctx.globalAlpha = 0.68 + Math.sin(elapsed * 9) * 0.3;
+        const counterAlpha = ctx.globalAlpha;
+        ctx.globalAlpha *= 0.68 + Math.sin(elapsed * 9) * 0.3;
         ctx.fillStyle = '#eb8b68';
         ctx.fillRect(width / 2 - 4, top - 4, 6, 6);
-        ctx.globalAlpha = 1;
+        ctx.globalAlpha = counterAlpha;
       }
       if ((flags & 8) !== 0) {
         const cx = width / 2 - 9;

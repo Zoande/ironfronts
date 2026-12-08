@@ -3,7 +3,7 @@ export { initGameState } from '../../../src/game/scenario-init';
 export { scenarioById } from '../../../src/game/scenario-catalog';
 export { buildWorldData } from '../../../src/game/world-data-loader';
 export { projectArmyView } from '../../../src/game/player-view';
-export { computeArmyVisibility, friendlyVisionSources } from '../../../src/game/visibility';
+export { computeArmyIntelligence, computeArmyVisibility, friendlyVisionSources } from '../../../src/game/visibility';
 export { sharesVision } from '../../../src/game/diplomacy/treaty-effects';
 export { legalRetreatPaths } from '../../../src/game/combat';
 export type { CombatEvent } from '../../../src/game/combat';
@@ -23,10 +23,10 @@ export type {
 export { currentMovementLeg, remainingOrderTravelHours } from '../../../src/game/units/movement';
 export { activeMovementWait, delayUnavailable } from '../../../src/game/movement/delay';
 export { BUILDINGS } from '../../../src/game/construction';
-export { buildOptions } from '../../../src/game/construction';
+export { aircraftFacilitySiteBlock, buildOptions } from '../../../src/game/construction';
+export { operationalAirbase } from '../../../src/game/air/bases';
 export { provinceQueueLimitReason } from '../../../src/game/province-queue-limit';
 export { producibleUnits, unitProductionWorkRate, UNIT_PRODUCTION_RATE_BY_LEVEL } from '../../../src/game/production';
-export { BUILDING_REQUIRED_PHASE, PHASE_LABELS, PHASE_MAX } from '../../../src/game/phase';
 export {
   declareWar, endAlliance, proposeDiplomacy, respondDiplomacy, sendDiplomaticMessage,
 } from '../../../src/game/diplomacy';
@@ -63,7 +63,7 @@ export { DEFAULT_SIMULATION_SPEEDS, uniformSimulationSpeeds, type SimulationSpee
 export { movementEdgeAllowed } from '../../../src/game/units/movement';
 export { parseGameState } from '../../../src/game/state-schema';
 export {
-  TECHNOLOGY_BRANCHES, TECHNOLOGY_HOURS_BY_LEVEL, TECHNOLOGY_LABELS,
+  TECHNOLOGY_BRANCHES, TECHNOLOGY_HOURS_BY_LEVEL, TECHNOLOGY_LABELS, technologyResearchHours,
   TECHNOLOGY_MAX_LEVEL, initialTechnologyLevels, startResearch, stepTechnology,
 } from '../../../src/game/technology';
 

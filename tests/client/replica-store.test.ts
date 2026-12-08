@@ -5,7 +5,7 @@ import type { PlayerProjection } from '../../packages/protocol/src/index';
 function baseline(): PlayerProjection {
   return {
     simulationTick: 0, viewerCountryId: 1, startCamera: { x: 0, z: 0, distance: 900 },
-    countries: { 1: { id: 1, name: 'A', color: '#fff', controller: 'player', alive: true } },
+    countries: { 1: { id: 1, name: 'A', color: '#fff', controller: 'player' } },
     provinceOwners: { 1: 1 }, provinceBuildings: {}, provinceActions: {}, productionQueues: {}, constructionQueues: {},
     rallyPoints: {}, armies: {}, ownCountry: { id: 1 }, relations: {},
   };
@@ -16,7 +16,7 @@ describe('client replica deltas', () => {
     const original = baseline();
     const next = applyDelta(original, {
       changed: { simulationTick: 1 },
-      upserts: { countries: { 2: { id: 2, name: 'B', color: '#000', controller: 'ai', alive: true } } },
+      upserts: { countries: { 2: { id: 2, name: 'B', color: '#000', controller: 'ai' } } },
       removals: {}, redactions: [],
     });
     expect(next).not.toBe(original);

@@ -15,6 +15,10 @@ import type { WorldProvince } from '../world-data';
 import { wrappedDistance } from '../geometry';
 import { nearestNode } from '../movement/graph';
 import { canAiEnterProvince, canAiUseSeaAgainst } from './invasion-policy';
+import { combatDomain } from '../naval/transport';
+import { supplyEffectiveness } from '../combat/supply';
+import { unitType } from '../units/unit-catalog';
+import { observeArmies, type ObservedArmy } from './observations';
 
 /** An enemy stack this close to a city is a live threat to it (~2 moves). */
 export const THREAT_RADIUS = 900;
@@ -70,22 +74,39 @@ export function provinceNode(
 }
 
 /**
- * Fighting weight of a stack. Pooled hp already folds unit count, unit quality
- * (a medium tank is 190hp against an infantryman's 100) and battle damage into
- * one number — exactly what "am I outnumbered" and "do I have 1.5x" need.
- * Engineers are excluded: they are the mining arm, not the line.
+ * Coarse land fighting weight, preserving an infantry baseline of 100.
+ * Known armor matchups and readiness make small bounded adjustments to HP.
+ * An unidentified contact has a fixed uncertain weight, never secret HP.
  */
-export function combatStrength(stack: ArmyStack): number {
-  let hp = 0;
-  for (const group of stack.units) {
-    hp += group.hp;
+export function combatStrength(stack: ArmyStack | ObservedArmy, against?: ArmyStack | ObservedArmy): number {
+  if ('contact' in stack && stack.contact === 'contact') return 300;
+  const domain = 'contact' in stack ? stack.domain : combatDomain(stack);
+  if (domain !== 'land') return 0;
+  const armor = { soft: .5, light: .3, heavy: .2 };
+  const targets = against?.units?.filter(group => ['soft', 'light', 'heavy'].includes(unitType(group.typeId).armorClass));
+  const targetHp = targets?.reduce((sum, group) => sum + group.hp, 0) ?? 0;
+  if (targets?.length && targetHp > 0) {
+    for (const key of ['soft', 'light', 'heavy'] as const) armor[key] = targets.reduce((sum, group) => sum
+      + (unitType(group.typeId).armorClass === key ? group.hp : 0), 0) / targetHp;
   }
-  return hp;
+  const infantry = unitType('infantry');
+  const baseline = (infantry.attack.soft + infantry.defense.soft) * .5 * .5
+    + (infantry.attack.light + infantry.defense.light) * .5 * .3
+    + (infantry.attack.heavy + infantry.defense.heavy) * .5 * .2;
+  const readiness = 'contact' in stack ? stack.inSupply === false ? .85 : 1 : supplyEffectiveness(stack);
+  return (stack.units ?? []).reduce((total, group) => {
+    const unit = unitType(group.typeId);
+    if (unit.domain === 'air' || unit.domain === 'naval') return total;
+    const firepower = (unit.attack.soft + unit.defense.soft) * .5 * armor.soft
+      + (unit.attack.light + unit.defense.light) * .5 * armor.light
+      + (unit.attack.heavy + unit.defense.heavy) * .5 * armor.heavy;
+    return total + Math.max(0, group.hp) * Math.max(.65, Math.min(1.35, Math.sqrt(firepower / Math.max(1, baseline)))) * readiness;
+  }, 0);
 }
 
 /** Combined combat weight of `armies` within `radius` of a world point. */
 export function strengthNear(
-  armies: readonly ArmyStack[], x: number, z: number, radius: number, worldWidth: number,
+  armies: readonly (ArmyStack | ObservedArmy)[], x: number, z: number, radius: number, worldWidth: number,
 ): number {
   let total = 0;
   for (const army of armies) {
@@ -120,7 +141,8 @@ export interface Assessment {
   readonly cities: readonly CityStatus[];
   readonly capital: CityStatus | null;
   readonly enemyIds: ReadonlySet<number>;
-  readonly enemyArmies: readonly ArmyStack[];
+  readonly enemyArmies: readonly ObservedArmy[];
+  readonly observedEnemies?: readonly ObservedArmy[];
   readonly enemyProvinces: readonly WorldProvince[];
   readonly invasionObjectives: readonly WorldProvince[];
   /** Originally ours, currently held by a belligerent. */
@@ -170,7 +192,7 @@ export function assess(
   provincesByOwner: ReadonlyMap<number, WorldProvince[]>,
 ): Assessment {
   const { state, world } = session;
-  const armies = (armiesByOwner.get(countryId) ?? []).filter(army => !army.air);
+  const armies = (armiesByOwner.get(countryId) ?? []).filter(army => !army.air && combatDomain(army) === 'land');
   const provinces = provincesByOwner.get(countryId) ?? [];
 
   const enemyIds = new Set<number>();
@@ -179,14 +201,12 @@ export function assess(
       enemyIds.add(other.id);
     }
   }
-  const enemyArmies: ArmyStack[] = [];
+  const observedEnemies = observeArmies(state, world, countryId).filter(army => enemyIds.has(army.ownerCountryId));
+  const enemyArmies = observedEnemies.filter(army => !army.domain || army.domain === 'land');
   const enemyProvinces: WorldProvince[] = [];
   const enemySizes = new Map<number, number>();
   const enemyCapitals = new Set<number>();
   for (const enemyId of enemyIds) {
-    for (const army of armiesByOwner.get(enemyId) ?? []) {
-      if (army.air?.mode !== 'airborne') enemyArmies.push(army);
-    }
     const held = provincesByOwner.get(enemyId) ?? [];
     for (const province of held) enemyProvinces.push(province);
     enemySizes.set(enemyId, held.length);
@@ -200,7 +220,8 @@ export function assess(
   for (const province of provinces) {
     if (!province.urban && province.id !== capitalId) continue;
     const node = provinceNode(session, memory, province);
-    const garrison = armies.filter((a) => a.graphNodeId === node && a.status !== 'retreating');
+    const garrison = armies.filter(a => a.graphNodeId === node && ['idle', 'engaged'].includes(a.status)
+      && !a.order && wrappedDistance(a.x, a.z, session.graph.nodeX[node], session.graph.nodeZ[node], world.width) <= 1);
     let garrisonStrength = 0;
     for (const army of garrison) garrisonStrength += combatStrength(army);
     const status: CityStatus = {
@@ -238,17 +259,17 @@ export function assess(
   const lostProvinces = world.provinces.filter((province) => world.provinceOwner(province.id) === countryId
     && enemyIds.has(state.provinceOwners[province.id] ?? 0));
   const threatenedFronts: ThreatenedFront[] = [];
+  const knownById = new Map(observedEnemies.map(army => [army.id, army]));
   for (const front of Object.values(state.battleFronts)) {
     const friendly = front.sideA.countryId === countryId ? front.sideA
       : front.sideB.countryId === countryId ? front.sideB : null;
     if (!friendly) continue;
     const enemy = friendly === front.sideA ? front.sideB : front.sideA;
     if (!enemyIds.has(enemy.countryId)) continue;
-    const strength = (ids: readonly string[]): number => ids.reduce(
-      (sum, id) => sum + (state.armies[id] ? combatStrength(state.armies[id]) : 0), 0,
-    );
-    const friendlyStrength = strength(friendly.armyIds);
-    const enemyStrength = strength(enemy.armyIds);
+    const friendlyStrength = friendly.armyIds.reduce((sum, id) => sum
+      + (state.armies[id]?.ownerCountryId === countryId ? combatStrength(state.armies[id]) : 0), 0);
+    const enemyStrength = enemy.armyIds.reduce((sum, id) => sum
+      + (knownById.has(id) ? combatStrength(knownById.get(id)!) : 0), 0);
     if (enemyStrength <= friendlyStrength) continue;
     threatenedFronts.push({ id: front.id, x: front.x, z: front.z, friendlyStrength, enemyStrength });
   }
@@ -266,6 +287,7 @@ export function assess(
     capital,
     enemyIds,
     enemyArmies,
+    observedEnemies,
     enemyProvinces,
     invasionObjectives,
     lostProvinces,

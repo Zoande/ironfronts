@@ -2,7 +2,7 @@ import type { ResourceLine, TechnologyBranch, UiStore } from '../ui/ui-state';
 import type { WorldRenderer } from '../renderer';
 import { RemoteGameSession } from '../client/remote-session';
 import { realSecondsForHours } from '../game/session/simulation-speeds';
-import { initialTechnologyLevels, legacyResearchCovers, researchProjectLabel, technologyLevelCap, TECHNOLOGY_BRANCHES, TECHNOLOGY_HOURS_BY_LEVEL, TECHNOLOGY_LABELS, technologyCost } from '../game/technology';
+import { initialTechnologyLevels, legacyResearchCovers, researchProjectLabel, technologyLevelCap, TECHNOLOGY_BRANCHES, TECHNOLOGY_LABELS, technologyCost, technologyResearchHours } from '../game/technology';
 import { required } from './dom';
 import { createProvinceOwnerPatchCollector } from './province-owner-patches';
 import { createDiplomacyPresentation } from './diplomacy-presentation';
@@ -13,7 +13,6 @@ import type { CampaignLaunch } from './launch-attempt';
 import type { Notify } from './notifications';
 import type { bindCampaignInspector } from './campaign-inspector';
 import { ARMY_INTERPOLATION_DELAY_MS } from '../rendering/army-motion';
-import { TECHNOLOGY_REQUIRED_PHASE } from '../game/technology-branches';
 
 export function bindSessionPresentation(
   renderer: WorldRenderer, session: RemoteGameSession, uiStore: UiStore,
@@ -119,7 +118,6 @@ export function bindSessionPresentation(
   uiStore.patch({
     playerCountry: playerIdentity(),
     resources: playerResourceLines(session),
-    countryPhase: session.ownCountry.phase,
     technology: technologyView(session),
   });
 
@@ -160,7 +158,6 @@ export function bindSessionPresentation(
     uiStore.patch({
       playerCountry: playerIdentity(),
       resources: playerResourceLines(session),
-      countryPhase: session.ownCountry.phase,
       technology: nextTechnology,
     });
     presentation.syncArmyMarkers();
@@ -201,8 +198,6 @@ const technologyView = (session: RemoteGameSession) => {
   const levels = {
     ...initialTechnologyLevels(),
     ...technology,
-    battleship: technology?.battleship ?? technology?.navy ?? 1,
-    destroyer: technology?.destroyer ?? technology?.navy ?? 1,
   };
   const stockpile = session.ownCountry.stockpile;
   const slots = session.ownCountry.researchSlots ?? [null, null];
@@ -212,12 +207,10 @@ const technologyView = (session: RemoteGameSession) => {
     const affordable = Object.entries(cost).every(([resource, amount]) =>
       stockpile[resource as keyof typeof stockpile] >= (amount ?? 0));
     const covering = slots.find((project) => project && project.targetLevel >= targetLevel && legacyResearchCovers(project, branch));
-    const phase = TECHNOLOGY_REQUIRED_PHASE[branch] ?? 1;
     return {
-      level: targetLevel, etaSeconds: realSecondsForHours(TECHNOLOGY_HOURS_BY_LEVEL[targetLevel], speed),
+      level: targetLevel, etaSeconds: realSecondsForHours(technologyResearchHours(branch, targetLevel), speed),
       cost: cost as Partial<Record<'funds' | 'food' | 'metal' | 'oil', number>>, affordable,
-      lockedReason: (session.ownCountry.phase ?? 1) < phase ? `Requires Phase ${phase}`
-        : covering ? `Covered by current ${researchProjectLabel(covering)} research` : undefined,
+      lockedReason: covering ? `Covered by current ${researchProjectLabel(covering)} research` : undefined,
     };
   };
   const levelQuotes = Object.fromEntries(TECHNOLOGY_BRANCHES.map((branch) => [branch,
@@ -234,7 +227,7 @@ const technologyView = (session: RemoteGameSession) => {
     quotes, levelQuotes,
     slots: slots.map((research) => research ? {
       branch: research.branch,
-      label: research.legacyFacilityUnlock || research.legacyGroundUnlock ? researchProjectLabel(research) : undefined,
+      label: researchProjectLabel(research),
       targetLevel: research.targetLevel,
       progress: Math.min(1, research.progressHours / research.totalHours),
       etaSeconds: realSecondsForHours(Math.max(0, research.totalHours - research.progressHours), speed),
@@ -255,18 +248,22 @@ function playerResourceLines(session: RemoteGameSession): ResourceLine[] {
   // Net rates account for military upkeep.
   const line = (
     id: ResourceLine['id'], label: string, value: number, key?: keyof typeof s,
-  ): ResourceLine => ({
-    id, label, value: Math.round(value),
-    stockpileCap: key ? country.stockpileCap?.[key] : undefined,
-    marketReserved: key ? country.marketReserved?.[key] : undefined,
-    delta: key ? Number(((inc[key] - (country.upkeep?.[key] ?? 0)) * speed).toFixed(1)) : undefined,
-    production: key ? Number((inc[key] * speed).toFixed(1)) : undefined,
-    upkeep: key ? Number(((country.upkeep?.[key] ?? 0) * speed).toFixed(1)) : undefined,
-    coverage: key && key !== 'manpower' && key !== 'stone' ? country.coverage?.[key] : 1,
-    reserveHours: key && key !== 'manpower' && key !== 'stone' && country.reserveHours?.[key] != null
-      ? country.reserveHours[key] / speed : null,
-    shortageSeverity: key && key !== 'manpower' && key !== 'stone' ? country.shortages?.[key]?.severity : 0,
-  });
+  ): ResourceLine => {
+    const upkeepKey = key !== 'manpower' && key !== 'stone' ? key : undefined;
+    const upkeep = upkeepKey ? country.upkeep?.[upkeepKey] ?? 0 : undefined;
+    const reserveHours = upkeepKey ? country.reserveHours?.[upkeepKey] : null;
+    return {
+      id, label, value: Math.round(value),
+      stockpileCap: key ? country.stockpileCap?.[key] : undefined,
+      marketReserved: key ? country.marketReserved?.[key] : undefined,
+      delta: key ? Number(((inc[key] - (upkeep ?? 0)) * speed).toFixed(1)) : undefined,
+      production: key ? Number((inc[key] * speed).toFixed(1)) : undefined,
+      upkeep: upkeep === undefined ? undefined : Number((upkeep * speed).toFixed(1)),
+      coverage: upkeepKey ? country.coverage?.[upkeepKey] : undefined,
+      reserveHours: reserveHours == null ? null : reserveHours / speed,
+      shortageSeverity: upkeepKey ? country.shortages?.[upkeepKey]?.severity : undefined,
+    };
+  };
   const lines = [
     line('money', 'Funds', s.funds, 'funds'),
     line('manpower', 'Manpower', s.manpower, 'manpower'),

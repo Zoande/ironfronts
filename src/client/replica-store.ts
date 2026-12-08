@@ -1,8 +1,8 @@
 import type { PlayerProjection, ProjectionDelta } from '@ironfronts/protocol';
 
 const COLLECTIONS = [
-  'countries', 'provinceOwners', 'provinceBuildings', 'provinceActions', 'productionQueues',
-  'constructionQueues', 'provinceEconomies', 'provinceActions', 'rallyPoints', 'armies', 'relations', 'marketOrders',
+  'countries', 'provinceOwners', 'provinceBuildings', 'provinceBuildingCounts', 'provinceActions', 'productionQueues',
+  'constructionQueues', 'provinceEconomies', 'rallyPoints', 'armies', 'relations', 'marketOrders',
 ] as const;
 
 /**

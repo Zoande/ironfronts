@@ -1,4 +1,5 @@
 import type { SimContext } from '../sim-context';
+import type { ProvinceBuildings } from '../game-state';
 import type { WorldData, WorldProvince } from '../world-data';
 
 export const AIRBASE_ROAD_ACCESS = 100;
@@ -18,8 +19,13 @@ export function operationalAirbase(
   { state, world }: Pick<SimContext, 'state' | 'world'>, countryId: number, provinceId: number | undefined,
 ): WorldProvince | undefined {
   if (provinceId === undefined || state.provinceOwners[provinceId] !== countryId
-    || !state.provinceBuildings[provinceId]?.airbase) return undefined;
+    || !airFacilityLevel(state.provinceBuildings[provinceId])) return undefined;
   return provinceById(world, provinceId);
+}
+
+/** A factory runway always provides the service of a level-one airbase. */
+export function airFacilityLevel(buildings: Pick<ProvinceBuildings, 'airbase' | 'aircraftFactory'> | undefined): number {
+  return buildings?.airbase || (buildings?.aircraftFactory ? 1 : 0);
 }
 
 /** At default Combat 6×, these take 20, 12, and 8 real minutes. */

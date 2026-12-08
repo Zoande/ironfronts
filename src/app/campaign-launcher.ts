@@ -29,6 +29,7 @@ export function createCampaignLauncher(uiStore: UiStore, audio: AudioManager, mu
     uiStore.patch({
       debugEnabled: false, debugUnlockAvailable: false, paused: false,
       selectedArmy: null, selectedProvince: null, notifications: [], activeSidePanel: null,
+      commanderProfile: null, playerProfile: null,
     });
     void audio.setWindEnabled(false);
     void audio.setOceanEnabled(false);

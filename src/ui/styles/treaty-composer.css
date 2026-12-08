@@ -491,3 +491,38 @@
   color: #c1c4b8;
   font-size: 12px;
 }
+
+
+.ifg-treaty.ifg-treaty--inline {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  width: 100%;
+  min-width: 0;
+  max-height: none;
+  border: 0;
+  box-shadow: none;
+}
+.ifg-treaty--inline .ifg-treaty__header {
+  grid-template-columns: 38px minmax(0, 1fr);
+  min-height: 60px;
+  padding: 7px 12px;
+}
+.ifg-treaty--inline .ifg-treaty__crest { width: 33px; height: 33px; }
+.ifg-treaty--inline .ifg-treaty__crest .ifg-icon { width: 23px; height: 23px; }
+.ifg-treaty--inline .ifg-treaty__party strong { font-size: clamp(13px, 2vw, 19px); }
+.ifg-treaty--inline .ifg-treaty__heading-rule { flex-basis: 12px; }
+.ifg-treaty--inline .ifg-treaty__paper { padding: 13px clamp(9px, 2vw, 20px); }
+.ifg-treaty--inline .ifg-treaty__layout.is-detail .ifg-treaty__terms { max-height: none; }
+.ifg-treaty--inline .ifg-treaty__articles { overflow: visible; }
+.ifg-treaty--inline .ifg-treaty__footer {
+  position: static;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 7px;
+  border-top-width: 0;
+}
+.ifg-treaty--inline .ifg-treaty__footer > div:first-child { flex-basis: 100%; }
+.ifg-treaty--inline .ifg-treaty__controls { justify-content: start; }
+.ifg-treaty .ifg-treaty__chat { min-height: 36px; }

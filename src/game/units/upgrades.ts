@@ -5,6 +5,7 @@ import type { ResourceCost } from './unit-types';
 import { unitLevelCap, unitType } from './unit-catalog';
 import { technologyLevels } from '../technology';
 import type { CommandResult } from '../commands/types';
+import { airFacilityLevel } from '../air/bases';
 
 export interface ArmyUpgradeQuote {
   key: string;
@@ -48,18 +49,24 @@ export function canAffordArmyUpgrade(cost: ResourceCost, stockpile: ResourceCost
 export function armyUpgradeQuote(ctx: Pick<SimContext, 'state'>, army: ArmyStack): ArmyUpgradeQuote {
   const country = ctx.state.countries[army.ownerCountryId];
   const tech = technologyLevels(country);
+  const home = army.air?.homeProvinceId;
+  const aircraftCanRefit = army.air?.mode === 'grounded' && home !== undefined
+    && ctx.state.provinceOwners[home] === army.ownerCountryId && airFacilityLevel(ctx.state.provinceBuildings[home]) > 0;
+  let aircraftNeedAirbase = false;
   const entries = army.units.flatMap((group) => {
     const type = unitType(group.typeId);
     const level = Math.min(tech[type.technology], unitLevelCap(type.baseId));
-    return level > type.level ? [{ typeId: type.id, targetTypeId: `${type.baseId}-l${level}`, count: group.count }] : [];
+    if (level <= type.level) return [];
+    if (type.domain === 'air' && !aircraftCanRefit) {
+      aircraftNeedAirbase = true;
+      return [];
+    }
+    return [{ typeId: type.id, targetTypeId: `${type.baseId}-l${level}`, count: group.count }];
   });
   const pricing = priceArmyUpgrade(entries);
   const reason = army.upgrade ? 'This army is already upgrading.'
-    : !entries.length ? 'All troops are at their highest researched level.'
-    : army.units.some(group => unitType(group.typeId).domain === 'air') && (!army.air || army.air.mode !== 'grounded' || army.air.homeProvinceId === undefined
-      || ctx.state.provinceOwners[army.air.homeProvinceId] !== army.ownerCountryId
-      || !ctx.state.provinceBuildings[army.air.homeProvinceId]?.airbase)
-      ? 'Aircraft refits require an operational airbase.'
+    : !entries.length ? aircraftNeedAirbase ? 'Aircraft refits require an operational airbase.'
+      : 'All troops are at their highest researched level.'
     : (army.order || army.air?.queued || army.air?.groundOrder || army.battleFrontIds?.length || !['idle', 'atSea'].includes(army.status) || army.transport)
       ? 'Stop the army and finish combat or transport before upgrading.'
       : !country || !entries.some(entry => canAffordArmyUpgrade(priceArmyUpgrade([{ ...entry, count: 1 }]).cost, country.stockpile))

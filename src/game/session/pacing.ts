@@ -18,6 +18,7 @@ export const GAME_PACE = {
   },
   movement: {
     /** World units per hour before road, terrain, supply and shortage effects. */
+    aircraftSpeedByLevel: [0, 1, 1.04, 1.08, 1.12, 1.17, 1.22, 1.27, 1.32],
     unitWorldUnitsPerHour: {
       infantry: 70,
       'armored-car': 150,
@@ -34,6 +35,7 @@ export const GAME_PACE = {
       'light-fighter': 800,
       'medium-bomber': 650,
       'heavy-bomber': 500,
+      'naval-bomber': 600,
     },
     scale: 1,
     roadMultiplier: 1.35,
@@ -44,8 +46,9 @@ export const GAME_PACE = {
   training: {
     /** Level I infantry in a Level I Barracks takes 15 wall-clock minutes at 2×. */
     infantryBaseWorkHours: 0.5,
+    aircraftWorkMultiplierByLevel: [0, 1, 1.5, 2, 3, 4, 5, 6.5, 8],
     landUnitWorkMultiplierByLevel: [0, 1, 3, 6, 12, 24, 48, 96, 160],
-    facilityWorkRateByLevel: [0, 1, 1.5, 2, 3, 4, 6, 10, 16],
+    facilityWorkRateByLevel: [0, 1, 2, 4, 10, 16],
   },
   combat: {
     /** A 1v1 infantry fight lasts roughly 1.5 hours at full readiness. */
@@ -54,8 +57,6 @@ export const GAME_PACE = {
     troopHealingPerHour: 0.025 / 24,
   },
   strategic: {
-    phase2FallbackHours: 72,
-    phase3FallbackHours: 168,
     warheadHours: 168,
     devastationHours: 6 * 24,
   },

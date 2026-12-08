@@ -98,7 +98,8 @@ function detachment(
   let remaining = budget;
   for (const group of stack.units) {
     if (group.count <= 0) continue;
-    const perUnit = group.hp / group.count;
+    const perUnit = combatStrength({ ...stack, units: [group] }) / group.count;
+    if (perUnit <= 0) continue;
     const take = Math.min(group.count, Math.floor(remaining / Math.max(perUnit, 1)));
     if (take <= 0) continue;
     groups.push({ typeId: group.typeId, count: take });
@@ -161,7 +162,7 @@ export function assault(session: SimContext, memory: AiMemory, situation: Assess
   const width = session.world.width;
 
   const prey = situation.enemyArmies
-    .filter((enemy) => combatStrength(enemy) * COMMIT_RATIO < strength)
+    .filter((enemy) => combatStrength(enemy, spearhead) * COMMIT_RATIO < combatStrength(spearhead, enemy))
     .filter((enemy) => canAiEnterProvince(session, situation.countryId, session.world.provinceAt(enemy.x, enemy.z)))
     .map((enemy) => ({
       enemy, distance: wrappedDistance(spearhead.x, spearhead.z, enemy.x, enemy.z, width),
@@ -214,7 +215,7 @@ function oppositionTo(
     );
     const toUs = wrappedDistance(from.x, from.z, enemy.x, enemy.z, width);
     if (toObjective > CONTACT_RADIUS && (toUs > reach || toObjective > reach)) continue;
-    total += combatStrength(enemy);
+    total += combatStrength(enemy, from);
   }
   return total;
 }

@@ -14,9 +14,9 @@ function mixedArmy(): ArmyStack {
 }
 
 describe('transport manifestation', () => {
-  it('defines a complete Level 1-8 progression beginning at 100 HP per ship', () => {
+  it('defines a complete Level 1–5 progression beginning at 100 HP per ship', () => {
     expect(transportType(1).maxHp).toBe(100);
-    for (let level = 2; level <= 8; level += 1) {
+    for (let level = 2; level <= 5; level += 1) {
       expect(transportType(level).maxHp).toBeGreaterThan(transportType(level - 1).maxHp);
       expect(transportType(level).speed).toBeGreaterThan(transportType(level - 1).speed);
     }

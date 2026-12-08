@@ -1,4 +1,5 @@
 import { commonWgsl } from './common';
+import { ARMY_MARKER_HIDDEN_ALTITUDE, ARMY_MARKER_FADE_ALTITUDE } from './army-marker-visibility';
 
 /**
  * World-space instanced army-stack markers.
@@ -25,6 +26,10 @@ import { commonWgsl } from './common';
  * two-column field roster with all six exact icon-and-amount entries.
  */
 export const armyMarkerShader = commonWgsl + /* wgsl */ `
+fn armyMarkerCloseFade(altitude: f32) -> f32 {
+  return smoothstep(${ARMY_MARKER_HIDDEN_ALTITUDE.toFixed(1)}, ${ARMY_MARKER_FADE_ALTITUDE.toFixed(1)}, altitude);
+}
+
 struct ArmyMarker {
   a: vec4f,
   b: vec4f,
@@ -67,6 +72,11 @@ fn unpackRgb(packed: f32) -> vec3f {
   let g = f32((v >> 8u) & 255u) / 255.0;
   let b = f32(v & 255u) / 255.0;
   return vec3f(r, g, b);
+}
+
+fn armyDiplomacyTint(leather: vec3f, accent: vec3f) -> vec3f {
+  let shade = dot(leather, vec3f(0.299, 0.587, 0.114));
+  return mix(vec3f(shade * 0.52), accent * (0.32 + shade * 0.70), 0.84);
 }
 
 fn markerWorldPosition(marker: ArmyMarker) -> vec2f {
@@ -115,12 +125,7 @@ fn armyMarkerVertex(
   let clip = uniforms.viewProjection * vec4f(worldPos, 1.0);
 
   let zoom = uniforms.interaction.y;
-  let contact = marker.a.w > 1.5;
-  // Close in, the badge never vanishes — it thins to a floating ID tag over
-  // the 3D models instead of disappearing. Far out, it holds much longer so
-  // the strategic overview still shows where every stack is.
-  let nearBadge=select(.13,.5,(u32(marker.b.z)&1u)!=0u);
-  let closeFade = select(mix(nearBadge, 1.0, smoothstep(650.0, 1300.0, zoom)), 1.0, contact);
+  let closeFade = armyMarkerCloseFade(zoom);
   let rangeFade = closeFade * (1.0 - smoothstep(7600.0, 9200.0, zoom));
   let zoomScale = mix(1.0, 1.28, smoothstep(4600.0, 900.0, zoom));
   // Fixed 4:3 proportions match the generated cartouche so neither its
@@ -252,6 +257,7 @@ struct CompositionOut {
   @location(7) @interpolate(flat) selected: f32,
   @location(8) alpha: f32,
   @location(9) @interpolate(flat) panelHalf: vec2f,
+  @location(10) @interpolate(flat) foreignBadge: u32,
 };
 
 fn compositionRowCount(countsA: vec4f, countsB: vec4f) -> f32 {
@@ -297,13 +303,14 @@ fn armyCompositionVertex(
   output.kindsB = marker.kindsB;
   output.health = clamp(marker.b.y, 0.0, 1.0);
   output.selected = f32(u32(marker.b.z + 0.5) & 1u);
+  output.foreignBadge = u32(marker.b.z + 0.5) & 16u;
   output.panelHalf = half;
   let identified = marker.a.w < 1.5;
   let needsManifest = rows > 2.0;
   let selected = output.selected > 0.5;
   output.alpha = select(
     0.0,
-    1.0 - smoothstep(1400.0, 1800.0, uniforms.interaction.y),
+    armyMarkerCloseFade(uniforms.interaction.y) * (1.0 - smoothstep(1400.0, 1800.0, uniforms.interaction.y)),
     identified && needsManifest && selected,
   )
     * (1.0 - mapFog(worldPos.xz));
@@ -320,7 +327,7 @@ fn armyCompositionVertex(
 
 @fragment
 fn armyCompositionFragment(input: CompositionOut) -> @location(0) vec4f {
-  if (input.alpha < 0.01) { discard; }
+  if (input.alpha <= 0.0) { discard; }
   let uv = input.uv;
   let plateUv = vec2f(uv.x * 0.5 + 0.5, 0.5 - uv.y * 0.5);
   let plaque = textureSampleLevel(armyRosterPlate, armyMarkerPlateSampler, plateUv, 0.0);
@@ -330,9 +337,8 @@ fn armyCompositionFragment(input: CompositionOut) -> @location(0) vec4f {
   let plateCoverage = plaque.a;
   if (plateCoverage + selectedRing < 0.02) { discard; }
 
-  // The generated leather shield is the complete surface. Country colour is
-  // only a quiet wash, never another flat rectangle drawn over it.
-  var rgb = mix(plaque.rgb * 0.90, plaque.rgb * 0.74 + input.rgb * 0.26, plateCoverage * 0.22);
+  let ownColour = mix(plaque.rgb * 0.90, plaque.rgb * 0.74 + input.rgb * 0.26, plateCoverage * 0.22);
+  var rgb = select(ownColour, armyDiplomacyTint(plaque.rgb, input.rgb), input.foreignBadge != 0u);
 
   let entries = u32(compositionRowCount(input.countsA, input.countsB));
   let rows = (entries + 1u) / 2u;
@@ -372,7 +378,7 @@ fn armyCompositionFragment(input: CompositionOut) -> @location(0) vec4f {
 
 @fragment
 fn armyMarkerFragment(input: ArmyOut) -> @location(0) vec4f {
-  if (input.alpha < 0.01) { discard; }
+  if (input.alpha <= 0.0) { discard; }
   let uv = input.uv; // -1..1 across the plaque
   if (input.state > 3.5) {
     // Rally point: a filled brass diamond with a dark rim, constant on-screen
@@ -398,7 +404,6 @@ fn armyMarkerFragment(input: ArmyOut) -> @location(0) vec4f {
   }
 
   let contact = input.state > 1.5;
-  let bodyCol = select(input.rgb, vec3f(0.42), contact);
   let plateUv = vec2f(uv.x * 0.5 + 0.5, 0.5 - uv.y * 0.5);
   // textureSampleLevel (not textureSample): this fragment has already taken
   // conditional discards/returns above, so implicit-derivative sampling is not
@@ -413,14 +418,9 @@ fn armyMarkerFragment(input: ArmyOut) -> @location(0) vec4f {
   let clockDisk = select(0.0, 1.0 - smoothstep(0.85, 1.0, length(clock)), waiting);
   if (plateCoverage + selectedRing + clockDisk < 0.02) { discard; }
 
-  // The painted texture provides the physical counter. Country colour is an
-  // inset signal rather than the entire background, so pale flags cannot wash
-  // out the live white silhouette and count.
-  var rgb = mix(plate.rgb * 0.88, plate.rgb * 0.72 + bodyCol * 0.28, plateCoverage * 0.25);
-  if (contact) {
-    let gray = dot(rgb, vec3f(0.299, 0.587, 0.114));
-    rgb = mix(rgb, vec3f(gray), 0.78);
-  }
+  let ownColour = mix(plate.rgb * 0.88, plate.rgb * 0.72 + input.rgb * 0.28, plateCoverage * 0.25);
+  let useDiplomacyTint = (input.markerStatus & 4u) != 0u;
+  var rgb = select(ownColour, armyDiplomacyTint(plate.rgb, input.rgb), useDiplomacyTint);
 
   // Like Call of War's compact counters, the main plaque combines the two
   // largest unit types with their own amounts. Selecting it at close range

@@ -8,10 +8,11 @@
  */
 
 import type { CountryState } from '../game-state';
-import type { ArmyStack, UnitGroup } from '../units/army';
-import { unitType } from '../units/unit-catalog';
+import { isNativeNavy, normalizeAircraftTrucks, stackBaseSpeed, type ArmyStack, type UnitGroup } from '../units/army';
+import { ordinaryAirDefenseAtLevel, unitType } from '../units/unit-catalog';
 import type { DamageProfile } from '../units/unit-types';
 import { isAirborne } from '../air/state';
+import { technologyLevelCap } from '../technology-branches';
 
 export type CombatDomain = 'land' | 'naval' | 'air';
 export type NavalUnitKind = 'transport' | 'battleship' | 'destroyer' | 'submarine' | 'cruiser';
@@ -47,14 +48,16 @@ export interface TransportManifestation {
   cargo: TransportCargoGroup[];
 }
 
+// Hull HP above the active cap is kept for rescaling saved transports.
 const TRANSPORT_MAX_HP = [0, 100, 120, 140, 160, 190, 220, 260, 300] as const;
-const TRANSPORT_SPEED = [0, 100, 104, 108, 112, 117, 122, 128, 135] as const;
+const TRANSPORT_SPEED = [0, 100, 104, 108, 112, 117] as const;
+export const TRANSPORT_MAX_LEVEL = technologyLevelCap('navy');
 
-/** Level 1-8 transport technology. Transports are fragile surface vessels with
+/** Transport technology through Level V. Transports are fragile surface vessels with
  * modest defensive armament; later native naval units can implement the same
  * NavalUnitStats contract without becoming cargo manifestations. */
 export const TRANSPORT_TYPES: readonly NavalUnitStats[] = Array.from(
-  { length: 8 },
+  { length: TRANSPORT_MAX_LEVEL },
   (_, index): NavalUnitStats => {
     const level = index + 1;
     const firepower = Math.round((0.8 + index * 0.2) * 100) / 100;
@@ -62,7 +65,7 @@ export const TRANSPORT_TYPES: readonly NavalUnitStats[] = Array.from(
       kind: 'transport',
       level,
       targetClass: 'surface',
-      airDefense: 2 * (1 + index / 4),
+      airDefense: ordinaryAirDefenseAtLevel(2, level),
       maxHp: TRANSPORT_MAX_HP[level],
       speed: TRANSPORT_SPEED[level],
       attack: { soft: firepower, light: firepower * 0.6, heavy: firepower * 0.3, ship: firepower * .5, submarine: firepower * .1 },
@@ -74,12 +77,22 @@ export const TRANSPORT_TYPES: readonly NavalUnitStats[] = Array.from(
 );
 
 export function transportType(level: number): NavalUnitStats {
-  const normalized = Math.max(1, Math.min(8, Math.trunc(level)));
+  const normalized = Math.max(1, Math.min(TRANSPORT_MAX_LEVEL, Math.trunc(level)));
   return TRANSPORT_TYPES[normalized - 1];
 }
 
+/** Restore older hulls at the active cap and retain each hull's condition. */
+export function migrateTransportLevel(transport: TransportManifestation): TransportManifestation {
+  if (transport.level <= TRANSPORT_MAX_LEVEL) return transport;
+  const stats = transportType(transport.level);
+  const factor = stats.maxHp / TRANSPORT_MAX_HP[transport.level];
+  return { ...transport, level: stats.level,
+    cargo: transport.cargo.map(group => ({ ...group, shipHp: group.shipHp.map(hp => hp * factor) })),
+  };
+}
+
 export function countryTransportLevel(country: CountryState | undefined): number {
-  return Math.max(1, Math.min(8, Math.trunc(country?.technologies?.navy ?? 1)));
+  return Math.max(0, Math.min(TRANSPORT_MAX_LEVEL, Math.trunc(country?.technologies?.navy ?? 1)));
 }
 
 export function createTransportManifestation(
@@ -90,7 +103,7 @@ export function createTransportManifestation(
     kind: 'transport',
     hpScale: 10,
     level: stats.level,
-    cargo: army.units.filter((group) => group.count > 0 && group.hp > 0).map((group) => {
+    cargo: army.units.filter(group => group.count > 0 && group.hp > 0 && unitType(group.typeId).domain !== 'naval').map((group) => {
       const landMaxHp = group.count * unitType(group.typeId).maxHp;
       const fraction = landMaxHp > 0 ? Math.max(0, Math.min(1, group.hp / landMaxHp)) : 0;
       return {
@@ -138,6 +151,10 @@ export function syncCargoFromTransport(army: ArmyStack): void {
   const survivors: UnitGroup[] = [];
   for (const landGroup of army.units) {
     const cargo = cargoByType.get(landGroup.typeId);
+    if (unitType(landGroup.typeId).domain === 'naval') {
+      survivors.push(landGroup);
+      continue;
+    }
     if (!cargo) continue;
     cargo.shipHp = cargo.shipHp.filter((hp) => hp > 1e-9);
     if (!cargo.shipHp.length) continue;
@@ -149,7 +166,9 @@ export function syncCargoFromTransport(army: ArmyStack): void {
     survivors.push(landGroup);
   }
   army.units = survivors;
-  transport.cargo = transport.cargo.filter((group) => group.shipHp.length > 0);
+  transport.cargo = transport.cargo.filter(group => group.shipHp.length > 0);
+  if (!transport.cargo.length) army.transport = null;
+  normalizeAircraftTrucks(army);
 }
 
 /** Apply damage to one cargo-owned vessel group. The weakest ship takes the
@@ -199,11 +218,44 @@ export function endTransportManifestation(army: ArmyStack): void {
  * have reserved ships, but remain land-domain until they leave the port. */
 export function combatDomain(army: ArmyStack): CombatDomain {
   if (isAirborne(army)) return 'air';
-  if (army.units.length && army.units.every((group) => unitType(group.typeId).domain === 'naval')) return 'naval';
+  if (isNativeNavy(army)) return 'naval';
   return army.transport && (army.status === 'atSea' || army.status === 'disembarking')
     ? 'naval' : 'land';
 }
 
 export function activeTransportStats(army: ArmyStack): NavalUnitStats | null {
   return army.transport ? transportType(army.transport.level) : null;
+}
+
+
+export function transportStatsForGroup(army: ArmyStack, typeId: string): NavalUnitStats | null {
+  return army.transport?.cargo.some(cargo => cargo.cargoTypeId === typeId) ? transportType(army.transport.level) : null;
+}
+
+export function usesOpenWaterNavigation(army: ArmyStack): boolean {
+  return isNativeNavy(army) || army.status === 'atSea' && Boolean(army.transport) && !army.navalCrossing;
+}
+
+export function fleetBaseSpeed(army: ArmyStack): number {
+  if (!army.transport) return stackBaseSpeed(army);
+  const ships = army.units.filter(group => unitType(group.typeId).domain === 'naval');
+  return Math.min(transportType(army.transport.level).speed, ...ships.map(group => unitType(group.typeId).speed));
+}
+
+/** The slower convoy's outfitting governs a newly combined transport formation.
+ * Preserve each individual hull's health fraction when logistics levels differ. */
+export function mergeTransportManifests(target: TransportManifestation, source: TransportManifestation): TransportManifestation {
+  const level = Math.min(target.level, source.level);
+  const maxHp = transportType(level).maxHp;
+  const pooled = new Map<string, number[]>();
+  for (const convoy of [target, source]) {
+    const factor = maxHp / transportType(convoy.level).maxHp;
+    for (const cargo of convoy.cargo) {
+      const hulls = pooled.get(cargo.cargoTypeId) ?? [];
+      hulls.push(...cargo.shipHp.map(hp => hp * factor));
+      pooled.set(cargo.cargoTypeId, hulls);
+    }
+  }
+  return { kind: 'transport', hpScale: 10, level,
+    cargo: [...pooled].map(([cargoTypeId, shipHp]) => ({ cargoTypeId, shipHp })) };
 }

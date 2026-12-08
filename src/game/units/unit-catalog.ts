@@ -13,7 +13,7 @@
  * balance lives in pacing.ts; debug speed is applied only by the server clock.
  */
 
-import { ARMORED_CAR_MAX_LEVEL, TECHNOLOGY_MAX_LEVEL } from '../technology-branches';
+import { technologyLevelCap, TECHNOLOGY_MAX_LEVEL } from '../technology-branches';
 import { GAME_PACE } from '../pacing';
 import { COMBAT_DAMAGE_SCALE } from '../combat/constants';
 import type { DamageProfile, ResourceCost, UnitType } from './unit-types';
@@ -124,7 +124,7 @@ const LAND_UNIT_TYPES: readonly UnitType[] = [
     name: 'Heavy Tank',
     category: 'armor',
     armorClass: 'heavy',
-    icon: 'unit-medium-tank',
+    icon: 'unit-heavy-tank',
     maxHp: 240,
     speed: GAME_PACE.movement.unitWorldUnitsPerHour['heavy-tank'],
     attack: damagePerHour(31, 28, 21),
@@ -167,7 +167,7 @@ const LAND_UNIT_TYPES: readonly UnitType[] = [
 /** Warships launch from Shipyards in coastal cities. */
 function vessel(id: 'battleship' | 'destroyer' | 'submarine' | 'cruiser', name: string, hp: number, speed: number, range: number,
   attack: DamageProfile, cost: UnitType['buildCost'], work: number): UnitType {
-  return { ...LAND_UNIT_TYPES[0], id, baseId: id, name, technology: id === 'submarine' ? 'navy' : id, category: 'naval',
+  return { ...LAND_UNIT_TYPES[0], id, baseId: id, name, technology: id, category: 'naval',
     domain: 'naval', armorClass: id === 'submarine' ? 'submarine' : 'ship', icon: `unit-${id}`,
     maxHp: hp, speed, attack, defense: attack, visionOuter: id === 'destroyer' ? 280 : 220, visionInner: 120,
     engagementRange: range, buildCost: cost, cost, buildWork: work, buildTimeHours: work,
@@ -187,17 +187,29 @@ const RESOURCE_COST_MULTIPLIER = [0, 1, 1.25, 1.5, 1.75, 2, 2.5, 3.25, 4] as con
 const MANPOWER_COST_MULTIPLIER = [0, 1, 1.04, 1.08, 1.12, 1.16, 1.2, 1.25, 1.3] as const;
 const DAMAGE_MULTIPLIER = [0, 1, 1.5, 2, 2.5, 3.25, 4, 5, 6] as const;
 
+const AIR_DAMAGE_MULTIPLIER = [0, 1, 1.15, 1.3, 1.45, 1.65, 1.8, 2, 2.2] as const;
+const DEDICATED_AA_MULTIPLIER = [0, 1, 1.25, 1.5, 1.75, 2, 2.3, 2.65, 3] as const;
+const AIR_HP_MULTIPLIER = [0, 1, 1.3, 1.65, 2, 2.4, 2.8, 3.2, 3.6] as const;
+const AIR_RANGE_MULTIPLIER = [0, 1, 1.05, 1.1, 1.15, 1.2, 1.25, 1.3, 1.35] as const;
+
+export function ordinaryAirDefenseAtLevel(damage: number, level: number): number {
+  return scaled(damage, AIR_DAMAGE_MULTIPLIER[level]);
+}
+
+/** Convert existing wings to the current maximum HP without restoring damage. */
+export function legacyAircraftMaxHp(baseId: string, level: number): number | undefined {
+  const priorBaseHp: Readonly<Record<string, number>> = {
+    'light-fighter': 100, 'medium-bomber': 160, 'heavy-bomber': 230,
+  };
+  const maxHp = priorBaseHp[baseId];
+  return maxHp === undefined ? undefined : scaled(maxHp, 1 + (level - 1) * 0.16);
+}
+
+
 function leveledTrainingCost(baseCost: ResourceCost, level: number): ResourceCost {
   const cost = scaleRecord(baseCost, RESOURCE_COST_MULTIPLIER[level]);
   return baseCost.manpower === undefined ? cost
     : { ...cost, manpower: scaled(baseCost.manpower, MANPOWER_COST_MULTIPLIER[level]) };
-}
-
-export const MILITIA_MAX_LEVEL = 4;
-
-export function unitLevelCap(baseId: string): number {
-  if (baseId === 'militia') return MILITIA_MAX_LEVEL;
-  return baseId === 'armored-car' ? ARMORED_CAR_MAX_LEVEL : TECHNOLOGY_MAX_LEVEL;
 }
 
 const infantry = LAND_UNIT_TYPES[0];
@@ -217,7 +229,7 @@ function aircraft(
   operationalRadius: number, attack: DamageProfile, cost: UnitType['buildCost'], work: number,
 ): UnitType {
   return { ...infantry, id, baseId: id, name, technology, maxHp, speed, operationalRadius, attack, defense: attack,
-    domain: 'air', category: 'air', armorClass: 'aircraft', icon: `unit-${id}`, requiredBuilding: 'airbase',
+    domain: 'air', category: 'air', armorClass: 'aircraft', icon: `unit-${id}`, requiredBuilding: 'aircraftFactory',
     buildCost: cost, cost, buildWork: work, buildTimeHours: work, engagementRange: 0,
     visionInner: 170, visionOuter: 340, upkeep: { fundsPerHour: work * 1.6, oilPerHour: work * .7, metalPerHour: work * .12 },
     stackPriority: 25 + work };
@@ -225,7 +237,7 @@ function aircraft(
 
 const BASE_UNIT_TYPES: readonly UnitType[] = [
   ...LAND_UNIT_TYPES.map((unit) => unit.id === 'armored-car' ? { ...unit, revealLevel: 1 } : unit),
-  { ...infantry, id: 'militia', baseId: 'militia', name: 'Militia', icon: 'unit-militia',
+  { ...infantry, id: 'militia', baseId: 'militia', name: 'Militia', icon: 'unit-militia', technology: 'militia',
     camouflageLevel: 1, maxHp: 75, speed: GAME_PACE.movement.unitWorldUnitsPerHour.militia,
     attack: scaleRecord(infantry.attack, 2 / 3), defense: scaleRecord(infantry.defense, 0.95),
     buildCost: militiaCost, cost: militiaCost,
@@ -241,18 +253,40 @@ const BASE_UNIT_TYPES: readonly UnitType[] = [
     upkeep: { fundsPerHour: 1.5, foodPerHour: .35, metalPerHour: .2, oilPerHour: .15 } },
   { ...vessel('cruiser', 'Cruiser', 450, GAME_PACE.movement.unitWorldUnitsPerHour.cruiser, 110, CRUISER_PROFILE,
       { funds: 3800, manpower: 65, metal: 450, oil: 135 }, 4.5), airRange: 110, airDamage: 180 },
-  aircraft('light-fighter', 'Light Fighter', 'lightFighter', 100, GAME_PACE.movement.unitWorldUnitsPerHour['light-fighter'], 700,
-    { soft: 65, light: 40, heavy: 15, ship: 15, submarine: 0, aircraft: 90 },
+  aircraft('light-fighter', 'Light Fighter', 'lightFighter', 65, GAME_PACE.movement.unitWorldUnitsPerHour['light-fighter'], 700,
+    { soft: 22, light: 14, heavy: 6, ship: 6, submarine: 0, aircraft: 42 },
     { funds: 1800, metal: 180, oil: 100, manpower: 20 }, 2.5),
-  aircraft('medium-bomber', 'Medium Bomber', 'mediumBomber', 160, GAME_PACE.movement.unitWorldUnitsPerHour['medium-bomber'], 950,
-    { soft: 200, light: 180, heavy: 140, ship: 100, submarine: 30, aircraft: 50 },
+  aircraft('medium-bomber', 'Medium Bomber', 'mediumBomber', 90, GAME_PACE.movement.unitWorldUnitsPerHour['medium-bomber'], 950,
+    { soft: 40, light: 38, heavy: 26, ship: 18, submarine: 4, aircraft: 18 },
     { funds: 3200, metal: 350, oil: 200, manpower: 30 }, 4),
-  aircraft('heavy-bomber', 'Heavy Bomber', 'heavyBomber', 230, GAME_PACE.movement.unitWorldUnitsPerHour['heavy-bomber'], 1300,
-    { soft: 100, light: 220, heavy: 300, ship: 250, submarine: 20, aircraft: 35 },
+  aircraft('heavy-bomber', 'Heavy Bomber', 'heavyBomber', 125, GAME_PACE.movement.unitWorldUnitsPerHour['heavy-bomber'], 1300,
+    { soft: 28, light: 80, heavy: 110, ship: 65, submarine: 5, aircraft: 12 },
     { funds: 5000, metal: 550, oil: 350, manpower: 45 }, 6),
+  aircraft('naval-bomber', 'Naval Bomber', 'navalBomber', 100, GAME_PACE.movement.unitWorldUnitsPerHour['naval-bomber'], 1100,
+    { soft: 12, light: 10, heavy: 6, ship: 135, submarine: 95, aircraft: 14 },
+    { funds: 3600, metal: 425, oil: 250, manpower: 32 }, 4.5),
   vessel('submarine', 'Submarine', 170, GAME_PACE.movement.unitWorldUnitsPerHour.submarine, 0, damagePerHour(1.2, .8, .5, 30, 8),
     { funds: 2100, manpower: 30, metal: 220, oil: 70 }, 3),
 ];
+
+const BASE_UNIT_TYPE_BY_ID = new Map(BASE_UNIT_TYPES.map(unit => [unit.id, unit]));
+
+export function unitLevelCap(baseId: string): number {
+  if (baseId === 'transport') return technologyLevelCap('navy');
+  const definition = BASE_UNIT_TYPE_BY_ID.get(baseId);
+  return definition ? technologyLevelCap(definition.technology) : TECHNOLOGY_MAX_LEVEL;
+}
+
+function scaledMaxHp(base: UnitType, level: number): number {
+  const factor = base.domain === 'air' ? AIR_HP_MULTIPLIER[level] : 1 + (level - 1) * 0.16;
+  return scaled(base.maxHp, factor);
+}
+
+/** Historical caps are accepted by the save parser and use the original HP curve. */
+export function unitMaxHpAtLevel(baseId: string, level: number): number | undefined {
+  const base = BASE_UNIT_TYPE_BY_ID.get(baseId);
+  return base ? scaledMaxHp(base, level) : undefined;
+}
 
 /** Separately stackable troop levels sharing one family portrait/model. */
 export const UNIT_TYPES: readonly UnitType[] = BASE_UNIT_TYPES.flatMap((base) =>
@@ -261,26 +295,30 @@ export const UNIT_TYPES: readonly UnitType[] = BASE_UNIT_TYPES.flatMap((base) =>
     const airDefense = AIR_DEFENSE[base.id];
     if (level === 1) return { ...base, airDefense };
     const statStep = level - 1;
-    const hpFactor = 1 + statStep * 0.16;
-    const damageFactor = DAMAGE_MULTIPLIER[level];
+    const aircraft = base.domain === 'air';
+    const speedFactor = aircraft ? GAME_PACE.movement.aircraftSpeedByLevel[level] : 1 + statStep * 0.025;
+    const damageFactor = aircraft ? AIR_DAMAGE_MULTIPLIER[level] : DAMAGE_MULTIPLIER[level];
     const upkeepFactor = 1 + statStep * 0.2;
-    const work = base.domain === 'naval' || base.domain === 'air'
-      ? scaled(base.buildWork, 1 + statStep * statStep * .4)
-      : base.buildWork * GAME_PACE.training.landUnitWorkMultiplierByLevel[level];
+    const workFactor = aircraft ? GAME_PACE.training.aircraftWorkMultiplierByLevel[level]
+      : base.domain === 'naval' ? 1 + statStep * statStep * .4 : GAME_PACE.training.landUnitWorkMultiplierByLevel[level];
+    const work = aircraft || base.domain === 'naval'
+      ? scaled(base.buildWork, workFactor) : base.buildWork * workFactor;
     const buildCost = leveledTrainingCost(base.buildCost, level);
+    const revealLevel = base.technology === 'lightFighter' ? statStep : base.revealLevel ? level : 0;
     return {
       ...base,
       id: `${base.id}-l${level}`,
       name: `${base.name} Level ${level}`,
       level,
-      camouflageLevel: base.camouflageLevel ? level : 0,
-      revealLevel: base.revealLevel ? level : 0,
-      maxHp: scaled(base.maxHp, hpFactor),
-      speed: scaled(base.speed, 1 + statStep * 0.025),
+      ...(base.camouflageLevel ? { camouflageLevel: level } : {}),
+      ...(revealLevel ? { revealLevel } : {}),
+      maxHp: scaledMaxHp(base, level),
+      speed: scaled(base.speed, speedFactor),
+      operationalRadius: base.operationalRadius === undefined ? undefined : scaled(base.operationalRadius, AIR_RANGE_MULTIPLIER[level]),
       attack: scaleRecord(base.attack, damageFactor),
       defense: scaleRecord(base.defense, damageFactor),
-      airDefense: airDefense === undefined ? undefined : scaled(airDefense, damageFactor),
-      airDamage: base.airDamage === undefined ? undefined : scaled(base.airDamage, damageFactor),
+      airDefense: airDefense === undefined ? undefined : ordinaryAirDefenseAtLevel(airDefense, level),
+      airDamage: base.airDamage === undefined ? undefined : scaled(base.airDamage, DEDICATED_AA_MULTIPLIER[level]),
       buildCost,
       cost: buildCost,
       buildWork: work,
@@ -302,8 +340,8 @@ export const UNIT_TYPE_BY_ID: ReadonlyMap<string, UnitType> =
 
 /** Retired variants are accepted only when migrating a campaign save. */
 export function retiredUnitLevel(id: string): number | undefined {
-  const match = /^(militia|armored-car)-l([2-8])$/.exec(id);
-  if (!match) return undefined;
+  const match = /^(.+)-l([2-8])$/.exec(id);
+  if (!match || !BASE_UNIT_TYPE_BY_ID.has(match[1])) return undefined;
   const level = Number(match[2]);
   return level > unitLevelCap(match[1]) ? level : undefined;
 }

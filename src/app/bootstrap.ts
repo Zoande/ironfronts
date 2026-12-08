@@ -7,6 +7,7 @@ import { MusicDirector } from '../audio/music-director';
 import { TRACK_BY_ID, trackSources } from '../audio/music-catalog';
 import { loadFrameRateCap, loadQuality } from '../graphics/quality';
 import { mountMenu } from '../menu/menu';
+import { createCampaignLobbyLoader } from '../menu/campaign-availability';
 import { createInitialState, createUiStore } from '../ui/ui-state';
 import { getGame, getSession, logout } from '../client/auth-api';
 import { createCampaignLauncher } from './campaign-launcher';
@@ -88,20 +89,26 @@ async function mountLobby(): Promise<void> {
     window.location.replace('/login.html');
     return;
   }
-  const lobbies = await Promise.all([getGame('world-at-war-2'), getGame('europe-at-war-1')]);
+  const campaigns = createCampaignLobbyLoader(getGame, (availability) => menu.updateLobbies(availability));
   const launcher = createCampaignLauncher(uiStore, audio, music, () => menu.show());
   const menu = mountMenu({
     audio,
-    lobbies,
+    availability: campaigns.snapshot(),
+    onRetryLobbies: () => { void campaigns.retryUnavailable(); },
     accountId: authenticated.account.id,
     username: authenticated.account.username,
     profile: authenticated.profile,
     onLogout: () => { void logout().finally(() => window.location.replace('/login.html')); },
-    onLaunch: (gameId, countryId) => launcher.launch(lobbies.find((lobby) => lobby.gameId === gameId) ?? lobbies[0], countryId),
+    onLaunch: (gameId, countryId) => {
+      const lobby = campaigns.snapshot().lobbies.find((item) => item.gameId === gameId);
+      if (!lobby) throw new Error('This campaign is temporarily unavailable. Please retry.');
+      return launcher.launch(lobby, countryId);
+    },
     onGraphicsQuality: launcher.setQuality,
   });
   required<HTMLElement>('menu-root').hidden = false;
   required<HTMLElement>('boot-loading').hidden = true;
+  void campaigns.retryUnavailable();
 }
 
 await mountLobby();

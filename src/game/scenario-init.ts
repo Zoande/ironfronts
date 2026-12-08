@@ -23,7 +23,6 @@ import { makeGroup } from './units/army';
 import { buildLandGraph, nearestNode, type LandGraph } from './movement/graph';
 import { wrappedDistance } from './geometry';
 import { mulberry32, hashString } from './rng';
-import { qualifyingPhaseFromBuildings } from './phase';
 import { initialTechnologyLevels } from './technology';
 import { seedProvinceOutput } from './economy/province-output';
 import { ensureCountryEconomy } from './economy/shortages';
@@ -96,7 +95,7 @@ function makeCountryState(
     // Selectable powers open with one warhead ready so the strategic strike is
     // usable from turn one; minors start dry and must build an Ordnance Workshop.
     warheads: selectable && !sandbox ? 1 : 0,
-    technologies: initialTechnologyLevels(),
+    technologies: initialTechnologyLevels(sandbox ? 'unlocked' : 'campaign'),
     researchSlots: [null, null],
   };
   ensureCountryEconomy(country);
@@ -145,6 +144,7 @@ function spawnArmy(
     id,
     ownerCountryId,
     name,
+    nameOrigin: { kind: 'generated' },
     x: graph.nodeX[nodeId],
     z: graph.nodeZ[nodeId],
     graphNodeId: nodeId,
@@ -295,6 +295,8 @@ export function initGameState(
 
   const state: GameState = {
     version: GAME_STATE_VERSION,
+    aircraftBalanceVersion: 1,
+    buildingBalanceVersion: 1,
     seed,
     scenarioId: scenario.id,
     mode: scenario.mode,
@@ -332,13 +334,6 @@ export function initGameState(
     nextEventId: 1,
   };
   seedProvinceOutput(state, world);
-  // Set once up front from the buildings just assigned above, rather than
-  // left absent for parseGameState's migration to fill in later — the two
-  // must agree, or a freshly-initialised game and the same game reloaded
-  // from disk would disagree about a country's phase.
-  for (const country of Object.values(state.countries)) {
-    country.phase = qualifyingPhaseFromBuildings(state, country.id);
-  }
 
   const startCamera = computeStartCamera(
     world, playerProvinces, playerComponent, graph, capitalProvince,

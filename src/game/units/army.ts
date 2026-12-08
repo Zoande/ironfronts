@@ -7,7 +7,7 @@
  */
 
 import type { UnitType } from './unit-types';
-import { unitType } from './unit-catalog';
+import { unitType, UNIT_TYPES } from './unit-catalog';
 import type { TransportManifestation } from '../naval/transport';
 import { AIRPLANE_TRUCK_SPEED, type AirFormation } from '../air/state';
 
@@ -19,6 +19,27 @@ export function generatedArmyName(value: string): string {
   if (name.length <= AUTO_ARMY_NAME_LENGTH) return name;
   const cut = name.slice(0, AUTO_ARMY_NAME_LENGTH + 1).lastIndexOf(' ');
   return name.slice(0, cut >= 8 ? cut : AUTO_ARMY_NAME_LENGTH).trimEnd();
+}
+
+export type ArmyNameOrigin = { kind: 'generated' }
+  | { kind: 'custom'; namedAtEpochMs: number; armyId: string; legacy?: true };
+
+const legacyGeneratedNames = new Set([
+  generatedArmyName('Aircraft Detachment'),
+  'Detachment', // Automatic labels with six-digit ids are truncated to this word.
+  ...UNIT_TYPES.map(type => generatedArmyName(`${type.name} Det.`)),
+]);
+
+/** Old snapshots did not record renames. Recognize only known automatic forms;
+ * preserve other names as custom, with unknown age ordered before new renames. */
+export function ensureArmyNameOrigin(army: ArmyStack): ArmyNameOrigin {
+  if (army.nameOrigin) return army.nameOrigin;
+  const generated = /^\d+(?:st|nd|rd|th) Army$/.test(army.name)
+    || /^\d+ Garrison$/.test(army.name) || /^Detachment \d+$/.test(army.name)
+    || legacyGeneratedNames.has(army.name)
+    || UNIT_TYPES.some(type => army.name === `${type.name} ${army.id}`);
+  return army.nameOrigin = generated ? { kind: 'generated' }
+    : { kind: 'custom', namedAtEpochMs: 0, armyId: army.id, legacy: true };
 }
 
 /**
@@ -87,6 +108,8 @@ export interface ArmyStack {
   readonly id: string;
   ownerCountryId: number;
   name: string;
+  /** Name choice survives merges and snapshots independently of the surviving stack id. */
+  nameOrigin?: ArmyNameOrigin;
   /** World-space position (world units, X wraps). */
   x: number;
   z: number;
@@ -103,6 +126,7 @@ export interface ArmyStack {
   revealedUntilHours?: number;
   airDefenseTargetArmyId?: string;
   navalRoute?: Array<{ x: number; z: number }>;
+  navalLandingNodeId?: number;
   navalTargetArmyId?: string | null;
   navalCombatTargetArmyId?: string | null;
   upgrade?: import('./upgrades').ArmyUpgrade | null;
@@ -273,12 +297,24 @@ export function makeGroup(typeId: string, count: number, hpFraction = 1): UnitGr
   };
 }
 
-/** A mixed formation is only concealed when every surviving troop is concealed. */
-export function armyCamouflageLevel(army: ArmyStack): number {
-  if (army.transport || army.air) return 0;
-  const living = army.units.filter((group) => group.count > 0 && group.hp > 0);
-  return living.length ? Math.min(...living.map((group) => unitType(group.typeId).camouflageLevel ?? 0)) : 0;
+export function groupCamouflageLevel(army: ArmyStack, group: UnitGroup): number {
+  const level = unitType(group.typeId).camouflageLevel ?? 0;
+  if (!level || isAircraftTruckGroup(army, group)
+    || army.transport?.cargo.some(cargo => cargo.cargoTypeId === group.typeId)) return 0;
+  return level;
 }
+
+/** Camouflage required to detect any part of the formation. */
+export function armyCamouflageLevel(army: ArmyStack): number {
+  let camouflage = Infinity;
+  for (const group of army.units) {
+    if (group.count <= 0 || group.hp <= 0) continue;
+    camouflage = Math.min(camouflage, groupCamouflageLevel(army, group));
+    if (camouflage === 0) return 0;
+  }
+  return Number.isFinite(camouflage) ? camouflage : 0;
+}
+/** A fleet with a native warship remains a sea-going fleet even with cargo escorts. */
 export function isNativeNavy(army: ArmyStack): boolean {
-  return army.units.length > 0 && army.units.every((group) => unitType(group.typeId).domain === 'naval');
+  return army.units.some(group => unitType(group.typeId).domain === 'naval');
 }

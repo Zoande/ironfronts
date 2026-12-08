@@ -6,6 +6,7 @@ import { z } from 'zod';
 import { credentialsSchema, GAME_ID, joinGameSchema, PROTOCOL_VERSION, type GameLobby, type SessionResponse } from '@ironfronts/protocol';
 
 import { config } from './config';
+import { clientAddress } from './client-address';
 
 import { isDebugEntitledUsername } from './debug-entitlement';
 
@@ -33,6 +34,10 @@ const checkGameSession = createGameSessionEndpoint({
   isSessionActive: store.auth.isGameSessionActive,
 });
 const SESSION_COOKIE = simpleAuth ? 'ironfronts_simple_session' : 'ironfronts_session';
+const campaignXpSchema = z.object({
+  campaignId: z.uuid(),
+  totals: z.array(z.tuple([z.string().min(1), z.number().int().positive()])),
+});
 
 function log(level: 'info' | 'warn' | 'error', event: string, fields: Record<string, unknown> = {}): void {
   console.log(JSON.stringify({ timestamp: new Date().toISOString(), level, service: 'auth-server', event, ...fields }));
@@ -84,10 +89,6 @@ function credentialsValidationMessage(error: z.ZodError): string {
     if (issue.code === 'too_big') return 'Password must be 256 characters or fewer.';
   }
   return 'Please check your username and password and try again.';
-}
-
-function remoteKey(request: IncomingMessage): string {
-  return request.socket.remoteAddress ?? 'unknown';
 }
 
 const EUROPE_GAME_ID = 'europe-at-war-1';
@@ -144,6 +145,24 @@ async function sessionResponse(account: { id: string; username: string } | null)
 const server = createServer(async (request, response) => {
   try {
     if (await checkGameSession(request, response)) return;
+    const url = new URL(request.url ?? '/', `http://${request.headers.host ?? 'localhost'}`);
+    if (request.method === 'POST' && url.pathname === '/internal/v1/commander-xp') {
+      if (request.headers.authorization !== `Bearer ${config.internalSecret}`) {
+        sendJson(response, 401, { error: 'Invalid service credentials.' });
+        return;
+      }
+      const progress = campaignXpSchema.safeParse(await body(request));
+      if (!progress.success) {
+        sendJson(response, 400, { error: 'Invalid campaign XP totals.' });
+        return;
+      }
+      const { campaignId, totals } = progress.data;
+      const knownAccounts: Array<{ accountId: string }> = await store.accountUsernames(totals.map(([accountId]) => accountId));
+      const accounts = new Set(knownAccounts.map(({ accountId }) => accountId));
+      store.syncCampaignXp(campaignId, totals.filter(([accountId]) => accounts.has(accountId)));
+      sendJson(response, 200, { ok: true });
+      return;
+    }
     if (request.method === 'OPTIONS') {
       if (request.headers.origin !== config.clientOrigin) { sendJson(response, 403, { error: 'Origin not allowed.' }); return; }
       response.writeHead(204, { ...corsHeaders(), 'access-control-allow-methods': 'GET, POST, OPTIONS', 'access-control-allow-headers': 'content-type' });
@@ -151,14 +170,13 @@ const server = createServer(async (request, response) => {
       return;
     }
     if (!requireOrigin(request)) { sendJson(response, 403, { error: 'Origin not allowed.' }); return; }
-    const url = new URL(request.url ?? '/', `http://${request.headers.host ?? 'localhost'}`);
     if (url.pathname === '/health') { sendJson(response, 200, { ok: true, service: 'auth-server' }); return; }
     const sessionToken = readSessionCookie(request.headers.cookie, SESSION_COOKIE);
     const current = sessionToken ? await store.auth.session(sessionToken) : null;
     const account = current?.account ?? null;
 
     if (request.method === 'POST' && (url.pathname === '/v1/auth/register' || url.pathname === '/v1/auth/login')) {
-      const retry = limiter(`${remoteKey(request)}:${url.pathname}`, Date.now());
+      const retry = limiter(`${clientAddress(request, config.trustedProxyAddresses)}:${url.pathname}`, Date.now());
       if (retry) {
         sendJson(response, 429, { error: 'Too many attempts. Try again later.' }, { 'retry-after': String(retry) });
         return;

@@ -1,4 +1,5 @@
 import { createFlag } from './flags';
+import { createCommanderProgress } from './commander-progress';
 import { createIcon, type IconName } from './icons';
 import { el } from './shell/dom';
 import type { PlayerProfileView } from './state/player-profile';
@@ -90,9 +91,7 @@ function countryIdentity(view: PlayerProfileView): HTMLElement {
   copy.append(text('h3', country.name));
   if (country.username) copy.append(text('p', country.username, 'ifg-profile__commander'));
   const badges = el('div', 'ifg-profile__badges');
-  const status = text('span', country.alive ? 'Active' : 'Defeated');
-  if (!country.alive) status.dataset.tone = 'negative';
-  badges.append(text('span', controllerNames[country.controller]), status);
+  badges.append(text('span', controllerNames[country.controller]));
   const relation = text('span', view.own ? 'Your command' : relationNames[view.relation]);
   relation.dataset.tone = view.own || view.relation === 'allied' ? 'positive' : view.relation === 'war' ? 'negative' : 'neutral';
   badges.append(relation);
@@ -114,7 +113,13 @@ function countryIdentity(view: PlayerProfileView): HTMLElement {
   fill.style.width = `${(share ?? 0) * 100}%`;
   track.append(fill);
   control.append(label, track, text('small', `${n(controlled)} of ${n(campaign?.landProvinces)} land provinces`));
-  identity.append(header, control);
+  identity.append(header);
+  if (view.own) {
+    const progress = createCommanderProgress();
+    progress.render(view.commander ?? null);
+    identity.append(progress.element);
+  }
+  identity.append(control);
   return identity;
 }
 
@@ -249,8 +254,8 @@ export function createPlayerProfileWindow(
     for (const action of controls) {
       action.button.hidden = action.own !== view.own;
       action.button.disabled = action.id === 'locate' ? !view.country.territory?.locate
-        : action.id === 'message' ? !view.fresh || !view.country.alive || view.country.controller !== 'player'
-        : action.id === 'treaties' ? !view.fresh || !view.country.alive
+        : action.id === 'message' ? !view.fresh || view.country.controller !== 'player'
+        : action.id === 'treaties' ? !view.fresh
         : false;
     }
     if (switching) {

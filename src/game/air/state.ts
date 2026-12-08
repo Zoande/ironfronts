@@ -9,7 +9,8 @@ export type AirMission = { kind: 'transfer' | 'return' | 'divert'; provinceId: n
 export const AIRPLANE_TRUCK_SPEED = 100;
 export const AIR_ENGAGEMENT_RADIUS = 15;
 export const AIR_PATROL_RADIUS = 100;
-export const AIR_PATROL_MULTIPLIER = 0.25;
+export const AIR_PATROL_MULTIPLIER = 0.15;
+export const FIGHTER_AIR_PATROL_MULTIPLIER = 0.25;
 
 export interface AirFormation {
   mode: AircraftMode;

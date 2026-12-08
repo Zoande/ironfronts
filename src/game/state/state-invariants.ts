@@ -4,7 +4,7 @@ import type { SimContext } from '../sim-context';
 import { armyAtNode } from '../movement/position';
 import { wrappedDistance } from '../geometry';
 import { edgeDistanceAtPoint, edgeIdBetween, edgePosition, edgePositionFrom } from '../movement/graph';
-import { transportType } from '../naval/transport';
+import { transportType, usesOpenWaterNavigation } from '../naval/transport';
 import { unitType } from '../units/unit-catalog';
 import { BUILDINGS } from '../construction';
 import { PHYSICAL_RESOURCES } from '../economy/resources';
@@ -45,24 +45,52 @@ export function validateWorldState(ctx: SimContext): void {
       }
       continue;
     }
-    if (isNativeNavy(army)) {
-      if (!isWater(world, army) || army.status !== 'atSea' || army.transport || army.navalCrossing || army.edge) throw new Error('Invalid native fleet position.');
-      let previous = {x: army.x, z: army.z};
+    if (army.transport) {
+      const transport = army.transport;
+      const shipMaxHp = transportType(transport.level).maxHp;
+      const landByType = new Map(army.units.filter(group => unitType(group.typeId).domain !== 'naval')
+        .map(group => [group.typeId, group]));
+      if (transport.cargo.length !== landByType.size
+        || new Set(transport.cargo.map(group => group.cargoTypeId)).size !== transport.cargo.length) {
+        throw new Error('Invalid transport cargo.');
+      }
+      for (const cargo of transport.cargo) {
+        const land = landByType.get(cargo.cargoTypeId);
+        const expectedLandHp = cargo.shipHp.reduce((sum, hp) =>
+          sum + hp / shipMaxHp * unitType(cargo.cargoTypeId).maxHp, 0);
+        if (!land || cargo.shipHp.length !== land.count || !cargo.shipHp.length
+          || cargo.shipHp.some(hp => !(hp > 0) || hp > shipMaxHp + 1e-6)
+          || Math.abs(land.hp - expectedLandHp) > 1e-5) throw new Error('Invalid transport cargo.');
+      }
+    }
+    if (usesOpenWaterNavigation(army)) {
+      if (!isWater(world, army) || army.status !== 'atSea' || army.navalCrossing || army.edge) {
+        throw new Error('Invalid open-water fleet position.');
+      }
+      let previous = { x: army.x, z: army.z };
       for (const point of army.navalRoute ?? []) {
         if (!clearWaterSegment(world, previous, point)) throw new Error('Fleet route crosses land.');
         previous = point;
       }
-      if (army.order && (army.order.path.length || !army.navalRoute?.length)) throw new Error('Invalid fleet route.');
-      continue;
+      const landing = army.navalLandingNodeId;
+      if (landing !== undefined && (isNativeNavy(army) || !army.order || !nodeExists(landing))) {
+        throw new Error('Invalid landing port.');
+      }
+      if (army.order && (!army.navalRoute?.length || army.order.path.length && landing === undefined)) {
+        throw new Error('Invalid fleet route.');
+      }
+      if (landing === undefined) continue;
     }
+    const approachingPort = army.navalLandingNodeId !== undefined;
     const naval = army.status === 'embarking' || army.status === 'atSea' || army.status === 'disembarking';
-    if (naval) {
+    if (naval && !approachingPort) {
       const crossing = army.navalCrossing;
       const transport = army.transport;
-      const openWaterLeg = crossing?.fromNodeId === crossing?.toNodeId
-        && (army.status === 'atSea' || Boolean(army.order?.seaDestination));
+      const sameAnchor = crossing?.fromNodeId === crossing?.toNodeId;
+      const portLanding = army.status === 'disembarking' && sameAnchor;
+      const openWaterLeg = sameAnchor && (army.status === 'atSea' || Boolean(army.order?.seaDestination));
       if (!crossing || !transport || !nodeExists(crossing.fromNodeId) || !nodeExists(crossing.toNodeId)
-        || (!openWaterLeg && !graph.seaAdjacency[crossing.fromNodeId]?.includes(crossing.toNodeId))
+        || (!openWaterLeg && !portLanding && !graph.seaAdjacency[crossing.fromNodeId]?.includes(crossing.toNodeId))
         || (openWaterLeg && !graph.seaAdjacency[crossing.fromNodeId]?.length)
         || (army.status === 'embarking' && army.graphNodeId !== crossing.fromNodeId)
         || (army.status === 'atSea' && (army.graphNodeId !== crossing.fromNodeId
@@ -70,21 +98,7 @@ export function validateWorldState(ctx: SimContext): void {
         || (army.status === 'disembarking' && army.graphNodeId !== crossing.toNodeId)) {
         throw new Error('Invalid naval crossing.');
       }
-      const shipMaxHp = transportType(transport.level).maxHp;
-      const landByType = new Map(army.units.map((group) => [group.typeId, group]));
-      if (transport.cargo.length !== landByType.size || new Set(transport.cargo.map((group) => group.cargoTypeId)).size !== transport.cargo.length) {
-        throw new Error('Invalid transport cargo.');
-      }
-      for (const cargo of transport.cargo) {
-        const land = landByType.get(cargo.cargoTypeId);
-        const expectedLandHp = cargo.shipHp.reduce(
-          (sum, hp) => sum + hp / shipMaxHp * unitType(cargo.cargoTypeId).maxHp, 0,
-        );
-        if (!land || cargo.shipHp.length !== land.count || !cargo.shipHp.length
-          || cargo.shipHp.some((hp) => !(hp > 0) || hp > shipMaxHp + 1e-6)
-          || Math.abs(land.hp - expectedLandHp) > 1e-5) throw new Error('Invalid transport cargo.');
-      }
-    } else if (army.navalCrossing || army.transport) {
+    } else if (!naval && (army.navalCrossing || army.transport)) {
       throw new Error('Naval crossing has invalid status.');
     }
     if (!naval && !armyAtNode(ctx, army) && !army.edge) {
@@ -119,11 +133,12 @@ export function validateWorldState(ctx: SimContext): void {
     for (const order of [army.order, army.suspendedOrder]) if (order) {
       if (order.edgeProgress < 0 || order.path.some((id) => !nodeExists(id))) throw new Error('Invalid order node.');
       if (order.roadDestination) {
+        const roadOrigin = army.navalLandingNodeId ?? army.graphNodeId;
         const destination=order.roadDestination;
         const road=graph.edges[destination.edgeId];
         const last=order.path[order.path.length-1];
         const finalEdge=order.path.length===1 && army.edge
-          ? army.edge.edgeId : edgeIdBetween(graph,order.path.length>1?order.path[order.path.length-2]:army.graphNodeId,last);
+          ? army.edge.edgeId : edgeIdBetween(graph,order.path.length>1?order.path[order.path.length-2]:roadOrigin,last);
         if (!road || destination.to!==last || finalEdge!==road.id
           || !((destination.from===road.from && destination.to===road.to)
             || (destination.from===road.to && destination.to===road.from))
@@ -139,7 +154,7 @@ export function validateWorldState(ctx: SimContext): void {
         || world.provinceAt(order.seaDestination.x, order.seaDestination.z) >= 0)) {
         throw new Error('Invalid sea destination.');
       }
-      let previous = army.graphNodeId;
+      let previous = army.navalLandingNodeId ?? army.graphNodeId;
       for (let index = 0; index < order.path.length; index += 1) {
         const next = order.path[index];
         const physical = army.edge && index === 0
@@ -170,8 +185,12 @@ export function validateWorldState(ctx: SimContext): void {
       }
     }
   }
-  for (const provinceIdText of Object.keys(state.provinceBuildings)) {
+  for (const [provinceIdText, buildings] of Object.entries(state.provinceBuildings)) {
     if (!provinceIds.has(Number(provinceIdText))) throw new Error('Invalid building province.');
+    for (const [id, level] of Object.entries(buildings)) {
+      const definition = BUILDINGS[id as keyof typeof BUILDINGS];
+      if (definition && level > definition.tiers.length) throw new Error(`Invalid ${definition.label} level.`);
+    }
   }
   for (const queue of Object.values(state.constructionQueues)) {
     for (const order of queue) {

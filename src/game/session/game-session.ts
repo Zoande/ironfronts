@@ -26,6 +26,7 @@ import { scenarioById } from '../scenario-catalog';
 import { initGameState, type InitResult } from '../scenario-init';
 import type { WorldData } from '../world-data';
 import { applyIncome, recomputeIncome } from '../economy';
+import { refreshUpkeepRates } from '../economy/shortages';
 import { refreshStockpileCaps, stockpileCapDay } from '../economy/stockpile-cap';
 import { stepMovement } from '../units/movement';
 import { stepProduction, type UnitCompletion } from '../production';
@@ -34,8 +35,8 @@ import { stepCombat, stepCapture, type CaptureEvent, type CombatEvent } from '..
 import { stepTroopHealing, troopsEligibleToHeal } from '../combat/healing';
 import { stepAirMovement } from '../air/operations';
 import { reconcileAirbases } from '../air/emergency';
+import { migrateAircraftFacilities } from '../air/migrate-facilities';
 import { stepSupply } from '../combat/supply';
-import { stepPhaseProgression } from '../phase';
 import { stepWarheads } from '../strike';
 import { stepTechnology } from '../technology';
 import { stepAi } from '../ai/simple-ai';
@@ -97,6 +98,7 @@ export class GameSession {
     speeds = uniformSimulationSpeeds(campaignSpeed),
   ): GameSession {
     const restored = parseGameState(state);
+    migrateAircraftFacilities(restored, world);
     const scenario = scenarioById(restored.scenarioId);
     const scaffold = initGameState({
       scenarioId: restored.scenarioId,
@@ -137,6 +139,7 @@ export class GameSession {
   refreshEconomy(): void {
     recomputeIncome(this.state, this.world);
     refreshStockpileCaps(this.state, this.speeds.resources);
+    refreshUpkeepRates(this.state);
   }
 
   /** Recompute economy immediately after an authorized developer mutation. */
@@ -172,7 +175,11 @@ export class GameSession {
     this.tickWallTimeMs = wallTimeMs;
     try {
       while ((this.state.clock.pendingHours ?? 0) > 1e-12) {
-        const stepHours = Math.min(maxCampaignStep, this.state.clock.pendingHours ?? 0);
+        const supplyLeft = SUPPLY_INTERVAL - (this.state.clock.cadence?.supplyHours ?? 0);
+        const supplyStep = speeds.resources > 0 && supplyLeft > 1e-12
+          ? supplyLeft * campaignSpeed / speeds.resources : Infinity;
+        // Settle identical funding intervals regardless of caller tick partition.
+        const stepHours = Math.min(maxCampaignStep, supplyStep, this.state.clock.pendingHours ?? 0);
         const stepEnd = stepStart + stepHours * msPerHour;
         this.step(stepHours, stepHours / campaignSpeed, speeds, { startEpochMs: stepStart, endEpochMs: stepEnd });
         stepStart = stepEnd;
@@ -206,13 +213,11 @@ export class GameSession {
     const resourceHours = baseHours * speeds.resources;
     const researchHours = baseHours * speeds.research;
     clock.combatHours = (clock.combatHours ?? clock.gameTimeHours) + combatHours;
-    clock.researchHours = (clock.researchHours ?? clock.gameTimeHours) + researchHours;
     clock.gameTimeHours += dtHours;
 
     const cadence = clock.cadence ??= { incomeHours: 0, supplyHours: 0 };
     cadence.incomeHours += resourceHours;
     cadence.supplyHours += resourceHours;
-    cadence.phaseHours = (cadence.phaseHours ?? 0) + researchHours;
 
     // --- economy -------------------------------------------------
     if (this.state.economyEnabled) {
@@ -221,10 +226,6 @@ export class GameSession {
         cadence.incomeHours %= INCOME_RECOMPUTE_INTERVAL;
         if (newDay) this.refreshEconomy();
         else recomputeIncome(this.state, this.world);
-      }
-      if (cadence.phaseHours + 1e-12 >= INCOME_RECOMPUTE_INTERVAL) {
-        cadence.phaseHours %= INCOME_RECOMPUTE_INTERVAL;
-        stepPhaseProgression(this);
       }
       applyIncome(this.state, resourceHours);
     }

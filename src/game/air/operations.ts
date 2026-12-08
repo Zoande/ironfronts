@@ -1,10 +1,10 @@
-import { operationalAirbase, AIRBASE_REFUEL_HOURS, AIRBASE_ROAD_ACCESS } from './bases';
-import { AIR_ENGAGEMENT_RADIUS, AIR_PATROL_RADIUS, type AirMission, type AirPoint } from './state';
+import { airFacilityLevel, operationalAirbase, AIRBASE_REFUEL_HOURS, AIRBASE_ROAD_ACCESS } from './bases';
+import { AIR_ENGAGEMENT_RADIUS, AIR_PATROL_RADIUS, isAirborne, type AirMission, type AirPoint } from './state';
 import type { SimContext } from '../sim-context';
 import type { AttackCommand, CommandResult } from '../commands/types';
 import { nearestNode } from '../movement/graph';
 import { wrapX, wrappedDeltaX, wrappedDistance } from '../geometry';
-import { generatedArmyName, isAircraftTruckGroup, stackBaseSpeed, stackUnitCount, SUPPLY_CAPACITY_PER_UNIT, type ArmyStack } from '../units/army';
+import { armyCamouflageLevel, generatedArmyName, isAircraftTruckGroup, stackBaseSpeed, stackUnitCount, SUPPLY_CAPACITY_PER_UNIT, type ArmyStack } from '../units/army';
 import { mergeFormationAt } from '../units/formation-merging';
 import { unitType } from '../units/unit-catalog';
 import { firstCeasefireEntry } from '../diplomacy/ceasefire-movement';
@@ -14,6 +14,8 @@ import { startTruckMove } from './trucks';
 import { activeTreaty, areHostile } from '../diplomacy/treaty-effects';
 import { relationOf } from '../game-state';
 import { computeArmyVisibility, type ContactLevel } from '../visibility';
+import { firstCamouflagedContact } from '../combat/contact';
+import { SpatialIndex } from '../spatial-index';
 
 type AirContext = Pick<SimContext, 'state' | 'world'>;
 
@@ -171,7 +173,7 @@ export function stopAirOperations(army: ArmyStack): boolean {
 
 export function landAt(ctx: SimContext, army: ArmyStack, provinceId: number, x: number, z: number): void {
   const air = army.air!;
-  const level = ctx.state.provinceBuildings[provinceId]?.airbase ?? 1;
+  const level = airFacilityLevel(ctx.state.provinceBuildings[provinceId]) || 1;
   air.mode = 'grounded';
   air.homeProvinceId = provinceId;
   if (air.mission?.kind === 'divert') air.lastError = undefined;
@@ -185,12 +187,20 @@ export function landAt(ctx: SimContext, army: ArmyStack, provinceId: number, x: 
   army.status = 'idle';
 }
 
-function advanceFlight(ctx: SimContext, army: ArmyStack, target: AirPoint, hours: number): boolean {
+function advanceFlight(
+  ctx: SimContext, army: ArmyStack, target: AirPoint, hours: number, positions: SpatialIndex<ArmyStack> | undefined,
+  heldContacts: Set<string>,
+): boolean {
   const dx = wrappedDeltaX(army.x, target.x, ctx.world.width);
   const dz = target.z - army.z;
   const distance = Math.hypot(dx, dz);
   const progress = distance > 0 ? Math.min(1, hours * stackBaseSpeed(army) * supplyEffectiveness(army) / distance) : 1;
-  const point = { x: wrapX(army.x + dx * progress, ctx.world.width), z: army.z + dz * progress };
+  const destination = { x: wrapX(army.x + dx * progress, ctx.world.width), z: army.z + dz * progress };
+  const contact = !positions || army.retreat?.protected ? undefined : firstCamouflagedContact(ctx, army, destination, AIR_ENGAGEMENT_RADIUS,
+    positions.query(army.x, army.z, distance * progress + AIR_ENGAGEMENT_RADIUS)
+      .filter(other => isAirborne(other) && !other.retreat?.protected));
+  const point = contact?.point ?? destination;
+  if (contact) heldContacts.add(contact.opponent.id);
   for (;;) {
     const entry = firstCeasefireEntry(ctx, army.ownerCountryId, [army, point]);
     if (!entry) break;
@@ -198,7 +208,8 @@ function advanceFlight(ctx: SimContext, army: ArmyStack, target: AirPoint, hours
   }
   army.x = point.x;
   army.z = point.z;
-  return progress === 1;
+  positions?.update(army);
+  return !contact && progress === 1;
 }
 
 /** Trucks unpack only after a formation stops at the airfield or its ordered road access. */
@@ -220,7 +231,7 @@ function unpackStoppedAircraft(ctx: SimContext, army: ArmyStack): ArmyStack | un
     const capacity = groups.reduce((sum, group) => sum + group.count * SUPPLY_CAPACITY_PER_UNIT, 0);
     const supply = (army.supply ?? count * SUPPLY_CAPACITY_PER_UNIT) * capacity / (count * SUPPLY_CAPACITY_PER_UNIT);
     wing = { id, ownerCountryId: army.ownerCountryId, name: generatedArmyName('Aircraft Detachment'),
-      x: army.x, z: army.z, graphNodeId: army.graphNodeId, units: groups, status: 'idle', order: null,
+      nameOrigin: { kind: 'generated' }, x: army.x, z: army.z, graphNodeId: army.graphNodeId, units: groups, status: 'idle', order: null,
       supply, supplyCapacity: capacity, inSupply: army.inSupply, stance: army.stance };
     army.units = army.units.filter(group => !groups.includes(group));
     army.supplyCapacity = count * SUPPLY_CAPACITY_PER_UNIT - capacity;
@@ -237,7 +248,10 @@ function unpackStoppedAircraft(ctx: SimContext, army: ArmyStack): ArmyStack | un
 export function stepAirMovement(ctx: SimContext, movementHours: number, combatHours: number): void {
   const armies = Object.values(ctx.state.armies).filter(army => army.air || army.units.some(group => isAircraftTruckGroup(army, group)));
   if (!armies.length) return;
-  const airPositions = new Map(armies.filter(army => army.air?.mode === 'airborne').map(army => [army.id, { x: army.x, z: army.z }]));
+  const positions = armies.some(army => army.air && armyCamouflageLevel(army) > 0)
+    ? new SpatialIndex(armies, ctx.world.width) : undefined;
+  const heldContacts = new Set<string>();
+  const airPositions = new Map(armies.filter(isAirborne).map(army => [army.id, { x: army.x, z: army.z }]));
   const visions = new Map<number, ReturnType<typeof computeArmyVisibility>>();
   const transferred: ArmyStack[] = [];
   function visibleTo(army: ArmyStack) {
@@ -255,7 +269,7 @@ export function stepAirMovement(ctx: SimContext, movementHours: number, combatHo
       if (unpacked) transferred.push(unpacked);
       continue;
     }
-    if (army.upgrade) continue;
+    if (army.upgrade || heldContacts.has(army.id)) continue;
     let hours = movementHours;
     if (air.mode === 'grounded') {
       if (army.battleFrontIds?.length) continue;
@@ -293,14 +307,14 @@ export function stepAirMovement(ctx: SimContext, movementHours: number, combatHo
       }
       const position = airPositions.get(target.id) ?? target;
       if (wrappedDistance(army.x, army.z, position.x, position.z, ctx.world.width) > AIR_ENGAGEMENT_RADIUS) {
-        advanceFlight(ctx, army, position, hours);
+        advanceFlight(ctx, army, position, hours, positions, heldContacts);
       }
       continue;
     }
     if (air.mission.kind === 'patrol') {
       if (!withinOperationalRange(ctx, army, air.mission.center, AIR_PATROL_RADIUS)) {
         returnFlight(army, 'The patrol area is outside operational range.');
-      } else if (advanceFlight(ctx, army, air.mission.center, hours)) {
+      } else if (advanceFlight(ctx, army, air.mission.center, hours, positions, heldContacts)) {
         army.status = 'idle';
       }
       continue;
@@ -311,7 +325,7 @@ export function stepAirMovement(ctx: SimContext, movementHours: number, combatHo
       returnFlight(army, 'The destination airbase is unavailable.');
       destination = airMissionDestination(ctx, army);
     }
-    if (destination && advanceFlight(ctx, army, destination, hours)) {
+    if (destination && advanceFlight(ctx, army, destination, hours, positions, heldContacts)) {
       const transfer = air.mission?.kind === 'transfer';
       landAt(ctx, army, air.mission?.kind === 'return' ? air.mission.provinceId : provinceId, destination.x, destination.z);
       if (transfer) transferred.push(army);

@@ -128,6 +128,15 @@ describe('authoritative combat projection', () => {
     });
   });
 
+  it('projects the firing units selected by the matchup rather than all available troops', () => {
+    const ctx = context();
+    ctx.state.armies.attackers.units = [makeGroup('heavy-tank', 3), makeGroup('militia', 7)];
+    stepCombat(ctx, 0);
+
+    const front = projectArmyView(ctx.state, ctx.world, 1, 'attackers')!.battleFronts![0];
+    expect(front.friendlyModifiers).toMatchObject({ frontageUsed: 3, frontageLimit: 10, coordination: 1 / Math.sqrt(3) });
+  });
+
   it.each([[1, 1.1], [2, 1.3], [3, 1.5], [4, 2], [5, 3]])(
     'applies level %i Fort damage to the defending side only',
     (level, multiplier) => {

@@ -5,6 +5,7 @@ import type { ArmyPickEntry } from './army-motion';
 import type { StrategyCamera } from './camera';
 import { EFFECT_STRIDE } from './combat-effects';
 import { createInstanceLayer } from './instance-layer';
+import { growFloat32Buffer } from './buffer-capacity';
 import { landStateForFlags } from './land-animation';
 import { loadLandModel, loadLandEffects, type LandModel } from './land-model';
 import type { RenderCategory } from './performance-monitor';
@@ -36,7 +37,7 @@ interface ArmyPipelines {
 /** Owns dynamic overlay buffers and land model presentation for one renderer. */
 export class ArmyOverlays {
   private combatMaterial?: GPUBindGroup;
-  /** Dynamic army-stack markers. Fixed capacity; only the used prefix is
+  /** Dynamic army-stack markers. Buffers grow with the visible state; the used prefix is
    *  drawn. Rewritten from authoritative GameState when the army set changes. */
   private armyMarkers?: InstanceLayer;
   private armyModels?: InstanceLayer;
@@ -50,15 +51,15 @@ export class ArmyOverlays {
   }));
   private static readonly ARMY_MARKER_CAPACITY = 1_024;
   private static readonly ARMY_MODEL_CAPACITY = 4_096;
-  private readonly armyModelSource = new Float32Array(ArmyOverlays.ARMY_MODEL_CAPACITY * 16);
-  private readonly modelDetails=new Float32Array(ArmyOverlays.ARMY_MODEL_CAPACITY*2);
+  private armyModelSource: Float32Array = new Float32Array(ArmyOverlays.ARMY_MODEL_CAPACITY * 16);
+  private modelDetails:Float32Array=new Float32Array(ArmyOverlays.ARMY_MODEL_CAPACITY*2);
   private armyModelSourceCount = 0;
   private readonly landTransitions = new Map<number,{state:number;previous:number;at:number}>();
-  private readonly armyUploadScratch = new Float32Array(4096*16);
+  private armyUploadScratch: Float32Array = new Float32Array(4096*16);
   private landGhosts: Array<{records:Float32Array;until:number}> = [];
   private armyModelSourceRevision = 0;
   private readonly visibleArmyModelState = { sourceRevision: -1, cameraRevision: -1 };
-  private readonly visibleArmyModelScratch = new Float32Array(ArmyOverlays.ARMY_MODEL_CAPACITY * 16);
+  private visibleArmyModelScratch: Float32Array = new Float32Array(ArmyOverlays.ARMY_MODEL_CAPACITY * 16);
   /** Pooled world-space combat effects (see CombatEffectPool). 12 floats each. */
   private combatEffects?: InstanceLayer;
   private fieldworks?: InstanceLayer;
@@ -100,8 +101,7 @@ export class ArmyOverlays {
     this.combatMaterial = await loadLandEffects(this.device, combatMaterialLayout);
   }
 
-  /** Allocate the fixed-capacity army-marker instance buffer (7 vec4f per
-   *  stack). `setArmyMarkers` fills only the used prefix each update. */
+  /** Allocate initial record buffers; larger campaigns grow them on demand. */
   initialize(): void {
     const zero = new Float32Array(ArmyOverlays.ARMY_MARKER_CAPACITY * 28);
     this.armyMarkers = createInstanceLayer(this.device,
@@ -130,6 +130,21 @@ export class ArmyOverlays {
     this.combatEffects = createInstanceLayer(this.device,
       'combat effects', zeroEffects.buffer as ArrayBuffer, 0, 0, this.lineLayout,
     );
+  }
+
+  private ensureLayerCapacity(layer: InstanceLayer, requiredBytes: number): void {
+    if (requiredBytes <= layer.buffer.size) return;
+    let size = Math.max(4, layer.buffer.size);
+    while (size < requiredBytes) size *= 2;
+    const buffer = this.device.createBuffer({
+      label: 'grown army overlay records', size, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
+    });
+    const bindGroup = this.device.createBindGroup({ layout: this.lineLayout, entries: [
+      { binding: 0, resource: { buffer } }, { binding: 1, resource: { buffer: layer.params } },
+    ] });
+    layer.buffer.destroy();
+    layer.buffer = buffer;
+    layer.bindGroup = bindGroup;
   }
 
   /**
@@ -214,7 +229,8 @@ export class ArmyOverlays {
     elapsed: number, modelRecords: Float32Array = emptyModels, modelCount = 0, details?:Float32Array,
   ): void {
     if (!this.armyMarkers) return;
-    const capped = Math.min(count, ArmyOverlays.ARMY_MARKER_CAPACITY);
+    const capped = count;
+    this.ensureLayerCapacity(this.armyMarkers, capped * 28 * 4);
     if (capped > 0) {
       for (let index = 0; index < capped; index += 1) records[index * 28 + 27] = elapsed;
       this.device.queue.writeBuffer(
@@ -227,22 +243,25 @@ export class ArmyOverlays {
     );
     this.armyMarkers.count = capped;
     if (this.armyModels) {
-      let cappedModels = Math.min(modelCount, ArmyOverlays.ARMY_MODEL_CAPACITY);
+      this.landGhosts=this.landGhosts.filter(ghost=>ghost.until>elapsed);
+      const ghostCount = this.landGhosts.reduce((sum, ghost) => sum + ghost.records.length / 16, 0);
+      this.armyUploadScratch = growFloat32Buffer(this.armyUploadScratch, (modelCount + ghostCount) * 16);
+      let cappedModels = modelCount;
+      this.modelDetails=growFloat32Buffer(this.modelDetails,(modelCount+ghostCount)*2);
       // Two mesh-only channels: turn origin or reaction time, and opacity.
       // Counters still receive their original count and health.
-      this.modelDetails.fill(0);
       for(let i=0;i<cappedModels;i++){
         this.modelDetails[2*i]=details?.[2*i]??modelRecords[i*16+7];
         this.modelDetails[2*i+1]=details?.[2*i+1]??1;
       }
       this.armyUploadScratch.set(modelRecords.subarray(0,cappedModels*16));
       modelRecords=this.armyUploadScratch;
-      this.landGhosts=this.landGhosts.filter(ghost=>ghost.until>elapsed);
       for(const ghost of this.landGhosts){
-        const count=Math.min(ghost.records.length/16,ArmyOverlays.ARMY_MODEL_CAPACITY-cappedModels);
+        const count=ghost.records.length/16;
         modelRecords.set(ghost.records.subarray(0,count*16),cappedModels*16);cappedModels+=count;
       }
       const activePhases=new Set<number>();
+      this.ensureLayerCapacity(this.armyModels, cappedModels * 16 * 4);
       if (cappedModels > 0) {
         for (let index = 0; index < cappedModels; index += 1) {
           const offset=index*16;
@@ -271,6 +290,7 @@ export class ArmyOverlays {
       );
       this.armyModels.count = cappedModels;
       this.armyModelSourceCount = cappedModels;
+      this.armyModelSource = growFloat32Buffer(this.armyModelSource, cappedModels * 16);
       if (cappedModels > 0) this.armyModelSource.set(modelRecords.subarray(0, cappedModels * 16));
       this.armyModelSourceRevision += 1;
       for (const unit of this.landUnits) unit.state.sourceRevision = -1;
@@ -292,10 +312,10 @@ export class ArmyOverlays {
     kind: number | null, hasModel: boolean, layer: InstanceLayer | undefined,
     state: { sourceRevision: number; cameraRevision: number; copyMask?:number }, scratch: Float32Array,
     view: ArmyVisibility, mode = 0,
-  ): void {
-    if (!hasModel || !layer) return;
+  ): Float32Array {
+    if (!hasModel || !layer) return scratch;
     if (state.sourceRevision === this.armyModelSourceRevision
-      && state.cameraRevision === this.camera.revision) return;
+      && state.cameraRevision === this.camera.revision) return scratch;
     state.sourceRevision = this.armyModelSourceRevision;
     state.cameraRevision = this.camera.revision;
     let visibleCount = 0;
@@ -324,16 +344,19 @@ export class ArmyOverlays {
         }
       }
       if (!visible) continue;
+      scratch = growFloat32Buffer(scratch, (visibleCount + 1) * 16);
       scratch.set(this.armyModelSource.subarray(sourceOffset, sourceOffset + 16), visibleCount * 16);
       if(kind!==null)scratch[visibleCount*16+4]=this.modelDetails[index*2];
       scratch[visibleCount*16+5]=(scratch[visibleCount*16+6]&16)?1:this.modelDetails[index*2+1];
       visibleCount += 1;
     }
     if (visibleCount > 0) {
+      this.ensureLayerCapacity(layer, visibleCount * 16 * 4);
       this.device.queue.writeBuffer(layer.buffer, 0, scratch.buffer as ArrayBuffer, 0, visibleCount * 16 * 4);
     }
     this.device.queue.writeBuffer(layer.params, 0, new Uint32Array([Math.max(1, visibleCount), mode, 1, 0]));
     layer.count = visibleCount;
+    return scratch;
   }
 
   updateVisibleUnitModels(view: ArmyVisibility): void {
@@ -357,10 +380,10 @@ export class ArmyOverlays {
     // screen — frustum-cull them into their own compacted layer exactly like
     // the authored models below, carrying the real fallback-hide bitmask so
     // kinds with a loaded skinned asset still hide correctly.
-    this.updateVisibleModelKind(null, true, this.visibleArmyModels,
+    this.visibleArmyModelScratch = this.updateVisibleModelKind(null, true, this.visibleArmyModels,
       this.visibleArmyModelState, this.visibleArmyModelScratch, view);
     for (const unit of this.landUnits) {
-      this.updateVisibleModelKind(unit.kind,Boolean(unit.model),unit.layer,unit.state,unit.scratch, view);
+      unit.scratch = this.updateVisibleModelKind(unit.kind,Boolean(unit.model),unit.layer,unit.state,unit.scratch, view);
     }
   }
 

@@ -1,34 +1,44 @@
 import type { SimContext } from '../sim-context';
 import type { ArmyStack, UnitGroup } from '../units/army';
-import { isAircraftTruckGroup, stackUnitCount } from '../units/army';
+import { armyCamouflageLevel, isAircraftTruckGroup, stackUnitCount } from '../units/army';
 import { unitType } from '../units/unit-catalog';
 import { wrappedDistance } from '../geometry';
-import { activeTransportStats, combatDomain } from '../naval/transport';
+import { combatDomain, transportStatsForGroup } from '../naval/transport';
 import { addDamage, applyPendingDamage, calculateDamage, type PendingDamage } from '../combat/damage';
 import { removeArmyFromAllFronts } from '../combat/fronts';
-import { revealFiringArmy } from '../combat/targeting';
+import { allowsCombatInitiation, mayInitiateCombat, revealFiringArmy } from '../combat/targeting';
 import type { CombatEvent } from '../combat/events';
 import { airAttackTarget, returnFlight, withinOperationalRange } from './operations';
-import { isAirborne, AIR_ENGAGEMENT_RADIUS, AIR_PATROL_MULTIPLIER, AIR_PATROL_RADIUS } from './state';
+import { isAirborne, AIR_ENGAGEMENT_RADIUS, AIR_PATROL_MULTIPLIER, AIR_PATROL_RADIUS, FIGHTER_AIR_PATROL_MULTIPLIER } from './state';
 import { computeArmyVisibility } from '../visibility';
 import { SpatialIndex } from '../spatial-index';
 import { areHostile } from '../diplomacy/treaty-effects';
-import { contactPairKey } from '../combat/contact';
+import { CONTACT_EPSILON, contactPairKey } from '../combat/contact';
 import { stepAntiAir } from '../combat/anti-air';
 import { fortDefenseMultiplier } from '../combat/forts';
 
 export function airReturnFire(army: ArmyStack, group: UnitGroup) {
   const type = unitType(group.typeId);
   if (isAirborne(army)) return type.defense;
-  const transport = combatDomain(army) === 'naval' ? activeTransportStats(army) : null;
+  const transport = combatDomain(army) === 'naval' ? transportStatsForGroup(army, group.typeId) : null;
   return { soft: 0, light: 0, heavy: 0, aircraft: transport?.airDefense ?? (army.air || isAircraftTruckGroup(army, group) ? 1 : type.airDefense ?? 0) };
+}
+
+function patrolAttackProfile(_army: ArmyStack, group: UnitGroup) {
+  const type = unitType(group.typeId);
+  if (type.baseId !== 'light-fighter') return type.attack;
+  const aircraft = (type.attack.aircraft ?? 0) * FIGHTER_AIR_PATROL_MULTIPLIER / AIR_PATROL_MULTIPLIER;
+  return { ...type.attack, aircraft };
 }
 
 export function stepAerialCombat(ctx: SimContext, dt: number, events: CombatEvent[], combatants?: Set<string>): Set<string> {
   const armies = Object.values(ctx.state.armies);
-  const attackers = armies.filter(army => isAirborne(army) && army.air?.mission?.kind === 'attack');
-  const patrols = armies.filter(army => isAirborne(army) && army.air?.mission?.kind === 'patrol' && army.status === 'idle');
-  if (dt <= 0 || !armies.some(isAirborne)) return new Set();
+  const airborne = armies.filter(isAirborne);
+  if (dt <= 0 || !airborne.length) return new Set();
+  const attackers = airborne.filter(army => army.air?.mission?.kind === 'attack');
+  const patrols = airborne.filter(army => army.air?.mission?.kind === 'patrol' && army.status === 'idle');
+  const concealed = airborne.filter(army => armyCamouflageLevel(army) > 0);
+  const exchanged = new Set<string>();
   const fortifiedReturn = (army: ArmyStack) => fortDefenseMultiplier(ctx, army);
   const pending = new Map<string, PendingDamage>();
   const defenseFired = stepAntiAir(ctx, dt, events, pending, combatants);
@@ -47,6 +57,7 @@ export function stepAerialCombat(ctx: SimContext, dt: number, events: CombatEven
   function recordExchange(attacker: ArmyStack, target: ArmyStack, show: boolean) {
     combatants?.add(attacker.id);
     combatants?.add(target.id);
+    revealFiringArmy(ctx, attacker);
     revealFiringArmy(ctx, target);
     hitBy.set(attacker.id, target.ownerCountryId);
     hitBy.set(target.id, attacker.ownerCountryId);
@@ -57,7 +68,7 @@ export function stepAerialCombat(ctx: SimContext, dt: number, events: CombatEven
     const mission = attacker.air!.mission!;
     if (mission.kind !== 'attack') continue;
     const target = airAttackTarget(ctx, attacker, mission.targetArmyId, visibleTo(attacker.ownerCountryId));
-    if (target && wrappedDistance(attacker.x, attacker.z, target.x, target.z, ctx.world.width) <= AIR_ENGAGEMENT_RADIUS + 1e-6) {
+    if (target && wrappedDistance(attacker.x, attacker.z, target.x, target.z, ctx.world.width) <= AIR_ENGAGEMENT_RADIUS + CONTACT_EPSILON) {
       targets.set(attacker.id, target);
     }
   }
@@ -75,12 +86,12 @@ export function stepAerialCombat(ctx: SimContext, dt: number, events: CombatEven
       returnFlight(wing);
       completed.add(wing.id);
     }
+    if (armyCamouflageLevel(attacker) || armyCamouflageLevel(target)) exchanged.add(contactPairKey(attacker.id, target.id));
     recordExchange(attacker, target, true);
   }
+  const patrolHours = dt * AIR_PATROL_MULTIPLIER;
   if (patrols.length) {
     const index = new SpatialIndex(armies, ctx.world.width);
-    const exchanged = new Set<string>();
-    const hours = dt * AIR_PATROL_MULTIPLIER;
     for (const patrol of patrols) {
       const mission = patrol.air?.mission;
       if (mission?.kind !== 'patrol' || !withinOperationalRange(ctx, patrol, mission.center, AIR_PATROL_RADIUS)) continue;
@@ -88,13 +99,48 @@ export function stepAerialCombat(ctx: SimContext, dt: number, events: CombatEven
       for (const target of index.query(mission.center.x, mission.center.z, AIR_PATROL_RADIUS)) {
         const contact = seen.get(target.id);
         if (!contact || contact === 'hidden' || target.retreat?.protected
-          || !areHostile(ctx.state, patrol.ownerCountryId, target.ownerCountryId)) continue;
+          || !areHostile(ctx.state, patrol.ownerCountryId, target.ownerCountryId)
+          || !allowsCombatInitiation(ctx, patrol, target)) continue;
         const pair = contactPairKey(patrol.id, target.id);
         if (exchanged.has(pair)) continue;
         exchanged.add(pair);
-        addDamage(pending, calculateDamage([patrol], 'attack', [target], hours), patrol.ownerCountryId);
-        addDamage(pending, calculateDamage([target], 'defense', [patrol], hours, fortifiedReturn, airReturnFire), target.ownerCountryId);
+        addDamage(pending, calculateDamage([patrol], 'attack', [target], patrolHours, undefined, patrolAttackProfile), patrol.ownerCountryId);
+        const reverse = target.air?.mission;
+        const reciprocal = !patrol.retreat?.protected && isAirborne(target) && target.status === 'idle' && reverse?.kind === 'patrol'
+          && withinOperationalRange(ctx, target, reverse.center, AIR_PATROL_RADIUS)
+          && wrappedDistance(reverse.center.x, reverse.center.z, patrol.x, patrol.z, ctx.world.width) <= AIR_PATROL_RADIUS
+          && (visibleTo(target.ownerCountryId).get(patrol.id) ?? 'hidden') !== 'hidden'
+          && allowsCombatInitiation(ctx, target, patrol);
+        const returnFire = reciprocal
+          ? calculateDamage([target], 'attack', [patrol], patrolHours, undefined, patrolAttackProfile)
+          : calculateDamage([target], 'defense', [patrol], patrolHours, fortifiedReturn, airReturnFire);
+        addDamage(pending, returnFire, target.ownerCountryId);
         recordExchange(patrol, target, ctx.state.simulationTick % 10 === 0);
+      }
+    }
+  }
+  if (concealed.length) {
+    const index = new SpatialIndex(airborne, ctx.world.width);
+    for (const wing of concealed) {
+      if (wing.retreat?.protected) continue;
+      for (const other of index.query(wing.x, wing.z, AIR_ENGAGEMENT_RADIUS + CONTACT_EPSILON)) {
+        const pair = contactPairKey(wing.id, other.id);
+        if (exchanged.has(pair) || other.retreat?.protected
+          || !areHostile(ctx.state, wing.ownerCountryId, other.ownerCountryId)
+          || wrappedDistance(wing.x, wing.z, other.x, other.z, ctx.world.width) > AIR_ENGAGEMENT_RADIUS + CONTACT_EPSILON) continue;
+        const wingInitiates = mayInitiateCombat(ctx, wing, other);
+        const otherInitiates = mayInitiateCombat(ctx, other, wing);
+        if (!wingInitiates && !otherInitiates) continue;
+        exchanged.add(pair);
+
+        const attacker = wingInitiates ? wing : other;
+        const target = wingInitiates ? other : wing;
+        addDamage(pending, calculateDamage([attacker], 'attack', [target], patrolHours, undefined, patrolAttackProfile), attacker.ownerCountryId);
+        const response = wingInitiates && otherInitiates
+          ? calculateDamage([target], 'attack', [attacker], patrolHours, undefined, patrolAttackProfile)
+          : calculateDamage([target], 'defense', [attacker], patrolHours, undefined, airReturnFire);
+        addDamage(pending, response, target.ownerCountryId);
+        recordExchange(attacker, target, ctx.state.simulationTick % 10 === 0);
       }
     }
   }

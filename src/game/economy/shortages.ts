@@ -7,6 +7,16 @@ export const UPKEEP_RESOURCES: readonly UpkeepResource[] = ['funds', 'food', 'me
 const GROWTH_PER_HOUR = 100 / 24;
 const RECOVERY_PER_HOUR = 100 / 12;
 
+const emptyUpkeepAmounts = (): Record<UpkeepResource, number> => ({ funds: 0, food: 0, metal: 0, oil: 0 });
+
+/** Average actual payment over the pending interval, or the last settled interval. */
+export function supplyPaidCoverage(country: CountryState | undefined): Record<UpkeepResource, number> | undefined {
+  const payment = country?.supplyPayment;
+  if (!payment || payment.hours <= 0) return country?.supplyCoverage ?? country?.coverage;
+  return Object.fromEntries(UPKEEP_RESOURCES.map(resource => [resource, payment.required[resource] > 0
+    ? Math.max(0, Math.min(1, payment.paid[resource] / payment.required[resource])) : 1])) as Record<UpkeepResource, number>;
+}
+
 export function ensureCountryEconomy(country: CountryState): void {
   country.upkeep ??= emptyStockpile();
   country.netIncome ??= emptyStockpile();
@@ -36,17 +46,45 @@ export function computeUpkeep(state: GameState): Map<number, Stockpile> {
   return result;
 }
 
+function reportUpkeep(country: CountryState, upkeep: Stockpile): void {
+  country.upkeep = upkeep;
+  for (const resource of UPKEEP_RESOURCES) {
+    const net = country.income[resource] - upkeep[resource];
+    country.netIncome![resource] = net;
+    country.reserveHours![resource] = net < 0 ? country.stockpile[resource] / -net : null;
+  }
+  country.netIncome!.manpower = country.income.manpower;
+  country.netIncome!.stone = country.income.stone;
+}
+
+/** Refresh displayed rates without charging upkeep or settling supply. */
+export function refreshUpkeepRates(state: GameState): void {
+  const upkeep = state.economyEnabled ? computeUpkeep(state) : undefined;
+  for (const country of Object.values(state.countries)) {
+    ensureCountryEconomy(country);
+    reportUpkeep(country, upkeep?.get(country.id) ?? emptyStockpile());
+  }
+}
+
 export function applyUpkeepAndShortages(state: GameState, dtHours: number): void {
   const upkeep = computeUpkeep(state);
   for (const country of Object.values(state.countries)) {
     ensureCountryEconomy(country);
-    country.upkeep = upkeep.get(country.id) ?? emptyStockpile();
+    const hourlyDemand = upkeep.get(country.id) ?? emptyStockpile();
+    const payment = dtHours > 0 ? (country.supplyPayment ??= {
+      hours: 0, paid: emptyUpkeepAmounts(), required: emptyUpkeepAmounts(),
+    }) : undefined;
+    if (payment) payment.hours += dtHours;
     for (const resource of UPKEEP_RESOURCES) {
-      const demand = country.upkeep[resource] * dtHours;
+      const demand = hourlyDemand[resource] * dtHours;
       const paid = Math.min(country.stockpile[resource], demand);
       country.stockpile[resource] = Math.max(0, country.stockpile[resource] - paid);
       const coverage = demand > 0 ? paid / demand : 1;
       country.coverage![resource] = coverage;
+      if (payment) {
+        payment.required[resource] += demand;
+        payment.paid[resource] += paid;
+      }
       const shortage = country.shortages![resource];
       if (coverage < 1) shortage.severity = Math.min(100,
         shortage.severity + GROWTH_PER_HOUR * Math.pow(1 - coverage, 2) * dtHours);
@@ -61,11 +99,7 @@ export function applyUpkeepAndShortages(state: GameState, dtHours: number): void
         shortage.notifiedThreshold = shortage.notifiedThreshold === 75 ? 50
           : shortage.notifiedThreshold === 50 ? 25 : 0;
       }
-      const net = country.income[resource] - country.upkeep[resource];
-      country.netIncome![resource] = net;
-      country.reserveHours![resource] = net < 0 ? country.stockpile[resource] / -net : null;
     }
-    country.netIncome!.manpower = country.income.manpower;
-    country.netIncome!.stone = country.income.stone;
+    reportUpkeep(country, hourlyDemand);
   }
 }

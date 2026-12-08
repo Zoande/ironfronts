@@ -10,17 +10,19 @@ import { isNativeNavy } from './units/army';
  */
 
 import type { SimContext } from './sim-context';
+import { awardCommanderXp } from './commander-xp';
 import type { ProductionOrder } from './game-state';
-import type { BuildingId } from './units/unit-types';
+import { BUILDING_MAX_LEVEL, type BuildingId } from './building-ids';
+import { BUILDINGS } from './construction';
 import { BASE_UNIT_IDS, UNIT_TYPE_BY_ID, unitLevelCap, unitType } from './units/unit-catalog';
 import { GAME_PACE } from './pacing';
-import { TECHNOLOGY_LABELS, TECHNOLOGY_MAX_LEVEL, technologyLevels } from './technology';
+import { TECHNOLOGY_LABELS, technologyLevels } from './technology';
 import { generatedArmyName, makeGroup } from './units/army';
 import { mergeFormationAt } from './units/formation-merging';
 import { nearestNode } from './movement/graph';
 import { issueMoveOrder } from './units/movement';
-import { TECHNOLOGY_REQUIRED_PHASE } from './technology-branches';
 import { provinceQueueLimitReason } from './province-queue-limit';
+import { provinceById } from './air/bases';
 
 
 export interface ProduceResult {
@@ -41,8 +43,9 @@ export function unitProductionWorkRate(
 ): number {
   const type = UNIT_TYPE_BY_ID.get(unitTypeId);
   if (!type) return 0;
-  const level = Math.min(TECHNOLOGY_MAX_LEVEL, buildingLevel(session, provinceId, type.requiredBuilding));
+  const level = Math.min(BUILDING_MAX_LEVEL, buildingLevel(session, provinceId, type.requiredBuilding));
   if (!level || (type.domain === 'naval' && !shipyardLaunchPoint(session.world, provinceId))) return 0;
+  if (type.domain === 'air' && !provinceById(session.world, provinceId)?.urban) return 0;
   const base = session.state.provinceEconomies?.[provinceId]?.productionCapacity ?? 1;
   return base * UNIT_PRODUCTION_RATE_BY_LEVEL[level];
 }
@@ -57,8 +60,8 @@ export function producibleUnits(
   const tech = technologyLevels(country);
   for (const baseId of BASE_UNIT_IDS) {
     const base = UNIT_TYPE_BY_ID.get(baseId)!;
-    if ((country?.phase ?? 1) < (TECHNOLOGY_REQUIRED_PHASE[base.technology] ?? 1)) continue;
     const level = Math.min(tech[base.technology], unitLevelCap(baseId));
+    if (level === 0) continue;
     const id = level === 1 ? baseId : `${baseId}-l${level}`;
     if (unitProductionWorkRate(session, provinceId, id) > 0) out.push(id);
   }
@@ -79,12 +82,11 @@ export function queueUnit(
   if (unitProductionWorkRate(session, provinceId, type.id) <= 0) {
     return { ok: false, reason: type.domain === 'naval'
       ? 'Requires a Shipyard in a city with navigable sea access.'
-      : `Requires a ${TECHNOLOGY_LABELS[type.requiredBuilding]}.` };
+      : type.domain === 'air' ? 'Requires an Aircraft Factory in a city.'
+        : `Requires a ${BUILDINGS[type.requiredBuilding].label}.` };
   }
   const country = session.state.countries[countryId];
   if (!country) return { ok: false, reason: 'Unknown country.' };
-  const phase = TECHNOLOGY_REQUIRED_PHASE[type.technology] ?? 1;
-  if ((country.phase ?? 1) < phase) return { ok: false, reason: `Requires Phase ${phase}.` };
   const highestLevel = Math.min(technologyLevels(country)[type.technology], unitLevelCap(type.baseId));
   if (type.level > highestLevel) {
     return { ok: false, reason: `Requires ${TECHNOLOGY_LABELS[type.technology]} Level ${type.level}.` };
@@ -149,6 +151,7 @@ export function stepProduction(session: SimContext, dtHours: number): UnitComple
 
     queue.shift();
     const armyId = spawnUnit(session, provinceId, active.unitTypeId, active.ownerCountryId);
+    awardCommanderXp(session.state, active.ownerCountryId, 'training');
     completed.push({ provinceId, unitTypeId: active.unitTypeId, armyId, ownerCountryId: active.ownerCountryId });
 
     // Rally point: march the fresh unit (or the idle stack it joined) toward it.
@@ -190,6 +193,7 @@ function spawnUnit(
     id,
     ownerCountryId,
     name: generatedArmyName(`${unitType(unitTypeId).name} Det.`),
+    nameOrigin: { kind: 'generated' },
     x: nx,
     z: nz,
     graphNodeId: node >= 0 ? node : 0,

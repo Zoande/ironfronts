@@ -11,13 +11,13 @@ function lobby(countries: Partial<LobbyCountry>[]): GameLobby {
   return {
     gameId: 'g', name: 'n', gameVersion: 'v', protocolVersion: PROTOCOL_VERSION, assignedCountryId: null,
     countries: countries.map((c, i) => ({
-      id: i + 1, name: 'X', color: '#fff', startingCities: 5, alive: true, claimed: false, ...c,
+      id: i + 1, name: 'X', color: '#fff', startingCities: 5, claimed: false, ...c,
     })),
   };
 }
 
 describe('campaign-map country eligibility (#3)', () => {
-  it('keeps every alive, unclaimed country with at least five cities', () => {
+  it('keeps every unclaimed country with at least five cities', () => {
     const out = selectableCountries(lobby([
       { name: 'Germany', startingCities: 5 },
       { name: 'France', startingCities: 5 },
@@ -25,11 +25,11 @@ describe('campaign-map country eligibility (#3)', () => {
     expect(out.map((c) => c.name).sort()).toEqual(['France', 'Germany']);
   });
 
-  it('only drops sub-five-city, claimed, and dead countries', () => {
+  it('only drops countries with fewer than five cities or an existing claim', () => {
     const out = selectableCountries(lobby([
       { name: 'Germany', startingCities: 4 },              // too few cities
       { name: 'France', claimed: true },                   // taken
-      { name: 'Italy', alive: false },                     // eliminated
+      { name: 'Italy', startingCities: 0 },               // no cities
       { name: 'California', startingCities: 5 },           // eligible without curation
       { name: 'Algeria', startingCities: 5 },              // eligible without curation
       { name: 'United Kingdom', startingCities: 5 },       // keeper

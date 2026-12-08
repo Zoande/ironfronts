@@ -32,7 +32,7 @@ const state = {
   rallyPoints: {}, armies: {}, relations: {},
 };
 for (let i = 0; i < 200; i++) {
-  state.countries[i] = { id: i, name: 'Country ' + i, alive: true, controller: 'ai' };
+  state.countries[i] = { id: i, name: 'Country ' + i, controller: 'ai' };
 }
 for (let i = 0; i < 3_303; i++) {
   state.provinceOwners[i] = i % 200;

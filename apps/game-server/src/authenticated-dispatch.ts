@@ -1,6 +1,9 @@
 import { timingSafeEqual } from 'node:crypto';
 import type { ClientMessage, ServerMessage } from '@ironfronts/protocol';
+import type { CommandResult } from '@ironfronts/game-core';
 import type { GameplayConnection, GameplayGatewayOptions } from './gameplay-gateway';
+import { deliverBaseline } from './baseline-delivery';
+import { ArmyDelayBatches } from './army-delay-batches';
 
 function passwordMatches(supplied: string, expected: string | undefined): boolean {
   if (!expected) return false;
@@ -19,11 +22,16 @@ interface AuthenticatedTransport {
 /** Dispatch already authenticated and validated messages. The gateway owns the socket. */
 export function createAuthenticatedDispatch(options: GameplayGatewayOptions, transport: AuthenticatedTransport) {
   const recentCommands = new Map<string, Map<string, ServerMessage>>();
-  return function dispatch(
+  const delayBatches = new ArmyDelayBatches();
+  function dispatch(
     connection: GameplayConnection,
     socketId: number,
     message: Exclude<ClientMessage, { type: 'authenticate' | 'ping' | 'clientDiagnostic' }>,
   ): void {
+    if (message.type === 'cancelArmyDelayBatch') {
+      delayBatches.cancel(connection, message.batchId);
+      return;
+    }
     if (message.type === 'devUnlockDebug') {
       if (!connection.debugEntitled) {
         transport.send(connection, {
@@ -39,14 +47,13 @@ export function createAuthenticatedDispatch(options: GameplayGatewayOptions, tra
       }
       if (!connection.debugEnabled) {
         connection.debugEnabled = true;
-        connection.revision = options.revision();
-        connection.projection = options.runtime.projection(
-          connection.countryId, options.devSimSpeed.get(), true,
+        const projection = options.runtime.projection(
+          connection.countryId, options.devSimSpeed.get(),
         );
-        transport.send(connection, {
-          type: 'baseline', revision: connection.revision, state: connection.projection,
+        deliverBaseline(connection, {
+          type: 'baseline', revision: options.revision(), state: projection,
           catalogs: options.runtime.catalogs, clock: options.clock.snapshot(),
-        });
+        }, transport.send);
         options.log('info', 'debug_unlocked', { accountId: connection.accountId, countryId: connection.countryId });
       }
       transport.send(connection, { type: 'devDebugAccess', enabled: true, message: 'World Inspector unlocked.' });
@@ -109,14 +116,12 @@ export function createAuthenticatedDispatch(options: GameplayGatewayOptions, tra
         bufferedAmount: connection.socket.bufferedAmount,
       });
       const projection = options.runtime.projection(
-        connection.countryId, options.devSimSpeed.get(), connection.debugEnabled,
+        connection.countryId, options.devSimSpeed.get(),
       );
-      connection.projection = projection;
-      connection.revision = options.revision();
-      transport.send(connection, {
-        type: 'baseline', revision: connection.revision, state: projection,
+      deliverBaseline(connection, {
+        type: 'baseline', revision: options.revision(), state: projection,
         catalogs: options.runtime.catalogs, clock: options.clock.snapshot(),
-      });
+      }, transport.send);
       return;
     }
 
@@ -129,12 +134,20 @@ export function createAuthenticatedDispatch(options: GameplayGatewayOptions, tra
       return;
     }
     const commandStarted = performance.now();
-    const result = options.runtime.command(connection.countryId, message.command);
-    if (result.ok) { options.publishNow(); options.saveGameInBackground(); }
+    const prepared = message.command.type === 'delayArmies' ? delayBatches.prepare(connection, message.command) : undefined;
+    const staged = prepared?.kind === 'staged';
+    const result: CommandResult = staged ? { ok: true }
+      : prepared?.kind === 'rejected' ? { ok: false, reason: prepared.reason }
+      : options.runtime.command(connection.countryId, prepared?.kind === 'ready' ? prepared.command : message.command);
+    if (result.ok && !staged) { options.publishNow(); options.saveGameInBackground(); }
     const acknowledgement: ServerMessage = {
       type: 'commandAck', commandId: message.commandId, ok: result.ok,
-      ...(result.ok ? { appliedRevision: connection.revision } : {}),
+      ...(result.ok && !staged ? { appliedRevision: connection.revision } : {}),
+      ...(message.command.type === 'delayArmies' && message.command.batch ? {
+        delayBatch: { id: message.command.batch.id, status: staged ? 'staged' as const : 'complete' as const },
+      } : {}),
       ...(result.ok && result.armyId ? { armyId: result.armyId } : {}),
+      ...(result.armyResults ? { armyResults: result.armyResults } : {}),
       ...(result.reason ? { reason: result.reason } : {}),
       ...(result.requiredWarCountryIds?.length
         ? { requiredWarCountryIds: result.requiredWarCountryIds } : {}),
@@ -145,8 +158,10 @@ export function createAuthenticatedDispatch(options: GameplayGatewayOptions, tra
     options.log(result.ok ? 'info' : 'warn', 'command_processed', {
       socketId, accountId: connection.accountId, countryId: connection.countryId,
       commandId: message.commandId, commandType: message.command.type, ok: result.ok,
+      ...(staged ? { staged: true } : {}),
       reason: result.reason ?? null, revision: connection.revision,
       milliseconds: performance.now() - commandStarted,
     });
-  };
+  }
+  return Object.assign(dispatch, { disconnect: (connection: GameplayConnection) => delayBatches.disconnect(connection) });
 }

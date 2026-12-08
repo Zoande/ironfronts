@@ -1,13 +1,14 @@
 import type { RemoteGameSession } from '../client/remote-session';
-import { PHASE_LABELS } from '../game/phase';
-import { researchProjectLabel, TECHNOLOGY_BRANCHES } from '../game/technology';
+import type { CommanderProfile } from '@ironfronts/protocol';
 import type { PlayerProfileView } from '../ui/state/player-profile';
 import type { UiStore } from '../ui/ui-state';
 import { diplomacyRelation } from './diplomacy-presentation';
 
-type ProfileSession = Pick<RemoteGameSession, 'state' | 'playerCountryId' | 'ownCountry' | 'fresh'>;
+type ProfileSession = Pick<RemoteGameSession, 'state' | 'playerCountryId' | 'fresh'>;
 
-export function projectPlayerProfile(session: ProfileSession, countryId: number): PlayerProfileView | null {
+export function projectPlayerProfile(
+  session: ProfileSession, countryId: number, commander: CommanderProfile | null = null,
+): PlayerProfileView | null {
   const { state } = session;
   const country = state.countries[countryId];
   if (!country) return null;
@@ -15,6 +16,7 @@ export function projectPlayerProfile(session: ProfileSession, countryId: number)
   const profile: PlayerProfileView = {
     country, own, relation: diplomacyRelation(session, countryId), campaign: state.campaignProfile, fresh: session.fresh,
   };
+  if (own) profile.commander = commander;
   if (!own || !state.ownCountry) return profile;
 
   let landUnits = 0, navalUnits = 0, formations = 0, hp = 0, maxHp = 0, supply = 0, supplyCapacity = 0;
@@ -36,15 +38,6 @@ export function projectPlayerProfile(session: ProfileSession, countryId: number)
     landUnits, navalUnits, formations, condition: maxHp > 0 ? hp / maxHp : null,
     supply: supplyCapacity > 0 ? supply / supplyCapacity : null,
   };
-  const national = session.ownCountry;
-  profile.development = {
-    phase: PHASE_LABELS[national.phase as keyof typeof PHASE_LABELS] ?? null,
-    industryCapacity: national.industryCapacity,
-    advancedBranches: TECHNOLOGY_BRANCHES.filter(branch => (national.technologies?.[branch] ?? 1) > 1).length,
-    totalBranches: TECHNOLOGY_BRANCHES.length,
-    research: (national.researchSlots ?? []).flatMap(project =>
-      project ? [`${researchProjectLabel(project)} · Level ${project.targetLevel}`] : []),
-  };
   return profile;
 }
 
@@ -52,15 +45,16 @@ export function createPlayerProfilePresentation(session: RemoteGameSession, stor
   const close = (): void => store.patch({ playerProfile: null });
   const open = (countryId: number): boolean => {
     if (countryId !== session.playerCountryId && store.get().activeSidePanel !== 'diplomacy') return false;
-    const profile = projectPlayerProfile(session, countryId);
+    const profile = projectPlayerProfile(session, countryId, store.get().commanderProfile);
     if (!profile) return false;
     store.patch({ playerProfile: profile });
     return true;
   };
   const refresh = (): void => {
-    const current = store.get().playerProfile;
+    const { playerProfile: current, commanderProfile } = store.get();
     if (!current) return;
-    store.patch({ playerProfile: projectPlayerProfile(session, current.country.id) ?? { ...current, fresh: false } });
+    store.patch({ playerProfile: projectPlayerProfile(session, current.country.id, commanderProfile)
+      ?? { ...current, fresh: false } });
   };
   return { close, open, refresh };
 }

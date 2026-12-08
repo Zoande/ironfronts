@@ -1,32 +1,23 @@
 import { emptyStockpile, RESOURCE_KEYS, type CountryState, type GameState, type ResourceKey } from '../game-state';
 
 const STORAGE_HOURS = 78;
+export const MINIMUM_STOCKPILE_CAP = 50_000;
 
 export function stockpileCapDay(state: GameState): number {
   return Math.floor((state.clock.gameTimeHours + 1e-9) / 24);
 }
 
-/** Once per campaign day, sample domestic production across all surviving countries. */
-export function refreshStockpileCaps(state: GameState, speed: number): void {
+/** Domestic output expands storage above a guaranteed national allowance. */
+export function refreshStockpileCaps(state: GameState, speed: number, clamp = true): void {
   if (!state.economyEnabled) return;
-  const day = stockpileCapDay(state);
-  if (state.stockpileCapBaseline?.day !== day) {
-    const active = new Set(Object.values(state.provinceOwners));
-    const countries = Object.values(state.countries).filter(country => active.has(country.id));
-    const average = emptyStockpile();
-    for (const resource of RESOURCE_KEYS) {
-      average[resource] = countries.reduce((total, country) => total + country.income[resource], 0)
-        / Math.max(1, countries.length);
-    }
-    state.stockpileCapBaseline = { day, average };
-  }
-  const { average } = state.stockpileCapBaseline;
+  // Retain the old save-compatible daily refresh marker, never its world average.
+  state.stockpileCapBaseline = { day: stockpileCapDay(state), average: emptyStockpile() };
   for (const country of Object.values(state.countries)) {
     const cap = country.stockpileCap ??= emptyStockpile();
     for (const resource of RESOURCE_KEYS) {
-      cap[resource] = (country.income[resource] || average[resource]) * STORAGE_HOURS * speed;
+      cap[resource] = Math.max(MINIMUM_STOCKPILE_CAP, country.income[resource] * STORAGE_HOURS * speed);
     }
-    clampStockpile(country);
+    if (clamp) clampStockpile(country);
   }
 }
 

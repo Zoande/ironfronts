@@ -43,6 +43,7 @@ NODE_ENV=production
 CLIENT_ORIGIN=https://play.example.com
 
 AUTH_PORT=3001
+AUTH_TRUSTED_PROXY_ADDRESSES=127.0.0.1,::1
 GAME_INTERNAL_URL=http://127.0.0.1:3002
 GAME_PUBLIC_WS_URL=wss://play.example.com/v2/game
 SESSION_TTL_SECONDS=86400
@@ -64,6 +65,8 @@ Build the client with `VITE_AUTH_URL` set to the public auth API origin/base. If
 
 The Node entrypoints do not themselves load `.env`; inject variables through the supervisor/environment or explicitly start Node with an environment-file mechanism.
 
+Replace the example secret markers with independently generated random values of at least 32 bytes. Production rejects missing, blank, built-in, example and short secrets before opening a listener.
+
 ## Proxy routing
 
 A typical single-origin layout is:
@@ -77,9 +80,11 @@ A typical single-origin layout is:
 
 HTTP and WebSocket use the same public path in this example but are distinguished by upgrade handling. Ensure ordinary `GET /v2/game` reaches auth while WebSocket upgrade `/v2/game` reaches the game process.
 
-Keep `/internal/v2/*` and `/internal/eliteauth/game-session` private. Preserve the browser `Origin` header on WebSocket upgrade; the game server requires an exact `CLIENT_ORIGIN` match.
+Keep `/internal/v2/*`, `/internal/eliteauth/game-session`, and `/internal/v1/commander-xp` private. Preserve the browser `Origin` header on WebSocket upgrade. The game server requires an exact `CLIENT_ORIGIN` match.
 
 TLS should terminate at the proxy. The auth server marks its cookie Secure only in production, so players must use HTTPS.
+
+Set `AUTH_TRUSTED_PROXY_ADDRESSES` on the auth service to the exact IP addresses of your trusted proxy hops. The example assumes a same-host proxy. Configure that proxy to overwrite `X-Forwarded-For` with its observed client address, or correctly append that address. The auth service walks the chain from the nearest trusted hop and stops at the first untrusted address. Without an explicit allowlist it uses the socket peer, which makes all players behind one proxy share the login limit. Untrusted peers cannot choose a rate-limit identity through forwarding headers.
 
 ## Startup and readiness
 
@@ -110,7 +115,11 @@ The game server saves every five seconds, after successful commands, after count
 
 There is one authoritative process per campaign. Stop accepting upgrades, terminate it gracefully, wait for exit and the final save, deploy, and restart. The server replays downtime at one simulation hour per real hour. Live gameplay runs at 50× by default after startup.
 
-Protocol/game/world compatibility changes may intentionally archive the old snapshot and create a fresh world. Announce/reset seats accordingly. Deploy clients and services together when changing protocol compatibility. Use the migration procedure for a legacy auth store. [EliteAuth migration and rollback](eliteauth-local.md)
+Game startup preserves incompatible or unrestorable saves and stops with a compatibility error. An intentional campaign reset requires a separate operator backup and explicit move of the old save. Deploy clients and services together when changing protocol compatibility. Use the migration procedure for a legacy auth store. [EliteAuth migration and rollback](eliteauth-local.md)
+
+This release uses gameplay protocol 20. Deploy the client, auth service and game services as one matching release and require existing clients to reload. The research schema supports locked branches, Level I projects, and separate Militia and Submarine branches. Existing campaign saves retain their research.
+
+This update adds province adjacency to the world identity. For an existing campaign whose package is unchanged, verify the original full package, set `GAME_ALLOW_LEGACY_WORLD_HASH=true` for one restart, verify the `legacy_world_identity_migrated` backup path and successful new snapshot, then remove the setting. Only recognized older identities qualify, and failed runtime validation still preserves the save and stops startup. Follow the [full migration and rollback steps](game-server/operations.md#state-format-and-compatibility).
 
 The auth service is also single-instance with an in-memory rate limiter, though SQLite persists accounts/sessions. Multiple instances would need deliberate shared-database and distributed-rate-limit design.
 
@@ -130,6 +139,6 @@ The auth service is also single-instance with an in-memory rate limiter, though 
 
 - No horizontal scaling, high availability, or distributed coordination.
 - No metrics endpoint or tracing; health and JSON logs are the primary signals.
-- Auth supports the one-time legacy account/profile import. Game saves support selected migrations and archive incompatible state.
+- Auth supports the one-time legacy account/profile import. Game saves support selected explicit migrations and preserve incompatible state for recovery.
 - No supplied container/service/proxy manifests.
 - Non-graceful failure may lose recent unpersisted simulation progress.

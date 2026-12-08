@@ -1,4 +1,6 @@
 import { EFFECT_KIND } from '../rendering/combat-effects';
+import { airFacilityLevel } from '../game/air/bases';
+import { growFloat32Buffer } from '../rendering/buffer-capacity';
 import { queuedRouteSegments } from '../client/queued-orders';
 import { drawOrderRoute, orderRoutePoints } from '../rendering/order-route';
 import { ArmyOverlays } from '../rendering/army-overlays';
@@ -7,7 +9,7 @@ import { AudioManager } from '../audio/audio-manager';
 import type { WorldRenderer } from '../renderer';
 import { RemoteGameSession } from '../client/remote-session';
 import { CombatEffectPool, effectDensityForDistance } from '../rendering/combat-effects';
-import { buildArmyCompositionRows, buildArmyFormation, canPresentArtilleryFire, visualKindForUnit } from '../rendering/army-map-presentation';
+import { buildArmyCompositionRows, buildArmyFormation, canPresentArtilleryFire } from '../rendering/army-map-presentation';
 import { ArmyMotionInterpolator, type ArmyMotionSample, type ArmyPickEntry } from '../rendering/army-motion';
 import { buildBattleAnchors, combatHuddleOffset, groupEngagedByFront } from '../rendering/combat-huddle';
 import { MISSILE_RANGE } from '../game/strike';
@@ -19,6 +21,7 @@ import type { Notify } from './notifications';
 import type { Selection } from './selection';
 import { createCombatFeedback } from './combat-feedback';
 import { diplomacyRelation } from './diplomacy-presentation';
+import { activeTreatyColors, diplomacyColor } from '../rendering/diplomacy';
 import { SpatialIndex } from '../game/spatial-index';
 import { relationKey } from '../game/game-state';
 import { treatyHasArticle } from '../game/treaty-rules';
@@ -28,8 +31,6 @@ import { ColumnRoute } from '../rendering/column-route';
 import { contactSize, GroundMotion, nearestClearSlot, type GroundPose } from '../rendering/ground-clearance';
 import { Fieldworks, approachAmount, fieldSlot, isFoot, deploymentSeconds } from '../rendering/engagement-motion';
 import { stoppedColumnOffset } from '../rendering/land-contact-formation';
-
-const TRANSPORT_COUNTER_KIND = visualKindForUnit('transport');
 
 export function createArmyPresentation(
   session: RemoteGameSession,
@@ -48,12 +49,12 @@ export function createArmyPresentation(
   const combatEffects = new CombatEffectPool(320);
   let lastCombatCameraDistance = 3_000;
 
-  const armyMarkerScratch = new Float32Array(28 * 1_024);
-  const armyModelScratch = new Float32Array(16 * 4_096);
+  let armyMarkerScratch: Float32Array = new Float32Array(28 * 1_024);
+  let armyModelScratch: Float32Array = new Float32Array(16 * 4_096);
   const docks=new Map<string,{anchor:{x:number;z:number};site:TransferSite|null;approach?:GroundPose}>();
   const lastVessels=new Map<string,VesselLeg>();
   const shoreProps=new Float32Array(256*16);
-  const meshDetails=new Float32Array(4096*2);
+  let meshDetails:Float32Array=new Float32Array(4096*2);
   const reactions=new Map<string,number>();
   const armyMotionInterpolator = new ArmyMotionInterpolator();
   /**
@@ -208,7 +209,7 @@ export function createArmyPresentation(
       motion: { targetX: number; targetZ: number; remainingMs: number } | undefined,
       dotted: boolean,
     ): void {
-      if (count >= 1_024) return;
+      armyMarkerScratch = growFloat32Buffer(armyMarkerScratch, cursor + 28);
       armyMarkerScratch.fill(0, cursor, cursor + 28);
       armyMarkerScratch[cursor] = x;
       armyMarkerScratch[cursor + 1] = z;
@@ -321,25 +322,29 @@ export function createArmyPresentation(
         ? displayedVessel(underway,renderer.unitAnimationTime,worldWidth):undefined;
       docks.set(army.id,{anchor:{x:army.x,z:army.z},site,approach});
     }
-    const ceasefirePairs = new Set((session.state.diplomacy?.treaties ?? [])
-      .filter(treaty => treaty.status === 'active' && treatyHasArticle(treaty, 'ceasefire'))
+    const treaties = session.state.diplomacy?.treaties ?? [];
+    const treatyColors = activeTreatyColors(treaties, session.playerCountryId);
+    const ceasefirePairs = new Set(treaties.filter(treaty => treaty.status === 'active' && treatyHasArticle(treaty, 'ceasefire'))
       .map(treaty => relationKey(treaty.fromCountryId, treaty.toCountryId)));
     const landPositions = new SpatialIndex(armies.filter((army) => army.contact==='visible' && army.composition && army.composition.domain !== 'naval' && !['airborne','grounded'].includes(army.composition.airMode ?? '') && army.status!=='retreating'
       && !['atSea', 'embarking', 'disembarking'].includes(army.status)), worldWidth);
     const displayedPositions = new Map<string, { x: number; z: number }>();
     const visionCountries = session.state.visionCountryIds;
     const visionCircles: VisionCircle[] = [];
-    let remainingSelected = selectedArmyIds.size;
     for (const army of armies) {
       const selected = selectedArmyIds.has(army.id);
-      if (selected) remainingSelected -= 1;
       const vision = visionCountries && army.vision ? { x: army.x, z: army.z, ...army.vision } : undefined;
       if (vision) visionCircles.push(vision);
       const identified = army.contact === 'visible';
-      const markerColor = army.own ? army.ownerColor
-        : relationTintedColor(army.ownerColor, diplomacyRelation(session, army.ownerCountryId));
+      const relation = army.own ? 'neutral' : diplomacyRelation(session, army.ownerCountryId);
+      const modelColor = army.own ? army.ownerColor : relationTintedColor(army.ownerColor, relation);
+      let markerColor = packRgb(army.ownerColor);
+      if (!army.own) {
+        const [r, g, b] = diplomacyColor(army.ownerCountryId, session.playerCountryId, relation, treatyColors.get(army.ownerCountryId));
+        markerColor = (Math.round(r * 255) << 16) | (Math.round(g * 255) << 8) | Math.round(b * 255);
+      }
       activeArmyIds.add(army.id);
-      if ((count >= 1_024 || clusterSuppressed.has(army.id))
+      if (clusterSuppressed.has(army.id)
         && !(army.own && (army.moveOrder || army.suspendedOrder))) continue;
       const moveRoute = army.moveRoute?.length
         ? army.moveRoute
@@ -409,12 +414,17 @@ export function createArmyPresentation(
           routeCursor += 8; routeCount++;
         }
       }
-      if (count >= 1_024 || clusterSuppressed.has(army.id)) continue;
+      if (clusterSuppressed.has(army.id)) continue;
+      armyMarkerScratch = growFloat32Buffer(armyMarkerScratch, cursor + 28);
       let formation: ReturnType<typeof buildArmyFormation> = [];
       let compositionRows: ReturnType<typeof buildArmyCompositionRows> = [];
       if (identified) {
-        const groups = (army.composition?.groups ?? []).map(group =>
+        const comp = army.composition;
+        const convoy = army.status === 'atSea' ? comp?.transport : undefined;
+        const cargo = new Set(convoy?.cargo.map(group => group.typeId));
+        const groups = (comp?.groups ?? []).filter(group => !cargo.has(group.typeId)).map(group =>
           group.truck ? { ...group, typeId: 'airplane-truck' } : group);
+        if (convoy) groups.push({ typeId: 'transport', count: convoy.shipCount, health: convoy.health });
         const key = armyCompositionKey(groups);
         const cached = armyPresentationCache.get(army.id);
         if (cached && cached.key === key) {
@@ -428,34 +438,22 @@ export function createArmyPresentation(
         if(site && formation.length && phaseInfo){
           formation=[...formation,{kind:5,count:1,health:army.composition?.health??1}];
         }
-        // The underway stack has one ship and retains its cargo composition for landing.
-        if (army.composition?.transport && army.status === 'atSea' && formation.length) {
-          formation = [{
-            kind: 5,
-            count: army.composition?.unitCount ?? 0,
-            health: army.composition?.health ?? 0,
-          }];
-          compositionRows = [{
-            kind: TRANSPORT_COUNTER_KIND,
-            count: army.composition?.unitCount ?? 0,
-            health: army.composition?.health ?? 0,
-          }];
-        }
       }
       armyMarkerScratch.fill(0, cursor, cursor + 28);
       armyMarkerScratch[cursor] = armyMotion.x;
       armyMarkerScratch[cursor + 1] = armyMotion.z;
-      armyMarkerScratch[cursor + 2] = packRgb(markerColor);
+      armyMarkerScratch[cursor + 2] = markerColor;
       armyMarkerScratch[cursor + 3] = identified ? 1 : 2;
       // Contact markers render as '?'; don't ship the real strength/health.
       const clusterSum = clusterAggregate.get(army.id);
       armyMarkerScratch[cursor + 4] = clusterSum ?? (identified ? army.composition?.unitCount ?? 0 : 0);
       armyMarkerScratch[cursor + 5] = identified ? army.composition?.health ?? 0 : 0;
-      // Marker flags: bit 0 selected, bit 1 engaged, bit 2 cluster, bit 3 waiting.
+      // Marker flags: bit 0 selected, bit 1 engaged, bit 2 cluster, bit 3 waiting, bit 4 foreign tint.
       armyMarkerScratch[cursor + 6] = (selected ? 1 : 0)
         | (army.status === 'engaged' ? 2 : 0)
         | (clusterSum !== undefined ? 4 : 0)
-        | (waiting ? 8 : 0);
+        | (waiting ? 8 : 0)
+        | (army.own ? 0 : 16);
       armyMarkerScratch[cursor + 7] = Math.min(6, compositionRows.length);
       for (let row = 0; row < 6; row += 1) {
         const lane = row < 4 ? row : row - 4;
@@ -476,19 +474,19 @@ export function createArmyPresentation(
         remainingMs: armyMotion.remainingMs,
       });
 
-      if (identified && selected && count + remainingSelected < 1_024 && army.artillery
+      if (identified && selected && army.artillery
         && (army.composition?.domain !== 'naval' || army.artillery.range > NAVAL_CONTACT_RADIUS)) {
         writeRangeRing(armyMotion.x, armyMotion.z, army.artillery.range, armyMotion, false);
-        if (army.moveOrder && count + remainingSelected < 1_024) {
+        if (army.moveOrder) {
           writeRangeRing(army.moveOrder.x, army.moveOrder.z, army.artillery.range, undefined, true);
         }
       }
-      if (identified && selected && count + remainingSelected < 1_024 && army.composition?.antiAirRange) {
+      if (identified && selected && army.composition?.antiAirRange) {
         writeRangeRing(armyMotion.x, armyMotion.z, army.composition.antiAirRange, armyMotion, true);
       }
-      if (identified && selected && army.air?.home && army.composition?.airMode !== 'truck' && count + remainingSelected < 1_024) {
+      if (identified && selected && army.air?.home && army.composition?.airMode !== 'truck') {
         writeRangeRing(army.air.home.x, army.air.home.z, army.air.radius, undefined, targetingMode === 'patrol');
-        if (army.air.patrolCenter && count + remainingSelected < 1_024) {
+        if (army.air.patrolCenter) {
           writeRangeRing(army.air.patrolCenter.x, army.air.patrolCenter.z, AIR_PATROL_RADIUS, undefined, true);
         }
       }
@@ -587,7 +585,9 @@ export function createArmyPresentation(
         const province=renderer.provinceIdAtWorld(armyMotion.x,armyMotion.z);
         const rally=land && !closeCombat && !marching && fought.has(army.id) &&
           session.state.provinceOwners[province]===army.ownerCountryId ? renderer.provinceCenter(province) : null;
-        for (let index = 0; index < formation.length && modelCount < 4_096; index += 1) {
+        armyModelScratch = growFloat32Buffer(armyModelScratch, modelCursor + formation.length * 16);
+        meshDetails=growFloat32Buffer(meshDetails,2*(modelCount+formation.length));
+        for (let index = 0; index < formation.length; index += 1) {
           const group = formation[index];
           const ordinal=familyCounts.get(group.kind)??0;
           familyCounts.set(group.kind,ordinal+1);
@@ -729,7 +729,7 @@ export function createArmyPresentation(
             ({ x, z } = placement.start);
             ({ x: targetX, z: targetZ } = placement.end);
           }
-          if(!handling && group.kind===5){
+          if(!handling && group.kind===5 && ordinal===0){
             const prev=lastVessels.get(army.id),now=renderer.unitAnimationTime;
             if(prev && now-prev.at<1.6){
               const start=displayedVessel(prev,now,worldW);
@@ -765,7 +765,7 @@ export function createArmyPresentation(
           else if (x - previousX > worldWidth / 2) previousX += worldWidth;
           armyModelScratch[modelCursor] = x;
           armyModelScratch[modelCursor + 1] = z;
-          armyModelScratch[modelCursor + 2] = packRgb(markerColor);
+          armyModelScratch[modelCursor + 2] = packRgb(modelColor);
           armyModelScratch[modelCursor + 3] = group.kind;
           armyModelScratch[modelCursor + 4] = group.count;
           armyModelScratch[modelCursor + 5] = group.health;
@@ -956,7 +956,8 @@ export function createArmyPresentation(
         // layer, type 4) so it keeps size and contrast against terrain at full
         // strategic zoom (F15c). A short world-space chevron just short of it
         // keeps the incoming route direction.
-        if (count < 1_024) {
+        {
+          armyMarkerScratch = growFloat32Buffer(armyMarkerScratch, cursor + 28);
           armyMarkerScratch.fill(0, cursor, cursor + 28);
           armyMarkerScratch[cursor] = tip.x;
           armyMarkerScratch[cursor + 1] = tip.z;
@@ -982,7 +983,6 @@ export function createArmyPresentation(
         && (session.state.provinceBuildings[selectedProvinceId]?.missileSite ?? 0) > 0);
     if (showMissileRange) {
       for (const [pidRaw, buildings] of Object.entries(session.state.provinceBuildings)) {
-        if (count >= 1_024) break;
         if (!buildings.missileSite) continue;
         const pid = Number(pidRaw);
         if (session.state.provinceOwners[pid] !== session.playerCountryId) continue;
@@ -992,11 +992,12 @@ export function createArmyPresentation(
       }
     }
     for (const [id, buildings] of Object.entries(session.state.provinceBuildings)) {
-      if (modelCursor >= armyModelScratch.length) break;
-      if (!buildings.airbase || !session.ownsProvince(Number(id))) continue;
+      if (!airFacilityLevel(buildings) || !session.ownsProvince(Number(id))) continue;
       const center = renderer.provinceCenter(Number(id));
       if (!center) continue;
       const [x, z] = center;
+      armyModelScratch = growFloat32Buffer(armyModelScratch, modelCursor + 16);
+      meshDetails=growFloat32Buffer(meshDetails,2*(modelCount+1));
       armyModelScratch.set([x, z, packRgb('#a3a99c'), 18, 0, 1, 0, 0.6,
         0, hashUnit(`airbase:${id}`), 0, 0.6, x, z, 0, 0], modelCursor);
       meshDetails[modelCount*2]=0;meshDetails[modelCount*2+1]=1;

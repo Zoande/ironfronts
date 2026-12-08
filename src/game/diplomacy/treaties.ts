@@ -8,7 +8,8 @@ import type { SimContext } from '../sim-context';
 import { isMutualArticle, isTerritorialArticle, MAX_TREATY_ARTICLES_PER_SIDE, MAX_TREATY_DAYS, MAX_TREATY_NAME, MAX_TREATY_TRANSFER, REAL_DAY_MS, TREATY_KINDS,
   TREATY_RESOURCES, TREATY_SIDES, treatyArticleKey, treatyArticles, treatyCancelableAt, treatyHasArticle, treatyKinds,
   type TreatyKind, type TreatyTerms } from '../treaty-rules';
-import { activeTreaty, pairTreaties, saveTreaty, withdrawDirectTrades } from './treaty-effects';
+import { activeTreaty, pairTreaties, saveTreaty, withdrawDirectTrades, maintainTreaties,
+  MAX_PENDING_TREATIES, MAX_PENDING_TREATIES_PER_PAIR, MAX_PENDING_TREATIES_PER_SENDER } from './treaty-effects';
 import { returnTransportToAnchor } from '../movement/naval';
 import { planTerritorialTransfers, settleTreatyTransfers, treatyPayerIssue } from './treaty-transfers';
 
@@ -63,6 +64,8 @@ export function proposeTreaty(ctx: TreatyContext, from: number, to: number, term
   const { state } = ctx;
   const invalid = validateCountries(state, from, to);
   if (invalid) return invalid;
+  const now = ctx.wallTimeMs ?? Date.now();
+  maintainTreaties(state, now);
   const original = amendingId ? state.treaties?.[amendingId] : undefined;
   if (amendingId && (!original || original.status !== 'pending' || original.toCountryId !== from || original.fromCountryId !== to)) {
     return { ok: false, reason: 'Only the recipient can amend a pending treaty.' };
@@ -79,9 +82,21 @@ export function proposeTreaty(ctx: TreatyContext, from: number, to: number, term
     && identicalSide(treatyArticles(original).from, articles.to) && identicalSide(treatyArticles(original).to, articles.from)) {
     return { ok: false, reason: 'Change the name, duration, or an article to send a counterproposal.' };
   }
+  const pending = Object.values(state.treaties ?? {}).filter(treaty => treaty.status === 'pending' && treaty.id !== original?.id);
+  const pair = pending.filter(treaty => treaty.fromCountryId === from && treaty.toCountryId === to
+    || treaty.fromCountryId === to && treaty.toCountryId === from);
+  if (pair.some(treaty => treaty.durationDays === terms.durationDays
+    && identicalSide(treatyArticles(treaty)[treaty.fromCountryId === from ? 'from' : 'to'], articles.from)
+    && identicalSide(treatyArticles(treaty)[treaty.fromCountryId === from ? 'to' : 'from'], articles.to))) {
+    return { ok: false, reason: 'An identical treaty offer is already pending.' };
+  }
+  if (pair.length >= MAX_PENDING_TREATIES_PER_PAIR
+    || pending.filter(treaty => treaty.fromCountryId === from).length >= MAX_PENDING_TREATIES_PER_SENDER
+    || pending.length >= MAX_PENDING_TREATIES) {
+    return { ok: false, reason: 'Too many pending treaty offers. Resolve existing offers first.' };
+  }
   const payment = treatyPayerIssue(state.countries[from], articles.from);
   if (payment) return { ok: false, reason: payment };
-  const now = ctx.wallTimeMs ?? Date.now();
   const id = nextRecordId(state, 'treaty');
   if (original) saveTreaty(state, { ...original, status: 'amended', endedAtEpochMs: now, endedByCountryId: from });
   saveTreaty(state, { id, name, articles, durationDays: terms.durationDays, fromCountryId: from, toCountryId: to, status: 'pending',
@@ -117,11 +132,12 @@ function haltOrdersBetween(ctx: TreatyContext, a: number, b: number): void {
 
 export function respondTreaty(ctx: TreatyContext, countryId: number, id: string, action: 'accept' | 'reject' | 'withdraw' | 'cancel'): CommandResult {
   const { state } = ctx;
+  const now = ctx.wallTimeMs ?? Date.now();
+  maintainTreaties(state, now);
   const treaty = state.treaties?.[id];
   if (!treaty || (countryId !== treaty.fromCountryId && countryId !== treaty.toCountryId)) {
     return { ok: false, reason: 'Treaty unavailable.' };
   }
-  const now = ctx.wallTimeMs ?? Date.now();
   const { fromCountryId: from, toCountryId: to } = treaty;
   const kinds = treatyKinds(treaty);
   if (action === 'cancel') {
@@ -146,9 +162,23 @@ export function respondTreaty(ctx: TreatyContext, countryId: number, id: string,
   const articles = treatyArticles(treaty);
   const territory = planTerritorialTransfers(state, ctx.world, from, to, articles, true);
   if ('reason' in territory) return { ok: false, reason: territory.reason };
-  const settlement = settleTreatyTransfers(state.countries[from], state.countries[to], articles);
+  // Validate against final ownership/capacity without changing live balances or queues.
+  const staged: GameState = { ...state, provinceOwners: { ...state.provinceOwners }, countries: Object.fromEntries(
+    Object.entries(state.countries).map(([id, country]) => [id, { ...country, stockpile: { ...country.stockpile },
+      ...(country.stockpileCap ? { stockpileCap: { ...country.stockpileCap } } : {}) }])) };
+  for (const [provinceId, receiver] of territory.destinations) staged.provinceOwners[provinceId] = receiver;
+  if (territory.destinations.size && state.economyEnabled) {
+    recomputeIncome(staged, ctx.world);
+    refreshStockpileCaps(staged, ctx.simulationSpeeds?.resources ?? 1, false);
+  }
+  const settlement = settleTreatyTransfers(staged.countries[from], staged.countries[to], articles);
   if (settlement) return { ok: false, reason: settlement };
-  saveTreaty(state, { ...treaty, status: 'active', acceptedAtEpochMs: now });
+  for (const id of [from, to]) {
+    state.countries[id].stockpile = staged.countries[id].stockpile;
+    state.countries[id].warheads = staged.countries[id].warheads;
+  }
+  saveTreaty(state, { ...treaty, status: kinds.length ? 'active' : 'completed', acceptedAtEpochMs: now,
+    ...(!kinds.length ? { endedAtEpochMs: now } : {}) });
   if (kinds.includes('peace')) {
     setRelation(state, from, to, 'peace', now);
     const ceasefire = activeTreaty(state, from, to, 'ceasefire');
@@ -169,6 +199,11 @@ export function respondTreaty(ctx: TreatyContext, countryId: number, id: string,
 
 export function migrateLegacyTreaties(state: GameState, now = Date.now()): void {
   if (state.treaties) {
+    // Historical parsing must not expire offers against the host's current time.
+    // The next live command/tick applies expiry; migration still bounds old saves.
+    const savedTime = Object.values(state.treaties).reduce((latest, treaty) => Math.max(latest,
+      treaty.endedAtEpochMs ?? treaty.acceptedAtEpochMs ?? treaty.createdAtEpochMs), 0);
+    maintainTreaties(state, savedTime);
     for (const treaty of Object.values(state.treaties)) {
       if (treaty.kind !== 'tradeAccord' || (treaty.status !== 'pending' && treaty.status !== 'active')) continue;
       saveTreaty(state, { ...treaty, status: treaty.status === 'active' ? 'cancelled' : 'withdrawn', endedAtEpochMs: now });

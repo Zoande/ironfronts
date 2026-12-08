@@ -3,8 +3,8 @@ import { stepCapture, stepCombat } from '../../src/game/combat';
 import { issueAttack } from '../../src/game/commands/attack';
 import { areHostile } from '../../src/game/diplomacy/treaty-effects';
 import { combatDomain } from '../../src/game/naval/transport';
-import { queueBuilding, stepConstruction } from '../../src/game/construction';
-import { queueUnit, stepProduction, unitProductionWorkRate } from '../../src/game/production';
+import { BUILDINGS, queueBuilding, stepConstruction } from '../../src/game/construction';
+import { queueUnit, stepProduction, unitProductionWorkRate, producibleUnits } from '../../src/game/production';
 import { parseGameState } from '../../src/game/state-schema';
 import { issueMoveOrder } from '../../src/game/movement/orders';
 import { applyCommand } from '../../src/game/commands';
@@ -14,18 +14,18 @@ import { aiMemory, assess, indexArmies, indexProvinces } from '../../src/game/ai
 import { commandAirForces, developAirForces } from '../../src/game/ai/policies/air-warfare';
 import { projectArmyView } from '../../src/game/player-view';
 import { stepMovement } from '../../src/game/units/movement';
+import { initialTechnologyLevels } from '../../src/game/technology';
 import { army, fixture } from '../helpers/simulation';
 
 describe('air combat domains', () => {
-  it('has AI build a base, train an aircraft and an AA battery, then choose air missions', () => {
+  it('has AI build a city aircraft factory, train an aircraft and an AA battery, then choose air missions', () => {
     const ctx = fixture();
     const country = ctx.state.countries[1];
-    country.phase = 2;
     country.controller = 'ai';
     Object.assign(country.stockpile, { funds: 25000, stone: 5000, metal: 3000, oil: 1000, manpower: 500 });
     const situation = () => assess(ctx, aiMemory(ctx.state), 1, indexArmies(ctx.state), indexProvinces(ctx));
     developAirForces(ctx, situation(), []);
-    expect(ctx.state.constructionQueues[10]).toMatchObject([{ buildingId: 'airbase' }]);
+    expect(ctx.state.constructionQueues[10]).toMatchObject([{ buildingId: 'aircraftFactory' }]);
     stepConstruction(ctx, 10);
     ctx.state.provinceBuildings[11] = { barracks: 0, tankPlant: 0, ordnance: 1, missileSite: 0 };
     ctx.state.relations['1:2'] = 'war';
@@ -47,6 +47,43 @@ describe('air combat domains', () => {
     ctx.state.armies = { ...ctx.state.armies, patrol, other };
     commandAirForces(ctx, situation(), [patrol], [enemy, other]);
     expect(patrol.air.mission).toEqual({ kind: 'patrol', center: { x: 100, z: 100 } });
+  });
+
+  it('trains the Naval Bomber at campaign start and uses friendly detection to strike submarines', () => {
+    const sim = fixture();
+    const ctx = { ...sim, world: { ...sim.world, provinceAt: (x: number) => x < 125 ? 10 : -1 } };
+    Object.assign(ctx.state, { fogOfWar: true });
+    const country = ctx.state.countries[1];
+    Object.assign(country.stockpile, { funds: 12000, metal: 2200, oil: 1000, manpower: 500 });
+    ctx.state.provinceBuildings[10].aircraftFactory = 1;
+    expect(producibleUnits(ctx, 10, 1)).toContain('naval-bomber');
+    const sub = army('sub', 2, 200, 100, 0, 'submarine', 1);
+    sub.status = 'atSea';
+    ctx.state.armies = { sub };
+    ctx.state.relations['1:2'] = 'war';
+    const situation = () => assess(ctx, aiMemory(ctx.state), 1, indexArmies(ctx.state), indexProvinces(ctx));
+    // A visible surface threat justifies naval aircraft; the submerged target
+    // itself cannot inform recruitment until friendly detection reveals it.
+    const visibleFleet = army('visibleFleet', 2, 110, 100, 0, 'cruiser', 1);
+    visibleFleet.status = 'atSea';
+    ctx.state.armies.visibleFleet = visibleFleet;
+    developAirForces(ctx, situation(), [sub]);
+    expect(ctx.state.productionQueues[10][0].unitTypeId).toBe('naval-bomber');
+    const [order] = stepProduction(ctx, 4.5);
+    const wing = ctx.state.armies[order.armyId];
+    delete ctx.state.armies.visibleFleet;
+    expect(wing).toMatchObject({ air: { mode: 'grounded' }, units: [{ typeId: 'naval-bomber', hp: 100 }] });
+    const attack = { type: 'attackArmy', countryId: 1, armyId: wing.id, target: { kind: 'army', armyId: sub.id } } as const;
+    expect(issueAttack(ctx, attack).ok).toBe(false);
+    const scout = army('scout', 1, 150, 100, 0, 'destroyer', 1);
+    scout.status = 'atSea';
+    ctx.state.armies.scout = scout;
+    commandAirForces(ctx, situation(), [wing], [sub]);
+    expect(wing.air?.mission).toMatchObject({ kind: 'attack', targetArmyId: sub.id });
+    stepAirMovement(ctx, 0.2, 0.04);
+    stepCombat(ctx, 0.04);
+    expect(sub.units[0].hp).toBe(75);
+    expect(wing.air?.mission?.kind).toBe('return');
   });
 
   it('diverts after home capture and refuels at the closest reachable Airbase', () => {
@@ -73,7 +110,7 @@ describe('air combat domains', () => {
     const parked = army('parked', 1, 100, 100, 0, 'light-fighter', 1);
     wing.air = { mode: 'airborne', homeProvinceId: 10 };
     hurt.air = { mode: 'airborne', homeProvinceId: 10 };
-    hurt.units[0].hp = 30;
+    hurt.units[0].hp = 65 * 0.3;
     parked.air = { mode: 'grounded', homeProvinceId: 10 };
     ctx.state.armies = { healthy: wing, hurt, parked };
     const copy = { ...ctx, state: parseGameState(ctx.state) };
@@ -81,11 +118,11 @@ describe('air combat domains', () => {
     expect(outcomes.map(event => event.kind === 'airEmergency' ? event.action : undefined)).toEqual(['crashed', 'lost', 'evacuated']);
     expect(reconcileAirbases(copy)).toEqual(outcomes);
     expect(wing.air.mode).toBe('truck');
-    expect(wing.units[0].hp).toBeGreaterThanOrEqual(20);
-    expect(wing.units[0].hp).toBeLessThanOrEqual(70);
+    expect(wing.units[0].hp).toBeGreaterThanOrEqual(13);
+    expect(wing.units[0].hp).toBeLessThanOrEqual(45.5);
     expect(wing.units[0].hp).toBe(copy.state.armies.healthy.units[0].hp);
     expect(ctx.state.armies.hurt).toBeUndefined();
-    expect(parked.units[0].hp).toBe(100);
+    expect(parked.units[0].hp).toBe(65);
     expect(parked.air.mode).toBe('truck');
   });
 
@@ -105,11 +142,11 @@ describe('air combat domains', () => {
     expect(applyCommand(ctx, command).ok).toBe(true);
     stepAirMovement(ctx, 0.3, 0.06);
     stepCombat(ctx, 0.1);
-    expect(a.units[0].hp).toBe(95);
-    expect(b.units[0].hp).toBe(95);
+    expect(a.units[0].hp).toBeCloseTo(99.4);
+    expect(b.units[0].hp).toBeCloseTo(99.4);
     expect(neutral.units[0].hp).toBe(100);
-    expect(gun.units[0].hp).toBe(85);
-    expect(wing.units[0].hp).toBeCloseTo(160 - 0.025 * (4 + 4 + 25) - 0.1 * 150);
+    expect(gun.units[0].hp).toBeCloseTo(89.4);
+    expect(wing.units[0].hp).toBeCloseTo(90 - 0.015 * (4 + 4 + 25) - 0.1 * 150);
     stepAirMovement(ctx, 100, 20);
     expect(wing.air).toMatchObject({ mode: 'airborne', mission: { kind: 'patrol' } });
     expect(wing.air.refuelRemaining).toBeUndefined();
@@ -169,8 +206,8 @@ describe('air combat domains', () => {
     }
     expect(fighter.air.homeProvinceId).toBe(13);
     expect(bomber.air.mission?.kind).toBe('return');
-    expect(bomber.units[0].hp).toBe(160);
-    expect(fighter.units[0].hp).toBe(100);
+    expect(bomber.units[0].hp).toBe(90);
+    expect(fighter.units[0].hp).toBe(65);
   });
 
   it.each([[100, 12], [180, 4]])('applies Fort air return fire only for a defender at its center (x=%s)', (x, damage) => {
@@ -184,7 +221,7 @@ describe('air combat domains', () => {
     bomber.air = { mode: 'airborne', homeProvinceId: 11, mission: { kind: 'attack', targetArmyId: defender.id, repeat: false } };
     ctx.state.armies = { defender, bomber };
     stepCombat(ctx, 0.01);
-    expect(bomber.units[0].hp).toBe(160 - damage);
+    expect(bomber.units[0].hp).toBe(90 - damage);
   });
 
   it('counts opposing patrols once per pair and requires a formation to enter the other patrol', () => {
@@ -199,13 +236,13 @@ describe('air combat domains', () => {
     ctx.state.armies = { a, b };
     ctx.state.relations['1:2'] = 'war';
     stepCombat(ctx, 0.1);
-    expect(a.units[0].hp).toBe(100);
-    expect(b.units[0].hp).toBe(100);
+    expect(a.units[0].hp).toBe(65);
+    expect(b.units[0].hp).toBe(65);
     b.x = 150;
     b.air.mission = { kind: 'patrol', center: { x: 150, z: 100 } };
     stepCombat(ctx, 0.1);
-    expect(a.units[0].hp).toBe(97.75);
-    expect(b.units[0].hp).toBe(97.75);
+    expect(a.units[0].hp).toBeCloseTo(63.95);
+    expect(b.units[0].hp).toBeCloseTo(63.95);
   });
 
   it('flies one attack pass, receives return fire, and can repeat only after landing and refuelling', () => {
@@ -220,18 +257,55 @@ describe('air combat domains', () => {
     expect(issueAttack(ctx, order).ok).toBe(true);
     stepAirMovement(ctx, 0.2, 0.04);
     stepCombat(ctx, 0.04);
-    expect(infantry.units[0].hp).toBe(400);
+    expect(infantry.units[0].hp).toBe(560);
     expect(infantry.battleFrontIds).toEqual([]);
-    expect(bomber.units[0].hp).toBeLessThan(160);
+    expect(bomber.units[0].hp).toBeLessThan(90);
     expect(bomber.air.mission?.kind).toBe('return');
     expect(issueAttack(ctx, order).ok).toBe(true);
     stepCombat(ctx, 0.04);
-    expect(infantry.units[0].hp).toBe(400);
+    expect(infantry.units[0].hp).toBe(560);
     stepAirMovement(ctx, 0.2, 0.04);
     expect(bomber.air).toMatchObject({ mode: 'grounded', refuelRemaining: 2 });
     const restored = { ...ctx, state: parseGameState(ctx.state) };
     stepAirMovement(restored, 1, 2);
     expect(restored.state.armies.bomber.air).toMatchObject({ mode: 'airborne', mission: { kind: 'attack', repeat: true } });
+  });
+
+  it('needs four Level IV medium-bomber passes against a full-health Level VII infantry unit', () => {
+    const ctx = fixture();
+    ctx.state.provinceBuildings[10].airbase = 1;
+    ctx.state.relations['1:2'] = 'war';
+    const wing = army('wing', 1, 100, 100, 0, 'medium-bomber-l4', 1);
+    wing.air = { mode: 'grounded', homeProvinceId: 10 };
+    const infantry = army('target', 2, 200, 100, 0, 'infantry-l7', 1);
+    ctx.state.armies = { wing, target: infantry };
+    for (let pass = 1; pass <= 4; pass++) {
+      expect(issueAttack(ctx, { type: 'attackArmy', countryId: 1, armyId: wing.id,
+        target: { kind: 'army', armyId: infantry.id } }).ok).toBe(true);
+      stepAirMovement(ctx, 0.2, 0.04);
+      stepCombat(ctx, 0.04);
+      expect(Boolean(ctx.state.armies.target)).toBe(pass < 4);
+      if (pass === 1) expect(infantry.units[0].hp).toBeCloseTo(138, 1);
+      expect(wing.air.mission?.kind).toBe('return');
+      stepAirMovement(ctx, 0.2, 0.04);
+      stepAirMovement(ctx, 0, 2);
+    }
+    expect(ctx.state.armies.target).toBeUndefined();
+  });
+
+  it('preserves aircraft health and training progress when restoring the previous balance', () => {
+    const ctx = fixture();
+    const saved = { ...ctx.state, aircraftBalanceVersion: undefined };
+    const wing = army('wing', 1, 100, 100, 0, 'medium-bomber-l4', 1);
+    wing.air = { mode: 'grounded', homeProvinceId: 10 };
+    wing.units[0] = { ...wing.units[0], typeId: 'medium-bomber-l8', hp: 169.6 };
+    saved.armies = { wing };
+    saved.productionQueues = { 10: [{ id: 'legacy-bomber', ownerCountryId: 1,
+      unitTypeId: 'medium-bomber-l8', totalWork: 82.4, progressWork: 41.2 }] };
+    const restored = parseGameState(saved);
+    expect(restored.armies.wing.units[0].hp).toBeCloseTo(90);
+    expect(restored.productionQueues[10][0]).toMatchObject({ unitTypeId: 'medium-bomber-l4', totalWork: 12, progressWork: 6 });
+    expect(parseGameState(restored).armies.wing.units[0].hp).toBe(restored.armies.wing.units[0].hp);
   });
 
   it('keeps ten-aircraft frontage independent across formations', () => {
@@ -249,7 +323,7 @@ describe('air combat domains', () => {
       stepCombat(ctx, 0.01);
       return 3000 - infantry.units[0].hp;
     };
-    expect(strike([20])).toBeCloseTo(65 * Math.sqrt(10));
+    expect(strike([20])).toBeCloseTo(22 * Math.sqrt(10));
     expect(strike([10, 10])).toBeCloseTo(2 * strike([20]));
   });
 
@@ -266,17 +340,17 @@ describe('air combat domains', () => {
     ctx.state.armies = { a, b };
     ctx.state.relations['1:2'] = 'war';
     stepCombat(ctx, 0.01);
-    expect(a.units[0].hp).toBe(10);
-    expect(b.units[0].hp).toBe(10);
+    expect(a.units[0].hp).toBe(23);
+    expect(b.units[0].hp).toBe(23);
     expect(a.air.mission?.kind).toBe('return');
     expect(b.air.mission?.kind).toBe('return');
 
-    a.units[0].hp = b.units[0].hp = 100;
+    a.units[0].hp = b.units[0].hp = 65;
     a.air.mission = { kind: 'attack', targetArmyId: 'b', repeat: false };
     b.air.mission = { kind: 'transfer', provinceId: 11 };
     stepCombat(ctx, 0.01);
-    expect(a.units[0].hp).toBe(10);
-    expect(b.units[0].hp).toBe(10);
+    expect(a.units[0].hp).toBe(23);
+    expect(b.units[0].hp).toBe(23);
     expect(b.air.mission).toEqual({ kind: 'transfer', provinceId: 11 });
   });
 
@@ -329,26 +403,67 @@ describe('air combat domains', () => {
     expect(restored.state.armies.wing.air).toMatchObject({ mode: 'airborne', mission: { kind: 'transfer', provinceId: 10 } });
   });
 
-  it('builds rural airbases from Phase II and trains aircraft into a separate grounded formation', () => {
+  it('builds rural airbases through Level 3 without research and trains only in city factories', () => {
     const sim = fixture();
-    const ctx = { ...sim, world: { ...sim.world, provinces: sim.world.provinces.map(province => ({ ...province, urban: false })) } };
+    const ctx = { ...sim, world: { ...sim.world, provinces: sim.world.provinces.map(province => ({ ...province, urban: province.id !== 11 })) } };
     const country = ctx.state.countries[1];
-    Object.assign(country.stockpile, { funds: 25000, stone: 5000, metal: 3000, oil: 1000, manpower: 500 });
-    expect(queueBuilding(ctx, 10, 'airbase', 1).ok).toBe(false);
-    country.phase = 2;
-    expect(queueBuilding(ctx, 10, 'airbase', 1).ok).toBe(true);
-    expect(stepConstruction(ctx, 7)).toMatchObject([{ buildingId: 'airbase' }]);
+    country.technologies = initialTechnologyLevels('unlocked');
+    Object.assign(country.stockpile, { funds: 30000, stone: 5000, metal: 3000, oil: 1000, manpower: 500 });
+    expect(queueBuilding(ctx, 10, 'airbase', 1)).toMatchObject({ ok: false, reason: 'Airbases can only be built outside cities.' });
+    expect(queueBuilding(ctx, 11, 'aircraftFactory', 1)).toMatchObject({ ok: false, reason: 'Aircraft Factories can only be built in a city.' });
+    const runwayCosts = [
+      { funds: 600, stone: 220, metal: 60 },
+      { funds: 1200, stone: 400, metal: 150 },
+      { funds: 2500, stone: 850, metal: 350 },
+    ];
+    for (const [index, tier] of BUILDINGS.airbase.tiers.entries()) {
+      const before = { ...country.stockpile };
+      const cost = runwayCosts[index];
+      expect(queueBuilding(ctx, 11, 'airbase', 1).ok).toBe(true);
+      expect(ctx.state.constructionQueues[11][0].paidCost).toEqual(cost);
+      expect(country.stockpile).toMatchObject({
+        funds: before.funds - cost.funds, stone: before.stone - cost.stone, metal: before.metal - cost.metal,
+      });
+      expect(stepConstruction(ctx, tier.work)).toMatchObject([{ buildingId: 'airbase' }]);
+      expect(ctx.state.provinceBuildings[11].airbase).toBe(index + 1);
+    }
+    expect(queueBuilding(ctx, 11, 'airbase', 1)).toMatchObject({ ok: false, reason: 'Maximum level reached.' });
+    expect(producibleUnits(ctx, 11, 1)).not.toContain('light-fighter');
+    expect(queueUnit(ctx, 11, 'light-fighter', 1)).toMatchObject({ ok: false, reason: 'Requires an Aircraft Factory in a city.' });
+    expect(queueBuilding(ctx, 10, 'aircraftFactory', 1).ok).toBe(true);
+    expect(ctx.state.constructionQueues[10][0].paidCost).toEqual({ funds: 2000, stone: 350, metal: 300 });
+    expect(stepConstruction(ctx, 7)).toMatchObject([{ buildingId: 'aircraftFactory' }]);
     ctx.state.armies.land = army('land', 1);
-    expect(queueUnit(ctx, 10, 'heavy-bomber', 1).ok).toBe(false);
+    expect(producibleUnits(ctx, 10, 1)).toContain('heavy-bomber');
     expect(queueUnit(ctx, 10, 'light-fighter', 1).ok).toBe(true);
     const [finished] = stepProduction(ctx, 2.5);
     expect(ctx.state.armies[finished.armyId]).toMatchObject({
-      air: { mode: 'grounded', homeProvinceId: 10 }, units: [{ typeId: 'light-fighter', count: 1, hp: 100 }],
+      air: { mode: 'grounded', homeProvinceId: 10 }, units: [{ typeId: 'light-fighter', count: 1, hp: 65 }],
     });
     expect(ctx.state.armies.land.units).toHaveLength(1);
     expect(parseGameState(ctx.state).armies[finished.armyId].air).toEqual({ mode: 'grounded', homeProvinceId: 10 });
+    ctx.state.provinceBuildings[10].aircraftFactory = 3;
+    expect(unitProductionWorkRate(ctx, 10, 'light-fighter')).toBe(4);
+  });
+
+  it('lands and launches from a Level 5 factory with Level 1 refuelling, then refuels faster at a Level 3 airbase', () => {
+    const ctx = fixture();
+    const world = { ...ctx.world, provinceAt: (x: number) => x < 200 ? 10 : 11,
+      provinces: ctx.world.provinces.map(province => ({ ...province, urban: province.id !== 10 })) };
+    const session = { ...ctx, world };
     ctx.state.provinceBuildings[10].airbase = 3;
-    expect(unitProductionWorkRate(ctx, 10, 'light-fighter')).toBe(2);
+    ctx.state.provinceBuildings[11] = { barracks: 0, tankPlant: 0, ordnance: 0, missileSite: 0, aircraftFactory: 5 };
+    const wing = army('wing', 1, 100, 100, 0, 'light-fighter', 1);
+    wing.air = { mode: 'grounded', homeProvinceId: 10 };
+    ctx.state.armies.wing = wing;
+
+    expect(issueMoveOrder(session, wing.id, 300, 100).ok).toBe(true);
+    stepAirMovement(session, 5, 0);
+    expect(wing.air).toMatchObject({ mode: 'grounded', homeProvinceId: 11, refuelRemaining: 2, refuelTotal: 2 });
+    expect(issueMoveOrder(session, wing.id, 100, 100).ok).toBe(true);
+    stepAirMovement(session, 0, 2);
+    stepAirMovement(session, 5, 0);
+    expect(wing.air).toMatchObject({ mode: 'grounded', homeProvinceId: 10, refuelRemaining: 0.8, refuelTotal: 0.8 });
   });
 
   it('keeps flights out of surface close combat and ordinary bombardment', () => {
@@ -410,13 +525,13 @@ describe('air combat domains', () => {
     expect(parseGameState(ctx.state).armies.gun.airDefenseTargetArmyId).toBe(far.id);
     ctx.state.simulationTick = 10;
     expect(stepCombat(ctx, 0.1)).toMatchObject([{ kind: 'bombardment', weapon: 'antiAir', targetArmyId: far.id }]);
-    expect(near.units[0].hp).toBe(100);
-    expect(far.units[0].hp).toBe(85);
+    expect(near.units[0].hp).toBe(65);
+    expect(far.units[0].hp).toBe(50);
     far.x = 400;
     stepCombat(ctx, 0.1);
     expect(gun.airDefenseTargetArmyId).toBeUndefined();
-    expect(near.units[0].hp).toBe(85);
-    expect(far.units[0].hp).toBe(85);
+    expect(near.units[0].hp).toBe(50);
+    expect(far.units[0].hp).toBe(50);
   });
 
   it('merges a transfer into an idle wing at the destination and preserves refuelling and HP', () => {
@@ -433,7 +548,7 @@ describe('air combat domains', () => {
     expect(issueMoveOrder(ctx, transferring.id, 300, 100).ok).toBe(true);
     stepAirMovement(ctx, 0.3, 0.06);
     expect(ctx.state.armies.transferring).toBeUndefined();
-    expect(parked.units[0]).toMatchObject({ count: 2, hp: 155 });
+    expect(parked.units[0]).toMatchObject({ count: 2, hp: 120 });
     expect(parked.air).toMatchObject({ mode: 'grounded', homeProvinceId: 11, refuelRemaining: 1.2 });
   });
 

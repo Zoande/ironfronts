@@ -1,13 +1,12 @@
 /** Data-driven provincial building construction. */
 import type { SimContext } from './sim-context';
+import { awardCommanderXp } from './commander-xp';
 import type { ConstructionOrder, ProvinceBuildings, Stockpile } from './game-state';
 import type { BuildingId } from './building-ids';
-import { BUILDING_REQUIRED_PHASE } from './phase';
-import { TECHNOLOGY_LABELS, technologyLevels } from './technology';
+import { compressedBuildingTiers, type TierRecipe } from './building-recipes';
 import { shipyardLaunchPoint } from './naval/navigation';
 import { provinceQueueLimitReason } from './province-queue-limit';
 
-interface TierRecipe { readonly cost: Partial<Stockpile>; readonly work: number }
 interface BuildingDef {
   readonly label: string;
   readonly kind: 'military' | 'industry' | 'recruitment' | 'fortification';
@@ -17,50 +16,28 @@ interface BuildingDef {
   readonly buildWork: number;
   readonly buildTimeHours: number;
 }
-const definition = (label: string, kind: BuildingDef['kind'], recipes: readonly TierRecipe[]): BuildingDef => {
-  const tiers = [...recipes];
-  const growth = [1.45, 1.7, 2] as const;
-  for (const factor of kind === 'military' && tiers.length === 5 ? growth : []) {
-    const previous = tiers.at(-1)!;
-    tiers.push({
-      work: Math.round(previous.work * factor),
-      cost: Object.fromEntries(Object.entries(previous.cost).map(([key, value]) => [key, Math.round((value ?? 0) * factor)])),
-    });
-  }
+function definition(label: string, kind: BuildingDef['kind'], tiers: readonly TierRecipe[]): BuildingDef {
   return { label, kind, tiers, cost: tiers[0].cost, buildWork: tiers[0].work, buildTimeHours: tiers[0].work };
-};
+}
 
 export const BUILDINGS: Record<BuildingId, BuildingDef> = {
-  barracks: definition('Barracks', 'military', [
-    { work: 4, cost: { funds: 700, stone: 180 } }, { work: 8, cost: { funds: 1100, stone: 280 } },
-    { work: 14, cost: { funds: 1700, stone: 420 } }, { work: 26, cost: { funds: 2600, stone: 650 } },
-    { work: 42, cost: { funds: 4000, stone: 1000 } },
-  ]),
-  tankPlant: definition('Tank Plant', 'military', [
-    { work: 12, cost: { funds: 2200, stone: 400, metal: 300 } }, { work: 16, cost: { funds: 3200, stone: 600, metal: 450 } },
-    { work: 22, cost: { funds: 4500, stone: 850, metal: 650 } }, { work: 30, cost: { funds: 6500, stone: 1200, metal: 900 } },
-    { work: 42, cost: { funds: 9000, stone: 1700, metal: 1300 } },
-  ]),
-  ordnance: definition('Ordnance Workshop', 'military', [
-    { work: 12, cost: { funds: 2500, stone: 450, metal: 350 } }, { work: 17, cost: { funds: 3600, stone: 675, metal: 525 } },
-    { work: 23, cost: { funds: 5200, stone: 950, metal: 750 } }, { work: 31, cost: { funds: 7500, stone: 1400, metal: 1100 } },
-    { work: 43, cost: { funds: 10500, stone: 2000, metal: 1600 } },
-  ]),
-  shipyard: definition('Shipyard', 'military', [
-    { work: 12, cost: { funds: 2500, stone: 450, metal: 350 } }, { work: 17, cost: { funds: 3600, stone: 675, metal: 525 } },
-    { work: 23, cost: { funds: 5200, stone: 950, metal: 750 } }, { work: 31, cost: { funds: 7500, stone: 1400, metal: 1100 } },
-    { work: 43, cost: { funds: 10500, stone: 2000, metal: 1600 } },
-  ]),
+  barracks: definition('Barracks', 'military', compressedBuildingTiers('barracks')),
+  tankPlant: definition('Tank Plant', 'military', compressedBuildingTiers('tankPlant')),
+  ordnance: definition('Ordnance Workshop', 'military', compressedBuildingTiers('ordnance')),
+  shipyard: definition('Shipyard', 'military', compressedBuildingTiers('shipyard')),
   airbase: definition('Airbase', 'military', [
-    { work: 7, cost: { funds: 2500, stone: 500, metal: 200 } },
-    { work: 21, cost: { funds: 5000, stone: 1000, metal: 450 } },
-    { work: 56, cost: { funds: 10000, stone: 2500, metal: 1000 } },
+    { work: 7, cost: { funds: 600, stone: 220, metal: 60 } },
+    { work: 21, cost: { funds: 1200, stone: 400, metal: 150 } },
+    { work: 56, cost: { funds: 2500, stone: 850, metal: 350 } },
   ]),
-  missileSite: definition('Missile Site', 'military', [
-    { work: 27, cost: { funds: 5000, stone: 900, metal: 900 } }, { work: 30, cost: { funds: 7200, stone: 1300, metal: 1300 } },
-    { work: 34, cost: { funds: 10000, stone: 1800, metal: 1800 } }, { work: 38, cost: { funds: 14000, stone: 2500, metal: 2500 } },
-    { work: 44, cost: { funds: 20000, stone: 3500, metal: 3500 } },
+  aircraftFactory: definition('Aircraft Factory', 'military', [
+    { work: 7, cost: { funds: 2000, stone: 350, metal: 300 } },
+    { work: 28, cost: { funds: 6500, stone: 1100, metal: 950 } },
+    { work: 64, cost: { funds: 12000, stone: 2200, metal: 1700 } },
+    { work: 112, cost: { funds: 22000, stone: 4200, metal: 3200 } },
+    { work: 175, cost: { funds: 32000, stone: 5600, metal: 4400 } },
   ]),
+  missileSite: definition('Missile Site', 'military', compressedBuildingTiers('missileSite')),
   industry: definition('Industry', 'industry', [
     { work: 8, cost: { funds: 600, stone: 150, metal: 65 } },
     { work: 18, cost: { funds: 1700, stone: 400, metal: 180 } },
@@ -91,6 +68,11 @@ export interface BuildOption { readonly id: BuildingId; readonly affordable: boo
 function isUrban(ctx: SimContext, provinceId: number): boolean {
   return ctx.world.provinces.find((province) => province.id === provinceId)?.urban ?? false;
 }
+
+export function aircraftFacilitySiteBlock(buildingId: BuildingId, urban: boolean): string | undefined {
+  if (buildingId === 'airbase' && urban) return 'Airbases can only be built outside cities.';
+  if (buildingId === 'aircraftFactory' && !urban) return 'Aircraft Factories can only be built in a city.';
+}
 function affordable(stockpile: Stockpile, cost: Partial<Stockpile>): boolean {
   return Object.entries(cost).every(([key, value]) => stockpile[key as keyof Stockpile] >= (value ?? 0));
 }
@@ -114,20 +96,10 @@ function eligibility(ctx: SimContext, provinceId: number, buildingId: BuildingId
   if (buildingId === 'shipyard' && (!urban || !shipyardLaunchPoint(ctx.world, provinceId))) {
     return { id: buildingId, targetTier, affordable: false, reason: 'Shipyards require a city with navigable sea access.' };
   }
+  const aircraftSiteBlock = aircraftFacilitySiteBlock(buildingId, urban);
+  if (aircraftSiteBlock) return { id: buildingId, targetTier, affordable: false, reason: aircraftSiteBlock };
   if (!urban && (buildingId === 'tankPlant' || buildingId === 'missileSite' || buildingId === 'industry')) {
     return { id: buildingId, targetTier, affordable: false, reason: `${def.label} can only be built in a city.` };
-  }
-  if (buildingId !== 'industry' && buildingId !== 'recruitmentOffice' && buildingId !== 'fort') {
-    const technology = technologyLevels(ctx.state.countries[countryId]);
-    if (buildingId === 'missileSite' && targetTier === 1 && technology.artillery < 8) {
-      return { id: buildingId, targetTier, affordable: false, reason: 'Requires Artillery Level 8.' };
-    }
-    const branch = buildingId === 'missileSite' ? 'ordnance' : buildingId;
-    if (targetTier > technology[branch]) {
-      return { id: buildingId, targetTier, affordable: false, reason: `Requires ${TECHNOLOGY_LABELS[branch]} research Level ${targetTier}.` };
-    }
-    const required = BUILDING_REQUIRED_PHASE[buildingId];
-    if ((ctx.state.countries[countryId]?.phase ?? 1) < required) return { id: buildingId, targetTier, affordable: false, reason: `Requires phase ${required}.` };
   }
   const recipe = def.tiers[targetTier - 1];
   const country = ctx.state.countries[countryId];
@@ -158,7 +130,7 @@ export function queueBuilding(ctx: SimContext, provinceId: number, buildingId: B
   for (const [key, amount] of Object.entries(recipe.cost)) country.stockpile[key as keyof Stockpile] -= amount ?? 0;
   const order: ConstructionOrder = {
     id: `bld-${ctx.state.nextOrderId++}`, buildingId, ownerCountryId: countryId,
-    targetTier: option.targetTier, progressWork: 0, totalWork: recipe.work,
+    targetTier: option.targetTier, paidCost: recipe.cost, progressWork: 0, totalWork: recipe.work,
     progressHours: 0, totalHours: recipe.work,
   };
   (ctx.state.constructionQueues[provinceId] ??= []).push(order);
@@ -184,6 +156,7 @@ export function stepConstruction(ctx: SimContext, dtHours: number): BuildingComp
       if (!Object.hasOwn(BUILDINGS, buildingId)) continue;
       const buildings = (ctx.state.provinceBuildings[provinceId] ??= { ...EMPTY_BUILDINGS });
       buildings[buildingId] = active.targetTier ?? 1;
+      awardCommanderXp(ctx.state, active.ownerCountryId, 'construction');
       done.push({ provinceId, buildingId, ownerCountryId: active.ownerCountryId,
         ...(BUILDINGS[buildingId].kind !== 'military' ? { targetTier: active.targetTier } : {}) });
     }

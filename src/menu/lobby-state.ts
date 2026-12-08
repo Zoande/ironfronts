@@ -13,7 +13,6 @@ export function assignedCountry(lobby: GameLobby): LobbyCountry | null {
  */
 export function selectableCountries(lobby: GameLobby): LobbyCountry[] {
   return lobby.countries.filter((country) =>
-    country.alive
-    && !country.claimed
+    !country.claimed
     && country.startingCities >= MIN_STARTING_CITIES);
 }

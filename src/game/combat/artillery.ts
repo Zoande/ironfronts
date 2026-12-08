@@ -9,8 +9,8 @@ import { wrappedDistance } from '../geometry';
 import { addDamage, applyPendingDamage, calculateDamage, type GroupRef, type PendingDamage } from './damage';
 import { removeArmyFromAllFronts } from './fronts';
 import type { CombatEvent } from './events';
-import { revealFiringArmy } from './targeting';
-import { activeTransportStats, combatDomain } from '../naval/transport';
+import { allowsCombatInitiation, revealFiringArmy } from './targeting';
+import { combatDomain, transportStatsForGroup } from '../naval/transport';
 import { isAirborne } from '../air/state';
 import { isSubmerged } from '../naval/navigation';
 
@@ -34,12 +34,12 @@ function artilleryDamage(
     ...army,
     units: army.units.filter(group => {
       const type = unitType(group.typeId);
-      return type.engagementRange > 0 && type.engagementRange >= distance
+      return !transportStatsForGroup(army, group.typeId) && type.engagementRange > 0 && type.engagementRange >= distance
         && (type.baseId !== 'cruiser' || !isSubmerged(target));
     }),
   };
   return calculateDamage([artilleryOnly], 'attack', [target], dtHours, undefined, (shooter, group) => {
-    const transport = combatDomain(shooter) === 'naval' ? activeTransportStats(shooter) : null;
+    const transport = combatDomain(shooter) === 'naval' ? transportStatsForGroup(shooter, group.typeId) : null;
     if (transport) return transport.attack;
     const type = unitType(group.typeId);
     return type.baseId === 'cruiser' ? { ...type.attack, submarine: 0 } : type.attack;
@@ -60,7 +60,8 @@ export function stepArtillery(
     if (army.upgrade || army.air || closeFired.has(army.id)) continue;
     const waiting = army.order?.wait;
     if (!waiting && (army.order || (army.status !== 'idle' && army.status !== 'atSea'))) continue;
-    const artillery = army.units.filter((group) => unitType(group.typeId).engagementRange > 0);
+    const artillery = army.units.filter(group => !transportStatsForGroup(army, group.typeId)
+      && unitType(group.typeId).engagementRange > 0);
     if (artillery.length === 0) continue;
     const range = Math.max(...artillery.map((group) => unitType(group.typeId).engagementRange));
     const visibility = visibilityByCountry.get(army.ownerCountryId)
@@ -72,7 +73,7 @@ export function stepArtillery(
     for (const candidate of armies) {
       if (isAirborne(candidate) || candidate.ownerCountryId === army.ownerCountryId || candidate.retreat?.protected
         || !areHostile(session.state, army.ownerCountryId, candidate.ownerCountryId)
-        || visibility.get(candidate.id) === 'hidden') continue;
+        || visibility.get(candidate.id) === 'hidden' || !allowsCombatInitiation(session, army, candidate)) continue;
       const distance = wrappedDistance(army.x, army.z, candidate.x, candidate.z, session.world.width);
       if (distance > range) continue;
       if (isSubmerged(candidate) && !artillery.some(group => {
