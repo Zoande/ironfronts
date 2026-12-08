@@ -9,6 +9,7 @@ struct ArmyModelParams { count: u32, mode: u32, pad0: u32, pad1: u32 };
 @group(1) @binding(0) var<storage, read> armyModels: array<ArmyModel>;
 @group(1) @binding(1) var<uniform> armyModelParams: ArmyModelParams;
 
+struct Mount {pivot:vec4f, joints:vec4f};
 struct LandAnimationParams {
   clips: array<vec4u, 8>,
   jointCount: u32,
@@ -17,6 +18,7 @@ struct LandAnimationParams {
   pad2: u32,
   sizing: vec4f,
   turret: vec4f,
+  mounts:array<Mount,3>,
 };
 @group(2) @binding(0) var<storage, read> animationFrames: array<mat4x4f>;
 @group(2) @binding(1) var<uniform> animationParams: LandAnimationParams;
@@ -71,7 +73,7 @@ fn landModelVertex(
   let retreating = (flags & 4u) != 0u;
   let kind = u32(model.a.w + .5);
   let ship = kind == 5u || (kind >= 9u && kind <= 12u);
-  let aircraft = kind >= 14u && kind <= 16u;
+  let aircraft = (kind >= 14u && kind <= 16u) || kind==19u;
   var flight=vec4f(0);
   if(aircraft){flight=aircraftMotion(flags,model.c.y,model.c.z);}
   let humanoid = kind == 0u || kind == 7u;
@@ -97,6 +99,22 @@ fn landModelVertex(
   if((flags&2048u)!=0u){state=3u;clock=clamp(uniforms.sunTime.w-model.c.z+.14,0.0,.95);}
   let dead=(flags&16u)!=0u;
   if(dead){state=6u;clock=(uniforms.sunTime.w-model.c.y)/2.0;}
+  var mountPivot=animationParams.turret.xyz;
+  var restYaw=0.;
+  var mountVertex=f32(joints.x)==animationParams.sizing.z || f32(joints.x)==animationParams.sizing.w;
+  if(ship && engaged && !dead && kind!=5u && kind!=11u){
+    var delay=0.;
+    for(var i=0u;i<3u;i++){
+      let m=animationParams.mounts[i];
+      if(f32(joints.x)==m.joints.x || f32(joints.x)==m.joints.y){
+        mountVertex=true;mountPivot=m.pivot.xyz;restYaw=m.pivot.w;delay=m.joints.z*.20;
+      }
+    }
+    if(mountVertex){
+      let periods=array<f32,4>(10.,4.,6.,7.);
+      clock=(uniforms.sunTime.w-delay)/periods[clamp(kind,9u,12u)-9u]+phase;state=3u;
+    }
+  }
   var skin=landSkin(state,clock,joints,weights);
   let blend=smoothstep(0.0,.3,uniforms.sunTime.w-model.c.z);
   if(aircraft){
@@ -125,7 +143,7 @@ fn landModelVertex(
   var headingDelta = model.b.w - model.c.w;
   headingDelta -= 6.2831853 * round(headingDelta / 6.2831853);
   var heading = model.c.w + headingDelta * motion;
-  let independentTurret=engaged && !aircraft && !humanoid && kind != 5u && kind != 11u;
+  let independentTurret=engaged && (!moving || ship || (flags&2048u)!=0u) && !aircraft && !humanoid && kind != 5u && kind != 11u;
   if(independentTurret){heading=model.c.w;}
   if(aircraft){
     let tangent=uniforms.sunTime.w*.44+phase*6.2831853+3.14159265;
@@ -157,10 +175,20 @@ fn landModelVertex(
   if(aircraft && f32(joints.x)==animationParams.turret.w){
     local*=1.0-smoothstep(.15,.83,flight.z);
   }
-  if(independentTurret && (f32(joints.x)==animationParams.sizing.z || f32(joints.x)==animationParams.sizing.w)){
-    let pivot=animationParams.turret.xyz*vec3f(1.0,1.0,-1.0)*scale;
-    let delta=model.b.w-model.c.w;let c=cos(delta);let s=sin(delta);
-    let offset=local-pivot;
+  if(independentTurret && mountVertex){
+    let pivot=mountPivot*vec3f(1.0,1.0,-1.0)*scale;
+    let turn=model.b.w-model.b.x;
+    let aim=model.b.x+(turn-round(turn/6.2831853)*6.2831853)*motion;
+    let raw=aim-model.c.w-restYaw;
+    let delta=select(raw,clamp(atan2(sin(raw),cos(raw)),-2.62,2.62),ship);
+    let c=cos(delta);let s=sin(delta);
+    var offset=local-pivot;
+    if((flags&2048u)!=0u && f32(joints.x)==animationParams.sizing.w){
+      let angle=model.c.x;
+      let elevate=mat2x2f(cos(angle),sin(angle),-sin(angle),cos(angle));
+      offset=vec3f(offset.x,elevate*offset.yz);
+      localNormal=vec3f(localNormal.x,elevate*localNormal.yz);
+    }
     local=pivot+vec3f(offset.x*c-offset.z*s,offset.y,offset.x*s+offset.z*c);
     localNormal=vec3f(localNormal.x*c-localNormal.z*s,localNormal.y,localNormal.x*s+localNormal.z*c);
   }
@@ -173,6 +201,22 @@ fn landModelVertex(
     local=vec3f(local.x,local.y*cos(pitch)-local.z*sin(pitch)+sin(seaTime*.72)*.055,local.y*sin(pitch)+local.z*cos(pitch));
     localNormal=vec3f(localNormal.x,localNormal.y*cos(pitch)-localNormal.z*sin(pitch),localNormal.y*sin(pitch)+localNormal.z*cos(pitch));
   }
+  if((flags & 4194304u)!=0u){
+    let roll=(f32((flags>>12u)&31u)-16.0)*.025;
+    let pitch=(f32((flags>>17u)&31u)-16.0)*.025;
+    let bank=mat2x2f(cos(roll),sin(roll),-sin(roll),cos(roll));
+    let incline=mat2x2f(cos(pitch),-sin(pitch),sin(pitch),cos(pitch));
+    local=vec3f(bank*local.xy,local.z);
+    local=vec3f(local.x,incline*local.yz);
+    localNormal=vec3f(bank*localNormal.xy,localNormal.z);
+    localNormal=vec3f(localNormal.x,incline*localNormal.yz);
+  }
+  if(humanoid && !dead && model.b.x>0.0){
+    let since=uniforms.sunTime.w-(model.b.x-1.0);
+    let duck=smoothstep(0.0,.13,since)*(1.0-smoothstep(.22,.62,since));
+    local.y*=1.0-.26*duck;
+    local.z-=max(local.y,0.0)*.14*duck;
+  }
   let rotated = vec3f(local.x * cosine - local.z * sine, local.y, local.x * sine + local.z * cosine);
   let rotatedNormal = normalize(vec3f(
     localNormal.x * cosine - localNormal.z * sine,
@@ -181,9 +225,13 @@ fn landModelVertex(
   ));
   let centerXZ = mix(model.a.xy, model.d.xy, legTravel) + vec2f(copyOffset, 0.0) + select(vec2f(0),flight.xy,aircraft);
   var ground = heightAt(centerXZ / uniforms.map.xy);
+  if((flags&64u)!=0u && (flags&2097152u)!=0u && !aircraft && !dead){
+    let packed=u32(-1.-model.b.x+.25);
+    ground=mix(f32(packed%4096u),f32(packed/4096u),legTravel)/16.;
+  }
   if(aircraft){
     let clearance=array<f32,3>(1.55,1.98,2.35);
-    ground=max(ground,SEA_LEVEL)+mix(clearance[kind-14u]*scale,17.0,flight.z);
+    ground=max(ground,SEA_LEVEL)+mix(select(clearance[min(2u,kind-14u)],1.76,kind==19u)*scale,17.0,flight.z);
   }
   if(ship){ground=SEA_LEVEL+oceanWaveHeight(centerXZ,1.0-bankAt(centerXZ/uniforms.map.xy));}
   let worldPosition = vec3f(centerXZ.x + rotated.x, ground + rotated.y + 0.12, centerXZ.y + rotated.z);
@@ -192,12 +240,12 @@ fn landModelVertex(
   output.normal = rotatedNormal;
   output.uv = uv;
   output.ownerColor = unpackLandRgb(model.a.z);
-  output.alpha = (1.0 - smoothstep(1500.0, 1900.0, uniforms.interaction.y))
+  output.alpha = transferOpacity(model.b.y,uniforms.sunTime.w-model.d.w) * (1.0 - smoothstep(1500.0, 1900.0, uniforms.interaction.y))
     * (1.0 - mapFog(worldPosition.xz))
     * select(1.0,1.0-smoothstep(3.0,5.0,uniforms.sunTime.w-model.c.y),dead);
   output.selected = f32(flags & 1u);
   output.worldPosition = worldPosition;
-  output.colorLayer=select(select(0,3,kind==0u),4,kind==7u);
+  output.colorLayer=select(select(select(0,3,kind==0u),4,kind==7u),5,kind==19u);
   return output;
 }
 

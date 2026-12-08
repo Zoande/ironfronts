@@ -15,10 +15,10 @@ export function canPresentArtilleryFire(
 export const CAMPAIGN_MODELS = [
   'infantry', 'armored-car', 'tank', 'artillery', 'scout-car', 'transport', 'heavy-tank',
   'militia', 'light-tank', 'battleship', 'destroyer', 'submarine', 'cruiser', 'anti-air',
-  'light-fighter', 'medium-bomber', 'heavy-bomber', 'airplane-truck', 'airbase',
+  'light-fighter', 'medium-bomber', 'heavy-bomber', 'airplane-truck', 'airbase', 'naval-bomber',
 ] as const;
-export type ArmyModelKind = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17;
-export const isAircraftKind = (kind: number) => kind >= 14 && kind <= 16;
+export type ArmyModelKind = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 19;
+export const isAircraftKind = (kind: number) => (kind >= 14 && kind <= 16) || kind === 19;
 export const isShipKind = (kind: number) => kind === 5 || (kind >= 9 && kind <= 12);
 
 export interface ProjectedTroopGroup {
@@ -58,7 +58,8 @@ function modelKindForUnit(typeId: string): ArmyModelKind {
   if (typeId === 'cruiser') return 12;
   if (typeId === 'anti-air') return 13;
   if (typeId === 'light-fighter') return 14;
-  if (typeId === 'medium-bomber' || typeId === 'naval-bomber') return 15;
+  if (typeId === 'medium-bomber') return 15;
+  if (typeId === 'naval-bomber') return 19;
   if (typeId === 'heavy-bomber') return 16;
   if (typeId === 'airplane-truck') return 17;
   if (typeId === 'medium-tank') return 2;

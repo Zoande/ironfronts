@@ -25,7 +25,7 @@ struct ShadowOut {
   var local=select(corner*radii[min(family,3u)]*${TROOP_MODEL_SCALE},vec2f(corner.x*6.5,corner.y*12.0+9.0),ship);
   // The new silhouettes have different beam and length at the authored map scale.
   let paintedShip = ship;
-  let hulls = array<vec2f,5>(vec2f(2.10,9.1),vec2f(3.20,15.6),vec2f(1.46,12.1),vec2f(1.08,10.4),vec2f(1.96,14.4));
+  let hulls = array<vec2f,5>(vec2f(3.15,13.65),vec2f(3.20,15.6),vec2f(1.46,12.1),vec2f(1.08,10.4),vec2f(1.96,14.4));
   let hull = hulls[select(0u,clamp(kind,9u,12u)-8u,kind>=9u)];
   if (paintedShip) {
     local = vec2f(corner.x * hull.x * 4.0, mix(-hull.y,hull.y*3.1,corner.y*.5+.5));
@@ -39,7 +39,7 @@ struct ShadowOut {
   }
   let offset=vec2f(local.x*cos(heading)-local.y*sin(heading),local.x*sin(heading)+local.y*cos(heading));
   let travel=select(0.0,clamp((uniforms.sunTime.w-unit.d.w)/max(.0001,unit.d.z),0.0,1.0),unit.d.z>0.0);
-  let aircraft=kind>=14u&&kind<=16u;
+  let aircraft=(kind>=14u&&kind<=16u)||kind==19u;
   var flight=vec4f(0);
   if(aircraft){flight=aircraftMotion(u32(unit.b.z),unit.c.y,unit.c.z);}
   let center=mix(unit.a.xy,unit.d.xy,travel)+vec2f(f32(i32(instance/params.count)-1)*uniforms.map.x,0);
@@ -55,6 +55,7 @@ struct ShadowOut {
   output.ship=select(select(0.0,1.0,ship),2.0,paintedShip);
   if(ship){output.alpha=select(0.0,.42,(u32(unit.b.z)&2u)!=0u)*(1.0-smoothstep(1500.0,1900.0,uniforms.interaction.y))*(1.0-mapFog(xz));}
   if((u32(unit.b.z)&16u)!=0u){output.alpha*=1.0-smoothstep(3.0,5.0,uniforms.sunTime.w-unit.c.y);}
+  output.alpha*=transferOpacity(unit.b.y,uniforms.sunTime.w-unit.d.w);
   return output;
 }
 @fragment fn landShadowFragment(input:ShadowOut)->@location(0) vec4f {

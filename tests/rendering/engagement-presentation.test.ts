@@ -17,7 +17,7 @@ function encounter(family:string){
   }])) as unknown as Record<string,ProjectedArmy>;
   const session={state:{armies,provinceBuildings:{},relations:{'1:2':'war'},provinceOwners:{1:1}},serverNow:()=>t*1000};
   const renderer={manifest:{world:{width:2000}},camera:{distance:100,target:[100,0,100]},
-    get unitAnimationTime(){return t;},provinceIdAtWorld:()=>1,provinceCenter:()=>[112,100],
+    get unitAnimationTime(){return t;},clearGroundPose:()=>true,vehicleGrade:()=>[0,0],provinceIdAtWorld:()=>1,provinceCenter:()=>[112,100],
     isWorldPointVisible:()=>true,expandRoadRoute:()=>[],setFieldworks:(_:unknown,n:number)=>{works=n;},
     setArmyMarkers:(_:unknown,_n:number,_p:unknown,records:Float32Array,n:number)=>{
       models=Array.from({length:n},(_,i)=>Array.from(records.slice(i*16,i*16+16)));
@@ -105,4 +105,47 @@ it('keeps grounded planes, airborne patrol and the truck representation distinct
   expect(mixed.some(model=>model[3]===7)).toBe(true);
   expect(mixed.some(model=>model[3]===17)).toBe(true);
   expect(mixed.filter(model=>model[3]===17).every(model=>(model[6] & (8|32|128))===0)).toBe(true);
+});
+
+it('keeps surviving actors at their interpolated poses when reinforcements join and a retreat stops',()=>{
+  const {tick,armies}=encounter('infantry');
+  armies[1].composition!.groups=[{typeId:'infantry',count:2,health:1},{typeId:'artillery',count:1,health:1}];
+  const before=tick(0,68,'moving').models.slice(0,3);
+  armies[1].composition!.groups=[...armies[1].composition!.groups,{typeId:'medium-tank',count:1,health:1}];
+  const retreat=tick(.2,66,'retreating').models.slice(0,4);
+  const stopped=tick(.4,64,'idle').models.slice(0,4);
+  for(const [old,next] of [[before,retreat],[retreat,stopped]]){
+    for(const actor of old){
+      const survivor=next.find(item=>item[9]===actor[9]);
+      expect(survivor).toBeDefined();
+      const f=.2/actor[14];
+      expect(survivor![0]).toBeCloseTo(actor[0]+(actor[12]-actor[0])*f,4);
+      expect(survivor![1]).toBeCloseTo(actor[1]+(actor[13]-actor[1])*f,4);
+    }
+  }
+});
+
+it('drops hidden representatives and starts a fresh column at the observed position on reacquisition',()=>{
+  const {tick,armies}=encounter('infantry');
+  const first=tick(0,68,'moving').models.slice(0,4);
+  const phases=new Set(first.map(m=>m[9]));
+  armies[1].contact='contact';
+  expect(tick(.2,72,'moving').models.every(m=>!phases.has(m[9]))).toBe(true);
+  armies[1].contact='visible';
+  const visible=tick(8,150,'moving').models.filter(m=>phases.has(m[9]));
+  expect(visible).toHaveLength(4);
+  expect(visible.every(m=>Math.abs(m[0]-armies[1].x)<20)).toBe(true);
+});
+
+it('rallies the winning infantry toward its province center after the front closes',()=>{
+  const {tick,armies}=encounter('infantry');
+  armies[1].composition!.groups=[{typeId:'infantry',count:1,health:1}];
+  const soldier=tick(0,2,'engaged').models[0];
+  let survivor=soldier;
+  for(let i=1;i<=35;i++){
+    survivor=tick(i*.2,2,'idle').models.find(m=>m[9]===soldier[9])!;
+  }
+  expect(survivor[0]).toBeGreaterThan(108);
+  expect(Math.hypot(survivor[0]-112,survivor[1]-100)).toBeLessThan(3);
+  expect(survivor[6]&8).toBe(0);
 });

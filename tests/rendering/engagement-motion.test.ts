@@ -1,5 +1,6 @@
 import { describe,expect,it } from 'vitest';
-import { approachAmount, FieldMotion, Fieldworks, fieldSlot, fitShoulder, isFoot } from '../../src/rendering/engagement-motion';
+import { approachAmount, Fieldworks, fieldSlot, isFoot } from '../../src/rendering/engagement-motion';
+import { GroundMotion } from '../../src/rendering/ground-clearance';
 import { buildArmyFormation } from '../../src/rendering/army-map-presentation';
 
 describe('continuous campaign engagement',()=>{
@@ -13,16 +14,14 @@ describe('continuous campaign engagement',()=>{
     expect(approachAmount(25)).toBeGreaterThan(approachAmount(33));
     expect(approachAmount(2)).toBe(1);
   });
-  it('fans out in depth and folds a coastal slot back onto land',()=>{
+  it('fans the two rows out in depth',()=>{
     const slots=[0,1,2,3].map(i=>fieldSlot(i,0,.2));
     expect(new Set(slots.map(s=>s[1])).size).toBeGreaterThan(1);
-    const p=fitShoulder({x:0,z:0},{x:12,z:0},1,x=>x<9?2:-1);
-    expect(p.x+1).toBeLessThan(9);
   });
   it('continues from the interpolated position across a retreat and the map seam',()=>{
-    const motion=new FieldMotion();
-    const a=motion.follow('a',{x:98,z:0},{x:3,z:0},0,100,5);
-    const b=motion.follow('a',{x:0,z:0},{x:85,z:0},.23,100,5);
+    const motion=new GroundMotion();
+    const a=motion.follow('a',{x:98,z:0,heading:0},{x:3,z:0,heading:0},0,100,5,0,()=>true)!;
+    const b=motion.follow('a',{x:0,z:0,heading:0},{x:85,z:0,heading:0},.23,100,5,0,()=>true)!;
     expect(b.start.x).toBeCloseTo((98+a.end.x)/2);
     expect(b.end.x).toBeLessThan(b.start.x);
   });

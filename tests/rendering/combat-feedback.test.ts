@@ -107,10 +107,11 @@ describe('continuous battle FX attached to visible models', () => {
     const start = main.indexOf('function spawnOngoingBattleFx');
     const block = main.slice(start, main.indexOf('const feedback =', start));
     expect(block).toContain('effectDensityForDistance(lastCombatCameraDistance)');
-    expect(block).toContain('renderer.isWorldPointVisible(visual.x,visual.z,30)');
-    expect(block).toContain('nextLandShot(nowSeconds,visual.phase,visual.kind)');
+    expect(block).toContain('renderer.isWorldPointVisible(visual.x,visual.z,40)');
+    expect(block).toContain('const clock=nowSeconds-mount*.20');
+    expect(block).toContain('nextLandShot(clock-.12,visual.phase,visual.kind)');
     expect(block).toContain('landMuzzlePosition(');
-    expect(block).toContain('targetVisuals.get(visual.targetArmyId)');
+    expect(block).toContain('landCombatVisuals.get(visual.targetKey)');
     expect(block).toContain('combatEffects.spawnWeaponShot(');
     expect(block).not.toContain('spawnVolley(');
     expect(block).not.toContain('provinceBuildings');

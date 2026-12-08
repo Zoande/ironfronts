@@ -49,6 +49,7 @@ export class MapReferenceLayer {
   private readonly sea: ChunkedMarkers;
   private readonly armyMarker: InstanceLayer;
   private readonly armyRecord = new Float32Array(8);
+  readonly ports:ReadonlyArray<{x:number;z:number}>;
   readonly harborRoads?: { mesh: Mesh; ranges: Array<{ firstIndex: number; indexCount: number }> };
 
   constructor(
@@ -57,6 +58,7 @@ export class MapReferenceLayer {
     heightAt: (x: number, z: number) => number,
   ) {
     const navigation = connections ? collectMapNavigation(connections, centers.values(), manifest.world) : null;
+    this.ports=navigation?.ports??[];
     this.provinces = createChunkedMarkers(device, layout, manifest, 'province centers', centers.values(), 0, heightAt);
     const seaPoints = navigation?.seaPoints.map(({ x, z }) => [x, z] as const) ?? [];
     this.sea = createChunkedMarkers(device, layout, manifest, 'sea waypoints', seaPoints, 1, heightAt);

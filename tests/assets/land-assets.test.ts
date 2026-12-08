@@ -26,12 +26,18 @@ describe('campaign assets shared by all graphics presets',()=>{
         expect(triangles).toBeGreaterThan(100);
         previous=triangles;
         const names:string[]=glb.skins[0].joints.map((i:number)=>glb.nodes[i].name);
+        const mounts=family==='battleship'?4:family==='cruiser'?3:family==='destroyer'?2:0;
+        for(let mount=0;mount<mounts;mount++){
+          const suffix=mount===0?'':String(mount);
+          expect(names).toEqual(expect.arrayContaining(['Turret','Gun','Muzzle'].map(bone=>bone+suffix)));
+        }
         if(!lod){
           palette=names;
           const actions=glb.animations.map((a:{name:string})=>a.name);
           if(isAircraftKind(CAMPAIGN_MODELS.indexOf(family))){
             expect(actions).toEqual(expect.arrayContaining(['Cruise','BankLeft','BankRight']));
-            expect(names).toContain('Undercarriage');
+            if(family==='naval-bomber')expect(names).toEqual(expect.arrayContaining(['Airframe','Propeller.4']));
+            else expect(names).toContain('Undercarriage');
           } else {
             expect(actions).toEqual(expect.arrayContaining(family==='airbase'?['Idle']:['Walk','Idle']));
           }
@@ -80,13 +86,14 @@ describe('weapon choreography',()=>{
   });
   it('keeps the projectile endpoint and impact time aligned for different ranges',()=>{
     const pool=new CombatEffectPool(128);
-    pool.spawnWeaponShot(2,10,20,40,60,{now:1000,height:3});
+    const flight=pool.spawnWeaponShot(2,10,20,40,60,{now:1000,height:3});
     const initial=pool.collect(1000,{x:10,z:20},10000);
     const projectile=Array.from({length:initial.count},(_,i)=>i*EFFECT_STRIDE).find(o=>initial.floats[o+2]===EFFECT_KIND.projectile)!;
     expect(initial.floats[projectile+8]).toBe(3);
     expect(initial.floats[projectile+9]).toBe(50);
-    expect(pool.collect(1319,{x:10,z:20},10000).floats[2]).not.toBe(EFFECT_KIND.impact);
-    const landed=pool.collect(1320,{x:10,z:20},10000);
+    const before=pool.collect(1000+flight-1,{x:10,z:20},10000);
+    expect(Array.from({length:before.count},(_,i)=>before.floats[i*EFFECT_STRIDE+2])).not.toContain(EFFECT_KIND.impact);
+    const landed=pool.collect(1000+flight,{x:10,z:20},10000);
     const impact=Array.from({length:landed.count},(_,i)=>i*EFFECT_STRIDE).find(o=>landed.floats[o+2]===EFFECT_KIND.impact)!;
     expect(landed.floats[impact]).toBe(40);expect(landed.floats[impact+1]).toBe(60);
     expect(Array.from({length:landed.count},(_,i)=>landed.floats[i*EFFECT_STRIDE+2])).not.toContain(EFFECT_KIND.projectile);

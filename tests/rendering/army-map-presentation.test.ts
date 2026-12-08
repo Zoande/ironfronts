@@ -4,10 +4,18 @@ import counterIcons from '../../material/metadata/army-counter-icons.json';
 import { drawOrderRoute, orderRoutePoints } from '../../src/rendering/order-route';
 import { battleLineSlot, stoppedColumnOffset } from '../../src/rendering/land-contact-formation';
 import {
-  buildArmyCompositionRows, buildArmyFormation, visualKindForUnit, canPresentArtilleryFire,
+  buildArmyCompositionRows, buildArmyFormation, visualKindForUnit, canPresentArtilleryFire, CAMPAIGN_MODELS, isAircraftKind,
 } from '../../src/rendering/army-map-presentation';
 
 describe('army map presentation LOD data', () => {
+  it('uses the four-engine flying boat for every naval bomber tier',()=>{
+    for(const typeId of ['naval-bomber','naval-bomber-l3']){
+      const [group]=buildArmyFormation([{typeId,count:1,health:1}]);
+      expect(CAMPAIGN_MODELS[group.kind]).toBe('naval-bomber');
+      expect(isAircraftKind(group.kind)).toBe(true);
+    }
+  });
+
   it('halts the leading model at contact while the column still closes up behind it', () => {
     const contact = { x: 5, z: 0 };
     const position = (x: number, offset: number, index: number) =>

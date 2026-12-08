@@ -39,12 +39,15 @@ interface Track {
 }
 interface Clip { name: string; start: number; duration: number; tracks: Track[]; }
 
+export interface ExtraMount {pivot:number[];point:number[];turret:number;gun:number;restYaw:number}
+
 export interface LandModel {
   dispose(): void;
   readonly lods: readonly LandMesh[];
   readonly hullRadius?: number;
   readonly resources: GPUBindGroup;
   readonly metadata: LandMetadata;
+  readonly extraMounts:readonly ExtraMount[];
   readonly fireMuzzle: readonly number[];
   readonly turretPivot: readonly number[];
 }
@@ -183,7 +186,7 @@ function sampleTrack(track: Track, time: number, target: vec3 | quat): void {
   }
 }
 
-function bakePalettes(glb: ParsedGlb, authoredMuzzle: readonly number[]): { matrices: Float32Array; metadata: Uint32Array; fireMuzzle: number[]; turretPivot: number[] } {
+function bakePalettes(glb: ParsedGlb, authoredMuzzle: readonly number[]): { matrices: Float32Array; metadata: Uint32Array; fireMuzzle: number[]; turretPivot: number[];extraMounts:ExtraMount[] } {
   const skin = glb.json.skins[0];
   const jointCount = skin.joints.length;
   const inverseBindValues = readAccessor(glb, skin.inverseBindMatrices);
@@ -227,6 +230,10 @@ function bakePalettes(glb: ParsedGlb, authoredMuzzle: readonly number[]): { matr
   const fireMuzzle = [...authoredMuzzle];
   const turretPivot=[0,0,0];
   const turretNode=glb.json.nodes.findIndex(node=>node.name==='Turret');
+  const mountNodes=[1,2,3].map(n=>['Turret','Gun','Muzzle'].map(b=>glb.json.nodes.findIndex(node=>node.name===b+n)))
+    .filter(nodes=>nodes.every(id=>id>=0));
+  const extraMounts:ExtraMount[]=mountNodes.map(([t,g])=>({pivot:[],point:[],turret:skin.joints.indexOf(t),gun:skin.joints.indexOf(g),restYaw:0}));
+
 
   const resolveGlobal = (node: number): mat4 => {
     if (resolved[node]) return global[node];
@@ -268,6 +275,14 @@ function bakePalettes(glb: ParsedGlb, authoredMuzzle: readonly number[]): { matr
         mat4.multiply(paletteMatrix, global[skin.joints[joint]], inverseBind[joint]);
         matrices.set(paletteMatrix, (frameOffset * jointCount + joint) * 16);
       }
+      if(stateIndex===0 && frame===0){
+        mountNodes.forEach(([t,,m],index)=>{
+          const mount=extraMounts[index],base=global[t],tip=global[m];
+          mount.pivot=[base[12],base[13],base[14]];
+          mount.point=[tip[12],tip[13],tip[14]];
+          mount.restYaw=tip[14]<base[14]?Math.PI:0;
+        });
+      }
       if(stateIndex===0 && frame===0 && turretNode>=0){const pivot=global[turretNode];turretPivot.splice(0,3,pivot[12],pivot[13],pivot[14]);}
       if (stateIndex === 3 && frame === Math.round(state.frames * .14) && muzzleNode >= 0) {
         const socket = global[muzzleNode];
@@ -277,13 +292,13 @@ function bakePalettes(glb: ParsedGlb, authoredMuzzle: readonly number[]): { matr
     }
   }
   metadata[32] = jointCount;
-  return { matrices, metadata, fireMuzzle, turretPivot };
+  return { matrices, metadata, fireMuzzle, turretPivot, extraMounts };
 }
 
 /** One resident atlas set per GPU device, shared by every family and LOD. */
 const atlasCache = new WeakMap<GPUDevice, Map<string,Promise<GPUTexture[]>>>();
 async function sharedAtlas(device: GPUDevice, family:string): Promise<GPUTexture[]> {
-  const palette=family==='infantry'||family==='militia'?family:'land';
+  const palette=family==='infantry'||family==='militia'||family==='naval-bomber'?family:'land';
   let cache=atlasCache.get(device);
   if(!cache){cache=new Map();atlasCache.set(device,cache);}
   let pending=cache.get(palette);
@@ -337,11 +352,14 @@ export async function loadLandModel(
   const naval = ['transport', 'battleship', 'destroyer', 'submarine', 'cruiser'].includes(family);
   const metadata = { ...authoredMetadata, scale: authoredMetadata.scale * (naval ? 1 : TROOP_MODEL_SCALE) };
   const palettes = bakePalettes(glbs[0], metadata.muzzle);
-  const params = new ArrayBuffer(176);
+  const params = new ArrayBuffer(272);
   new Uint32Array(params).set(palettes.metadata);
   const joints=glbs[0].json.skins[0].joints.map(index=>glbs[0].json.nodes[index].name);
   new Float32Array(params).set([metadata.scale,metadata.stride,joints.indexOf('Turret'),joints.indexOf('Gun')],36);
   new Float32Array(params).set([...palettes.turretPivot,joints.indexOf('Undercarriage')],40);
+  const mountParams=new Float32Array(params,176);
+  mountParams.fill(-1);
+  palettes.extraMounts.forEach((mount,i)=>mountParams.set([...mount.pivot,mount.restYaw,mount.turret,mount.gun,i+1,0],i*8));
   const animation = uploadBuffer(device, family + ' animation', palettes.matrices, GPUBufferUsage.STORAGE);
   const parameters = uploadBuffer(device, family + ' parameters', new Uint8Array(params), GPUBufferUsage.UNIFORM);
   const resources = device.createBindGroup({ label: `${family} shared resources`, layout, entries: [
@@ -388,7 +406,7 @@ export async function loadLandModel(
     animation.destroy();
     parameters.destroy();
   };
-  return { dispose, lods, resources, metadata, hullRadius, fireMuzzle: palettes.fireMuzzle, turretPivot: palettes.turretPivot };
+  return { dispose, lods, resources, metadata, hullRadius, extraMounts:palettes.extraMounts, fireMuzzle: palettes.fireMuzzle, turretPivot: palettes.turretPivot };
 }
 
 export async function loadLandEffects(device: GPUDevice, layout: GPUBindGroupLayout): Promise<GPUBindGroup> {

@@ -42,7 +42,7 @@ export class ArmyPicker {
       const distanceSq = dx * dx + dz * dz;
       if (distanceSq < radiusSq) hits.push({ id: entry.id, distanceSq });
     }
-    return hits.sort((a, b) => a.distanceSq - b.distanceSq).map((hit) => hit.id);
+    return [...new Set(hits.sort((a, b) => a.distanceSq - b.distanceSq).map((hit) => hit.id))];
   }
 
   clear(): void { this.entries = []; }

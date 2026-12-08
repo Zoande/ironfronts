@@ -1,3 +1,4 @@
+import { isAircraftKind } from '../rendering/army-map-presentation';
 import { landMuzzlePosition } from '../rendering/land-animation';
 import type { AudioManager } from '../audio/audio-manager';
 import type { RemoteGameSession } from '../client/remote-session';
@@ -15,6 +16,8 @@ export function createCombatFeedback(
   audio: AudioManager, pushNotification: Notify, combatEffects: CombatEffectPool,
   models: {
     cameraDistance(): number;
+    aimAtRelease?(key:string):number|undefined;
+    reactNear?(x:number,z:number,delayMs:number):void;
     hasVisibleShooter(armyId: string): boolean;
     landBombardmentTargets: Map<string, { target: string; at: number; air?: boolean }>;
     lastArmyLandModels: Map<string, { records: Float32Array; at: number }>;
@@ -30,14 +33,45 @@ export function createCombatFeedback(
     const data = entry.records;
     for (let i=0; i<data.length; i+=16) {
       const kind=data[i+3];
-      if (requestedKind !== undefined && requestedKind !== kind) continue;
+      if (requestedKind===-1 && (!isAircraftKind(kind)||!(data[i+6]&128)))continue;
+      if (requestedKind !== undefined && requestedKind>=0 && requestedKind !== kind) continue;
       const duration=data[i+14], flags=data[i+6];
       const t=duration>0 ? Math.min(1,Math.max(0,(Date.now()-entry.at)/(1000*duration))) : 0;
       const orbit=renderer.unitAnimationTime*.44+data[i+9]*Math.PI*2;
-      const radius=flags&64 ? 18 : 0;
-      return { kind, heading:data[i+7], height:flags&128 ? 17 : .4,
+      const radius=(flags&128) && (flags&64) ? 18 : 0;
+      return { kind, aim:models.aimAtRelease?.(JSON.stringify([id,kind,0])),pitch:flags&2048?data[i+8]:0,heading:data[i+11], height:flags&128 ? 17 : .4,
         x:data[i]+(data[i+12]-data[i])*t+Math.cos(orbit)*radius,
         z:data[i+1]+(data[i+13]-data[i+1])*t+Math.sin(orbit)*radius };
+    }
+  }
+
+  const pendingAir:Array<{at:number;source?:string;target?:string;spot:{x:number;z:number};flak:boolean}>=[];
+  function releaseAir():void{
+    for(let i=pendingAir.length-1;i>=0;i--){
+      const cue=pendingAir[i];
+      if(cue.at>renderer.unitAnimationTime)continue;
+      pendingAir.splice(i,1);
+      const source=visibleModel(cue.source,cue.flak?13:-1);
+      const target=visibleModel(cue.target,cue.flak?-1:undefined);
+      const end=target??{...cue.spot,height:cue.flak?17:.4};
+      const duration=source?(cue.flak?460:end.height>8?280:760):0;
+      const now=Date.now(),width=renderer.manifest?.world.width??0;
+      if(source){
+        const heading=Math.atan2(wrappedDeltaX(source.x,end.x,width),source.z-end.z);
+        const socket=cue.flak && renderer.landWeaponSocket(source.kind);
+        const from=socket?landMuzzlePosition(source.x,source.z,source.aim??heading,socket.point,socket.scale,socket.pivot,source.heading,source.pitch):source;
+        const dx=wrappedDeltaX(from.x,end.x,width),dz=end.z-from.z;
+        const common={now,height:from.height,dir:Math.atan2(dz,dx)};
+        if(cue.flak||end.height>8)combatEffects.spawn(EFFECT_KIND.muzzleFlash,from.x,from.z,{...common,worldSize:.7,lifetimeMs:90});
+        combatEffects.spawn(end.height>8?EFFECT_KIND.tracer:EFFECT_KIND.projectile,from.x,from.z,{
+          ...common,travel:Math.hypot(dx,dz),arc:-end.height,worldSize:cue.flak?.46:.55,lifetimeMs:duration});
+      }
+      const water=end.height<2 && renderer.provinceIdAtWorld(end.x,end.z)<0;
+      combatEffects.spawn(water?EFFECT_KIND.splash:EFFECT_KIND.explosion,end.x,end.z,{
+        now:now+duration,height:end.height,worldSize:cue.flak?2:3,lifetimeMs:550});
+      combatEffects.spawn(water?EFFECT_KIND.ripple:EFFECT_KIND.smoke,end.x,end.z,{
+        now:now+duration+60,height:end.height,worldSize:cue.flak?1.5:2.6,lifetimeMs:cue.flak?900:1800});
+      if(end.height<3)models.reactNear?.(end.x,end.z,duration);
     }
   }
 
@@ -254,30 +288,14 @@ export function createCombatFeedback(
             }
             const visibleShooter = ev.armyId && hasVisibleShooter(ev.armyId);
             if (ev.weapon === 'air' || ev.weapon === 'antiAir') {
-              const worldWidth=renderer.manifest?.world.width ?? 0;
               const flak=ev.weapon==='antiAir';
-              const source=visibleModel(ev.armyId,flak ? 13 : undefined);
-              const target=visibleModel(ev.targetArmyId);
-              const end=target ?? { ...spot,height:flak ? 17 : .4 };
-              const now=Date.now();
-              const duration=source ? (flak ? 420 : end.height>8 ? 260 : 680) : 0;
-              if(source){
-                const dx=wrappedDeltaX(source.x,end.x,worldWidth);
-                const heading=Math.atan2(dx,source.z-end.z);
-                const socket=flak && renderer.landWeaponSocket(source.kind);
-                const from=socket ? landMuzzlePosition(source.x,source.z,heading,socket.point,socket.scale,socket.pivot,source.heading) : source;
-                const travelX=wrappedDeltaX(from.x,end.x,worldWidth),travelZ=end.z-from.z;
-                const common={now,height:from.height,dir:Math.atan2(travelZ,travelX)};
-                if(flak && ev.armyId && ev.targetArmyId){
-                  landBombardmentTargets.set(ev.armyId,{target:ev.targetArmyId,at:now,air:true});
-                }
-                if(flak || end.height>8) combatEffects.spawn(EFFECT_KIND.muzzleFlash,from.x,from.z,{...common,worldSize:.6,lifetimeMs:75});
-                combatEffects.spawn(end.height>8 ? EFFECT_KIND.tracer : EFFECT_KIND.projectile,from.x,from.z,{
-                  ...common,travel:Math.hypot(travelX,travelZ),arc:-end.height,worldSize:.32,lifetimeMs:duration,
-                });
+              const allowed=visibleModel(ev.armyId,flak?13:-1);
+              if(flak && allowed && ev.armyId && ev.targetArmyId){
+                landBombardmentTargets.set(ev.armyId,{target:ev.targetArmyId,at:Date.now(),air:true});
               }
-              combatEffects.spawn(EFFECT_KIND.explosion,end.x,end.z,{now:now+duration,height:end.height,worldSize:flak?1.8:3,lifetimeMs:540});
-              combatEffects.spawn(EFFECT_KIND.smoke,end.x,end.z,{now:now+duration+60,height:end.height,worldSize:flak?1.35:2.4,lifetimeMs:flak?950:1900});
+              if(pendingAir.length>=64)pendingAir.shift();
+              pendingAir.push({at:renderer.unitAnimationTime+(flak&&allowed?.kind===13?.82:0),
+                source:allowed?ev.armyId:undefined,target:ev.targetArmyId,spot,flak});
             } else if (!visibleShooter) {
               combatEffects.spawn(EFFECT_KIND.explosion,spot.x,spot.z,{height:.4,worldSize:3,lifetimeMs:650});
               combatEffects.spawn(EFFECT_KIND.smoke,spot.x,spot.z,{height:.5,worldSize:2.5,lifetimeMs:2400});
@@ -367,10 +385,10 @@ export function createCombatFeedback(
 
   function clear(): void {
     for (const id of timers) window.clearTimeout(id);
-    timers.clear();
+    timers.clear();pendingAir.length=0;
     lastCombatAlertAt = 0;
     lastBombardmentNoticeAt.clear();
   }
 
-  return { syncCombatMarkers, drainSessionEvents, clear };
+  return { syncCombatMarkers, drainSessionEvents, releaseAir, clear };
 }

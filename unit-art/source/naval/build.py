@@ -80,8 +80,8 @@ def animate(rig):
                 elif b.name=="Ensign":
                     b.rotation_euler.z=.18*math.sin(2*wave)+.07*math.sin(3*wave)
                     b.rotation_euler.x=.10*math.cos(2*wave)
-                elif b.name=="Gun" and clip=="Fire":
-                    b.location.y=.30*max(0,1-abs(p-.14)/.11)
+                elif b.name.startswith("Gun") and clip=="Fire":
+                    b.location.y=(.30 if b.bone.head_local.y<0 else -.30)*max(0,1-abs(p-.14)/.11)
                     b.keyframe_insert("location",frame=f,group=b.name)
                 b.keyframe_insert("rotation_euler",frame=f,group=b.name)
         for curve in action.fcurves:

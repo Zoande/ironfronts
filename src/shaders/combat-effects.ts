@@ -83,7 +83,16 @@ fn combatEffectVertex(
     worldXZ += vec2f(cos(dir), sin(dir)) * travel;
   }
   let uvGround = worldXZ / uniforms.map.xy;
-  let ground = heightAt(uvGround);
+  var ground = heightAt(uvGround);
+  var shotSlope=0.;
+  if((kind==1 || kind==2) && effect.c.w>0.0){
+    let end=effect.a.xy+vec2f(cos(dir),sin(dir))*effect.c.y;
+    let startY=max(SEA_LEVEL,heightAt(effect.a.xy/uniforms.map.xy));
+    let endY=max(SEA_LEVEL,heightAt(end/uniforms.map.xy));
+    ground=mix(startY,endY,age);
+    shotSlope=(endY-startY+select(.15,-effect.c.z,effect.c.z<0.)-effect.c.x+3.14159*cos(age*3.14159)*max(0.,effect.c.z))/max(.1,effect.c.y);
+  }
+  if(kind==10 || kind==11){ground=SEA_LEVEL;}
   var rise = select(0.0, age * select(26.0,effect.c.w*1.3,effect.c.w>0.0), kind == 4 || kind == 5); // dust / smoke drift up
   if (kind == 9) { rise = max(0.0, sin(age * 3.14159265) * 34.0 - age * 5.0); }
   var height = effect.c.x;
@@ -139,13 +148,13 @@ fn combatEffectVertex(
     return output;
   }
   var pixelOffset = corner * half * 2.0 / uniforms.viewport.xy;
-  if ((kind == 1 || kind == 0) && dir > -900.0) {
+  if ((kind == 1 || kind == 0 || kind==2) && dir > -900.0) {
     // Orient the tracer in the actual projected world-space firing direction.
     // The previous effect was always horizontal in screen space, which made a
     // diagonal or vertical shot look detached from the combatants.
     let aheadWorld = vec3f(
       worldPos.x + cos(dir) * 24.0,
-      worldPos.y,
+      worldPos.y + shotSlope * 24.,
       worldPos.z + sin(dir) * 24.0,
     );
     let aheadClip = uniforms.viewProjection * vec4f(aheadWorld, 1.0);
@@ -155,7 +164,14 @@ fn combatEffectVertex(
       if (deltaLen > 0.01) {
         let axis = deltaPx / deltaLen;
         let normal = vec2f(-axis.y, axis.x);
-        let orientedPx = axis * (corner.x * half * select(1.75,1.4,kind==0)) + normal * (corner.y * half * select(.20,.55,kind==0));
+        var along=half*select(1.75,1.4,kind==0);
+        var across=half*select(.20,.55,kind==0);
+        if(effect.c.w>0. && kind!=0){
+          // Keep the head and a short length of its path readable at campaign zoom.
+          along=clamp(half*2.7,2.4,9.)*uniforms.viewport.z;
+          across=clamp(half*.56,.75,2.)*uniforms.viewport.z;
+        }
+        let orientedPx = axis*(corner.x*along)+normal*(corner.y*across);
         pixelOffset = orientedPx * 2.0 / uniforms.viewport.xy;
       }
     }
@@ -212,8 +228,10 @@ fn combatEffectFragment(input: EffectOut) -> @location(0) vec4f {
     a = envelope * (0.6 + 0.4 * input.seed) * mix(0.88, 1.0, heat);
     rgb = mix(vec3f(1.0, 0.78, 0.35), vec3f(1.0, 0.97, 0.85), heat);
   } else if (kind == 2) {                 // projectile — bright dot + tail
-    a = softDisc(uv * 1.4, 0.0);
-    rgb = vec3f(1.0, 0.9, 0.7);
+    let hot=softDisc((uv-vec2f(.38,0))*vec2f(2.1,1.15),0.);
+    let trail=(1.-smoothstep(.06,.68,abs(uv.y)))*smoothstep(-1.,.34,uv.x)*(1.-smoothstep(.34,.7,uv.x));
+    a=max(hot,.78*trail);
+    rgb=mix(vec3f(1.,.64,.27),vec3f(1.,.98,.83),hot);
   } else if (kind == 3) {                 // impact — expanding ring + spark
     a = softDisc(uv * vec2f(1.0,1.7), .05) * (0.35 + .65*turbulence(uv*6.0+input.seed*31.0));
     rgb = vec3f(0.95, 0.93, 0.86);
@@ -224,6 +242,13 @@ fn combatEffectFragment(input: EffectOut) -> @location(0) vec4f {
     );
     a = clamp(ring(uv, 0.78, 0.05) + cross, 0.0, 1.0);
     rgb = vec3f(0.95, 0.28, 0.20);
+  } else if(kind==10){
+    let plume=length(vec2f(uv.x*(2.2+input.age),uv.y+.3-input.age*.6));
+    a=softDisc(vec2f(plume,0),.15)*(1.0-input.age);
+    rgb=mix(vec3f(.43,.69,.74),vec3f(.96,.99,1),1.0-plume);
+  } else if(kind==11){
+    a=ring(uv*vec2f(1,2.4),.15+.72*input.age,.045)*(1.0-input.age);
+    rgb=vec3f(.72,.89,.92);
   } else if (kind == 9) {                 // debris — a few tumbling dark fragments
     let spin = input.age * 9.0 + input.seed * 6.2831853;
     let cs = cos(spin);

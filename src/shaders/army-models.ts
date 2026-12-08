@@ -51,11 +51,62 @@ fn fieldworkVertex(vertex:u32,model:ArmyModel,copyOffset:f32)->ModelOut {
   return out;
 }
 
+// A single scenery instance. Six vertices per face, up to 32 timber parts.
+fn transferProp(vertex:u32,m:ArmyModel,copy:f32)->ModelOut {
+  let part=vertex/36u;let face=(vertex/6u)%6u;
+  let uv=array<vec2f,6>(vec2f(-1,-1),vec2f(-1,1),vec2f(1,-1),vec2f(-1,1),vec2f(1,1),vec2f(1,-1))[vertex%6u];
+  let signFace=select(-1.,1.,face%2u==1u);
+  var v=vec3f(signFace,uv.x,uv.y);var normal=vec3f(signFace,0,0);
+  if(face/2u==1u){v=vec3f(uv.x,signFace,uv.y);normal=vec3f(0,signFace,0);}
+  if(face/2u==2u){v=vec3f(uv.x,uv.y,signFace);normal=vec3f(0,0,signFace);}
+  var size=vec3f(0);var off=vec3f(0);var tint=vec3f(.38,.25,.135);
+  let cargoBox=m.a.z==3.;
+  let length=m.a.w;
+  if(cargoBox){
+    if(part==0u){size=vec3f(.57,.40,.44);}
+    if(part==1u||part==2u){size=vec3f(.04,.415,.45);off.x=select(-.32,.32,part==2u);tint=vec3f(.17,.18,.15);}
+    if(part==3u){size=vec3f(.55,.045,.045);off=vec3f(0,.29,-.445);tint=vec3f(.60,.43,.24);}
+  } else {
+    let beach=m.a.z==2.;let width=select(3.65,3.10,beach);
+    if(part<18u){
+      let t=(f32(part)+.5)/18.;off=vec3f(0,mix(m.b.x,2.6,t)-.14,-length*t);
+      size=vec3f(width,.14,length/36.-.018);
+      tint+=vec3f(fract(f32(part)*.618)*.085);
+    } else if(part<26u){
+      let t=f32((part-18u)/2u)/3.;
+      let top=mix(m.b.x,2.6,t)+select(.45,.05,beach);
+      size=vec3f(.16,max(.4,(top+1.)*.5),.18);
+      off=vec3f(select(-width,width,part%2u==1u),top-size.y,-t*length);
+      tint=vec3f(.24,.19,.13);
+    } else if(part<28u && !beach){
+      size=vec3f(.15,.16,length*.48);off=vec3f(select(-width,width,part==27u),0,-length*.5);
+    } else if(part<31u && !beach){
+      let n=f32(part-28u);
+      size=vec3f(.65,.52,.57);off=vec3f(width+1.1,m.b.x+.52,-.65-n*1.35);
+      tint=vec3f(.55,.38,.20);
+    }
+  }
+  var local=off+v*size;
+  if(!cargoBox && part>=26u && part<28u){local.y=mix(m.b.x,2.6,clamp(-local.z/max(.1,length),0.,1.))+.38+v.y*.13;}
+  let c=cos(m.b.w);let sn=sin(m.b.w);let rotation=mat2x2f(c,sn,-sn,c);
+  let base=m.a.xy+select(vec2f(0),m.c.xy*clamp((uniforms.sunTime.w-m.c.z)/.46,0.,1.),cargoBox);
+  let xz=base+rotation*local.xz;
+  var handHeight=heightAt(base/uniforms.map.xy);
+  if(cargoBox && m.c.w>=0.){handHeight=mix(m.c.w,m.d.x,clamp((uniforms.sunTime.w-m.c.z)/.46,0.,1.));}
+  let y=local.y+select(0.,handHeight+1.85,cargoBox);
+  let n=rotation*normal.xz;
+  var out:ModelOut;
+  out.position=uniforms.viewProjection*vec4f(xz.x+copy,y,xz.y,1.);
+  out.color=tint;out.normal=vec3f(n.x,normal.y,n.y);
+  out.alpha=m.b.y*(1.-mapFog(xz));return out;
+}
+
 @vertex
 fn armyModelVertex(@builtin(vertex_index) vertexIndex: u32, @builtin(instance_index) instanceIndex: u32) -> ModelOut {
   let copyIndex = instanceIndex / armyModelParams.count;
   let model = armyModels[instanceIndex % armyModelParams.count];
   let copyOffset = f32(i32(copyIndex) - 1) * uniforms.map.x;
+  if(model.a.z>0.){return transferProp(vertexIndex,model,copyOffset);}
   return fieldworkVertex(vertexIndex,model,copyOffset);
 }
 
@@ -83,7 +134,7 @@ fn armyKindCountVertex(
   let model = armyModels[instanceIndex % armyModelParams.count];
   let copyOffset = f32(i32(copyIndex) - 1) * uniforms.map.x;
   let travel = select(0.0, clamp((uniforms.sunTime.w - model.d.w) / max(model.d.z, 0.0001), 0.0, 1.0), model.d.z > 0.0);
-  let aircraft = model.a.w>=14.0 && model.a.w<=16.0;
+  let aircraft = (model.a.w>=14.0 && model.a.w<=16.0)||model.a.w==19.;
   var flight=vec4f(0);
   if(aircraft){flight=aircraftMotion(u32(model.b.z),model.c.y,model.c.z);}
   let worldXZ = mix(model.a.xy, model.d.xy, travel) + vec2f(copyOffset, 0.0) + select(vec2f(0),flight.xy,aircraft);
@@ -98,7 +149,7 @@ fn armyKindCountVertex(
   output.uv = corner;
   output.color = unpackModelRgb(model.a.z);
   output.count = model.b.x;
-  output.alpha = (1.0 - smoothstep(1500.0, 1900.0, uniforms.interaction.y)) * (1.0 - mapFog(worldPosition.xz));
+  output.alpha = transferOpacity(model.b.y,uniforms.sunTime.w-model.d.w) * (1.0 - smoothstep(1500.0, 1900.0, uniforms.interaction.y)) * (1.0 - mapFog(worldPosition.xz));
   let pixelCenter = vec2f(23.0, 1.0);
   // viewport.z (backing-store scale) holds the count badge at a constant CSS
   // size so it doesn't grow when the graphics preset lowers the render scale.

@@ -52,6 +52,7 @@ export class ArmyOverlays {
   private static readonly ARMY_MARKER_CAPACITY = 1_024;
   private static readonly ARMY_MODEL_CAPACITY = 4_096;
   private armyModelSource: Float32Array = new Float32Array(ArmyOverlays.ARMY_MODEL_CAPACITY * 16);
+  private modelDetails:Float32Array=new Float32Array(ArmyOverlays.ARMY_MODEL_CAPACITY*2);
   private armyModelSourceCount = 0;
   private readonly landTransitions = new Map<number,{state:number;previous:number;at:number}>();
   private armyUploadScratch: Float32Array = new Float32Array(4096*16);
@@ -62,6 +63,9 @@ export class ArmyOverlays {
   /** Pooled world-space combat effects (see CombatEffectPool). 12 floats each. */
   private combatEffects?: InstanceLayer;
   private fieldworks?: InstanceLayer;
+  private readonly fieldworkBounds=new Float32Array(256*3);
+  private fieldworkCameraRevision=-1;
+  private fieldworkCopyMask=0;
   private static readonly COMBAT_EFFECT_CAPACITY = 384;
   /** Own-army movement/attack routes (line mode 3), one LineRecord per segment. */
   private routeLines?: InstanceLayer;
@@ -151,6 +155,14 @@ export class ArmyOverlays {
     const layer=this.fieldworks;
     if(!layer)return;
     layer.count=count;
+    this.fieldworkCameraRevision=-1;
+    for(let i=0;i<count;i++){
+      const offset=i*16,type=records[offset+2];
+      const half=(type===1 || type===2)?records[offset+3]*.5:0;
+      const heading=records[offset+7];
+      this.fieldworkBounds.set([records[offset]+Math.sin(heading)*half,records[offset+1]-Math.cos(heading)*half,
+        half+(type===3?Math.hypot(records[offset+8],records[offset+9]):0)+8],3*i);
+    }
     if(count){
       this.device.queue.writeBuffer(layer.buffer,0,records.buffer as ArrayBuffer,records.byteOffset,count*64);
       this.device.queue.writeBuffer(layer.params,0,new Uint32Array([count,65536,0,0]));
@@ -214,7 +226,7 @@ export class ArmyOverlays {
   setArmyMarkers(
     records: Float32Array, count: number,
     pickList: ReadonlyArray<ArmyPickEntry> | undefined,
-    elapsed: number, modelRecords: Float32Array = emptyModels, modelCount = 0,
+    elapsed: number, modelRecords: Float32Array = emptyModels, modelCount = 0, details?:Float32Array,
   ): void {
     if (!this.armyMarkers) return;
     const capped = count;
@@ -235,6 +247,13 @@ export class ArmyOverlays {
       const ghostCount = this.landGhosts.reduce((sum, ghost) => sum + ghost.records.length / 16, 0);
       this.armyUploadScratch = growFloat32Buffer(this.armyUploadScratch, (modelCount + ghostCount) * 16);
       let cappedModels = modelCount;
+      this.modelDetails=growFloat32Buffer(this.modelDetails,(modelCount+ghostCount)*2);
+      // Two mesh-only channels: turn origin or reaction time, and opacity.
+      // Counters still receive their original count and health.
+      for(let i=0;i<cappedModels;i++){
+        this.modelDetails[2*i]=details?.[2*i]??modelRecords[i*16+7];
+        this.modelDetails[2*i+1]=details?.[2*i+1]??1;
+      }
       this.armyUploadScratch.set(modelRecords.subarray(0,cappedModels*16));
       modelRecords=this.armyUploadScratch;
       for(const ghost of this.landGhosts){
@@ -305,6 +324,9 @@ export class ArmyOverlays {
     for (let index = 0; index < this.armyModelSourceCount; index += 1) {
       const sourceOffset = index * 16;
       if (kind !== null && Math.round(this.armyModelSource[sourceOffset + 3]) !== kind) continue;
+      // A cargo representative remains in the formation while aboard. Skip
+      // skinning it once both endpoints of its fade are fully transparent.
+      if(this.modelDetails[index*2+1]===0 && !(this.armyModelSource[sourceOffset+6]&16))continue;
       const x = this.armyModelSource[sourceOffset];
       const z = this.armyModelSource[sourceOffset + 1];
       let visible = false;
@@ -324,6 +346,8 @@ export class ArmyOverlays {
       if (!visible) continue;
       scratch = growFloat32Buffer(scratch, (visibleCount + 1) * 16);
       scratch.set(this.armyModelSource.subarray(sourceOffset, sourceOffset + 16), visibleCount * 16);
+      if(kind!==null)scratch[visibleCount*16+4]=this.modelDetails[index*2];
+      scratch[visibleCount*16+5]=(scratch[visibleCount*16+6]&16)?1:this.modelDetails[index*2+1];
       visibleCount += 1;
     }
     if (visibleCount > 0) {
@@ -336,6 +360,20 @@ export class ArmyOverlays {
   }
 
   updateVisibleUnitModels(view: ArmyVisibility): void {
+    if(this.fieldworks && this.fieldworkCameraRevision!==this.camera.revision){
+      this.fieldworkCameraRevision=this.camera.revision;
+      this.fieldworkCopyMask=0;
+      for(const copy of worldCopies(this.world.wrapX)){
+        const shift=(copy-1)*this.world.width;
+        for(let i=0;i<this.fieldworks.count;i++){
+          const b=i*3;
+          if(view.chunkIntersectsView(this.fieldworkBounds[b]+shift,this.fieldworkBounds[b+1],this.fieldworkBounds[b+2])){
+            this.fieldworkCopyMask|=1<<copy;
+            break;
+          }
+        }
+      }
+    }
     // The procedural boxes cover every kind, so every formation on the map
     // used to be submitted whenever the camera was merely close enough
     // (camera.distance < armyModelDrawDistance), even the ones panned off
@@ -376,9 +414,13 @@ export class ArmyOverlays {
     if(this.landGhosts.length>=32)this.landGhosts.shift();
     this.landGhosts.push({records:copy,until:elapsed+5});
   }
-  landWeaponSocket(kind: number): { point: readonly number[]; scale: number; pivot:readonly number[] } | undefined {
-    const model = this.landUnits.find(unit=>unit.kind===kind)?.model;
-    return model ? { point: model.fireMuzzle, scale: model.metadata.scale, pivot:model.turretPivot } : undefined;
+  landWeaponSocket(kind:number,mount=0){
+    const model=this.landUnits.find(unit=>unit.kind===kind)?.model;
+    if(!model)return;
+    const extra=mount>0?model.extraMounts[mount-1]:undefined;
+    if(mount>0 && !extra)return;
+    return {point:extra?.point??model.fireMuzzle,pivot:extra?.pivot??model.turretPivot,scale:model.metadata.scale,
+      restYaw:extra?.restYaw??0,mountCount:1+model.extraMounts.length};
 
   }
 
@@ -407,9 +449,9 @@ export class ArmyOverlays {
       drawCopies(pass,6,this.visibleArmyModels.count,'roadFurniture');
 
     }
-    if(this.fieldworks?.count && this.camera.distance<drawDistance){
+    if(this.fieldworks?.count && this.fieldworkCopyMask && this.camera.distance<drawDistance){
       pass.setPipeline(pipelines.armyModelPipeline);pass.setBindGroup(1,this.fieldworks.bindGroup);
-      drawCopies(pass,6*4*8*6,this.fieldworks.count,'roadFurniture');
+      drawCopies(pass,6*4*8*6,this.fieldworks.count,'roadFurniture',this.fieldworkCopyMask);
     }
     for (const unit of this.landUnits) {
       if (!unit.model || !unit.layer?.count || this.camera.distance >= drawDistance) continue;

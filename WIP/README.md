@@ -4,7 +4,7 @@
 
 [Road engagement recording](assets/engagement/road-engagement.mp4) · [Map presentation plan](map-presentation-plan.md)
 
-[Naval bomber Blender master](assets/naval-bomber/naval-bomber.blend) · [Animated GLB](assets/naval-bomber/naval-bomber-lod0.glb). The maritime flying boat is reserved for its future unit type. Rebuild with `blender -b --python-exit-code 1 -P WIP/source/naval-bomber/build.py`.
+[Connected combat and working quay](assets/coastal-exchanges/README.md)
 
 [Campaign roster in motion](assets/roster/campaign-roster.mp4) shows the airbase, takeoff, patrol, cruiser and wheeled and tracked units in the WebGPU campaign renderer. Positions and camera moves are scripted for review. With Vite running against a built world, run these from the repository root:
 

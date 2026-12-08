@@ -138,7 +138,7 @@ The same capture accepts `vehicles` for a sampled armor encounter. It asserts th
 
 ## Development roster
 
-The production registry in `src/rendering/army-map-presentation.ts` covers the land formations, transport, five aircraft-related representations (three flight families, airplane truck and airbase), and four native warships. Packed campaign meshes are served from `public/models/land`. The future maritime bomber and its generator are in `WIP`.
+The production registry in `src/rendering/army-map-presentation.ts` covers the land formations, transport, six aircraft-related representations (four flight families, airplane truck and airbase), and four native warships. Packed campaign meshes are served from `public/models/land`. The maritime flying boat uses a shared blue atlas across its three LODs. [Blender master](assets/aircraft/naval-bomber/naval-bomber.blend) · [Generator](source/naval-bomber/build.py)
 
 Aircraft use independent propellers, authored left and right banks and animated control surfaces. The campaign extends the landing gear on approach, blends between flight and the patrol orbit, and parks with the wheels on the terrain. The airplane truck carries wing panels in cradles. The cruiser uses a separate hull, recoil rig and animated screw. Its wake follows the hull dimensions. The anti-air vehicle uses its own four-wheel chassis and elevated twin mount.
 
