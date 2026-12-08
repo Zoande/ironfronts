@@ -1,5 +1,5 @@
 import {
-  armyUpgradeQuote, computeArmyVisibility, friendlyVisionSources, projectArmyView, sharesVision,
+  armyUpgradeQuote, computeArmyIntelligence, friendlyVisionSources, projectArmyView, sharesVision,
   currentMovementLeg, remainingOrderTravelHours, legalRetreatPaths, unitType, buildOptions, producibleUnits,
   activeMovementWait, delayUnavailable,
   provinceHourlyOutput, marketFillableAmount, treatyQuotesFor,
@@ -45,13 +45,13 @@ export function projectFor(
     Object.entries(source).filter(([id]) => ownProvince(id)),
   ) as Record<number, T>;
   const sources = state.fogOfWar ? friendlyVisionSources(state, world, viewerCountryId) : [];
-  const visibility = computeArmyVisibility(state, world, viewerCountryId, sources);
+  const intelligence = computeArmyIntelligence(state, world, viewerCountryId, sources);
   const armyVision = new Map(sources.filter(source => source.armyId !== undefined).map(source =>
     [source.armyId, { inner: Math.sqrt(source.innerSq), outer: Math.sqrt(source.outerSq) }] as const,
   ));
   const armies = Object.fromEntries(Object.keys(state.armies).flatMap((armyId) => {
     const army = projectArmyView(
-      state, world, viewerCountryId, armyId, visibility, combatRate,
+      state, world, viewerCountryId, armyId, intelligence, combatRate,
     );
     if (!army) return [];
     const queue = army.own ? state.armies[army.id]?.queuedOrders : undefined;

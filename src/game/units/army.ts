@@ -297,11 +297,15 @@ export function makeGroup(typeId: string, count: number, hpFraction = 1): UnitGr
   };
 }
 
-/** A mixed formation is only concealed when every surviving troop is concealed. */
+export function groupCamouflageLevel(army: ArmyStack, group: UnitGroup): number {
+  if (army.air || army.transport?.cargo.some(cargo => cargo.cargoTypeId === group.typeId)) return 0;
+  return unitType(group.typeId).camouflageLevel ?? 0;
+}
+
+/** Camouflage required to detect any part of the formation. */
 export function armyCamouflageLevel(army: ArmyStack): number {
-  if (army.transport || army.air) return 0;
   const living = army.units.filter((group) => group.count > 0 && group.hp > 0);
-  return living.length ? Math.min(...living.map((group) => unitType(group.typeId).camouflageLevel ?? 0)) : 0;
+  return living.length ? Math.min(...living.map((group) => groupCamouflageLevel(army, group))) : 0;
 }
 /** A fleet with a native warship remains a sea-going fleet even with cargo escorts. */
 export function isNativeNavy(army: ArmyStack): boolean {

@@ -154,6 +154,33 @@ describe('single authoritative game runtime', () => {
     expect(formations[0].units.map(group => group.typeId)).toEqual(['light-fighter', 'medium-bomber']);
   });
 
+  it('removes concealed troops from the client replica when a detector moves out of range', () => {
+    const runtime = new GameRuntime(tinyWorld());
+    const { state } = runtime.session;
+    const mixed = army('mixed', 1, 220, 100, 2, 'infantry', 5);
+    mixed.units.push(makeGroup('militia-l2', 3));
+    const scout = army('scout', 2, 250, 100, 2, 'armored-car-l2', 1);
+    const observer = army('observer', 2, 250, 100, 2, 'infantry', 1);
+    state.fogOfWar = true;
+    state.armies = { mixed, scout, observer };
+
+    const before = projectionSchema.parse(runtime.projection(2));
+    expect(before.armies.mixed.composition).toMatchObject({ unitCount: 8,
+      groups: [{ typeId: 'infantry', count: 5 }, { typeId: 'militia-l2', count: 3 }] });
+    scout.z = 450;
+    const after = projectionSchema.parse(runtime.projection(2));
+    const wire = serverMessageSchema.parse({ type: 'delta', fromRevision: 1, revision: 2,
+      delta: diffProjection(before, after), events: [] });
+    if (wire.type !== 'delta') throw new Error('Expected an army visibility delta.');
+    const replica = applyDelta(before, wire.delta);
+    expect(replica.armies.mixed).toEqual(after.armies.mixed);
+    expect(replica.armies.mixed.composition).toMatchObject({ unitCount: 5, hp: 500, maxHp: 500,
+      groups: [{ typeId: 'infantry', count: 5 }] });
+    expect(runtime.projection(1).armies.mixed.composition?.unitCount).toBe(8);
+    mixed.units.pop();
+    expect(projectionSchema.parse(runtime.projection(2)).armies.mixed).toEqual(after.armies.mixed);
+  });
+
   it('saves missions and refuelling, redacts foreign flight plans, and resumes repeats without a duplicate pass', () => {
     const world = tinyWorld();
     const runtime = new GameRuntime(world);

@@ -3,7 +3,7 @@ export { initGameState } from '../../../src/game/scenario-init';
 export { scenarioById } from '../../../src/game/scenario-catalog';
 export { buildWorldData } from '../../../src/game/world-data-loader';
 export { projectArmyView } from '../../../src/game/player-view';
-export { computeArmyVisibility, friendlyVisionSources } from '../../../src/game/visibility';
+export { computeArmyIntelligence, computeArmyVisibility, friendlyVisionSources } from '../../../src/game/visibility';
 export { sharesVision } from '../../../src/game/diplomacy/treaty-effects';
 export { legalRetreatPaths } from '../../../src/game/combat';
 export type { CombatEvent } from '../../../src/game/combat';

@@ -11,17 +11,14 @@
  *
  * Rules:
  *   own army         → full composition, orders, speed.
- *   VISIBLE foreign  → full *currently visible* composition, no orders.
+ *   VISIBLE foreign  → detected groups and their composition, no orders.
  *   CONTACT foreign  → position + owner only; composition withheld.
  *   HIDDEN foreign   → not projected at all (returns null / absent).
  *   resource node    → own-controlled always; foreign only inside friendly
  *                      vision; everything when fog is off.
  */
 
-import type { ContactLevel } from './visibility';
-import {
-  computeArmyVisibility,
-} from './visibility';
+import { computeArmyIntelligence, computeArmyVisibility, type ArmyIntelligence, type ContactLevel } from './visibility';
 import type { GameState } from './game-state';
 import type { WorldData } from './world-data';
 import type { ArmyStack, ArmyStatus, ArmyStance } from './units/army';
@@ -43,6 +40,7 @@ import { airMissionDestination, aircraftRadius } from './air/operations';
 import { provinceById } from './air/bases';
 import { profileFor } from './combat/damage';
 import { airReturnFire } from './air/combat';
+import { sharesVision } from './diplomacy/treaty-effects';
 
 export interface ProjectedGroup {
   readonly typeId: string;
@@ -54,7 +52,7 @@ export interface ProjectedGroup {
 
 export interface PlayerArmyView {
   readonly id: string;
-  /** The stack's own name when own/visible; a generic label at contact range. */
+  /** The stack's own name with full access; otherwise a generic label. */
   readonly name: string;
   readonly ownerCountryId: number;
   readonly ownerName: string;
@@ -227,34 +225,37 @@ function composition(army: ArmyStack): PlayerArmyView['composition'] {
 
 /**
  * Project one army for the player, or `null` when the player may not know it
- * exists (hidden foreign army). `visibility` may be passed in when the caller
- * already computed the map this tick (avoids recomputing per selection).
+ * exists (hidden foreign army). Callers can share one intelligence scan
+ * across all of the projected armies.
  */
 export function projectArmyView(
   state: GameState,
   world: WorldData,
   viewerCountryId: number,
   armyId: string,
-  visibility?: Map<string, ContactLevel>,
+  intelligence?: ArmyIntelligence,
   gameHoursPerRealSecond = 1 / 3_600,
 ): PlayerArmyView | null {
   const army = state.armies[armyId];
   if (!army) return null;
 
   const own = army.ownerCountryId === viewerCountryId;
-  const level = own
-    ? 'visible'
-    : (visibility ?? computeArmyVisibility(state, world, viewerCountryId)).get(armyId) ?? 'hidden';
+  const observed = intelligence ?? (own ? undefined : computeArmyIntelligence(state, world, viewerCountryId));
+  const visibility = observed?.contacts;
+  const level = own ? 'visible' : visibility?.get(armyId) ?? 'hidden';
   if (level === 'hidden') return null;
 
   const owner = state.countries[army.ownerCountryId];
   const fullyVisible = own || level === 'visible';
-  // A fully identified foreign army exposes the same battle-level readout as
-  // an owned army. Contact-only stacks still reveal no combat composition.
+  const visibleGroups = observed?.partialGroups.get(armyId);
+  const visibleArmy = visibleGroups ? { ...army, units: [...visibleGroups] } : army;
+  // Observers can read a battle front when its visible formations expose all
+  // of their groups. Participants receive the authoritative battle readout.
   const fronts = fullyVisible ? (army.battleFrontIds ?? []).flatMap((frontId) => {
     const front = state.battleFronts?.[frontId];
     if (!front) return [];
     if (!armyParticipatesInFront(army.id, front)) return [];
+    if (!own && [...front.sideA.armyIds, ...front.sideB.armyIds].some(id => observed?.partialGroups.has(id))) return [];
     const friendly = front.sideA.countryId === army.ownerCountryId ? front.sideA : front.sideB;
     const enemy = friendly === front.sideA ? front.sideB : front.sideA;
     const hp = (ids: readonly string[]): number => ids.reduce(
@@ -298,8 +299,8 @@ export function projectArmyView(
     }];
   }) : undefined;
   const artilleryGroups = fullyVisible
-    ? army.units.filter(group => !transportStatsForGroup(army, group.typeId) && unitType(group.typeId).engagementRange > 0) : [];
-  const navalContact = fullyVisible && isNativeNavy(army) ? NAVAL_CONTACT_RADIUS : 0;
+    ? visibleArmy.units.filter(group => !transportStatsForGroup(visibleArmy, group.typeId) && unitType(group.typeId).engagementRange > 0) : [];
+  const navalContact = fullyVisible && isNativeNavy(visibleArmy) ? NAVAL_CONTACT_RADIUS : 0;
   const artilleryRange = Math.max(navalContact, ...artilleryGroups.map((group) => unitType(group.typeId).engagementRange));
   const rangedFire = own ? activeLandArtilleryFire(state, army) : undefined;
   const targetContact = rangedFire
@@ -308,9 +309,12 @@ export function projectArmyView(
   const air = own ? army.air : undefined;
   const flightTarget = air && airMissionDestination({ state, world }, army, visibility);
   const home = air?.homeProvinceId === undefined ? undefined : provinceById(world, air.homeProvinceId);
+  // A generated or custom name can identify a concealed group. Use the same
+  // label for all scouted forces so it does not signal a concealed group.
+  const knowsName = own || !state.fogOfWar || sharesVision(state, viewerCountryId, army.ownerCountryId);
   return {
     id: army.id,
-    name: fullyVisible ? army.name : 'Unidentified force',
+    name: !fullyVisible ? 'Unidentified force' : knowsName ? army.name : 'Observed force',
     ownerCountryId: army.ownerCountryId,
     ownerName: owner?.name ?? `Country ${army.ownerCountryId}`,
     ownerColor: owner?.color ?? '#888888',
@@ -320,7 +324,7 @@ export function projectArmyView(
     contact: level,
     graphNodeId: own ? army.graphNodeId : undefined,
     status: fullyVisible ? army.status : 'unknown',
-    composition: fullyVisible ? composition(army) : null,
+    composition: fullyVisible ? composition(visibleArmy) : null,
     moveOrder: flightTarget ?? (own && army.order ? { x: army.order.destX, z: army.order.destZ } : null),
     moveRoute: flightTarget ? [{ x: army.x, z: army.z }, flightTarget] : [],
     moveIntent: flightTarget ? air?.mission?.kind === 'attack' ? 'attack' : 'move' : own && army.order ? army.order.intent : undefined,

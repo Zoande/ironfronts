@@ -5,9 +5,11 @@ import { BUILDINGS, queueBuilding, stepConstruction } from '../../src/game/const
 import { unitType, UNIT_TYPES } from '../../src/game/units/unit-catalog';
 import { armyCamouflageLevel, makeGroup } from '../../src/game/units/army';
 import { computeArmyVisibility } from '../../src/game/visibility';
+import { observeArmies } from '../../src/game/ai/observations';
 import { stepCombat } from '../../src/game/combat';
 import { applyCommand } from '../../src/game/commands';
 import { stepMovement } from '../../src/game/units/movement';
+import { mergeCoLocatedFormations } from '../../src/game/units/formation-merging';
 import { navalLaunchPoint, waterRoute, clearWaterSegment } from '../../src/game/naval/navigation';
 import { queueUnit, stepProduction, producibleUnits } from '../../src/game/production';
 import { parseGameState } from '../../src/game/state-schema';
@@ -256,13 +258,48 @@ describe('native fleet and stealth rules', () => {
     expect(armyCamouflageLevel(c.state.armies.b)).toBe(0);
   });
 
-  it('reveals militia when it joins a colocated visible infantry formation', () => {
-    const c=fixture();c.state.armies.i=army('i',1,300,100,1,'infantry',1);c.state.armies.m=army('m',1,100,100,0,'militia',1);
-    expect(applyCommand(c,{type:'moveArmy',countryId:1,armyId:'m',x:300,z:100}).ok).toBe(true);
+  it('automatically merges militia with infantry and hides militia from scouts below its reveal level', () => {
+    const c = fixture();
+    c.state.fogOfWar = true;
+    c.state.armies.i = army('i', 1, 300, 100, 1, 'infantry', 5);
+    c.state.armies.m = army('m', 1, 100, 100, 0, 'militia-l2', 3);
+    expect(applyCommand(c, { type: 'moveArmy', countryId: 1, armyId: 'm', x: 300, z: 100 }).ok).toBe(true);
     stepMovement(c,10);
-    expect(Object.keys(c.state.armies)).toHaveLength(1);
-    expect(c.state.armies.i.units.map(g => g.typeId)).toEqual(['infantry', 'militia']);
-    expect(armyCamouflageLevel(c.state.armies.i)).toBe(0);
+    expect(Object.keys(c.state.armies)).toEqual(['i']);
+    expect(c.state.armies.i.units.map(group => [group.typeId, group.count])).toEqual([['infantry', 5], ['militia-l2', 3]]);
+    c.state.armies.scout = army('scout', 2, 330, 100, 1, 'infantry', 1);
+    const scouted = () => projectArmyView(c.state, c.world, 2, 'i')?.composition;
+    expect(scouted()).toMatchObject({ unitCount: 5, hp: 500, maxHp: 500, groups: [{ typeId: 'infantry', count: 5 }] });
+    expect(observeArmies(c.state, c.world, 2).find(force => force.id === 'i')?.units)
+      .toEqual([{ typeId: 'infantry', count: 5, hp: 500 }]);
+    expect(projectArmyView(c.state, c.world, 1, 'i')?.composition?.unitCount).toBe(8);
+    c.state.armies.scout.units = [makeGroup('armored-car', 1)];
+    expect(scouted()?.unitCount).toBe(5);
+    c.state.armies.scout.units = [makeGroup('armored-car-l2', 1)];
+    expect(scouted()?.groups).toMatchObject([{ typeId: 'infantry', count: 5 }, { typeId: 'militia-l2', count: 3 }]);
+  });
+
+  it('scouts each submarine tier separately in a fleet with a battleship and transports', () => {
+    const c = setup();
+    const convoy = { ...army('convoy', 1, 700, 100, 0, 'infantry', 2), status: 'atSea' as const };
+    c.state.armies = {
+      fleet: ship('fleet', 1, 700, 'battleship'),
+      convoy: { ...convoy, transport: createTransportManifestation(convoy, 1) },
+      low: ship('low', 1, 700, 'submarine'),
+      high: ship('high', 1, 700, 'submarine-l2'),
+    };
+    mergeCoLocatedFormations(c);
+    expect(Object.keys(c.state.armies)).toEqual(['fleet']);
+    expect(c.state.armies.fleet.units).toHaveLength(4);
+    c.state.armies.scout = ship('scout', 2, 740, 'destroyer');
+    const scouted = () => projectArmyView(c.state, c.world, 2, 'fleet')?.composition;
+    expect(scouted()).toMatchObject({ unitCount: 4, hp: 1070, maxHp: 1070, transport: { shipCount: 2 },
+      groups: [{ typeId: 'battleship' }, { typeId: 'infantry' }, { typeId: 'submarine' }] });
+    c.state.armies.scout.units = [makeGroup('battleship', 1)];
+    expect(scouted()).toMatchObject({ unitCount: 3, hp: 900, maxHp: 900,
+      groups: [{ typeId: 'battleship' }, { typeId: 'infantry' }] });
+    c.state.armies.scout.units = [makeGroup('destroyer-l2', 1)];
+    expect(scouted()?.unitCount).toBe(5);
   });
 
   it('joins a newly produced submarine to the fleet at the same launch point', () => {
