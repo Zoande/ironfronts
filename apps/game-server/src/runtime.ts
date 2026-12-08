@@ -124,11 +124,11 @@ export class GameRuntime {
     });
     return { version: 2, state: this.session.snapshot(), seats };
   }
-  projection(countryId: number, simulationSpeedMultiplier = this.session.campaignMultiplier, debugProduction = false): PlayerProjection {
+  projection(countryId: number, simulationSpeedMultiplier = this.session.campaignMultiplier): PlayerProjection {
     const gameHoursPerRealSecond = SIMULATION_TICK_HOURS * 1_000 / SIMULATION_INTERVAL_MS
       * simulationSpeedMultiplier;
     const projection = projectFor(this.session.state, this.world, this.session.graph, countryId,
-      gameHoursPerRealSecond, Date.now(), debugProduction,
+      gameHoursPerRealSecond, Date.now(),
       simulationSpeedMultiplier === this.session.campaignMultiplier ? this.session.simulationSpeeds : undefined);
     for (const [id, username] of this.usernamesByCountry) {
       const country = projection.countries[id];

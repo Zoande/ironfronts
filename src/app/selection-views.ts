@@ -176,6 +176,7 @@ export function createSelectionViews(session: RemoteGameSession) {
       diplomacyCountryId: !view.own && owner?.controller === 'player' ? owner.id : undefined,
       name: view.name,
       identified: comp !== null,
+      contactTypeCount: view.contactTypeCount,
       unitCount: comp?.unitCount ?? 0,
       strength: comp ? Math.min(1, comp.unitCount / 12) : 0,
       health: comp?.health ?? 0,
@@ -242,6 +243,8 @@ export function createSelectionViews(session: RemoteGameSession) {
     const owner = session.state.countries[summary.ownerId];
     const daily = summary.dailyProduction;
     const resourceSpeed = session.speedFor('resources');
+    const buildings = session.state.provinceBuildings[provinceId]
+      ?? (summary.isOwn ? { barracks: 0, tankPlant: 0, ordnance: 0, missileSite: 0 } : null);
     return {
       id: provinceId,
       name,
@@ -257,14 +260,13 @@ export function createSelectionViews(session: RemoteGameSession) {
       isOwn: summary.isOwn,
       occupied: summary.occupied,
       coastal: false,
-      buildings: summary.isOwn
-        ? (session.state.provinceBuildings[provinceId] ?? { barracks: 0, tankPlant: 0, ordnance: 0, missileSite: 0 })
-        : null,
+      buildingCount: summary.buildingCount,
+      buildings,
       producible: summary.isOwn
         ? trainingCatalogue(provinceId)
         : [],
       // Only the head order is being worked; it carries live progress/eta.
-      queue: summary.isOwn
+      queue: buildings
         ? (session.state.productionQueues[provinceId] as Array<WorkOrderView & { id: string; unitTypeId: string }> ?? []).map((o, i) => ({
             orderId: o.id, id: o.unitTypeId, label: gameUnitLabel(o.unitTypeId),
             progress: i === 0 ? orderPercent(o) / 100 : 0,
@@ -273,7 +275,7 @@ export function createSelectionViews(session: RemoteGameSession) {
           }))
         : [],
       buildable: summary.isOwn ? constructionCatalogue(provinceId) : [],
-      construction: summary.isOwn
+      construction: buildings
         ? (session.state.constructionQueues[provinceId] as Array<WorkOrderView & { id: string; buildingId: BuildingId; targetTier?: number }> ?? []).map((o, i) => ({
             orderId: o.id, id: o.buildingId, label: `${buildingLabel(o.buildingId)}${(o.targetTier ?? 1) > 1 ? ` Level ${o.targetTier}` : ''}`,
             progress: i === 0 ? orderPercent(o) / 100 : 0, etaSeconds: i === 0 ? orderEtaSeconds(o, 'construction') : 0,

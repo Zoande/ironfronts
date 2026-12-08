@@ -28,17 +28,16 @@ export class ProjectionPublisher {
       }
     }
     const connections = [...this.connections()];
-    const projections = new Map<string, PlayerProjection>();
+    const projections = new Map<number, PlayerProjection>();
     const revision = this.revision + 1;
     let delivered = false;
     const eventDelivery = new Map<number, { attempted: number; succeeded: number }>();
     for (const connection of connections) {
       if (connection.pendingBaseline && !deliverBaseline(connection, connection.pendingBaseline, this.send)) continue;
-      const projectionKey = `${connection.countryId}:${connection.debugEnabled ? 'debug' : 'player'}`;
-      let next = projections.get(projectionKey);
+      let next = projections.get(connection.countryId);
       if (!next) {
-        next = this.runtime.projection(connection.countryId, this.speed(), connection.debugEnabled);
-        projections.set(projectionKey, next);
+        next = this.runtime.projection(connection.countryId, this.speed());
+        projections.set(connection.countryId, next);
       }
       const delta = diffProjection(connection.projection, next);
       const events = this.eventBacklog.get(connection.countryId) ?? [];

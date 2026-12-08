@@ -112,25 +112,25 @@ export interface SelectedProvince {
   readonly ownerColor: string;
   readonly terrain: string;
   readonly dailyProduction?: import('@ironfronts/protocol').ProvinceDailyProduction;
-  /** True when the player commands this province — unlocks full detail. */
+  /** True when the player can issue commands for this province. */
   readonly isOwn?: boolean;
   /** Held by this player but not its original owner — produces less. */
   readonly occupied?: boolean;
   /** Province has sea access (drives the water / naval marker). */
   readonly coastal?: boolean;
-  /** Production facilities standing in this province (own provinces only). */
+  /** Public count of completed buildings. */
+  readonly buildingCount?: number;
+  /** Facilities revealed by ownership or close reconnaissance. */
   readonly buildings?: Readonly<ProvinceBuildings> | null;
   /** Units this province could ever build here. Locked ones (missing building)
    *  and unaffordable ones are both included (rendered disabled) so the
    *  player can see what exists and why it's out of reach right now. */
   readonly producible?: readonly ProvinceTrainingOption[];
-  /** Current production queue, own provinces only. Only the head order (index
-   *  0) is actively being worked and carries live progress/eta. */
+  /** Known production queue. Only the head order carries live progress and ETA. */
   readonly queue?: readonly QueueItem[];
   /** Catalogue with the server's placement, eligibility, and affordability. */
   readonly buildable?: readonly ProvinceBuildingOption[];
-  /** Buildings currently under construction here, own provinces only. Only the
-   *  head order (index 0) is actively being worked. */
+  /** Known construction queue. Only its head order is actively being worked. */
   readonly construction?: readonly QueueItem[];
   /** World-space rally point newly produced units march to, or null. */
   readonly rally?: { readonly x: number; readonly z: number } | null;
@@ -293,6 +293,7 @@ export interface ArmyStackView {
    * `unitCount` / `health` / `groups` carry no real data.
    */
   readonly identified?: boolean;
+  readonly contactTypeCount?: number;
   /** Optional pending move order, world-space target. */
   readonly moveOrder?: { readonly x: number; readonly z: number } | null;
   /** Per-unit-type composition. */

@@ -220,7 +220,15 @@ export class UnitMap {
     }
     ctx.fillStyle = contact ? '#20272a' : '#18201f';
     ctx.fillRect(left, top, width, height);
-    ctx.strokeStyle = selected ? '#f5d894' : contact ? '#8b9895' : accent;
+    const foreign = (flags & 16) !== 0;
+    if (foreign) {
+      const currentAlpha = ctx.globalAlpha;
+      ctx.globalAlpha *= 0.45;
+      ctx.fillStyle = accent;
+      ctx.fillRect(left, top, width, height);
+      ctx.globalAlpha = currentAlpha;
+    }
+    ctx.strokeStyle = selected ? '#f5d894' : contact && !foreign ? '#8b9895' : accent;
     ctx.lineWidth = selected ? 2 : 1.4;
     if (contact) ctx.setLineDash([3, 2]);
     ctx.strokeRect(left, top, width, height);

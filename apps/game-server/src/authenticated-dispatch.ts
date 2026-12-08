@@ -48,7 +48,7 @@ export function createAuthenticatedDispatch(options: GameplayGatewayOptions, tra
       if (!connection.debugEnabled) {
         connection.debugEnabled = true;
         const projection = options.runtime.projection(
-          connection.countryId, options.devSimSpeed.get(), true,
+          connection.countryId, options.devSimSpeed.get(),
         );
         deliverBaseline(connection, {
           type: 'baseline', revision: options.revision(), state: projection,
@@ -116,7 +116,7 @@ export function createAuthenticatedDispatch(options: GameplayGatewayOptions, tra
         bufferedAmount: connection.socket.bufferedAmount,
       });
       const projection = options.runtime.projection(
-        connection.countryId, options.devSimSpeed.get(), connection.debugEnabled,
+        connection.countryId, options.devSimSpeed.get(),
       );
       deliverBaseline(connection, {
         type: 'baseline', revision: options.revision(), state: projection,

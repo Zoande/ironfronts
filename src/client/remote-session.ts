@@ -503,7 +503,9 @@ export class RemoteGameSession extends EventTarget {
     const occupied = isOwn && (this.state.provinceActions[provinceId]?.occupied ?? false);
     return {
       ownerId, ownerName: owner?.name ?? `Country ${ownerId}`, ownerColor: owner?.color ?? '#888888', isOwn,
-      dailyProduction: this.state.provinceEconomies?.[provinceId], occupied,
+      dailyProduction: this.state.provinceEconomies?.[provinceId],
+      buildingCount: this.state.provinceBuildingCounts ? this.state.provinceBuildingCounts[provinceId] ?? 0 : undefined,
+      occupied,
     };
   }
 }

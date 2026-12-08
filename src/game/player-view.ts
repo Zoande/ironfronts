@@ -62,6 +62,8 @@ export interface PlayerArmyView {
   readonly own: boolean;
   /** 'visible' or 'contact' — never 'hidden' (those don't project). */
   readonly contact: Exclude<ContactLevel, 'hidden'>;
+  /** Number of detectable troop types when the composition is still unknown. */
+  readonly contactTypeCount?: number;
   readonly air?: {
     readonly homeProvinceId?: number;
     readonly homeName?: string;
@@ -166,6 +168,13 @@ export interface PlayerArmyView {
 function groupHealthFraction(typeId: string, count: number, hp: number): number {
   if (count <= 0) return 0;
   return Math.min(1, hp / (count * unitType(typeId).maxHp));
+}
+
+function contactTypeCount(army: ArmyStack): number {
+  const hasConvoy = combatDomain(army) === 'naval' && Boolean(army.transport);
+  const types = new Set(army.units.filter(group => group.count > 0 && group.hp > 0)
+    .map(group => hasConvoy && transportStatsForGroup(army, group.typeId) ? 'transport' : unitType(group.typeId).baseId));
+  return types.size;
 }
 
 function composition(army: ArmyStack): PlayerArmyView['composition'] {
@@ -322,6 +331,7 @@ export function projectArmyView(
     z: army.z,
     own,
     contact: level,
+    ...(level === 'contact' ? { contactTypeCount: contactTypeCount(visibleArmy) } : {}),
     graphNodeId: own ? army.graphNodeId : undefined,
     status: fullyVisible ? army.status : 'unknown',
     composition: fullyVisible ? composition(visibleArmy) : null,

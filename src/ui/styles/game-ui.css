@@ -2145,6 +2145,15 @@
   font-weight: 800;
   text-transform: uppercase;
 }
+.ifg-facility-card__unknown-glyph {
+  grid-row: 1;
+  grid-column: 1;
+  align-self: center;
+  color: var(--ifg-brass-lit);
+  font: 800 24px/1 var(--ifg-serif);
+}
+.ifg-card__intel-summary { align-self: start; color: var(--ifg-dim); font-size: 11px; }
+.ifg-army-panel__intel-glyph { margin-right: 7px; color: var(--ifg-brass-lit); font-size: 15px; }
 .ifg-facility-card__icon { grid-row: 1; grid-column: 1; }
 .ifg-card--province .ifg-card__resources { min-width: 0; margin: 0; }
 .ifg-card__province-details .ifg-card__resources { padding-top: 9px; border-top: 1px solid var(--ifg-rule-soft); }

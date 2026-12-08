@@ -21,6 +21,7 @@ import type { Notify } from './notifications';
 import type { Selection } from './selection';
 import { createCombatFeedback } from './combat-feedback';
 import { diplomacyRelation } from './diplomacy-presentation';
+import { activeTreatyColors, diplomacyColor } from '../rendering/diplomacy';
 import { SpatialIndex } from '../game/spatial-index';
 import { relationKey } from '../game/game-state';
 import { treatyHasArticle } from '../game/treaty-rules';
@@ -278,8 +279,9 @@ export function createArmyPresentation(
       ...[...selectedArmyIds].flatMap(id => session.state.armies[id] ? [session.state.armies[id]] : []),
       ...allArmies.filter(army => !selectedArmyIds.has(army.id)),
     ];
-    const ceasefirePairs = new Set((session.state.diplomacy?.treaties ?? [])
-      .filter(treaty => treaty.status === 'active' && treatyHasArticle(treaty, 'ceasefire'))
+    const treaties = session.state.diplomacy?.treaties ?? [];
+    const treatyColors = activeTreatyColors(treaties, session.playerCountryId);
+    const ceasefirePairs = new Set(treaties.filter(treaty => treaty.status === 'active' && treatyHasArticle(treaty, 'ceasefire'))
       .map(treaty => relationKey(treaty.fromCountryId, treaty.toCountryId)));
     const landPositions = new SpatialIndex(armies.filter((army) => army.contact==='visible' && army.composition && army.composition.domain !== 'naval' && !['airborne','grounded'].includes(army.composition.airMode ?? '') && army.status!=='retreating'
       && !['atSea', 'embarking', 'disembarking'].includes(army.status)), worldWidth);
@@ -291,8 +293,13 @@ export function createArmyPresentation(
       const vision = visionCountries && army.vision ? { x: army.x, z: army.z, ...army.vision } : undefined;
       if (vision) visionCircles.push(vision);
       const identified = army.contact === 'visible';
-      const markerColor = army.own ? army.ownerColor
-        : relationTintedColor(army.ownerColor, diplomacyRelation(session, army.ownerCountryId));
+      const relation = army.own ? 'neutral' : diplomacyRelation(session, army.ownerCountryId);
+      const modelColor = army.own ? army.ownerColor : relationTintedColor(army.ownerColor, relation);
+      let markerColor = packRgb(army.ownerColor);
+      if (!army.own) {
+        const [r, g, b] = diplomacyColor(army.ownerCountryId, session.playerCountryId, relation, treatyColors.get(army.ownerCountryId));
+        markerColor = (Math.round(r * 255) << 16) | (Math.round(g * 255) << 8) | Math.round(b * 255);
+      }
       activeArmyIds.add(army.id);
       if (clusterSuppressed.has(army.id)
         && !(army.own && (army.moveOrder || army.suspendedOrder))) continue;
@@ -376,17 +383,18 @@ export function createArmyPresentation(
       armyMarkerScratch.fill(0, cursor, cursor + 28);
       armyMarkerScratch[cursor] = armyMotion.x;
       armyMarkerScratch[cursor + 1] = armyMotion.z;
-      armyMarkerScratch[cursor + 2] = packRgb(markerColor);
+      armyMarkerScratch[cursor + 2] = markerColor;
       armyMarkerScratch[cursor + 3] = identified ? 1 : 2;
       // Contact markers render as '?'; don't ship the real strength/health.
       const clusterSum = clusterAggregate.get(army.id);
       armyMarkerScratch[cursor + 4] = clusterSum ?? (identified ? army.composition?.unitCount ?? 0 : 0);
       armyMarkerScratch[cursor + 5] = identified ? army.composition?.health ?? 0 : 0;
-      // Marker flags: bit 0 selected, bit 1 engaged, bit 2 cluster, bit 3 waiting.
+      // Marker flags: bit 0 selected, bit 1 engaged, bit 2 cluster, bit 3 waiting, bit 4 foreign tint.
       armyMarkerScratch[cursor + 6] = (selected ? 1 : 0)
         | (army.status === 'engaged' ? 2 : 0)
         | (clusterSum !== undefined ? 4 : 0)
-        | (waiting ? 8 : 0);
+        | (waiting ? 8 : 0)
+        | (army.own ? 0 : 16);
       armyMarkerScratch[cursor + 7] = Math.min(6, compositionRows.length);
       for (let row = 0; row < 6; row += 1) {
         const lane = row < 4 ? row : row - 4;
@@ -591,7 +599,7 @@ export function createArmyPresentation(
           else if (x - previousX > worldWidth / 2) previousX += worldWidth;
           armyModelScratch[modelCursor] = x;
           armyModelScratch[modelCursor + 1] = z;
-          armyModelScratch[modelCursor + 2] = packRgb(markerColor);
+          armyModelScratch[modelCursor + 2] = packRgb(modelColor);
           armyModelScratch[modelCursor + 3] = group.kind;
           armyModelScratch[modelCursor + 4] = group.count;
           armyModelScratch[modelCursor + 5] = group.health;

@@ -124,6 +124,8 @@ export interface ProjectedArmy {
    *  the client needs it to tell whether the stack is actually on a deposit's
    *  access node before offering Extract. */
   graphNodeId?: number;
+  /** Number of detectable troop types, available for unidentified contacts. */
+  contactTypeCount?: number;
   composition: null | {
     unitCount: number;
     health: number;
@@ -240,7 +242,10 @@ export interface PlayerProjection {
   countries: Record<number, PublicCountry>;
   campaignProfile?: CampaignProfileContext;
   provinceOwners: Record<number, number>;
+  /** Full building details, present at owned provinces and in close recon range. */
   provinceBuildings: Record<number, ProvinceBuildings>;
+  /** Public count of completed buildings. Missing entries have zero buildings. */
+  provinceBuildingCounts?: Record<number, number>;
   provinceActions: Record<number, {
     production: ReadonlyArray<{ unitTypeId: string; available: boolean; affordable: boolean; reason?: string; workRate?: number }>;
     construction: ReadonlyArray<{ buildingId: BuildingId; available: boolean; affordable: boolean; targetTier?: number; reason?: string }>;
@@ -303,7 +308,7 @@ export interface WorldDescriptor {
   assetBaseUrl: string;
 }
 
-export type ProjectionCollection = 'countries' | 'provinceOwners' | 'provinceBuildings' | 'provinceEconomies' | 'provinceActions' | 'productionQueues' | 'constructionQueues' | 'rallyPoints' | 'armies' | 'relations' | 'marketOrders';
+export type ProjectionCollection = 'countries' | 'provinceOwners' | 'provinceBuildings' | 'provinceBuildingCounts' | 'provinceEconomies' | 'provinceActions' | 'productionQueues' | 'constructionQueues' | 'rallyPoints' | 'armies' | 'relations' | 'marketOrders';
 export type ProjectionDelta = {
   changed: Partial<Omit<PlayerProjection, ProjectionCollection>>;
   upserts: Partial<{ [K in ProjectionCollection]: Record<string, unknown> }>;

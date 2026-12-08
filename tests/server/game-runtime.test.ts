@@ -508,7 +508,7 @@ describe('single authoritative game runtime', () => {
     const runtime = new GameRuntime(tinyWorld());
     const before = projectFor(runtime.session.state, runtime.world, runtime.session.graph, 1);
     expect(before.ownCountry?.id).toBe(1);
-    expect(Object.keys(before.provinceBuildings).every((id) => before.provinceOwners[Number(id)] === 1)).toBe(true);
+    expect(Object.keys(before.provinceActions).every((id) => before.provinceOwners[Number(id)] === 1)).toBe(true);
     const foreign = Object.values(runtime.session.state.armies).find((army) => army.ownerCountryId === 2)!;
     foreign.x = 1_100;
     foreign.z = 450;
@@ -668,7 +668,7 @@ describe('single authoritative game runtime', () => {
     expect(full.construction.some(option => option.available)).toBe(true);
   });
 
-  it('projects daily production with Industry and redacts it when the province is lost', () => {
+  it('keeps daily production public and reflects Industry and occupation', () => {
     const runtime = new GameRuntime(tinyWorld());
     const before = runtime.projection(1).provinceEconomies![0];
     expect(before).toMatchObject({ resource: expect.any(String), amount: expect.any(Number) });
@@ -678,8 +678,8 @@ describe('single authoritative game runtime', () => {
     expect(developed.amount).toBeCloseTo(before.amount * 1.2);
     expect(developed.manpower).toBe(before.manpower);
     runtime.session.state.provinceOwners[0] = 2;
-    expect(runtime.projection(1).provinceEconomies![0]).toBeUndefined();
     const occupied = runtime.projection(2).provinceEconomies![0];
+    expect(runtime.projection(1).provinceEconomies![0]).toEqual(occupied);
     expect(occupied.funds).toBeCloseTo(developed.funds * 0.5);
     expect(occupied.amount).toBeCloseTo(developed.amount * 0.5);
     expect(occupied.manpower).toBeCloseTo(developed.manpower * 0.25);
@@ -778,8 +778,8 @@ describe('single authoritative game runtime', () => {
       expect(viewBob.ownCountry?.id).toBe(2);
       expect(viewAlice.countries[1].username).toBe('Alice');
       expect(viewBob.countries[2].username).toBe('Bob');
-      expect(Object.keys(viewAlice.provinceBuildings).every((p) => runtime.session.state.provinceOwners[Number(p)] === 1)).toBe(true);
-      expect(Object.keys(viewBob.provinceBuildings).every((p) => runtime.session.state.provinceOwners[Number(p)] === 2)).toBe(true);
+      expect(Object.keys(viewAlice.provinceActions).every((p) => runtime.session.state.provinceOwners[Number(p)] === 1)).toBe(true);
+      expect(Object.keys(viewBob.provinceActions).every((p) => runtime.session.state.provinceOwners[Number(p)] === 2)).toBe(true);
 
       const alice = runtime.session.state.countries[1];
       const bob = runtime.session.state.countries[2];

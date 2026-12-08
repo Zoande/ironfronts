@@ -161,14 +161,12 @@ export function computeArmyVisibility(
       }
     }
     if (armyCamouflageLevel(army) > revealLevel) { result.set(army.id, 'hidden'); continue; }
-    if (level === 'visible') {
-      if (fortCamouflageLevel({ state, world }, army) > revealLevel) {
-        result.set(army.id, 'contact');
-        continue;
-      }
-      if (partialGroups && army.units.some(group => groupCamouflageLevel(army, group) > revealLevel)) {
-        partialGroups.set(army.id, army.units.filter(group => groupCamouflageLevel(army, group) <= revealLevel));
-      }
+    if (partialGroups && army.units.some(group => groupCamouflageLevel(army, group) > revealLevel)) {
+      partialGroups.set(army.id, army.units.filter(group => groupCamouflageLevel(army, group) <= revealLevel));
+    }
+    if (level === 'visible' && fortCamouflageLevel({ state, world }, army) > revealLevel) {
+      result.set(army.id, 'contact');
+      continue;
     }
     result.set(army.id, level);
   }
@@ -183,8 +181,7 @@ export function computeArmyIntelligence(
   return { contacts, partialGroups };
 }
 
-/** True when the player may see any detail of `countryId`'s internal state
- *  (economy, production, buildings). Own country, or fog disabled. */
+/** True when the player may see private national-level details under fog. */
 export function foreignDetailVisible(
   state: GameState, viewerCountryId: number, countryId: number,
 ): boolean {

@@ -1,7 +1,7 @@
-import type { PlayerProjection, ProjectionDelta } from '@ironfronts/protocol';
+import type { PlayerProjection, ProjectionDelta, ProvinceDailyProduction } from '@ironfronts/protocol';
 
 const COLLECTIONS = [
-  'countries', 'provinceOwners', 'provinceBuildings', 'productionQueues',
+  'countries', 'provinceOwners', 'provinceBuildings', 'provinceBuildingCounts', 'productionQueues',
   'constructionQueues', 'provinceEconomies', 'provinceActions', 'rallyPoints', 'armies', 'relations', 'marketOrders',
 ] as const;
 
@@ -11,6 +11,13 @@ function same(a: unknown, b: unknown): boolean {
   // and for every connected player. Fall back to deep equality for objects.
   if (a === b) return true;
   return JSON.stringify(a) === JSON.stringify(b);
+}
+
+function sameProvinceOutput(a: unknown, b: unknown): boolean {
+  const left = a as ProvinceDailyProduction;
+  const right = b as ProvinceDailyProduction;
+  return left === right || left.resource === right.resource
+    && left.amount === right.amount && left.funds === right.funds && left.manpower === right.manpower;
 }
 
 export function diffProjection(previous: PlayerProjection, next: PlayerProjection): ProjectionDelta | null {
@@ -32,13 +39,17 @@ export function diffProjection(previous: PlayerProjection, next: PlayerProjectio
     const after = (next[key] ?? {}) as Record<string, unknown>;
     const upserts: Record<string, unknown> = {};
     const removals: string[] = [];
+    const equal = key === 'provinceEconomies' ? sameProvinceOutput : same;
     for (const [id, value] of Object.entries(after)) {
-      if (!(id in before) || !same(before[id], value)) upserts[id] = value;
+      if (!(id in before) || !equal(before[id], value)) upserts[id] = value;
     }
     for (const id of Object.keys(before)) {
       if (!(id in after)) {
         removals.push(id);
-        if (key === 'armies' || key === 'provinceEconomies') delta.redactions.push(`${key}.${id}`);
+        if (key === 'armies' || key === 'provinceBuildings'
+          || (key === 'productionQueues' || key === 'constructionQueues') && !(id in next.provinceBuildings)) {
+          delta.redactions.push(`${key}.${id}`);
+        }
       }
     }
     if (Object.keys(upserts).length) delta.upserts[key] = upserts;

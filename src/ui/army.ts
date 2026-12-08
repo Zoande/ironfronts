@@ -59,11 +59,10 @@ export function createArmyCounter(army: ArmyStackView): HTMLElement {
 /** Detailed selected-stack readout for the contextual panel. */
 export function describeArmy(army: ArmyStackView): Array<[string, string]> {
   if (army.identified === false) {
-    // Contact only: we know where it is and whose it is, nothing more.
     return [
       ['Force', 'Unidentified'],
       ['Command', army.country],
-      ['Intel', 'Position only — strength unknown'],
+      ['Troop types', army.contactTypeCount?.toLocaleString() ?? 'Unknown'],
     ];
   }
   return [
@@ -451,8 +450,16 @@ export function renderSelectedArmyPanel(
   compositionHeader.append(node('small', 'ifg-army-panel__eyebrow', 'Composition'), compositionStats);
   composition.append(compositionHeader);
   const unitRow = node('div', 'ifg-army-panel__units');
-  if (army.identified === false || !army.groups?.length) {
-    unitRow.append(node('span', 'ifg-army-panel__intel', 'Composition unavailable'));
+  if (army.identified === false) {
+    const intel = node('span', 'ifg-army-panel__intel');
+    const glyph = node('b', 'ifg-army-panel__intel-glyph', '?');
+    glyph.setAttribute('aria-hidden', 'true');
+    const count = army.contactTypeCount;
+    intel.append(glyph, node('span', undefined, count === undefined ? 'Composition unknown'
+      : `${count.toLocaleString()} troop ${count === 1 ? 'type' : 'types'}`));
+    unitRow.append(intel);
+  } else if (!army.groups?.length) {
+    unitRow.append(node('span', 'ifg-army-panel__intel', 'No troops'));
   } else {
     // Portrait-card strip — the drawing carries the identity, the name is
     // secondary, and the numbers / role move onto the hover tooltip. Tightens

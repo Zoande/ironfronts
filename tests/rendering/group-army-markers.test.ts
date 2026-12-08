@@ -5,6 +5,7 @@ import type { Selection } from '../../src/app/selection';
 import type { AudioManager } from '../../src/audio/audio-manager';
 import type { RemoteGameSession } from '../../src/client/remote-session';
 import type { WorldRenderer } from '../../src/renderer';
+import { singleTreatyTerms, type Treaty } from '../../src/game/treaty-rules';
 
 function stack(id: string, x: number, attack: boolean): ProjectedArmy {
   const composition = {
@@ -45,6 +46,47 @@ describe('multi-army map presentation', () => {
     expect(segments.filter(record => record[7] === 0).slice(0, 2).map(r => [r[0], r[4]])).toEqual([[100, 0], [150, 1]]);
     expect(segments.filter(record => record[7] === 3 && record[1] === 230).map(record => record[0])).toEqual([100, 150]);
     expect(setSelectedArmyCenter).toHaveBeenCalledWith(undefined);
+  });
+
+  it('uploads diplomatic tints for visible and unidentified army markers as treaties change', () => {
+    const hostile = { ...stack('hostile', 310, false), own: false, ownerCountryId: 2, contact: 'contact' as const, composition: null };
+    const passage = { ...stack('passage', 520, false), own: false, ownerCountryId: 3, contact: 'contact' as const, composition: null };
+    const ally = { ...stack('ally', 730, false), own: false, ownerCountryId: 4 };
+    const neutral = { ...stack('neutral', 940, false), own: false, ownerCountryId: 5 };
+    const own = stack('own', 100, false);
+    const treaties: Treaty[] = [{ id: 'right', fromCountryId: 3, toCountryId: 1, status: 'active', createdAtTick: 0,
+      createdAtEpochMs: 0, ...singleTreatyTerms('rightOfWay', 3) }];
+    const state = { armies: { hostile, passage, ally, neutral, own }, relations: { '1:2': 'war', '1:4': 'allied' },
+      diplomacy: { treaties }, provinceBuildings: {} };
+    const session = { state, playerCountryId: 1, serverNow: () => 0 } as unknown as RemoteGameSession;
+    const setArmyMarkers = vi.fn<(markers: Float32Array, count: number) => void>();
+    const renderer = { unitAnimationTime: 0, provinceIdAtWorld: () => 1, setFieldworks: vi.fn(),
+      manifest: { world: { width: 2000, wrapX: false } }, camera: { distance: 4000 },
+      setArmyMarkers, setOrderRoutes: vi.fn(), setSelectedArmyCenter: vi.fn(), setCampaignVision: vi.fn(), setArtilleryTargets: vi.fn(),
+    } as unknown as WorldRenderer;
+    const selector = { selectedArmyIds: new Set<string>(), selectedProvinceId: null, targetingMode: null } as unknown as Selection;
+    const presentation = createArmyPresentation(session, renderer, selector, {} as AudioManager, vi.fn());
+
+    function colours() {
+      presentation.syncArmyMarkers();
+      const [data, count] = setArmyMarkers.mock.lastCall!;
+      return Object.fromEntries(Array.from({ length: count }, (_, i) => {
+        const [x, , packed, markerType, , , flags] = data.subarray(i * 28, i * 28 + 7);
+        return [x, { colour: packed, markerType, foreign: Boolean(flags & 16) }];
+      }));
+    }
+
+    expect(colours()).toMatchObject({
+      100: { colour: 0xaa4400, foreign: false },
+      310: { colour: 0xb85752, markerType: 2, foreign: true },
+      520: { colour: 0x406948, markerType: 2, foreign: true },
+      730: { colour: 0x618cb3, markerType: 1, foreign: true },
+    });
+    const grey = colours()[940].colour;
+    expect(Math.abs((grey >> 16) - ((grey >> 8) & 255))).toBeLessThan(4);
+    treaties.push({ id: 'ceasefire', fromCountryId: 1, toCountryId: 2, status: 'active', createdAtTick: 1,
+      createdAtEpochMs: 0, ...singleTreatyTerms('ceasefire', 3) });
+    expect(colours()[310].colour).toBe(0xca823d);
   });
 
   it('halts ongoing interpolation and marching immediately at the authoritative delay position', () => {

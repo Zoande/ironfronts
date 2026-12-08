@@ -4,6 +4,9 @@
 
 The game server accepts WebSocket upgrades at `/v2/game` from the configured browser origin. Open the socket and send `authenticate` with protocol version 23 and a fresh ticket from the auth service. The game checks the campaign scope, ticket expiry, replay store, active account session, and authoritative seat. Successful authentication sends `hello` with capabilities and the world descriptor, then a filtered `baseline` and debug state. Deploy the matching v23 client, auth and game services together. Older clients must reload. [Auth server](../auth-server/README.md)
 
+Province output and completed building counts are public. Building types, levels, and queue progress are projected for owned provinces or when the province center is inside the inner vision range of a friendly or vision-sharing army. Those records are removed from the replica when reconnaissance is lost. Province orders, stockpiles, and rally points remain private to the controlling player. A partial army contact reports the count of distinct detectable troop families. Concealed groups outside the viewer's reveal capabilities do not contribute to that count.
+
+
 ## Commands
 
 Send a `command` envelope with a unique `commandId` and payload. The connection supplies country identity. The server validates current ownership, diplomacy, visibility, and command-specific rules. Successful applied commands publish their effects before their `commandAck`, which carries the applied revision. Intermediate delay-part receipts explicitly carry no applied revision. Duplicate command IDs return the cached acknowledgement for that account. The client presents pending intent until it receives the applicable revision.

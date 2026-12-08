@@ -311,7 +311,7 @@ export class GameplayGateway {
           const debugEnabled = debugEntitled;
           const revision = this.options.revision();
           const projection = this.options.runtime.projection(
-            data.countryId, this.options.devSimSpeed.get(), debugEnabled,
+            data.countryId, this.options.devSimSpeed.get(),
           );
           connection = {
             socket, accountId: claims.accountId, countryId: data.countryId,

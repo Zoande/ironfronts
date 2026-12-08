@@ -58,6 +58,7 @@ const army = point.extend({ queuedOrders: z.array(z.discriminatedUnion('kind', [
     refuelTotal: nonnegative.optional(), lastError: z.string().optional() }).optional(),
   vision: z.object({ inner: nonnegative, outer: nonnegative }).optional(),
   graphNodeId: integer.optional(),
+  contactTypeCount: integer.optional(),
   composition: z.object({ unitCount: integer, health: nonnegative.max(1),
     hp: nonnegative, maxHp: nonnegative,
     stance: z.enum(['attack', 'attack-defend', 'defend', 'defend-retreat', 'retreat']), inSupply: z.boolean(), speed: nonnegative,
@@ -134,7 +135,7 @@ export const projectionSchema = z.object({ simulationTick: integer, timeline: ti
   visionCountryIds: z.array(integer).nullable().optional(),
   startCamera: point.extend({ distance: finite.positive() }), countries: record(country), provinceOwners: record(integer),
   campaignProfile: z.object({ landProvinces: integer, rankedCountries: integer, combatStartedAtTick: integer.optional() }).optional(),
-  provinceBuildings: record(buildings), provinceActions: record(z.object({
+  provinceBuildings: record(buildings), provinceBuildingCounts: record(integer).optional(), provinceActions: record(z.object({
     production: z.array(z.object({ unitTypeId: z.string(), available: z.boolean(), affordable: z.boolean(),
       reason: z.string().optional(), workRate: nonnegative.optional() })),
     construction: z.array(z.object({ buildingId, available: z.boolean(), affordable: z.boolean(), targetTier: integer.optional(), reason: z.string().optional() })),
@@ -151,7 +152,7 @@ export const projectionSchema = z.object({ simulationTick: integer, timeline: ti
     treaties: z.array(treatySchema).optional(), treatyQuotes: record(treatyQuotesSchema).optional() }).optional(),
   marketOrders: record(marketOrderSchema.extend({ fillable: integer })).optional(),
   marketSummary: z.object({ prices: marketPricesSchema, history: z.array(marketFillSchema).max(MARKET_HISTORY_SIZE) }).optional() });
-const collectionSchemas = projectionSchema.pick({ countries: true, provinceOwners: true, provinceBuildings: true, provinceActions: true,
+const collectionSchemas = projectionSchema.pick({ countries: true, provinceOwners: true, provinceBuildings: true, provinceBuildingCounts: true, provinceActions: true,
   productionQueues: true, constructionQueues: true, rallyPoints: true, armies: true, provinceEconomies: true, relations: true, marketOrders: true });
 const delta = z.object({ changed: projectionSchema.pick({ simulationTick: true, timeline: true, viewerCountryId: true, visionCountryIds: true, startCamera: true, ownCountry: true, weather: true, diplomacy: true, marketSummary: true, campaignProfile: true }).partial(),
   upserts: collectionSchemas.partial(), removals: z.object(Object.fromEntries(Object.keys(collectionSchemas.shape).map((key) => [key, z.array(z.string()).optional()]))),
