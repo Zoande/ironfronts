@@ -62,6 +62,9 @@ export class ArmyOverlays {
   /** Pooled world-space combat effects (see CombatEffectPool). 12 floats each. */
   private combatEffects?: InstanceLayer;
   private fieldworks?: InstanceLayer;
+  private readonly fieldworkBounds=new Float32Array(256*3);
+  private fieldworkCameraRevision=-1;
+  private fieldworkCopyMask=0;
   private static readonly COMBAT_EFFECT_CAPACITY = 384;
   /** Own-army movement/attack routes (line mode 3), one LineRecord per segment. */
   private routeLines?: InstanceLayer;
@@ -137,6 +140,14 @@ export class ArmyOverlays {
     const layer=this.fieldworks;
     if(!layer)return;
     layer.count=count;
+    this.fieldworkCameraRevision=-1;
+    for(let i=0;i<count;i++){
+      const offset=i*16,type=records[offset+2];
+      const half=(type===1 || type===2)?records[offset+3]*.5:0;
+      const heading=records[offset+7];
+      this.fieldworkBounds.set([records[offset]+Math.sin(heading)*half,records[offset+1]-Math.cos(heading)*half,
+        half+(type===3?Math.hypot(records[offset+8],records[offset+9]):0)+8],3*i);
+    }
     if(count){
       this.device.queue.writeBuffer(layer.buffer,0,records.buffer as ArrayBuffer,records.byteOffset,count*64);
       this.device.queue.writeBuffer(layer.params,0,new Uint32Array([count,65536,0,0]));
@@ -293,6 +304,9 @@ export class ArmyOverlays {
     for (let index = 0; index < this.armyModelSourceCount; index += 1) {
       const sourceOffset = index * 16;
       if (kind !== null && Math.round(this.armyModelSource[sourceOffset + 3]) !== kind) continue;
+      // A cargo representative remains in the formation while aboard. Skip
+      // skinning it once both endpoints of its fade are fully transparent.
+      if(this.modelDetails[index*2+1]===0 && !(this.armyModelSource[sourceOffset+6]&16))continue;
       const x = this.armyModelSource[sourceOffset];
       const z = this.armyModelSource[sourceOffset + 1];
       let visible = false;
@@ -323,6 +337,20 @@ export class ArmyOverlays {
   }
 
   updateVisibleUnitModels(view: ArmyVisibility): void {
+    if(this.fieldworks && this.fieldworkCameraRevision!==this.camera.revision){
+      this.fieldworkCameraRevision=this.camera.revision;
+      this.fieldworkCopyMask=0;
+      for(const copy of worldCopies(this.world.wrapX)){
+        const shift=(copy-1)*this.world.width;
+        for(let i=0;i<this.fieldworks.count;i++){
+          const b=i*3;
+          if(view.chunkIntersectsView(this.fieldworkBounds[b]+shift,this.fieldworkBounds[b+1],this.fieldworkBounds[b+2])){
+            this.fieldworkCopyMask|=1<<copy;
+            break;
+          }
+        }
+      }
+    }
     // The procedural boxes cover every kind, so every formation on the map
     // used to be submitted whenever the camera was merely close enough
     // (camera.distance < armyModelDrawDistance), even the ones panned off
@@ -398,9 +426,9 @@ export class ArmyOverlays {
       drawCopies(pass,6,this.visibleArmyModels.count,'roadFurniture');
 
     }
-    if(this.fieldworks?.count && this.camera.distance<drawDistance){
+    if(this.fieldworks?.count && this.fieldworkCopyMask && this.camera.distance<drawDistance){
       pass.setPipeline(pipelines.armyModelPipeline);pass.setBindGroup(1,this.fieldworks.bindGroup);
-      drawCopies(pass,6*4*8*6,this.fieldworks.count,'roadFurniture');
+      drawCopies(pass,6*4*8*6,this.fieldworks.count,'roadFurniture',this.fieldworkCopyMask);
     }
     for (const unit of this.landUnits) {
       if (!unit.model || !unit.layer?.count || this.camera.distance >= drawDistance) continue;
