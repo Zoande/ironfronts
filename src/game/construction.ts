@@ -17,10 +17,13 @@ interface BuildingDef {
   readonly buildWork: number;
   readonly buildTimeHours: number;
 }
-const definition = (label: string, kind: BuildingDef['kind'], recipes: readonly TierRecipe[]): BuildingDef => {
+const definition = (
+  label: string, kind: BuildingDef['kind'], recipes: readonly TierRecipe[],
+  extendMilitaryTiers = kind === 'military' && recipes.length === 5,
+): BuildingDef => {
   const tiers = [...recipes];
   const growth = [1.45, 1.7, 2] as const;
-  for (const factor of kind === 'military' && tiers.length === 5 ? growth : []) {
+  for (const factor of extendMilitaryTiers ? growth : []) {
     const previous = tiers.at(-1)!;
     tiers.push({
       work: Math.round(previous.work * factor),
@@ -29,6 +32,12 @@ const definition = (label: string, kind: BuildingDef['kind'], recipes: readonly 
   }
   return { label, kind, tiers, cost: tiers[0].cost, buildWork: tiers[0].work, buildTimeHours: tiers[0].work };
 };
+
+const AIRBASE_TIERS: readonly TierRecipe[] = [
+  { work: 7, cost: { funds: 2500, stone: 500, metal: 200 } },
+  { work: 21, cost: { funds: 5000, stone: 1000, metal: 450 } },
+  { work: 56, cost: { funds: 10000, stone: 2500, metal: 1000 } },
+];
 
 export const BUILDINGS: Record<BuildingId, BuildingDef> = {
   barracks: definition('Barracks', 'military', [
@@ -51,11 +60,12 @@ export const BUILDINGS: Record<BuildingId, BuildingDef> = {
     { work: 23, cost: { funds: 5200, stone: 950, metal: 750 } }, { work: 31, cost: { funds: 7500, stone: 1400, metal: 1100 } },
     { work: 43, cost: { funds: 10500, stone: 2000, metal: 1600 } },
   ]),
-  airbase: definition('Airbase', 'military', [
-    { work: 7, cost: { funds: 2500, stone: 500, metal: 200 } },
-    { work: 21, cost: { funds: 5000, stone: 1000, metal: 450 } },
-    { work: 56, cost: { funds: 10000, stone: 2500, metal: 1000 } },
-  ]),
+  airbase: definition('Airbase', 'military', AIRBASE_TIERS),
+  aircraftFactory: definition('Aircraft Factory', 'military', [
+    ...AIRBASE_TIERS,
+    { work: 84, cost: { funds: 15000, stone: 3500, metal: 1800 } },
+    { work: 112, cost: { funds: 24000, stone: 5000, metal: 3000 } },
+  ], false),
   missileSite: definition('Missile Site', 'military', [
     { work: 27, cost: { funds: 5000, stone: 900, metal: 900 } }, { work: 30, cost: { funds: 7200, stone: 1300, metal: 1300 } },
     { work: 34, cost: { funds: 10000, stone: 1800, metal: 1800 } }, { work: 38, cost: { funds: 14000, stone: 2500, metal: 2500 } },
@@ -91,6 +101,11 @@ export interface BuildOption { readonly id: BuildingId; readonly affordable: boo
 function isUrban(ctx: SimContext, provinceId: number): boolean {
   return ctx.world.provinces.find((province) => province.id === provinceId)?.urban ?? false;
 }
+
+export function aircraftFacilitySiteBlock(buildingId: BuildingId, urban: boolean): string | undefined {
+  if (buildingId === 'airbase' && urban) return 'Airbases can only be built outside cities.';
+  if (buildingId === 'aircraftFactory' && !urban) return 'Aircraft Factories can only be built in a city.';
+}
 function affordable(stockpile: Stockpile, cost: Partial<Stockpile>): boolean {
   return Object.entries(cost).every(([key, value]) => stockpile[key as keyof Stockpile] >= (value ?? 0));
 }
@@ -114,10 +129,12 @@ function eligibility(ctx: SimContext, provinceId: number, buildingId: BuildingId
   if (buildingId === 'shipyard' && (!urban || !shipyardLaunchPoint(ctx.world, provinceId))) {
     return { id: buildingId, targetTier, affordable: false, reason: 'Shipyards require a city with navigable sea access.' };
   }
+  const aircraftSiteBlock = aircraftFacilitySiteBlock(buildingId, urban);
+  if (aircraftSiteBlock) return { id: buildingId, targetTier, affordable: false, reason: aircraftSiteBlock };
   if (!urban && (buildingId === 'tankPlant' || buildingId === 'missileSite' || buildingId === 'industry')) {
     return { id: buildingId, targetTier, affordable: false, reason: `${def.label} can only be built in a city.` };
   }
-  if (buildingId !== 'industry' && buildingId !== 'recruitmentOffice' && buildingId !== 'fort') {
+  if (buildingId !== 'industry' && buildingId !== 'recruitmentOffice' && buildingId !== 'fort' && buildingId !== 'airbase') {
     const technology = technologyLevels(ctx.state.countries[countryId]);
     if (buildingId === 'missileSite' && targetTier === 1 && technology.artillery < 8) {
       return { id: buildingId, targetTier, affordable: false, reason: 'Requires Artillery Level 8.' };

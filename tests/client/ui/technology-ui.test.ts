@@ -53,4 +53,13 @@ describe('technology tree presentation', () => {
       ['medium-tank', 'mediumTank'], ['heavy-tank', 'heavyTank'],
     ]) expect(ui).toContain(`id: '${family}', technology: '${branch}'`);
   });
+
+  it('uses the aircraft factory for training and ships the air and navy backdrops', () => {
+    expect(ui).toContain('Training requires an Aircraft Factory.');
+    expect(ui).toContain("case 'aircraftFactory': return [building('aircraftFactory', 'Aircraft Factory')]");
+    for (const tab of ['airforce', 'navy']) {
+      const backdrop = readFileSync(path.join(root, `src/ui/assets/technology/backdrop-${tab}.jpg`));
+      expect(backdrop.subarray(0, 3)).toEqual(Buffer.from([0xff, 0xd8, 0xff]));
+    }
+  });
 });

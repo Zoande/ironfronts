@@ -27,7 +27,7 @@ const FACILITY_DESCRIPTIONS: Record<FacilityId, string> = {
   tankPlant: 'Unlocks faster Tank Plants for armored cars and tanks.',
   ordnance: 'Unlocks faster Ordnance Workshops and higher-tier Missile Sites.',
   shipyard: 'Unlocks faster Shipyards in coastal cities.',
-  airbase: 'Improves aircraft training and refuelling.',
+  aircraftFactory: 'Unlocks faster aircraft production at city factories.',
 };
 
 interface TechnologyLineDefinition {
@@ -87,9 +87,9 @@ function technologyLevelUnlockText(branch: TechnologyBranch, level: number): str
   if (branch === 'antiAir') return `Anti-Air Level ${level}. Requires an Ordnance Workshop.`;
   if (branch === 'navy') return `Transport Ship Level ${level}. Convoys form when a land army embarks.`;
   if (branch === 'militia') return `Militia Level ${level} with camouflage ${level}. Requires a Barracks.`;
-  if (branch === 'airbase') return `Airbase Level ${level}.`;
+  if (branch === 'aircraftFactory') return `Aircraft Factory Level ${level}.`;
   if (branch === 'lightFighter' || branch === 'mediumBomber' || branch === 'heavyBomber' || branch === 'navalBomber') {
-    return `${TECHNOLOGY_LABELS[branch]} Level ${level}. Training requires an Airbase.`;
+    return `${TECHNOLOGY_LABELS[branch]} Level ${level}. Training requires an Aircraft Factory.`;
   }
   if (level === 1) return 'Baseline — always available.';
   switch (branch) {
@@ -126,7 +126,7 @@ function technologyUnlocks(branch: TechnologyBranch, level: number): readonly Te
     case 'submarine': return [unit('submarine', 'Submarine')];
     case 'battleship': return [unit('battleship', 'Battleship')];
     case 'destroyer': return [unit('destroyer', 'Destroyer')];
-    case 'airbase': return [building('airbase', 'Airbase')];
+    case 'aircraftFactory': return [building('aircraftFactory', 'Aircraft Factory')];
     case 'lightFighter': return [unit('light-fighter', 'Light Fighter')];
     case 'mediumBomber': return [unit('medium-bomber', 'Medium Bomber')];
     case 'heavyBomber': return [unit('heavy-bomber', 'Heavy Bomber')];

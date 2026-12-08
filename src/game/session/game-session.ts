@@ -35,6 +35,7 @@ import { stepCombat, stepCapture, type CaptureEvent, type CombatEvent } from '..
 import { stepTroopHealing, troopsEligibleToHeal } from '../combat/healing';
 import { stepAirMovement } from '../air/operations';
 import { reconcileAirbases } from '../air/emergency';
+import { migrateAircraftFacilities } from '../air/migrate-facilities';
 import { stepSupply } from '../combat/supply';
 import { stepWarheads } from '../strike';
 import { stepTechnology } from '../technology';
@@ -97,6 +98,7 @@ export class GameSession {
     speeds = uniformSimulationSpeeds(campaignSpeed),
   ): GameSession {
     const restored = parseGameState(state);
+    migrateAircraftFacilities(restored, world);
     const scenario = scenarioById(restored.scenarioId);
     const scaffold = initGameState({
       scenarioId: restored.scenarioId,

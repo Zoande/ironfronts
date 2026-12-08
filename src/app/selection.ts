@@ -1,4 +1,5 @@
 import { showGameConfirmation } from './game-confirmation';
+import { airFacilityLevel } from '../game/air/bases';
 import { chooseArmyUpgrade, type UpgradeArmyOption } from '../ui/army-upgrade-dialog';
 import { showArmyDelayDialog, type DelayArmyRow } from '../ui/army-delay-dialog';
 import { chooseSplitArmy, type SplitSelection } from '../ui/split-army-dialog';
@@ -159,7 +160,7 @@ export function createSelection(
 
   function moveTargetAt(clientX: number, clientY: number) {
     const id = renderer.pickProvinceCenterAt(clientX, clientY);
-    const center = id !== null && session.state.provinceBuildings[id]?.airbase ? renderer.provinceCenter(id) : null;
+    const center = id !== null && airFacilityLevel(session.state.provinceBuildings[id]) ? renderer.provinceCenter(id) : null;
     return center ?? renderer.groundPointAt(clientX, clientY);
   }
 

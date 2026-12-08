@@ -1,4 +1,4 @@
-import { operationalAirbase } from '../../air/bases';
+import { airFacilityLevel, operationalAirbase } from '../../air/bases';
 import { aircraftRadius, withinOperationalRange } from '../../air/operations';
 import { AIR_PATROL_RADIUS, type AirPoint } from '../../air/state';
 import { applyCommand } from '../../commands';
@@ -58,15 +58,14 @@ export function developAirForces(ctx: SimContext, situation: Assessment, _enemie
   }
 
   if (rosterCount(ctx, countryId, id => unitType(id).domain === 'air') >= MAX_AI_AIR_UNITS) return;
-  const airbases = provinces.filter(province => ctx.state.provinceBuildings[province.id]?.airbase);
-  if (!airbases.length) {
-    if (provinces.some(province => ctx.state.constructionQueues[province.id]?.some(order => order.buildingId === 'airbase'))) return;
-    // Keep the first runway away from a contested city when possible.
+  const factories = provinces.filter(province => province.urban && ctx.state.provinceBuildings[province.id]?.aircraftFactory);
+  if (!factories.length) {
+    if (provinces.some(province => ctx.state.constructionQueues[province.id]?.some(order => order.buildingId === 'aircraftFactory'))) return;
     const sites = [...situation.cities].sort((a, b) => a.threatStrength - b.threatStrength);
-    const site = [...sites.map(city => city.province), ...provinces.filter(province => !province.urban)].find(province =>
+    const site = sites.map(city => city.province).find(province =>
       !ctx.state.constructionQueues[province.id]?.length
-      && buildOptions(ctx, province.id, countryId).some(option => option.id === 'airbase' && !option.reason));
-    if (site) applyCommand(ctx, { type: 'build', countryId, provinceId: site.id, buildingId: 'airbase' });
+      && buildOptions(ctx, province.id, countryId).some(option => option.id === 'aircraftFactory' && !option.reason));
+    if (site) applyCommand(ctx, { type: 'build', countryId, provinceId: site.id, buildingId: 'aircraftFactory' });
     return;
   }
 
@@ -79,7 +78,7 @@ export function developAirForces(ctx: SimContext, situation: Assessment, _enemie
   const strikeRoles = enemyFleet ? ['naval-bomber', 'heavy-bomber', 'medium-bomber']
     : ['medium-bomber', 'heavy-bomber'];
   const roles = enemyAir || !situation.atWar ? ['light-fighter', ...strikeRoles] : [...strikeRoles, 'light-fighter'];
-  for (const base of airbases) {
+  for (const base of factories) {
     if (ctx.state.productionQueues[base.id]?.length) continue;
     const available = producibleUnits(ctx, base.id, countryId).filter(id =>
       unitType(id).domain === 'air' && canSupport(country, id));
@@ -112,7 +111,7 @@ export function commandAirForces(
     && !wing.upgrade && !wing.air.mission && !wing.air.queued && !wing.air.groundOrder
     && !wing.air.refuelRemaining && !wing.air.stranded);
   if (!ready.length) return;
-  const bases = provinces.filter(province => ctx.state.provinceBuildings[province.id]?.airbase);
+  const bases = provinces.filter(province => airFacilityLevel(ctx.state.provinceBuildings[province.id]));
   for (const wing of ready) {
     const air = wing.air!;
     const distance = (point: AirPoint) => wrappedDistance(wing.x, wing.z, point.x, point.z, ctx.world.width);

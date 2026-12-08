@@ -1,6 +1,6 @@
 import { PROTOCOL_VERSION } from './version';
 import { SIMULATION_SPEED_TRACKS } from '../../../src/game/session/simulation-speeds';
-import { MILITIA_MAX_LEVEL, TECHNOLOGY_BRANCHES, UNIT_TECHNOLOGY_BRANCHES } from '../../../src/game/technology-branches';
+import { AIRCRAFT_FACTORY_MAX_LEVEL, MILITIA_MAX_LEVEL, TECHNOLOGY_BRANCHES, UNIT_TECHNOLOGY_BRANCHES } from '../../../src/game/technology-branches';
 import { BUILDING_IDS } from '../../../src/game/building-ids';
 import { marketFillSchema, marketOrderSchema, marketPricesSchema } from '../../../src/game/economy/market-schema';
 import { MARKET_HISTORY_SIZE } from '../../../src/game/economy/market-rules';
@@ -29,6 +29,7 @@ const country = z.object({
 const buildings = z.object({
   barracks: integer.max(8), tankPlant: integer.max(8), ordnance: integer.max(8), missileSite: integer.max(8),
   industry: integer.max(5).optional(), recruitmentOffice: integer.max(5).optional(), fort: integer.max(5).optional(), shipyard: integer.max(8).optional(), airbase: integer.max(3).optional(),
+  aircraftFactory: integer.max(AIRCRAFT_FACTORY_MAX_LEVEL).optional(),
 });
 const queue = z.object({ id: z.string(), ownerCountryId: integer, progressWork: nonnegative.optional(), totalWork: finite.positive().optional(), progressHours: nonnegative.optional(), totalHours: finite.positive().optional(), targetTier: integer.optional(), workRate: nonnegative.optional() });
 const unitQueue = queue.extend({ unitTypeId: z.string() });
@@ -108,7 +109,8 @@ const ownCountry = z.object({ id: integer, name: z.string(), color: z.string(), 
     mediumTank: technologyLevel, heavyTank: technologyLevel,
     battleship: unlockLevel.optional(), destroyer: unlockLevel.optional(), submarine: unlockLevel.optional(),
     antiAir: unlockLevel.optional(), cruiser: unlockLevel.optional(),
-    lightFighter: unlockLevel.optional(), mediumBomber: unlockLevel.optional(), heavyBomber: unlockLevel.optional(), navalBomber: unlockLevel.optional(), airbase: technologyLevel.optional(),
+    lightFighter: unlockLevel.optional(), mediumBomber: unlockLevel.optional(), heavyBomber: unlockLevel.optional(), navalBomber: unlockLevel.optional(),
+    aircraftFactory: technologyLevel.max(AIRCRAFT_FACTORY_MAX_LEVEL).optional(),
     barracks: technologyLevel, tankPlant: technologyLevel, ordnance: technologyLevel, shipyard: technologyLevel,
   }).optional(),
   researchSlots: z.array(z.object({

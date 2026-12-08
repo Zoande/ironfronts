@@ -21,6 +21,7 @@ import { mergeFormationAt } from './units/formation-merging';
 import { nearestNode } from './movement/graph';
 import { issueMoveOrder } from './units/movement';
 import { provinceQueueLimitReason } from './province-queue-limit';
+import { provinceById } from './air/bases';
 
 
 export interface ProduceResult {
@@ -43,6 +44,7 @@ export function unitProductionWorkRate(
   if (!type) return 0;
   const level = Math.min(TECHNOLOGY_MAX_LEVEL, buildingLevel(session, provinceId, type.requiredBuilding));
   if (!level || (type.domain === 'naval' && !shipyardLaunchPoint(session.world, provinceId))) return 0;
+  if (type.domain === 'air' && !provinceById(session.world, provinceId)?.urban) return 0;
   const base = session.state.provinceEconomies?.[provinceId]?.productionCapacity ?? 1;
   return base * UNIT_PRODUCTION_RATE_BY_LEVEL[level];
 }
@@ -79,7 +81,8 @@ export function queueUnit(
   if (unitProductionWorkRate(session, provinceId, type.id) <= 0) {
     return { ok: false, reason: type.domain === 'naval'
       ? 'Requires a Shipyard in a city with navigable sea access.'
-      : `Requires a ${TECHNOLOGY_LABELS[type.requiredBuilding]}.` };
+      : type.domain === 'air' ? 'Requires an Aircraft Factory in a city.'
+        : `Requires a ${TECHNOLOGY_LABELS[type.requiredBuilding]}.` };
   }
   const country = session.state.countries[countryId];
   if (!country) return { ok: false, reason: 'Unknown country.' };

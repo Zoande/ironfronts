@@ -5,6 +5,7 @@ import type { ResourceCost } from './unit-types';
 import { unitLevelCap, unitType } from './unit-catalog';
 import { technologyLevels } from '../technology';
 import type { CommandResult } from '../commands/types';
+import { airFacilityLevel } from '../air/bases';
 
 export interface ArmyUpgradeQuote {
   key: string;
@@ -50,7 +51,7 @@ export function armyUpgradeQuote(ctx: Pick<SimContext, 'state'>, army: ArmyStack
   const tech = technologyLevels(country);
   const home = army.air?.homeProvinceId;
   const aircraftCanRefit = army.air?.mode === 'grounded' && home !== undefined
-    && ctx.state.provinceOwners[home] === army.ownerCountryId && Boolean(ctx.state.provinceBuildings[home]?.airbase);
+    && ctx.state.provinceOwners[home] === army.ownerCountryId && airFacilityLevel(ctx.state.provinceBuildings[home]) > 0;
   let aircraftNeedAirbase = false;
   const entries = army.units.flatMap((group) => {
     const type = unitType(group.typeId);

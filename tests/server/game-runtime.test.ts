@@ -15,6 +15,8 @@ import { beginTransportManifestation, damageTransport, endTransportManifestation
 import { army } from '../helpers/simulation';
 import { stepCombat } from '../../src/game/combat';
 import { hasPassage } from '../../src/game/diplomacy/treaty-effects';
+import { parseGameState } from '../../src/game/state-schema';
+import { unitType } from '../../src/game/units/unit-catalog';
 
 function tinyWorld(): WorldData {
   const provinces: WorldProvince[] = Array.from({ length: 12 }, (_, id) => ({
@@ -142,16 +144,64 @@ describe('single authoritative game runtime', () => {
     }
   });
 
-  it('merges debug-spawned aircraft at their shared airbase', () => {
+  it('merges debug-spawned aircraft at an aircraft factory runway', () => {
     const runtime = new GameRuntime(tinyWorld());
     runtime.session.state.armies = {};
-    expect(runtime.cheatBuild(4, 'airbase', 1).ok).toBe(true);
+    expect(runtime.cheatBuild(4, 'aircraftFactory', 1).ok).toBe(true);
     expect(runtime.cheatSpawnUnit(4, 1, 'light-fighter').ok).toBe(true);
     expect(runtime.cheatSpawnUnit(4, 1, 'medium-bomber').ok).toBe(true);
     const formations = Object.values(runtime.session.state.armies);
     expect(formations).toHaveLength(1);
     expect(formations[0].air).toMatchObject({ mode: 'grounded', homeProvinceId: 4 });
     expect(formations[0].units.map(group => group.typeId)).toEqual(['light-fighter', 'medium-bomber']);
+  });
+
+  it('restores legacy aviation buildings, aircraft, queues and research across the facility split', () => {
+    const map = tinyWorld();
+    const world = { ...map, provinces: map.provinces.map(province => ({ ...province, urban: province.id !== 1 })) };
+    const runtime = new GameRuntime(world);
+    expect(runtime.cheatBuild(4, 'aircraftFactory', 2).ok).toBe(true);
+    expect(runtime.cheatBuild(1, 'airbase', 3).ok).toBe(true);
+    expect(runtime.cheatSpawnUnit(4, 1, 'light-fighter').ok).toBe(true);
+    expect(runtime.cheatSpawnUnit(1, 1, 'light-fighter').ok).toBe(true);
+    const snapshot = runtime.snapshot();
+    const { state } = snapshot;
+    const city = state.provinceBuildings[4];
+    city.airbase = 2;
+    delete city.aircraftFactory;
+    const country = state.countries[1];
+    Object.assign(country.technologies!, { airbase: 2 });
+    Reflect.deleteProperty(country.technologies!, 'aircraftFactory');
+    Object.assign(country, { researchSlots: [{ branch: 'airbase', targetLevel: 3, progressHours: 4, totalHours: 10 }, null] });
+    state.constructionQueues[4] = [{ id: 'legacy-airbase-upgrade', buildingId: 'airbase', ownerCountryId: 1,
+      targetTier: 3, progressWork: 10, totalWork: 56 }];
+    const paidCost = unitType('light-fighter').buildCost;
+    state.productionQueues[4] = [{ id: 'city-aircraft', unitTypeId: 'light-fighter', ownerCountryId: 1,
+      progressWork: 1, totalWork: 2.5, paidCost }];
+    state.productionQueues[1] = [{ ...state.productionQueues[4][0], id: 'rural-aircraft' }];
+    const fundsBefore = country.stockpile.funds;
+
+    const restored = new GameRuntime(world, { ...snapshot, state: parseGameState(state) });
+    const after = restored.session.state;
+    expect(after.provinceBuildings[1].airbase).toBe(3);
+    expect(after.provinceBuildings[4]).toMatchObject({ aircraftFactory: 2 });
+    expect(after.provinceBuildings[4].airbase).toBeUndefined();
+    expect(after.armies).toEqual(state.armies);
+    expect(after.constructionQueues[4]).toEqual([{ ...state.constructionQueues[4][0], buildingId: 'aircraftFactory' }]);
+    expect(after.productionQueues[4]).toEqual(state.productionQueues[4]);
+    expect(after.productionQueues[1]).toBeUndefined();
+    expect(after.countries[1].stockpile.funds).toBe(fundsBefore + paidCost.funds!);
+    expect(after.countries[1].technologies?.aircraftFactory).toBe(2);
+    expect(after.countries[1].researchSlots?.[0]).toMatchObject({ branch: 'aircraftFactory', targetLevel: 3, progressHours: 4 });
+
+    const wire = projectionSchema.parse(restored.projection(1));
+    expect(wire.provinceBuildings[4]?.aircraftFactory).toBe(2);
+    expect(wire.ownCountry?.technologies?.aircraftFactory).toBe(2);
+    expect(wire.ownCountry?.researchSlots?.[0]?.branch).toBe('aircraftFactory');
+    expect(commandPayloadSchema.safeParse({ type: 'research', branch: 'aircraftFactory' }).success).toBe(true);
+    expect(commandPayloadSchema.safeParse({ type: 'research', branch: 'airbase' }).success).toBe(false);
+    const loadedAgain = new GameRuntime(world, restored.snapshot());
+    expect(loadedAgain.session.state.countries[1].stockpile).toEqual(after.countries[1].stockpile);
   });
 
   it('removes concealed troops from the client replica when a detector moves out of range', () => {
@@ -186,7 +236,7 @@ describe('single authoritative game runtime', () => {
     const runtime = new GameRuntime(world);
     const { state } = runtime.session;
     Object.assign(state, { economyEnabled: false, fogOfWar: false });
-    expect(runtime.cheatBuild(4, 'airbase', 1).ok).toBe(true);
+    expect(runtime.cheatBuild(4, 'aircraftFactory', 1).ok).toBe(true);
     expect(runtime.cheatSpawnUnit(4, 1, 'light-fighter').ok).toBe(true);
     const wing = Object.values(state.armies).find(army => army.air)!;
     expect(wing.air).toMatchObject({ mode: 'grounded', homeProvinceId: 4 });
@@ -234,8 +284,8 @@ describe('single authoritative game runtime', () => {
     const runtime = new GameRuntime(world);
     const { session } = runtime;
     Object.assign(session.state, { economyEnabled: false, fogOfWar: false });
-    runtime.cheatBuild(0, 'airbase', 1);
-    runtime.cheatBuild(5, 'airbase', 1);
+    runtime.cheatBuild(0, 'aircraftFactory', 1);
+    runtime.cheatBuild(5, 'aircraftFactory', 1);
     const ground = army('ground', 1, 80, 100, 0, 'light-fighter', 1);
     ground.air = { mode: 'grounded', homeProvinceId: 0, refuelRemaining: 2, refuelTotal: 2 };
     const truck = army('truck', 1, 220, 100, 2, 'light-fighter', 1);

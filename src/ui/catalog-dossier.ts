@@ -8,13 +8,15 @@ import { transportType } from '../game/naval/transport';
 import type { BuildingId } from '../game/building-ids';
 import { FORT_CAMOUFLAGE_LEVELS, FORT_DEFENSE_MULTIPLIERS, RECRUITMENT_MANPOWER_MULTIPLIERS } from '../game/building-effects';
 import { INDUSTRY_BONUSES } from '../game/economy/industry';
+import { AIRBASE_REFUEL_HOURS } from '../game/air/bases';
+import { GAME_PACE } from '../game/session/pacing';
 import { bindWindowDrag } from './window-drag';
 
 type CatalogRecord = Record<string, unknown>;
 
 export const BUILDING_ICON: Record<BuildingId, IconName> = {
   barracks: 'structure-barracks', tankPlant: 'structure-plant', ordnance: 'structure-ordnance',
-  shipyard: 'structure-shipyard', airbase: 'structure-airbase',
+  shipyard: 'structure-shipyard', airbase: 'structure-airbase', aircraftFactory: 'structure-aircraft-factory',
   missileSite: 'structure-missile', industry: 'structure-industry',
   recruitmentOffice: 'structure-recruitment-office', fort: 'structure-fort',
 };
@@ -23,7 +25,8 @@ const BUILDING_DESCRIPTION: Record<BuildingId, string> = {
   barracks: 'Trains infantry and militia. Higher tiers train them faster.',
   tankPlant: 'Produces reconnaissance vehicles and tanks in cities. Higher tiers train them faster.',
   ordnance: 'Trains artillery faster at higher tiers. Ordnance research also caps Missile Site upgrades.',
-  airbase: 'Trains and refuels aircraft. Higher levels speed up both services. Can be built in any owned province.',
+  airbase: 'Launches, lands, and refuels aircraft in non-city provinces. Higher levels shorten refuelling and are available without research.',
+  aircraftFactory: 'Produces aircraft in cities. Higher levels require research and speed up production. The runway provides Level 1 Airbase service at every factory level.',
   shipyard: 'Builds battleships, destroyers and submarines faster at higher tiers. Requires a city with navigable sea access.',
   missileSite: 'Stores strategic warheads and enables long-range strikes.',
   industry: 'Increases local funds and resource production in cities, up to level 5.',
@@ -31,7 +34,7 @@ const BUILDING_DESCRIPTION: Record<BuildingId, string> = {
   fort: 'Boosts defensive fire from land armies positioned at the center of the province they control. From level 3, stationary garrisons appear as unidentified contacts until scouts identify them or the garrison fires.',
 };
 const BUILDING_UNLOCKS: Partial<Record<BuildingId, readonly [string, string][]>> = {
-  airbase: [['light-fighter', 'Light Fighter'], ['medium-bomber', 'Medium Bomber'], ['heavy-bomber', 'Heavy Bomber'], ['naval-bomber', 'Naval Bomber']],
+  aircraftFactory: [['light-fighter', 'Light Fighter'], ['medium-bomber', 'Medium Bomber'], ['heavy-bomber', 'Heavy Bomber'], ['naval-bomber', 'Naval Bomber']],
   barracks: [['infantry', 'Infantry'], ['militia', 'Militia']],
   tankPlant: [['armored-car', 'Armored car'], ['light-tank', 'Light tank'], ['medium-tank', 'Medium tank'], ['heavy-tank', 'Heavy tank']],
   ordnance: [['artillery', 'Artillery'], ['anti-air', 'Anti-Air']],
@@ -39,6 +42,9 @@ const BUILDING_UNLOCKS: Partial<Record<BuildingId, readonly [string, string][]>>
 };
 
 export function buildingBonuses(id: BuildingId, tier: number): string[] {
+  if (id === 'aircraftFactory') {
+    return [`×${GAME_PACE.training.facilityWorkRateByLevel[tier] ?? 1} aircraft production`];
+  }
   if (id === 'industry') {
     const bonus = INDUSTRY_BONUSES[tier];
     return bonus ? [`+${bonus.resource}% output`, `+${bonus.funds}% funds`] : [];
@@ -193,6 +199,11 @@ export function createCatalogDossier(
     const buildHours = Number(tier.work ?? data.buildWork ?? 0);
     overview.append(stat('Type', String(data.kind ?? 'structure')), stat('Level', String(level)),
       stat('Construction time', formatEta(realSecondsForHours(buildHours, speedFor('construction')))));
+    if (id === 'airbase' || id === 'aircraftFactory') {
+      const runwayLevel = id === 'aircraftFactory' ? 1 : level;
+      const refuelHours = AIRBASE_REFUEL_HOURS[runwayLevel] ?? AIRBASE_REFUEL_HOURS[1];
+      overview.append(stat('Refuelling time', formatEta(realSecondsForHours(refuelHours, speedFor('combat')))));
+    }
     const unlockGrid = document.createElement('div'); unlockGrid.className = 'ifg-dossier__unlocks';
     for (const [family, label] of BUILDING_UNLOCKS[id] ?? []) {
       const tile = document.createElement('button'); tile.type = 'button';

@@ -1,4 +1,4 @@
-import { operationalAirbase, AIRBASE_REFUEL_HOURS, AIRBASE_ROAD_ACCESS } from './bases';
+import { airFacilityLevel, operationalAirbase, AIRBASE_REFUEL_HOURS, AIRBASE_ROAD_ACCESS } from './bases';
 import { AIR_ENGAGEMENT_RADIUS, AIR_PATROL_RADIUS, type AirMission, type AirPoint } from './state';
 import type { SimContext } from '../sim-context';
 import type { AttackCommand, CommandResult } from '../commands/types';
@@ -171,7 +171,7 @@ export function stopAirOperations(army: ArmyStack): boolean {
 
 export function landAt(ctx: SimContext, army: ArmyStack, provinceId: number, x: number, z: number): void {
   const air = army.air!;
-  const level = ctx.state.provinceBuildings[provinceId]?.airbase ?? 1;
+  const level = airFacilityLevel(ctx.state.provinceBuildings[provinceId]) || 1;
   air.mode = 'grounded';
   air.homeProvinceId = provinceId;
   if (air.mission?.kind === 'divert') air.lastError = undefined;

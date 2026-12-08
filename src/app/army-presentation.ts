@@ -1,4 +1,5 @@
 import { EFFECT_KIND } from '../rendering/combat-effects';
+import { airFacilityLevel } from '../game/air/bases';
 import { growFloat32Buffer } from '../rendering/buffer-capacity';
 import { queuedRouteSegments } from '../client/queued-orders';
 import { drawOrderRoute, orderRoutePoints } from '../rendering/order-route';
@@ -765,7 +766,7 @@ export function createArmyPresentation(
       }
     }
     for (const [id, buildings] of Object.entries(session.state.provinceBuildings)) {
-      if (!buildings.airbase || !session.ownsProvince(Number(id))) continue;
+      if (!airFacilityLevel(buildings) || !session.ownsProvince(Number(id))) continue;
       const center = renderer.provinceCenter(Number(id));
       if (!center) continue;
       const [x, z] = center;

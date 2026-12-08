@@ -27,7 +27,8 @@ export const TECHNOLOGY_LABELS: Record<TechnologyBranch, string> = {
   submarine: 'Submarines',
   antiAir: 'Anti-Air',
   cruiser: 'Cruisers',
-  lightFighter: 'Light Fighters', mediumBomber: 'Medium Bombers', heavyBomber: 'Heavy Bombers', navalBomber: 'Naval Bombers', airbase: 'Airbase',
+  lightFighter: 'Light Fighters', mediumBomber: 'Medium Bombers', heavyBomber: 'Heavy Bombers', navalBomber: 'Naval Bombers',
+  aircraftFactory: 'Aircraft Factory',
 };
 
 /** Time for upgrades past Level I, in research-clock hours. */
@@ -74,7 +75,7 @@ const BRANCH_COST_MULTIPLIER: Record<TechnologyBranch, number> = {
   destroyer: 1.25,
   submarine: 1.25,
   antiAir: 1.15, cruiser: 1.25,
-  lightFighter: 1.15, mediumBomber: 1.35, heavyBomber: 1.6, navalBomber: 1.45, airbase: .65,
+  lightFighter: 1.15, mediumBomber: 1.35, heavyBomber: 1.6, navalBomber: 1.45, aircraftFactory: .65,
 };
 
 export function technologyCost(branch: TechnologyBranch, targetLevel: number): Partial<Stockpile> {
@@ -93,6 +94,7 @@ export function inferLegacyTechnologyLevels(state: GameState, countryId: number)
     const provinceId = Number(provinceIdText);
     if (state.provinceOwners[provinceId] !== countryId) continue;
     for (const facility of FACILITY_IDS) levels[facility] = Math.max(levels[facility], buildings[facility] ?? 0);
+    levels.aircraftFactory = Math.max(levels.aircraftFactory, buildings.airbase ?? 0);
     levels.ordnance = Math.max(levels.ordnance, buildings.missileSite);
     if (buildings.missileSite > 0) {
       // A legacy Missile Site required the shared Mobile Support research.

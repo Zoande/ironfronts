@@ -1,5 +1,5 @@
 import {
-  navalLaunchPoint, shipyardLaunchPoint, GameSession, UNIT_TYPES, BUILDINGS, nearestNode, unitType,
+  aircraftFacilitySiteBlock, operationalAirbase, navalLaunchPoint, shipyardLaunchPoint, GameSession, UNIT_TYPES, BUILDINGS, nearestNode, unitType,
   setWeatherMode, updateRealWeather, fitsStockpile, mergeFormationAt,
   type GameCommand, type GameState, type WorldData,
 } from '@ironfronts/game-core';
@@ -178,6 +178,8 @@ export class GameRuntime {
     if (buildingId === 'shipyard' && !shipyardLaunchPoint(this.world, provinceId)) {
       return { ok: false, message: 'Shipyards require a city with navigable sea access.' };
     }
+    const siteBlock = aircraftFacilitySiteBlock(buildingId, province.urban);
+    if (siteBlock) return { ok: false, message: siteBlock };
     const buildings = this.session.state.provinceBuildings[provinceId] ??= {
       barracks: 0, tankPlant: 0, ordnance: 0, missileSite: 0,
     };
@@ -201,8 +203,7 @@ export class GameRuntime {
     const launch = definition.domain === 'naval' ? navalLaunchPoint(this.world, provinceId) : null;
     if (definition.domain === 'naval' && !launch) return {ok:false,message:'Warships need a navigable coastal province.'};
     const aircraft = definition.domain === 'air';
-    if (aircraft && (this.session.state.provinceOwners[provinceId] !== countryId
-      || !this.session.state.provinceBuildings[provinceId]?.airbase)) {
+    if (aircraft && !operationalAirbase(this.session, countryId, provinceId)) {
       return { ok: false, message: 'Aircraft need an owned operational airbase.' };
     }
     const nodeId = nearestNode(this.session.graph, province.center[0], province.center[1]);

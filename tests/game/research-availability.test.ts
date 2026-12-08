@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { fixture } from '../helpers/simulation';
-import { buildOptions } from '../../src/game/construction';
+import { BUILDINGS, buildOptions, queueBuilding, stepConstruction } from '../../src/game/construction';
 import { initialTechnologyLevels, startResearch, stepTechnology, TECHNOLOGY_BRANCHES, TECHNOLOGY_HOURS_BY_LEVEL, technologyCost } from '../../src/game/technology';
 import { parseGameState } from '../../src/game/state-schema';
-import { producibleUnits, queueUnit } from '../../src/game/production';
+import { producibleUnits, queueUnit, unitProductionWorkRate } from '../../src/game/production';
 import { DEFAULT_SIMULATION_SPEEDS, realSecondsForHours } from '../../src/game/session/simulation-speeds';
 
 describe('sequential research', () => {
@@ -55,7 +55,7 @@ describe('level-one campaign unlocks', () => {
     const country = c.state.countries[1];
     country.technologies = { ...initialTechnologyLevels(), infantry: 4 };
     Object.assign(country.stockpile, { funds: 5_000, manpower: 1_000, food: 1_000, metal: 1_000, oil: 1_000 });
-    Object.assign(c.state.provinceBuildings[10], { ordnance: 1, airbase: 1 });
+    Object.assign(c.state.provinceBuildings[10], { ordnance: 1, aircraftFactory: 1 });
     for (const id of ['militia', 'light-fighter', 'anti-air']) {
       expect(producibleUnits(c, 10, 1)).not.toContain(id);
       expect(queueUnit(c, 10, id, 1).ok).toBe(false);
@@ -79,7 +79,7 @@ describe('facility research and construction', () => {
       country.stockpile[resource] = 100_000;
     }
     const options = buildOptions(ctx, 11, 1);
-    for (const id of ['barracks', 'tankPlant', 'ordnance', 'airbase'] as const) {
+    for (const id of ['barracks', 'tankPlant', 'ordnance', 'aircraftFactory'] as const) {
       expect(options.find(option => option.id === id)).toMatchObject({ affordable: true });
       expect(options.find(option => option.id === id)?.reason).toBeUndefined();
     }
@@ -91,5 +91,32 @@ describe('facility research and construction', () => {
     ctx.state.provinceBuildings[11] = { barracks: 0, tankPlant: 1, ordnance: 0, missileSite: 0 };
     expect(buildOptions(ctx, 11, 1).find(option => option.id === 'tankPlant')?.reason)
       .toBe('Requires Tank Plant research Level 2.');
+  });
+
+  it('researches and builds factory levels 2–5 in order and speeds up aircraft work like a Barracks', () => {
+    const ctx = fixture();
+    const country = ctx.state.countries[1];
+    country.technologies = initialTechnologyLevels('unlocked');
+    Object.assign(country.stockpile, { funds: 100_000, stone: 100_000, metal: 100_000, food: 10_000, oil: 1000 });
+
+    for (const [index, tier] of BUILDINGS.aircraftFactory.tiers.entries()) {
+      const level = index + 1;
+      if (level > 1) {
+        const blocked = { ok: false, reason: `Requires Aircraft Factory research Level ${level}.` };
+        expect(queueBuilding(ctx, 10, 'aircraftFactory', 1)).toMatchObject(blocked);
+        expect(startResearch(country, 'aircraftFactory')).toEqual({ ok: true });
+        expect(queueBuilding(ctx, 10, 'aircraftFactory', 1)).toMatchObject(blocked);
+        stepTechnology(ctx.state.countries, TECHNOLOGY_HOURS_BY_LEVEL[level]);
+      }
+      expect(queueBuilding(ctx, 10, 'aircraftFactory', 1).ok).toBe(true);
+      stepConstruction(ctx, tier.work);
+      const buildings = ctx.state.provinceBuildings[10];
+      expect(buildings.aircraftFactory).toBe(level);
+      buildings.barracks = level;
+      expect(unitProductionWorkRate(ctx, 10, 'light-fighter')).toBe(unitProductionWorkRate(ctx, 10, 'infantry'));
+    }
+    expect(unitProductionWorkRate(ctx, 10, 'light-fighter')).toBe(4);
+    expect(startResearch(country, 'aircraftFactory').ok).toBe(false);
+    expect(queueBuilding(ctx, 10, 'aircraftFactory', 1)).toMatchObject({ ok: false, reason: 'Maximum level reached.' });
   });
 });

@@ -56,7 +56,7 @@ export type IconName =
   | 'activity-embark' | 'activity-disembark'
   | 'structure-barracks' | 'structure-plant' | 'structure-ordnance' | 'structure-missile' | 'structure-industry'
   | 'structure-recruitment-office' | 'structure-fort'
-  | 'structure-shipyard' | 'structure-airbase'
+  | 'structure-shipyard' | 'structure-airbase' | 'structure-aircraft-factory'
   | 'stance-attack' | 'stance-attack-defend' | 'stance-defend'
   | 'stance-retreat' | 'stance-defend-retreat'
   | 'note-attacked';
@@ -153,6 +153,7 @@ const ICONS: Record<IconName, IconDef> = {
   'structure-plant': { kind: 'img', value: ironfrontsPng('structure-tank-plant-icon') },
   'structure-ordnance': { kind: 'img', value: ironfrontsPng('structure-ordnance-icon') },
   'structure-airbase': { kind: 'img', value: ironfrontsPng('structure-airbase-icon') },
+  'structure-aircraft-factory': { kind: 'img', value: ironfrontsPng('structure-aircraft-factory-icon') },
   'structure-shipyard': { kind: 'img', value: ironfrontsPng('structure-shipyard-icon') },
   'structure-missile': { kind: 'img', value: ironfrontsPng('structure-missile-icon') },
   'structure-industry': { kind: 'img', value: ironfrontsPng('structure-industry-icon') },

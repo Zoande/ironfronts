@@ -234,7 +234,7 @@ function aircraft(
   operationalRadius: number, attack: DamageProfile, cost: UnitType['buildCost'], work: number,
 ): UnitType {
   return { ...infantry, id, baseId: id, name, technology, maxHp, speed, operationalRadius, attack, defense: attack,
-    domain: 'air', category: 'air', armorClass: 'aircraft', icon: `unit-${id}`, requiredBuilding: 'airbase',
+    domain: 'air', category: 'air', armorClass: 'aircraft', icon: `unit-${id}`, requiredBuilding: 'aircraftFactory',
     buildCost: cost, cost, buildWork: work, buildTimeHours: work, engagementRange: 0,
     visionInner: 170, visionOuter: 340, upkeep: { fundsPerHour: work * 1.6, oilPerHour: work * .7, metalPerHour: work * .12 },
     stackPriority: 25 + work };

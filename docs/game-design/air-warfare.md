@@ -11,13 +11,25 @@ Anti-Air trains at Ordnance Workshops. Cruisers build at Shipyards. Both researc
 
 ## Aircraft and bases
 
-Aircraft completing production wait grounded at their own Airbase. Airbases are available in any owned province. Facility research caps Airbase upgrades at III. Airbases offer unrestricted parking capacity. Aircraft research advances one level at a time from the start of the campaign. Each aircraft branch reaches Level VIII.
+Airbases can be built in owned provinces outside cities. They support landing, takeoff, refuelling, and aircraft refits. All three Airbase levels are available without research.
 
-| Airbase level | Work hours | Funds | Stone | Metal | Training rate | Refuel time at 6× Combat |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| I | 7 | 2,500 | 500 | 200 | 1× | 20 min |
-| II | 21 | 5,000 | 1,000 | 450 | 1.5× | 12 min |
-| III | 56 | 10,000 | 2,500 | 1,000 | 2× | 8 min |
+| Airbase level | Work hours | Funds | Stone | Metal | Refuel time at 6× Combat |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| I | 7 | 2,500 | 500 | 200 | 20 min |
+| II | 21 | 5,000 | 1,000 | 450 | 12 min |
+| III | 56 | 10,000 | 2,500 | 1,000 | 8 min |
+
+Aircraft Factories can be built in owned cities. New aircraft complete production at the factory runway, which provides Level I Airbase service at every factory level. Factory Levels II–V each require research. Production uses the same work-rate multipliers as Barracks. Aircraft research advances one level at a time through Level VIII.
+
+| Aircraft Factory level | Work hours | Funds | Stone | Metal | Production rate |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| I | 7 | 2,500 | 500 | 200 | 1× |
+| II | 21 | 5,000 | 1,000 | 450 | 1.5× |
+| III | 56 | 10,000 | 2,500 | 1,000 | 2× |
+| IV | 84 | 15,000 | 3,500 | 1,800 | 3× |
+| V | 112 | 24,000 | 5,000 | 3,000 | 4× |
+
+On save restore, city airbases and their construction orders become same-level factories. Existing Airbase research transfers to the Aircraft Factory branch. Rural airbases keep their levels, and paid rural aircraft orders are refunded.
 
 | Level I | HP | Speed | Radius | Attack per pass (soft/light/heavy/ship/sub/aircraft) | Funds | Metal | Oil | Manpower |
 | --- | ---: | ---: | ---: | --- | ---: | ---: | ---: | ---: |
@@ -30,7 +42,7 @@ At Level VIII, aircraft reach 3.6× their starting HP, 2.2× damage, 1.32× spee
 
 Move flies a wing directly to an owned operational airbase within its assigned base's radius. Flight uses the Movement multiplier. Refuelling uses the Combat multiplier, with surface control of the airbase reassessed throughout flight. Stop returns an airborne wing. An order given during refuelling starts after preparation finishes. Flight orders warn about ceasefire crossings. Actual crossings use the formation center and can breach the treaty. Neutral overflight requires no passage agreement.
 
-Move uses an Airplane Truck for ordinary land destinations and owned airbases outside flight range. The truck preserves the aircraft groups, moves at 100 on roads, and uses the ordinary ground and transport route rules. Aircraft in a truck cannot launch or capture. Aircraft trucks can merge with ground formations at the same exact position with matching orders. When the formation stops at an owned Airbase center or completes an order to that center's road access, its aircraft detach at the Airbase as a wing and refuel. Passing through leaves the aircraft on their trucks.
+Move uses an Airplane Truck for ordinary land destinations and owned airfields outside flight range. The truck preserves the aircraft groups, moves at 100 on roads, and uses the ordinary ground and transport route rules. Aircraft in a truck cannot launch or capture. Aircraft trucks can merge with ground formations at the same exact position with matching orders. When the formation stops at the center of an owned Airbase or Aircraft Factory, or completes an order to that center's road access, its aircraft detach as a wing and refuel. Passing through leaves the aircraft on their trucks.
 
 ## Attack passes
 

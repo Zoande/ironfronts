@@ -98,7 +98,7 @@ describe('fair and modest AI planning', () => {
   it('does not tailor air recruitment to hidden enemy aircraft or expand beyond its small roster budget', () => {
     const setup = (withHiddenAir: boolean) => {
       const ctx = campaign();
-      ctx.state.provinceBuildings[10].airbase = 1;
+      ctx.state.provinceBuildings[10].aircraftFactory = 1;
       Object.assign(ctx.state.countries[1].stockpile, { funds: 25_000, metal: 5_000, oil: 3_000, manpower: 1_000 });
       if (withHiddenAir) {
         const hidden = army('hidden', 2, 900, 600, 1, 'light-fighter', 10);

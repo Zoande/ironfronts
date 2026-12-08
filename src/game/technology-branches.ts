@@ -7,11 +7,12 @@ export type TechnologyBranch = (typeof TECHNOLOGY_BRANCHES)[number];
 export type TechnologyLevels = Record<TechnologyBranch, number>;
 
 export const TECHNOLOGY_MAX_LEVEL = 8;
+export const AIRCRAFT_FACTORY_MAX_LEVEL = 5;
 export const ARMORED_CAR_MAX_LEVEL = 5;
 export const MILITIA_MAX_LEVEL = 4;
 
 export function technologyLevelCap(branch: TechnologyBranch): number {
-  if (branch === 'airbase') return 3;
+  if (branch === 'aircraftFactory') return AIRCRAFT_FACTORY_MAX_LEVEL;
   if (branch === 'militia') return MILITIA_MAX_LEVEL;
   return branch === 'armoredCar' ? ARMORED_CAR_MAX_LEVEL : TECHNOLOGY_MAX_LEVEL;
 }
@@ -23,6 +24,6 @@ export function initialTechnologyLevels(mode: 'campaign' | 'unlocked' = 'campaig
     militia: startingUnlock, antiAir: startingUnlock,
     navy: startingUnlock, battleship: startingUnlock, destroyer: startingUnlock, submarine: startingUnlock, cruiser: startingUnlock,
     lightFighter: startingUnlock, mediumBomber: startingUnlock, heavyBomber: startingUnlock, navalBomber: startingUnlock,
-    airbase: 1, barracks: 1, tankPlant: 1, ordnance: 1, shipyard: 1,
+    aircraftFactory: 1, barracks: 1, tankPlant: 1, ordnance: 1, shipyard: 1,
   };
 }

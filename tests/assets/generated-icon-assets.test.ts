@@ -15,6 +15,7 @@ const paintedIcons = [
   'unit-medium-tank-icon.png',
   'structure-barracks-icon.png',
   'structure-airbase-icon.png',
+  'structure-aircraft-factory-icon.png',
   'structure-tank-plant-icon.png',
   'structure-ordnance-icon.png',
   'command-move.png',

@@ -3,7 +3,7 @@ import type { GameState } from './game-state';
 import { INITIAL_GAME_EPOCH_MS } from '../time';
 import { baseUnitId, legacyAircraftMaxHp, legacyTrainingCost, retiredUnitLevel, UNIT_TYPE_BY_ID, unitLevelCap, unitType } from '../units/unit-catalog';
 import { inferLegacyTechnologyLevels, technologyCost } from '../technology';
-import { technologyLevelCap, TECHNOLOGY_BRANCHES } from '../technology-branches';
+import { AIRCRAFT_FACTORY_MAX_LEVEL, technologyLevelCap, TECHNOLOGY_BRANCHES } from '../technology-branches';
 import { BUILDING_IDS } from '../building-ids';
 import { createTransportManifestation, transportType } from '../naval/transport';
 import { MAX_ARMY_WAIT_MS } from '../movement/delay-schedule';
@@ -66,7 +66,7 @@ const upkeepCoverage = z.object({ funds: positive.max(1), food: positive.max(1),
 const supplyPayment = z.object({ hours: positive, paid: upkeepAmounts, required: upkeepAmounts }).refine(payment =>
   (['funds', 'food', 'metal', 'oil'] as const).every(resource => payment.paid[resource] <= payment.required[resource] + 1e-9),
   'Recorded supply payments cannot exceed required upkeep.');
-const technologyBranch = z.enum([...TECHNOLOGY_BRANCHES, 'armored', 'hybrid', 'training', 'resources', 'resourceBuildings']);
+const technologyBranch = z.enum([...TECHNOLOGY_BRANCHES, 'airbase', 'armored', 'hybrid', 'training', 'resources', 'resourceBuildings']);
 const technologyLevel = id.min(1).max(8);
 const unlockLevel = id.max(8);
 const technologyLevelsSchema = z.object({
@@ -77,6 +77,7 @@ const technologyLevelsSchema = z.object({
   navy: unlockLevel.optional(), battleship: unlockLevel.optional(), destroyer: unlockLevel.optional(), submarine: unlockLevel.optional(),
   antiAir: unlockLevel.optional(), cruiser: unlockLevel.optional(),
   lightFighter: unlockLevel.optional(), mediumBomber: unlockLevel.optional(), heavyBomber: unlockLevel.optional(), navalBomber: unlockLevel.optional(), airbase: technologyLevel.optional(),
+  aircraftFactory: technologyLevel.max(AIRCRAFT_FACTORY_MAX_LEVEL).optional(),
   barracks: technologyLevel.optional(), tankPlant: technologyLevel.optional(),
   ordnance: technologyLevel.optional(), shipyard: technologyLevel.optional(),
 });
@@ -114,6 +115,7 @@ const stateSchema = z.object({ version: z.literal(4), aircraftBalanceVersion: z.
   provinceOwners: record(id), provinceBuildings: record(z.object({
     barracks: id.max(8), tankPlant: id.max(8), ordnance: id.max(8), missileSite: id.max(8).default(0),
     industry: id.max(5).optional(), recruitmentOffice: id.max(5).optional(), fort: id.max(5).optional(), shipyard: id.max(8).optional(), airbase: id.max(3).optional(),
+    aircraftFactory: id.max(AIRCRAFT_FACTORY_MAX_LEVEL).optional(),
   })),
   productionQueues: record(z.array(queue.extend({ unitTypeId: unit, paidCost: stockpile.partial().optional() }))),
   constructionQueues: record(z.array(queue.extend({ buildingId: building }))), rallyPoints: record(point),
@@ -225,7 +227,8 @@ export function parseGameState(input: unknown, initialEpochMs = INITIAL_GAME_EPO
     country.technologies.mediumBomber ??= 1;
     country.technologies.heavyBomber ??= 1;
     country.technologies.navalBomber ??= 1;
-    country.technologies.airbase ??= 1;
+    country.technologies.aircraftFactory ??= Math.min(country.technologies.airbase ?? 1, AIRCRAFT_FACTORY_MAX_LEVEL);
+    delete country.technologies.airbase;
     delete country.technologies.training;
     delete country.technologies.hybrid;
     delete country.technologies.armored;
@@ -240,6 +243,7 @@ export function parseGameState(input: unknown, initialEpochMs = INITIAL_GAME_EPO
       if (project.branch === 'armored') return { ...project, branch: 'mediumTank' as const, legacyGroundUnlock: project.branch };
       if (project.branch === 'hybrid') return { ...project, branch: 'artillery' as const, legacyGroundUnlock: project.branch };
       if (project.branch === 'training') return { ...project, branch: 'barracks' as const, legacyFacilityUnlock: true };
+      if (project.branch === 'airbase') return { ...project, branch: 'aircraftFactory' as const };
       return {
         ...project, branch: project.branch,
         ...(sharedFleet && project.branch === 'navy' ? { legacyFleetUnlock: true } : {}),
