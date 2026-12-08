@@ -90,3 +90,7 @@ Keep authoritative changes limited to information the client genuinely needs and
 | 6. Campaign sign-off | The coastal province plays from peacetime through a combined engagement, withdrawal and recovery at both map scales within the measured budget. |
 
 **First implementation ticket:** choose and save the coastal test camera and its baseline, then fix road-slot sampling and swept footprint placement for infantry, one tank and one artillery piece. That single replay becomes the comparison shot for every later milestone.
+
+## Pilot progress
+
+Milestones 1–3 run in the campaign presenter. The review films follow a road column, a coastal engagement and a port-to-port crossing. The next milestone is the first district, with one functional facility, a residential block and a forest edge. [Coastal column](assets/coastal-column/README.md) · [Combat and quay](assets/coastal-exchanges/README.md)
