@@ -55,7 +55,7 @@ struct ShadowOut {
   output.ship=select(select(0.0,1.0,ship),2.0,paintedShip);
   if(ship){output.alpha=select(0.0,.42,(u32(unit.b.z)&2u)!=0u)*(1.0-smoothstep(1500.0,1900.0,uniforms.interaction.y))*(1.0-mapFog(xz));}
   if((u32(unit.b.z)&16u)!=0u){output.alpha*=1.0-smoothstep(3.0,5.0,uniforms.sunTime.w-unit.c.y);}
-  output.alpha*=unit.b.y;
+  output.alpha*=transferOpacity(unit.b.y,uniforms.sunTime.w-unit.d.w);
   return output;
 }
 @fragment fn landShadowFragment(input:ShadowOut)->@location(0) vec4f {

@@ -45,6 +45,7 @@ import {
   extractFrustumPlanes, sphereIntersectsFrustum, sphereIntersectsHorizontalWorldWindow, WORLD_COPY_INDICES, worldCopies,
 } from './visibility';
 import { sampleWrappedField } from './world-sampling';
+import { findTransferSite } from './shore-transfer';
 import { GroundClearance, contactSize } from './ground-clearance';
 import { NavalModelWater, type NavalModelLeg } from './naval-model-placement';
 import { defaultWorldAssetReader, type CanvasWorldAssetBuffers, type WorldAssetBuffers, type WorldAssetReader } from './world-assets';
@@ -1175,6 +1176,17 @@ export class WorldRenderer {
   setArtilleryTargets(records: Float32Array, count: number): void {
     this.canvas2d?.units.setArtilleryTargets(records, count);
     this.armyOverlays?.setArtilleryTargets(records, count);
+  }
+
+  transferSite(x:number,z:number,occupied:readonly {x:number;z:number}[]){
+    const width=this.manifest.world.width;
+    const quay=this.mapReferences?.ports.some(p=>Math.hypot((p.x-x)-width*Math.round((p.x-x)/width),p.z-z)<18)??false;
+    return findTransferSite({x,z},quay,{
+      land:(x,z)=>this.provinceIdAtWorld(x,z)>=0,
+      clear:(x,z,h,k)=>this.clearGroundPose(x,z,h,k),
+      water:(x,z)=>this.navalModelWater.fitsHull(x,z,this.armyOverlays?.navalHullRadius(5)??12),
+      height:(x,z)=>this.sampleHeight(x,z),
+    },occupied,width);
   }
 
   clearGroundPose(x:number, z:number, heading:number, kind:number, pad=0):boolean {

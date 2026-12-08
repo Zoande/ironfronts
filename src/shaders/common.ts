@@ -52,6 +52,12 @@ fn applyCampaignFog(color: vec3f, worldXZ: vec2f) -> vec3f {
   return mix(color, vec3f(${CAMPAIGN_FOG_TINT.map(channel => channel / 255).join(', ')}), fog);
 }
 
+fn transferOpacity(code:f32,elapsed:f32)->f32{
+  if(code>=0.){return code;}
+  let pair=u32(-code-1.+.5);
+  return mix(f32(pair&255u),f32(pair>>8u),clamp(elapsed/.46,0.,1.))/255.;
+}
+
 fn heightAt(uvInput: vec2f) -> f32 {
   let uv = wrappedUv(uvInput);
   let dimensions = vec2i(textureDimensions(heightTexture));

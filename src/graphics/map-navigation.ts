@@ -8,7 +8,7 @@ type MapExtent = { width: number; height: number; wrapX: boolean };
 /** Recover port approaches from the original land links that meet the sea network. */
 export function collectMapNavigation(
   connections: Float32Array, centers: Iterable<readonly [number, number]>, world: MapExtent,
-): { seaPoints: Point[]; harborRoads: Segment[] } {
+): { seaPoints: Point[]; ports:Point[]; harborRoads: Segment[] } {
   const nodes = new Map<string, Node>();
   const nodeAt = (rawX: number, rawZ: number): Node => {
     const x = Math.fround(world.wrapX ? wrapX(rawX, world.width) : rawX);
@@ -63,7 +63,7 @@ export function collectMapNavigation(
       }
     }
   }
-  return { seaPoints, harborRoads: [...harborRoads.values()] };
+  return { seaPoints, ports:[...nodes.values()].filter(n=>n.sea&&n.landNeighbors.size>0).map(n=>({x:n.x,z:n.z})), harborRoads: [...harborRoads.values()] };
 }
 
 /** Match the terrain-draped dirt-road vertex layout and the existing road chunks. */

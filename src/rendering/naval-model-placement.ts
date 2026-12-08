@@ -24,6 +24,10 @@ export class NavalModelWater {
     this.edgePadding = Math.max(this.pixelWidth, this.pixelHeight);
   }
 
+  fitsHull(x:number,z:number,radius:number):boolean {
+    return this.clear({x,z},{x,z},radius+this.edgePadding);
+  }
+
   place(preferred: NavalModelLeg, anchor: NavalModelLeg, forward: Point, hullRadius: number): NavalModelLeg | null {
     const clearance = hullRadius + this.edgePadding;
     const start = this.fit(preferred.start, anchor.start, forward, clearance);

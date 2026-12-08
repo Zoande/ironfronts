@@ -1,0 +1,24 @@
+import {expect,it} from 'vitest';
+import {findTransferSite,shorePoint,transferActor,transferProgress} from '../../src/rendering/shore-transfer';
+
+const surfaces={land:(_:number,z:number)=>z>=0,clear:(_:number,z:number)=>z>=6,
+  water:(_:number,z:number)=>z< -13,height:()=>1};
+it('selects separate dry staging areas and hull-safe berths for simultaneous transfers',()=>{
+  const a=findTransferSite({x:50,z:10},true,surfaces,[],500)!;
+  const b=findTransferSite({x:50,z:10},true,surfaces,[a.berth],500)!;
+  expect(a.stage.z).toBeGreaterThan(5);expect(a.berth.z).toBeLessThan(-13);
+  expect(Math.hypot(a.berth.x-b.berth.x,a.berth.z-b.berth.z)).toBeGreaterThanOrEqual(32);
+  expect(findTransferSite({x:0,z:0},false,{...surfaces,water:()=>false},[],500)).toBeNull();
+});
+it('reconstructs the same actor on the same ramp on rejoin and reverses the handoff on landing',()=>{
+  const site=findTransferSite({x:50,z:8},false,surfaces,[],500)!;
+  const snapshot={durationMs:12000,remainingMs:4800,sampledAtEpochMs:1000};
+  const progress=transferProgress(snapshot,1600);
+  expect(progress).toBeCloseTo(.65);
+  const queue=shorePoint(site,-6,1);
+  const actor=(p:number,unload:boolean)=>transferActor(site,queue,0,1,false,p,12000,unload,.3);
+  const loading=actor(progress,false),landing=actor(1-progress,true);
+  expect(landing.x).toBeCloseTo(loading.x);expect(landing.z).toBeCloseTo(loading.z);
+  expect(actor(1,false).opacity).toBe(0);expect(actor(1,true).opacity).toBe(1);
+  expect(actor(1,true).z).toBeCloseTo(queue.z);
+});

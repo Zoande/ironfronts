@@ -199,6 +199,7 @@ fn landModelVertex(
   ));
   let centerXZ = mix(model.a.xy, model.d.xy, legTravel) + vec2f(copyOffset, 0.0) + select(vec2f(0),flight.xy,aircraft);
   var ground = heightAt(centerXZ / uniforms.map.xy);
+  if((flags&64u)!=0u && model.b.x<=-1.0 && !engaged && !ship && !aircraft && !dead){ground=-1.0-model.b.x;}
   if(aircraft){
     let clearance=array<f32,3>(1.55,1.98,2.35);
     ground=max(ground,SEA_LEVEL)+mix(clearance[kind-14u]*scale,17.0,flight.z);
@@ -210,7 +211,7 @@ fn landModelVertex(
   output.normal = rotatedNormal;
   output.uv = uv;
   output.ownerColor = unpackLandRgb(model.a.z);
-  output.alpha = model.b.y * (1.0 - smoothstep(1500.0, 1900.0, uniforms.interaction.y))
+  output.alpha = transferOpacity(model.b.y,uniforms.sunTime.w-model.d.w) * (1.0 - smoothstep(1500.0, 1900.0, uniforms.interaction.y))
     * (1.0 - mapFog(worldPosition.xz))
     * select(1.0,1.0-smoothstep(3.0,5.0,uniforms.sunTime.w-model.c.y),dead);
   output.selected = f32(flags & 1u);

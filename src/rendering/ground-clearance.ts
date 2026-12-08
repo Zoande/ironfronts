@@ -157,6 +157,10 @@ export class GroundMotion {
   private detours=new Map<string,GroundPose[]>();
   private lastSearch=new Map<string,number>();
   private searches=0;
+  rebase(key:string,pose:GroundPose,now:number):void{
+    this.legs.set(key,{start:pose,end:pose,at:now,duration:LEG_SECONDS});
+    this.detours.delete(key);
+  }
   beginSync():void {this.searches=0;}
   follow(key:string,initial:GroundPose,target:GroundPose|undefined,now:number,width:number,speed:number,kind:number,
     clear:ClearPose):GroundLeg|undefined {
