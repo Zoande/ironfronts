@@ -79,3 +79,16 @@ it('backs a tank clear of a trunk and resumes its march without crossing it',()=
   }
   expect(progress).toBeGreaterThan(69);
 });
+
+it('samples all four track corners on a slope in the chassis coordinate frame',async()=>{
+  const {WorldRenderer}=await import('../../src/rendering/renderer');
+  const field={width:64,height:64},world={width:64,height:64,wrapX:true};
+  const heightData=Float32Array.from({length:64*64},(_,i)=>(i%64)*.12+Math.floor(i/64)*.25);
+  const renderer=Object.assign(Object.create(WorldRenderer.prototype),{manifest:{world,fields:{height:field}},heightData});
+  const [roll,pitch]=renderer.vehicleGrade(32.4,32.7,0,2);
+  expect(Math.tan(roll)).toBeCloseTo(.12);
+  expect(Math.tan(pitch)).toBeCloseTo(.25);
+  const [side,back]=renderer.vehicleGrade(32.4,32.7,Math.PI/2,2);
+  expect(Math.tan(side)).toBeCloseTo(.25);
+  expect(Math.tan(back)).toBeCloseTo(-.12);
+});

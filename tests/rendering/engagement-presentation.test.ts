@@ -106,3 +106,21 @@ it('keeps grounded planes, airborne patrol and the truck representation distinct
   expect(mixed.some(model=>model[3]===17)).toBe(true);
   expect(mixed.filter(model=>model[3]===17).every(model=>(model[6] & (8|32|128))===0)).toBe(true);
 });
+
+it('keeps surviving actors at their interpolated poses when reinforcements join and a retreat stops',()=>{
+  const {tick,armies}=encounter('infantry');
+  armies[1].composition!.groups=[{typeId:'infantry',count:2,health:1},{typeId:'artillery',count:1,health:1}];
+  const before=tick(0,68,'moving').models.slice(0,3);
+  armies[1].composition!.groups.push({typeId:'medium-tank',count:1,health:1});
+  const retreat=tick(.2,66,'retreating').models.slice(0,4);
+  const stopped=tick(.4,64,'idle').models.slice(0,4);
+  for(const [old,next] of [[before,retreat],[retreat,stopped]]){
+    for(const actor of old){
+      const survivor=next.find(item=>item[9]===actor[9]);
+      expect(survivor).toBeDefined();
+      const f=.2/actor[14];
+      expect(survivor![0]).toBeCloseTo(actor[0]+(actor[12]-actor[0])*f,4);
+      expect(survivor![1]).toBeCloseTo(actor[1]+(actor[13]-actor[1])*f,4);
+    }
+  }
+});
