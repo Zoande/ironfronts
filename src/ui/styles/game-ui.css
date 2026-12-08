@@ -460,9 +460,6 @@
 .ifg-dip__treaty-row + .ifg-dip__treaty-row { border-top: 0; }
 .ifg-dip__treaty-row span, .ifg-dip__treaty-row small { color: var(--ifg-dim); font-size: 10px; }
 .ifg-dip__treaty-row.is-selected { border-color: var(--ifg-brass); background: rgba(201, 164, 99, .1); }
-.ifg-dip__treaty-overview { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; padding: 20px; }
-.ifg-dip__treaty-overview h3 { margin: 0; color: var(--ifg-text); font: 700 22px/1.2 var(--ifg-serif); }
-.ifg-dip__treaty-overview > p:not(.ifg-dip__section-label) { color: var(--ifg-dim); font-size: 12px; }
 .ifg-dip__country-list { min-height: 0; overflow: auto; }
 .ifg-dip__country {
   position: relative;
@@ -554,6 +551,7 @@
   display: grid;
   grid-template-rows: auto minmax(110px, 1fr) auto;
 }
+.ifg-dip__cable.is-treaty { grid-template-rows: minmax(0, 1fr); }
 .ifg-dip__cable-head {
   display: flex;
   align-items: center;
@@ -664,6 +662,7 @@
   .ifg-dip__country-list { display: flex; overflow-x: auto; overflow-y: hidden; }
   .ifg-dip__country { min-width: 148px; min-height: 48px; scroll-snap-align: start; border-right: 1px solid var(--ifg-rule-soft) !important; }
   .ifg-dip__country-list { scroll-snap-type: x proximity; }
+  .ifg-dip__treaty-row { flex: 0 0 148px; align-content: start; scroll-snap-align: start; }
   .ifg-dip__summary { padding-block: 5px; }
   .ifg-dip__section-label { display: none; }
   .ifg-dip__filter { margin-block: 5px; min-height: 34px; }
