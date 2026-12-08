@@ -71,12 +71,12 @@ const TECHNOLOGY_CATEGORIES: ReadonlyArray<{
 function technologyLevelUnlockText(branch: TechnologyBranch, level: number): string {
   const shipyard = 'Warship production requires a Shipyard in a coastal city.';
   if (branch === 'battleship') return `Battleship Level ${level}. ${shipyard}`;
-  if (branch === 'destroyer') return `Destroyer Level ${level} with reveal level ${level}. ${shipyard}`;
+  if (branch === 'destroyer') return `Destroyer Level ${level}. ${shipyard}`;
   if (branch === 'cruiser') return `Cruiser Level ${level}. ${shipyard}`;
-  if (branch === 'submarine') return `Submarine Level ${level} with camouflage ${level}. ${shipyard}`;
+  if (branch === 'submarine') return `Submarine Level ${level}. ${shipyard}`;
   if (branch === 'antiAir') return `Anti-Air Level ${level}. Requires an Ordnance Workshop.`;
   if (branch === 'navy') return `Transport Ship Level ${level}. Convoys form when a land army embarks.`;
-  if (branch === 'militia') return `Militia Level ${level} with camouflage ${level}. Requires a Barracks.`;
+  if (branch === 'militia') return `Militia Level ${level}. Requires a Barracks.`;
   if (branch === 'lightFighter' || branch === 'mediumBomber' || branch === 'heavyBomber' || branch === 'navalBomber') {
     return `${TECHNOLOGY_LABELS[branch]} Level ${level}. Training requires an Aircraft Factory.`;
   }
@@ -85,7 +85,7 @@ function technologyLevelUnlockText(branch: TechnologyBranch, level: number): str
     case 'infantry':
       return `Infantry Level ${level}. Requires a Barracks.`;
     case 'armoredCar':
-      return `Armored Car Level ${level} with reveal level ${level}. Requires a Tank Plant.`;
+      return `Armored Car Level ${level}. Requires a Tank Plant.`;
     case 'artillery':
       return `Artillery Level ${level}. Requires an Ordnance Workshop.`;
     case 'lightTank': case 'mediumTank': case 'heavyTank':

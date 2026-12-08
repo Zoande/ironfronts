@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { stepCapture, stepCombat } from '../../src/game/combat';
 import { buildLandGraph } from '../../src/game/movement/graph';
 import {
   GAME_STATE_VERSION, emptyStockpile, serializeGameState, setRelation, type GameState,
@@ -215,6 +216,45 @@ describe('naval crossing (embark / at sea / disembark)', () => {
     expect(army.status).toBe('idle');
     expect(army.order).toBeNull();
     expect(army.navalCrossing).toBeNull();
+  });
+
+  it('stops a ferry crossing at a stationary submarine concealed along the route', () => {
+    const convoy = seaArmy();
+    const c = ctx(convoy);
+    c.state.countries[2] = { ...c.state.countries[1], id: 2 };
+    Object.assign(c.state, { fogOfWar: true });
+    setRelation(c.state, 1, 2, 'war');
+    Object.assign(c.world, { provinceAt: (x: number) => x < 100 ? 10 : x > 900 ? 20 : -1 });
+    const sub = c.state.armies.sub = { ...seaArmy(), id: 'sub', ownerCountryId: 2, x: 500,
+      status: 'atSea', units: [makeGroup('submarine', 1)] };
+
+    expect(issueMoveOrder(c, convoy.id, 1000, 0).ok).toBe(true);
+    stepMovement(c, 1);
+    stepMovement(c, NAVAL_DWELL_HOURS + 1);
+    stepMovement(c, 30);
+    expect(convoy).toMatchObject({ status: 'atSea', x: 474 });
+    stepCombat(c, 0.1);
+    expect(convoy.transport!.cargo[0].shipHp.some(hp => hp < 100)).toBe(true);
+    expect(sub.units[0].hp).toBeLessThan(170);
+  });
+
+  it('keeps a militia capture order when disembarking at the targeted province', () => {
+    const militia = seaArmy();
+    militia.units = [makeGroup('militia', 3)];
+    const c = ctx(militia);
+    c.state.countries[2] = { ...c.state.countries[1], id: 2 };
+    c.state.provinceOwners[20] = 2;
+    setRelation(c.state, 1, 2, 'war');
+    expect(applyCommand(c, {
+      type: 'attackArmy', countryId: 1, armyId: militia.id, target: { kind: 'province', provinceId: 20 },
+    }).ok).toBe(true);
+    stepMovement(c, 1);
+    stepMovement(c, NAVAL_DWELL_HOURS + 1);
+    stepMovement(c, 30);
+    expect(militia.status).toBe('disembarking');
+    expect(stepCapture(c)).toEqual([]);
+    stepMovement(c, NAVAL_DWELL_HOURS + 1);
+    expect(stepCapture(c)).toEqual([{ provinceId: 20, fromCountryId: 2, toCountryId: 1 }]);
   });
 
   it('carries aircraft trucks across a sea crossing and restores the same aircraft at the destination airbase', () => {

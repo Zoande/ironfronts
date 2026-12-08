@@ -33,6 +33,10 @@ function ship(id: string, owner: number, x: number, type: string) {
 describe('native fleet and stealth rules', () => {
   it('gives every troop all five damage classes and scales camouflage and reveal through each family’s last level', () => {
     for (const type of UNIT_TYPES) for (const profile of [type.attack,type.defense]) for (const armor of ['soft','light','heavy','ship','submarine'] as const) expect(profile[armor],`${type.id}/${armor}`).toBeGreaterThanOrEqual(0);
+    for (const type of UNIT_TYPES) {
+      if (type.baseId !== 'armored-car' && type.baseId !== 'destroyer') expect(type).not.toHaveProperty('revealLevel');
+      if (type.baseId !== 'militia' && type.baseId !== 'submarine') expect(type).not.toHaveProperty('camouflageLevel');
+    }
     for (let level=1;level<=8;level++) {
       const suffix=level===1?'':`-l${level}`;
       expect(unitType(`submarine${suffix}`).camouflageLevel).toBe(level);
@@ -64,29 +68,63 @@ describe('native fleet and stealth rules', () => {
     expect(computeArmyVisibility(c.state,c.world,1).get('m')).toBe('hidden');
   });
 
-  it('keeps submarines silent beside hostile ships until an attack order, then reveals firing and return fire', () => {
-    const c=setup();
-    c.state.armies.s=ship('s',1,700,'submarine');
-    c.state.armies.b=ship('b',2,720,'battleship');
-    stepCombat(c,.1);
-    expect(c.state.armies.b.units[0].hp).toBe(700);
-    expect(c.state.armies.s.units[0].hp).toBe(170);
-    expect(computeArmyVisibility(c.state,c.world,2).get('s')).toBe('hidden');
-    expect(applyCommand(c,{type:'attackArmy',countryId:1,armyId:'s',target:{kind:'army',armyId:'b'}}).ok).toBe(true);
-    stepCombat(c,.1);
-    expect(c.state.armies.b.units[0].hp).toBeLessThan(700);
-    expect(c.state.armies.s.units[0].hp).toBeLessThan(170);
-    expect(computeArmyVisibility(c.state,c.world,2).get('s')).not.toBe('hidden');
-    expect(applyCommand(c,{type:'stopArmy',countryId:1,armyId:'s'}).ok).toBe(true);
-    expect(c.state.armies.s.navalTargetArmyId).toBeNull();
+  it('lets a moving submarine pass, then ambushes from a stop and reveals both exchanges', () => {
+    const c = setup();
+    const sub = c.state.armies.s = ship('s', 1, 650, 'submarine');
+    const battleship = c.state.armies.b = ship('b', 2, 720, 'battleship');
+    expect(applyCommand(c, { type: 'moveArmy', countryId: 1, armyId: sub.id, x: 850, z: 100 }).ok).toBe(true);
+    stepMovement(c, 3);
+    stepCombat(c, 0.1);
+    expect(sub.x).toBe(850);
+    expect(battleship.units[0].hp).toBe(700);
+    expect(sub.units[0].hp).toBe(170);
+
+    expect(applyCommand(c, { type: 'moveArmy', countryId: 2, armyId: battleship.id, x: 930, z: 100 }).ok).toBe(true);
+    stepMovement(c, 3);
+    expect(battleship.x).toBe(824);
+    stepCombat(c, 0.1);
+    expect(battleship.units[0].hp).toBeLessThan(700);
+    expect(sub.units[0].hp).toBeLessThan(170);
+    expect(computeArmyVisibility(c.state, c.world, 2).get('s')).not.toBe('hidden');
   });
 
-  it('lets destroyers reveal and engage submarines but outclassed sonar cannot see newer camouflage', () => {
-    const c=setup(); c.state.armies.d=ship('d',1,700,'destroyer');c.state.armies.s=ship('s',2,720,'submarine-l2');
-    stepCombat(c,.1);expect(c.state.armies.s.units[0].hp).toBe(unitType('submarine-l2').maxHp);
-    c.state.armies.s=ship('s',2,720,'submarine');
-    stepCombat(c,.1);expect(c.state.armies.s.units[0].hp).toBeLessThan(170);
-    expect(c.state.armies.d.units[0].hp).toBeLessThan(300);
+  it('passes an undetecting ship while pursuing its assigned target', () => {
+    const c = setup();
+    const sub = c.state.armies.s = ship('s', 1, 650, 'submarine');
+    const screen = c.state.armies.screen = ship('screen', 2, 700, 'battleship');
+    const target = c.state.armies.target = ship('target', 2, 800, 'battleship');
+    expect(applyCommand(c, { type: 'attackArmy', countryId: 1, armyId: sub.id, target: { kind: 'army', armyId: target.id } }).ok).toBe(true);
+    stepMovement(c, 3);
+    stepCombat(c, 0.1);
+    expect(screen.units[0].hp).toBe(700);
+    expect(target.units[0].hp).toBeLessThan(700);
+    expect(sub.navalCombatTargetArmyId).toBe(target.id);
+  });
+
+  it.each([
+    ['submarine', true],
+    ['submarine-l2', false],
+  ])('intercepts a moving %s only if the destroyer can detect it', (type, intercepts) => {
+    const c = setup();
+    const destroyer = c.state.armies.d = ship('d', 1, 700, 'destroyer');
+    const sub = c.state.armies.s = ship('s', 2, 650, type);
+    expect(applyCommand(c, { type: 'moveArmy', countryId: 2, armyId: sub.id, x: 800, z: 100 }).ok).toBe(true);
+    stepMovement(c, 3);
+    stepCombat(c, 0.1);
+    expect(sub.x).toBe(intercepts ? 674 : 800);
+    expect(sub.units[0].hp < unitType(type).maxHp).toBe(intercepts);
+    expect(destroyer.units[0].hp < 300).toBe(intercepts);
+  });
+
+  it('keeps a mixed fleet in normal contact combat', () => {
+    const c = setup();
+    const mixed = c.state.armies.mixed = ship('mixed', 1, 700, 'submarine');
+    mixed.units.push(makeGroup('battleship', 1));
+    const enemy = c.state.armies.enemy = ship('enemy', 2, 720, 'battleship');
+    expect(applyCommand(c, { type: 'moveArmy', countryId: 1, armyId: mixed.id, x: 830, z: 100 }).ok).toBe(true);
+    stepCombat(c, 0.1);
+    expect(enemy.units[0].hp).toBeLessThan(700);
+    expect(mixed.navalCombatTargetArmyId).toBe(enemy.id);
   });
 
   it('restricts coastal duels to normal contact distance and allows artillery versus ships', () => {

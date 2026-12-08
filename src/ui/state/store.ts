@@ -259,8 +259,6 @@ export type ArmyActivityKind = 'holding' | 'moving' | 'embarking' | 'atSea'
 export interface ArmyUnitGroupView {
   readonly cargo?: boolean;
   readonly visualTypeId?: string;
-  readonly camouflageLevel?: number;
-  readonly revealLevel?: number;
   readonly typeId: string;
   readonly label: string;
   readonly count: number;

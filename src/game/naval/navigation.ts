@@ -13,6 +13,8 @@ import { isAirborne } from '../air/state';
 import { computeArmyVisibility } from '../visibility';
 import type { CommandResult } from '../commands/types';
 import { isWater, waterRoute } from './water-routing';
+import { navalCamouflagedContact } from '../combat/contact';
+import type { SpatialIndex } from '../spatial-index';
 
 export { clearWaterSegment, isWater, waterRoute } from './water-routing';
 type Point = { x: number; z: number };
@@ -78,7 +80,10 @@ export function fleetAttackRange(army: ArmyStack, target?: ArmyStack): number {
     return transportStatsForGroup(army, group.typeId) || submerged && type.baseId === 'cruiser' ? 0 : type.engagementRange;
   }));
 }
-export function stepFleetMovement(ctx: SimContext, army: ArmyStack, dtHours: number): void {
+export function stepFleetMovement(
+  ctx: SimContext, army: ArmyStack, dtHours: number, positions: SpatialIndex<ArmyStack>,
+  heldContacts: Set<string>,
+): void {
   const pursued = army.navalTargetArmyId ? ctx.state.armies[army.navalTargetArmyId] : undefined;
   const target = pursued && !isAirborne(pursued) ? pursued : undefined;
   if (army.navalTargetArmyId && !target) {
@@ -110,8 +115,17 @@ export function stepFleetMovement(ctx: SimContext, army: ArmyStack, dtHours: num
   while (army.order && army.navalRoute?.length && budget > 0) {
     const next = army.navalRoute[0], distance = wrappedDistance(army.x, army.z, next.x, next.z, ctx.world.width);
     const fraction = distance > 0 ? Math.min(1, budget / distance) : 1;
-    army.x = wrapX(army.x + wrappedDeltaX(army.x, next.x, ctx.world.width) * fraction, ctx.world.width);
-    army.z += (next.z - army.z) * fraction;
+    const point = {
+      x: wrapX(army.x + wrappedDeltaX(army.x, next.x, ctx.world.width) * fraction, ctx.world.width),
+      z: army.z + (next.z - army.z) * fraction,
+    };
+    const contact = navalCamouflagedContact(ctx, army, point, positions);
+    army.x = contact?.point.x ?? point.x;
+    army.z = contact?.point.z ?? point.z;
+    if (contact) {
+      heldContacts.add(contact.opponent.id);
+      return;
+    }
     budget -= distance;
     if (fraction < 1) break;
     army.x = next.x;

@@ -1,10 +1,10 @@
 import { usesOpenWaterNavigation } from '../naval/transport';
 import { stepFleetMovement } from '../naval/navigation';
-import { LAND_CONTACT_RADIUS } from '../combat/constants';
+import { LAND_CONTACT_RADIUS, PROVINCE_CAPTURE_RADIUS } from '../combat/constants';
 import { supplyEffectiveness } from '../combat/supply';
 import { SpatialIndex } from '../spatial-index';
 import type { SimContext } from '../sim-context';
-import { ensureArmyRuntimeState, stackBaseSpeed } from './army';
+import { armyCamouflageLevel, ensureArmyRuntimeState, stackBaseSpeed } from './army';
 import { armyAtNode, leadingEdgeValid } from '../movement/position';
 import { sweptContact } from '../movement/contact';
 import { armiesInContact, canEnterCloseCombat, CONTACT_EPSILON, contactPairKey } from '../combat/contact';
@@ -23,6 +23,7 @@ import { edgeDistanceAtPoint, edgeIdBetween, edgePolyline, edgePositionFrom } fr
 import { movementHoursAfterWait, type MovementWallInterval } from '../movement/delay';
 import { isAirborne } from '../air/state';
 import { issueStop } from '../movement/orders';
+import { mayFightOnContact, orderedProvinceAttack } from '../combat/targeting';
 import { mergeCoLocatedFormations, mergeFormationAt } from './formation-merging';
 export {
   currentMovementLeg, remainingOrderTravelHours, movementEdgeTravelCost,
@@ -64,6 +65,7 @@ export function stepMovement(
   mergeCoLocatedFormations(session);
   const captures: CaptureEvent[] = [];
   const arrived = new Set<string>();
+  const heldFleetContacts = new Set<string>();
   const positions = new SpatialIndex(Object.values(session.state.armies), world.width);
   const visibilityByCountry = new Map<number, ReturnType<typeof computeArmyVisibility>>();
   const endEpochMs = session.wallTimeMs ?? Date.now();
@@ -73,11 +75,11 @@ export function stepMovement(
   for (const army of Object.values(session.state.armies)) {
     ensureArmyRuntimeState(army);
     const order = army.order;
-    if (army.upgrade || army.status === 'engaged' || isAirborne(army)) continue;
+    if (army.upgrade || army.status === 'engaged' || isAirborne(army) || heldFleetContacts.has(army.id)) continue;
     const travelHours = order?.wait ? movementHoursAfterWait(order, dtHours, interval) : dtHours;
     if (order?.wait && travelHours <= 0) continue;
     if (usesOpenWaterNavigation(army)) {
-      stepFleetMovement(session, army, travelHours);
+      stepFleetMovement(session, army, travelHours, positions, heldFleetContacts);
       if (order && !army.order) arrived.add(army.id);
       positions.update(army);
       continue;
@@ -85,7 +87,7 @@ export function stepMovement(
     if (!order) continue;
     if (isNavalStatus(army.status)) {
       const previousOwner = hasCeasefire(session.state, army.ownerCountryId) ? ownerAt(session, army) : undefined;
-      stepNavalCrossing(session, army, order, travelHours);
+      stepNavalCrossing(session, army, order, travelHours, positions, heldFleetContacts);
       if (!army.order) arrived.add(army.id);
       if (previousOwner !== undefined) breachOnTerritorialArrival(session, army.ownerCountryId, previousOwner, army);
       positions.update(army);
@@ -238,7 +240,7 @@ export function stepMovement(
       for (const other of positions.query(army.x,army.z,LAND_CONTACT_RADIUS + CONTACT_EPSILON)) {
         if (other===army || !canEnterCloseCombat(other)
           || !areHostile(session.state, army.ownerCountryId, other.ownerCountryId)
-          || !armiesInContact(army,other,world.width)) continue;
+          || !armiesInContact(army,other,world.width) || !mayFightOnContact(session, army, other)) continue;
         const key=contactPairKey(army.id,other.id);
         contactTimes.set(key,Math.max(contactTimes.get(key) ?? 0,contactAt));
       }
@@ -263,6 +265,17 @@ export function stepMovement(
         if (target && (visibility.get(target.id) ?? 'hidden') !== 'hidden'
           && areHostile(session.state, army.ownerCountryId, target.ownerCountryId)) {
           continue;
+        }
+      }
+      if (armyCamouflageLevel(army) > 0) {
+        const provinceId = orderedProvinceAttack(army);
+        const province = provinceId === undefined ? undefined : world.provinces.find(item => item.id === provinceId);
+        if (province && wrappedDistance(army.x, army.z, ...province.center, world.width) <= PROVINCE_CAPTURE_RADIUS) {
+          const capture = captureProvinceAtArmyPosition(session, army);
+          if (capture) captures.push(capture);
+          const owner = session.state.provinceOwners[province.id] ?? 0;
+          // Keep the objective while a garrison still holds the center so its defeat can complete the capture.
+          if (!capture && owner !== army.ownerCountryId && (owner === 0 || areHostile(session.state, army.ownerCountryId, owner))) continue;
         }
       }
       army.order = null;

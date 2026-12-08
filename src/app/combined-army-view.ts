@@ -24,7 +24,6 @@ export function combineArmyViews(
     const composition = transport ? [{
       typeId: transport.level > 1 ? `transport-l${transport.level}` : 'transport',
       label: `Convoy Level ${transport.level}`, count: transport.shipCount, health: transport.health,
-      camouflageLevel: 0, revealLevel: 0,
     }] : view.groups ?? [];
     for (const group of composition) {
       const previous = groups.get(group.typeId);

@@ -9,7 +9,7 @@ import { wrappedDistance } from '../geometry';
 import { addDamage, applyPendingDamage, calculateDamage, type GroupRef, type PendingDamage } from './damage';
 import { removeArmyFromAllFronts } from './fronts';
 import type { CombatEvent } from './events';
-import { revealFiringArmy } from './targeting';
+import { allowsCombatInitiation, revealFiringArmy } from './targeting';
 import { combatDomain, transportStatsForGroup } from '../naval/transport';
 import { isAirborne } from '../air/state';
 import { isSubmerged } from '../naval/navigation';
@@ -73,7 +73,7 @@ export function stepArtillery(
     for (const candidate of armies) {
       if (isAirborne(candidate) || candidate.ownerCountryId === army.ownerCountryId || candidate.retreat?.protected
         || !areHostile(session.state, army.ownerCountryId, candidate.ownerCountryId)
-        || visibility.get(candidate.id) === 'hidden') continue;
+        || visibility.get(candidate.id) === 'hidden' || !allowsCombatInitiation(session, army, candidate)) continue;
       const distance = wrappedDistance(army.x, army.z, candidate.x, candidate.z, session.world.width);
       if (distance > range) continue;
       if (isSubmerged(candidate) && !artillery.some(group => {

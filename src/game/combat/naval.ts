@@ -7,6 +7,7 @@ import { areHostile } from '../diplomacy/treaty-effects';
 import { wrappedDistance } from '../geometry';
 import { computeArmyVisibility } from '../visibility';
 import { NAVAL_CONTACT_RADIUS } from './constants';
+import { canEnterNavalCombat, CONTACT_EPSILON } from './contact';
 import { mayInitiateCombat, revealFiringArmy } from './targeting';
 import { addDamage, applyPendingDamage, calculateDamage, type PendingDamage } from './damage';
 import type { CombatEvent } from './events';
@@ -25,13 +26,12 @@ export function stepNavalCombat(
   const ships = new SpatialIndex(naval, ctx.world.width);
   const targets = new Map<ArmyStack, ArmyStack>();
   const manualBombardments = new Set<ArmyStack>();
+  const radius = NAVAL_CONTACT_RADIUS + CONTACT_EPSILON;
   const candidates = (army: ArmyStack): ArmyStack[] => (naval.has(army) ? surface : ships)
-    .query(army.x, army.z, NAVAL_CONTACT_RADIUS).filter((other) => other !== army
+    .query(army.x, army.z, radius).filter((other) => other !== army
     && areHostile(ctx.state, army.ownerCountryId, other.ownerCountryId)
-    && !other.retreat?.protected && !army.retreat?.protected
-    && army.status !== 'embarking' && other.status !== 'embarking'
-    && !army.battleFrontIds?.length && !other.battleFrontIds?.length
-    && wrappedDistance(army.x, army.z, other.x, other.z, ctx.world.width) <= NAVAL_CONTACT_RADIUS)
+    && canEnterNavalCombat(army) && canEnterNavalCombat(other)
+    && wrappedDistance(army.x, army.z, other.x, other.z, ctx.world.width) <= radius)
     .sort((a, b) => Number(b.id === army.navalTargetArmyId) - Number(a.id === army.navalTargetArmyId)
       || wrappedDistance(army.x, army.z, a.x, a.z, ctx.world.width) - wrappedDistance(army.x, army.z, b.x, b.z, ctx.world.width)
       || a.id.localeCompare(b.id));

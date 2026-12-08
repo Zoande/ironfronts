@@ -1,4 +1,4 @@
-import { mayInitiateCombat, revealFiringArmy } from './targeting';
+import { mayFightOnContact, revealFiringArmy } from './targeting';
 import { SpatialIndex } from '../spatial-index';
 import type { BattleFrontSideState, BattleFrontState, BattleRole } from '../game-state';
 import { areHostile } from '../diplomacy/treaty-effects';
@@ -244,7 +244,7 @@ export function detectEngagements(session: SimContext, events: CombatEvent[], co
       if (!canEnterCloseCombat(b) || a.ownerCountryId === b.ownerCountryId) continue;
       if (!areHostile(session.state, a.ownerCountryId, b.ownerCountryId)) continue;
       if (!armiesInContact(a, b, session.world.width)) continue;
-      if (!mayInitiateCombat(session, a, b) && !mayInitiateCombat(session, b, a)) continue;
+      if (!mayFightOnContact(session, a, b)) continue;
       revealFiringArmy(session, a); revealFiringArmy(session, b);
       const front = findOrCreateFront(session, a, b, events);
       const times = joinedAt.get(front.id) ?? new Map<string,number>();

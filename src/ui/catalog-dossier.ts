@@ -146,6 +146,7 @@ export function createCatalogDossier(
     title.textContent = 'Unit information'; overlay.setAttribute('aria-label', `${name} information`);
     const attack = object(data, 'attack'); const defense = object(data, 'defense');
     const camouflage = n(data, 'camouflageLevel');
+    const reveal = n(data, 'revealLevel');
     const overview = document.createElement('div'); overview.className = 'ifg-dossier__stats';
     overview.append(
       stat('Hitpoints', String(n(data, 'maxHp'))),
@@ -155,7 +156,7 @@ export function createCatalogDossier(
       stat('Base training time', formatEta(realSecondsForHours(n(data, 'buildWork'), speedFor('training')))),
       stat('Armor', String(data.armorClass ?? 'soft')),
       ...(camouflage > 0 ? [stat('Camouflage level', String(camouflage))] : []),
-      stat('Reveal level', String(n(data, 'revealLevel'))),
+      ...(reveal > 0 ? [stat('Reveal level', String(reveal))] : []),
     );
     if (data.airDefense !== undefined) overview.append(stat('Air defense per attack', String(data.airDefense)));
     if (data.airRange) overview.append(stat('Anti-air range', String(data.airRange)),

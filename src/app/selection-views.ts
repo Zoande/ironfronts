@@ -79,8 +79,6 @@ export function createSelectionViews(session: RemoteGameSession) {
         typeId: group.typeId,
         visualTypeId: group.truck ? 'airplane-truck' : undefined,
         cargo: carrier,
-        camouflageLevel: carrier ? 0 : Number(gameUnit(group.typeId).camouflageLevel ?? 0),
-        revealLevel: carrier ? 0 : Number(gameUnit(group.typeId).revealLevel ?? 0),
         label: cargo ? `${gameUnitLabel(group.typeId)} cargo`
           : group.truck ? `Airplane Truck · ${gameUnitLabel(group.typeId)}` : gameUnitLabel(group.typeId),
         count: cargo?.shipCount ?? group.count,

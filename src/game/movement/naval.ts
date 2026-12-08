@@ -1,6 +1,6 @@
 import type { SimContext } from '../sim-context';
-import type { ArmyStack, ArmyStatus, MoveOrder } from '../units/army';
-import { wrappedDistance } from '../geometry';
+import { armyCamouflageLevel, type ArmyStack, type ArmyStatus, type MoveOrder } from '../units/army';
+import { wrappedDeltaX, wrappedDistance, wrapX } from '../geometry';
 import type { LandGraph } from './graph';
 import { GAME_PACE } from '../pacing';
 import { STRATEGIC_MOVEMENT_SCALE } from './speed';
@@ -9,6 +9,9 @@ import {
 } from '../naval/transport';
 import { canAiEnterProvince, canAiTakeSeaRoute } from '../ai/invasion-policy';
 import { invasionEdgeAllowed } from './policy';
+import { navalCamouflagedContact } from '../combat/contact';
+import { orderedProvinceAttack } from '../combat/targeting';
+import type { SpatialIndex } from '../spatial-index';
 
 /** Thirty real minutes each to embark and disembark on the authoritative 1x timeline. */
 export const NAVAL_DWELL_HOURS = GAME_PACE.movement.navalDwellHours;
@@ -90,6 +93,7 @@ export function returnTransportToAnchor(army: ArmyStack, order: MoveOrder): void
 /** Advance one explicit embark, transit, and disembark state machine. */
 export function stepNavalCrossing(
   session: SimContext, army: ArmyStack, order: MoveOrder, dtHours: number,
+  positions: SpatialIndex<ArmyStack>, heldContacts: Set<string>,
 ): void {
   let crossing = army.navalCrossing;
   if (!crossing || (crossing.fromNodeId !== crossing.toNodeId
@@ -136,7 +140,22 @@ export function stepNavalCrossing(
     );
     // A ship is neither its slowest piece of cargo nor a road vehicle.
     const advance = (activeTransportStats(army)?.speed ?? 0) * dtHours * STRATEGIC_MOVEMENT_SCALE;
-    if (remaining <= 1e-9 || advance >= remaining) {
+    const arrived = remaining <= 1e-9 || advance >= remaining;
+    const width = session.world.width;
+    const ratio = arrived ? 1 : advance / remaining;
+    const point = {
+      x: wrapX(army.x + wrappedDeltaX(army.x, targetX, width) * ratio, width),
+      z: army.z + (targetZ - army.z) * ratio,
+    };
+    const contact = navalCamouflagedContact(session, army, point, positions);
+    if (contact) {
+      order.edgeProgress += wrappedDistance(army.x, army.z, contact.point.x, contact.point.z, width);
+      army.x = contact.point.x;
+      army.z = contact.point.z;
+      heldContacts.add(contact.opponent.id);
+      return;
+    }
+    if (arrived) {
       army.x = targetX;
       army.z = targetZ;
       const remainAtSea = finalSeaLeg && (crossing.returningToAnchor
@@ -165,13 +184,8 @@ export function stepNavalCrossing(
       army.status = 'disembarking';
       crossing.hoursRemaining = NAVAL_DWELL_HOURS;
     } else {
-      const ratio = advance / remaining;
-      let dx = targetX - army.x;
-      if (dx > session.world.width / 2) dx -= session.world.width;
-      else if (dx < -session.world.width / 2) dx += session.world.width;
-      army.x = ((army.x + dx * ratio) % session.world.width + session.world.width)
-        % session.world.width;
-      army.z += (targetZ - army.z) * ratio;
+      army.x = point.x;
+      army.z = point.z;
       order.edgeProgress += advance;
     }
     return;
@@ -180,7 +194,8 @@ export function stepNavalCrossing(
   if (crossing.hoursRemaining > 0) return;
   endTransportManifestation(army);
   army.navalCrossing = null;
-  if (order.path.length) army.status = 'moving';
+  const captureObjective = orderedProvinceAttack(army) !== undefined && armyCamouflageLevel(army) > 0;
+  if (order.path.length || captureObjective) army.status = 'moving';
   else {
     army.order = null;
     army.status = 'idle';

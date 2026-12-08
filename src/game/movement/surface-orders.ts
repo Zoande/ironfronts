@@ -1,4 +1,4 @@
-import { isNativeNavy } from '../units/army';
+import { armyCamouflageLevel, isNativeNavy } from '../units/army';
 import { isWater, issueFleetMove, mayLandAt, navalLaunchPoint, waterRoute } from '../naval/navigation';
 import { countryTransportLevel, usesOpenWaterNavigation } from '../naval/transport';
 import type { SimContext } from '../sim-context';
@@ -264,7 +264,8 @@ export function issueSurfaceMoveOrder(
   army.airfieldStop = atAirfieldRoad ? { provinceId: airfield.id, x: legal.destX, z: legal.destZ } : undefined;
   const edge = occupiedEdge(session, army);
   army.edge = edge;
-  if (alreadyThere && target?.kind !== 'army') {
+  const camouflagedProvinceAttack = target?.kind === 'province' && armyCamouflageLevel(army) > 0;
+  if (alreadyThere && target?.kind !== 'army' && !camouflagedProvinceAttack) {
     army.order = null;
     army.suspendedOrder = null;
     if (army.status === 'moving') army.status = 'idle';

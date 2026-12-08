@@ -7,6 +7,7 @@ import { SpatialIndex } from '../spatial-index';
 import { unitType } from '../units/unit-catalog';
 import { computeArmyVisibility } from '../visibility';
 import { addDamage, calculateDamage, type PendingDamage } from './damage';
+import { allowsCombatInitiation } from './targeting';
 import type { CombatEvent } from './events';
 
 /** Dedicated air weapons are separate from surface bombardment and return fire. */
@@ -33,7 +34,8 @@ export function stepAntiAir(
     }
     const seen = visibility.get(army.ownerCountryId) ?? computeArmyVisibility(ctx.state, ctx.world, army.ownerCountryId);
     visibility.set(army.ownerCountryId, seen);
-    const targets = nearby.filter(candidate => (seen.get(candidate.id) ?? 'hidden') !== 'hidden')
+    const targets = nearby.filter(candidate => (seen.get(candidate.id) ?? 'hidden') !== 'hidden'
+      && allowsCombatInitiation(ctx, army, candidate))
       .map(candidate => ({ army: candidate, distance: wrappedDistance(army.x, army.z, candidate.x, candidate.z, ctx.world.width) }));
     const preferred = targets.find(candidate => candidate.army.id === army.airDefenseTargetArmyId);
     if (!preferred) army.airDefenseTargetArmyId = undefined;

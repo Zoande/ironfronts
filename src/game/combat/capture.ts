@@ -8,7 +8,8 @@ import type { SimContext } from '../sim-context';
 import { wrappedDeltaX, wrappedDistance } from '../geometry';
 import { LAND_CONTACT_RADIUS, PROVINCE_CAPTURE_RADIUS } from './constants';
 import { canEnterCloseCombat } from './contact';
-import type { ArmyStack } from '../units/army';
+import { armyCamouflageLevel, type ArmyStack } from '../units/army';
+import { orderedProvinceAttack } from './targeting';
 import { canAiEnterProvince } from '../ai/invasion-policy';
 import { edgePolyline } from '../movement/graph';
 import { SpatialIndex } from '../spatial-index';
@@ -39,6 +40,7 @@ function canCapture(army: ArmyStack): boolean {
 
 function captureCenter(session: SimContext, army: ArmyStack, center: CaptureCenter): CaptureEvent | null {
   const { id: provinceId } = center;
+  if (armyCamouflageLevel(army) > 0 && orderedProvinceAttack(army) !== provinceId) return null;
   const owner = session.state.provinceOwners[provinceId] ?? 0;
   if (owner === army.ownerCountryId || (owner > 0 && !areHostile(session.state, army.ownerCountryId, owner))) return null;
   if (!canAiEnterProvince(session, army.ownerCountryId, provinceId)) return null;

@@ -5,6 +5,8 @@ import { areHostile } from '../diplomacy/treaty-effects';
 import { LAND_CONTACT_RADIUS } from '../combat/constants';
 import { edgePolyline } from './graph';
 import { armiesInContact, canEnterCloseCombat } from '../combat/contact';
+import { mayFightOnContact } from '../combat/targeting';
+import { wrapX } from '../geometry';
 
 /** Swept contact along the canonical road centerline. The returned distance is
  * road distance, not the straight chord between the start and requested end. */
@@ -24,7 +26,9 @@ export function sweptContact(
     ?? Object.values(ctx.state.armies);
   for (const other of candidates) {
     if (other === army || !canEnterCloseCombat(other) || !areHostile(ctx.state, army.ownerCountryId, other.ownerCountryId)) continue;
-    if (armiesInContact(army, other, ctx.world.width)) return { distance:0, armyId:other.id };
+    if (armiesInContact(army, other, ctx.world.width) && mayFightOnContact(ctx, army, other)) {
+      return { distance: 0, armyId: other.id };
+    }
     let consumed = 0;
     for (let i = 1; i < path.length && consumed < allowed; i += 1) {
       const a = path[i - 1];
@@ -41,8 +45,14 @@ export function sweptContact(
         const entry = projected - root;
         const exit = projected + root;
         if (exit >= 0 && entry <= length) {
-          const distance = consumed + Math.max(0, entry);
-          if (distance <= allowed) { allowed = distance; armyId = other.id; }
+          const travel = Math.max(0, entry);
+          const distance = consumed + travel;
+          if (distance <= allowed && mayFightOnContact(ctx, army, other, {
+            id: army.id, x: wrapX(a.x + ux * travel, ctx.world.width), z: a.z + uz * travel,
+          })) {
+            allowed = distance;
+            armyId = other.id;
+          }
         }
       }
       consumed += length;

@@ -298,14 +298,21 @@ export function makeGroup(typeId: string, count: number, hpFraction = 1): UnitGr
 }
 
 export function groupCamouflageLevel(army: ArmyStack, group: UnitGroup): number {
-  if (army.air || army.transport?.cargo.some(cargo => cargo.cargoTypeId === group.typeId)) return 0;
-  return unitType(group.typeId).camouflageLevel ?? 0;
+  const level = unitType(group.typeId).camouflageLevel ?? 0;
+  if (!level || isAircraftTruckGroup(army, group)
+    || army.transport?.cargo.some(cargo => cargo.cargoTypeId === group.typeId)) return 0;
+  return level;
 }
 
 /** Camouflage required to detect any part of the formation. */
 export function armyCamouflageLevel(army: ArmyStack): number {
-  const living = army.units.filter((group) => group.count > 0 && group.hp > 0);
-  return living.length ? Math.min(...living.map((group) => groupCamouflageLevel(army, group))) : 0;
+  let camouflage = Infinity;
+  for (const group of army.units) {
+    if (group.count <= 0 || group.hp <= 0) continue;
+    camouflage = Math.min(camouflage, groupCamouflageLevel(army, group));
+    if (camouflage === 0) return 0;
+  }
+  return Number.isFinite(camouflage) ? camouflage : 0;
 }
 /** A fleet with a native warship remains a sea-going fleet even with cargo escorts. */
 export function isNativeNavy(army: ArmyStack): boolean {

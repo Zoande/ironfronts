@@ -1,5 +1,5 @@
 import { combatTimeHours } from './session/time';
-import { armyCamouflageLevel, groupCamouflageLevel, isAircraftTruckGroup, type UnitGroup } from './units/army';
+import { armyCamouflageLevel, groupCamouflageLevel, isAircraftTruckGroup, type ArmyStack, type UnitGroup } from './units/army';
 import { SpatialIndex } from './spatial-index';
 /**
  * Fog of war — information visibility.
@@ -77,11 +77,30 @@ export function friendlyVisionSources(
       const type = unitType(group.typeId);
       if (!type.revealLevel) continue;
       const radius = type.visionOuter * effectiveness;
-      sources.push({ x: army.x, z: army.z, outerSq: radius * radius,
+      sources.push({ armyId: army.id, x: army.x, z: army.z, outerSq: radius * radius,
         innerSq: (type.visionInner * effectiveness) ** 2, revealLevel: type.revealLevel });
     }
   }
   return sources;
+}
+
+function revealsAt(
+  source: VisionSource, point: { x: number; z: number }, width: number, level: number,
+  moved?: Pick<ArmyStack, 'id' | 'x' | 'z'>,
+): boolean {
+  if ((source.revealLevel ?? 0) < level) return false;
+  const observer = moved && moved.id === source.armyId ? moved : source;
+  return wrappedDistanceSq(observer.x, observer.z, point.x, point.z, width) <= source.outerSq;
+}
+
+/** Uses the same detector ranges as fog of war, including at a prospective encounter point. */
+export function detectsCamouflage(
+  state: GameState, world: WorldData, countryId: number, target: ArmyStack, requiredReveal: number,
+  moved?: Pick<ArmyStack, 'id' | 'x' | 'z'>,
+): boolean {
+  const point = moved?.id === target.id ? moved : target;
+  return friendlyVisionSources(state, world, countryId)
+    .some(source => revealsAt(source, point, world.width, requiredReveal, moved));
 }
 
 /** True when the world point sits inside a province the viewer owns. */
@@ -137,8 +156,7 @@ export function computeArmyVisibility(
     let revealLevel = 0;
     for (const source of nearby) {
       const detectorLevel = source.revealLevel ?? 0;
-      if (detectorLevel > revealLevel
-        && wrappedDistanceSq(source.x, source.z, army.x, army.z, world.width) <= source.outerSq) {
+      if (detectorLevel > revealLevel && revealsAt(source, army, world.width, detectorLevel)) {
         revealLevel = detectorLevel;
       }
     }

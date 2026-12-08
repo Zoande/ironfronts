@@ -463,7 +463,7 @@ export function renderSelectedArmyPanel(
     const displayedGroups = convoyType ? [...army.groups.filter(group => !group.cargo), {
       typeId: convoyType,
       label: `Convoy Level ${convoy}`, count: army.transportShipCount ?? army.unitCount,
-      health: army.transportHealth ?? army.health, camouflageLevel: 0, revealLevel: 0,
+      health: army.transportHealth ?? army.health,
       visualTypeId: undefined,
     }] : army.groups;
     for (const group of displayedGroups) {
@@ -484,10 +484,6 @@ export function renderSelectedArmyPanel(
       details.append(node('strong', undefined, group.label));
       if (group.typeId === convoyType) details.append(node('small', undefined,
         `Cargo: ${army.groups.filter(item => item.cargo).map(item => `${item.count} × ${item.label}`).join(', ')}`));
-      else {
-        const camouflage = (group.camouflageLevel ?? 0) > 0 ? `Camo ${group.camouflageLevel} · ` : '';
-        details.append(node('small', undefined, `${camouflage}Reveal ${group.revealLevel ?? 0}`));
-      }
       const condition = node('span', 'ifg-army-unit__condition');
       condition.dataset.state = health >= 66 ? 'ok' : health >= 33 ? 'worn' : 'spent';
       const conditionFill = node('i');
