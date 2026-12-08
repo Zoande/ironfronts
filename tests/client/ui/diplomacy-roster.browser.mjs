@@ -30,7 +30,7 @@ async function openDiplomacy(target) {
         render(id);
       },
       close() {}, openPlayerProfile() {}, sendMessage() {}, submitTreaty() {}, treatyQuote() {}, declareWar() {},
-      now: () => 0, resources: () => [], respondTrade() {},
+      resources: () => [], respondTrade() {},
     });
     function render(id) {
       presentation.syncDiplomacyView(session, id);

@@ -14,7 +14,7 @@ AI land forces can invade a player's starting provinces along a shared land bord
 
 ## Treaties
 
-Ongoing treaties have a minimum commitment of 1–30 real days from acceptance. Either party can cancel after that point. Unanswered offers expire after two real days. A ceasefire leaves the war in place and suspends combat and capture. A force entering the other signatory's territory breaks the ceasefire immediately. An encounter in neutral territory leaves it active.
+Ongoing treaties have an agreed term of 1–30 real days from acceptance. Either signatory can cancel at any time. Unanswered offers expire after two real days. A ceasefire leaves the war in place and suspends combat and capture. A force entering the other signatory's territory breaks the ceasefire immediately. An encounter in neutral territory leaves it active.
 
 Each named treaty can contain multiple articles. An Alliance grants mutual passage and shared intelligence. Each side can grant Right of Way or Intelligence Sharing independently. A Defensive Pact calls only the attacked country's direct guarantors into the war. A Peace Treaty ends the war and blocks new declarations between the signatories while it remains active.
 

@@ -6,12 +6,15 @@ import { transferProvinceOwnership } from '../province-ownership';
 import type { CommandResult } from '../commands/types';
 import type { SimContext } from '../sim-context';
 import { isMutualArticle, isTerritorialArticle, MAX_TREATY_ARTICLES_PER_SIDE, MAX_TREATY_DAYS, MAX_TREATY_NAME, MAX_TREATY_TRANSFER, REAL_DAY_MS, TREATY_KINDS,
-  TREATY_RESOURCES, TREATY_SIDES, treatyArticleKey, treatyArticles, treatyCancelableAt, treatyHasArticle, treatyKinds,
+  TREATY_RESOURCES, TREATY_SIDES, treatyArticleKey, treatyArticles, treatyHasArticle, treatyKinds,
   type TreatyKind, type TreatyTerms } from '../treaty-rules';
 import { activeTreaty, pairTreaties, saveTreaty, withdrawDirectTrades, maintainTreaties,
   MAX_PENDING_TREATIES, MAX_PENDING_TREATIES_PER_PAIR, MAX_PENDING_TREATIES_PER_SENDER } from './treaty-effects';
 import { returnTransportToAnchor } from '../movement/naval';
 import { planTerritorialTransfers, settleTreatyTransfers, treatyPayerIssue } from './treaty-transfers';
+import { changeTreatyReputation, earlyCancellationPenalty } from './treaty-reputation';
+
+const REPUTATION_PER_RETURNED_CORE = 3;
 
 type TreatyContext = Pick<SimContext, 'state' | 'wallTimeMs' | 'world' | 'simulationSpeeds'>;
 
@@ -29,7 +32,7 @@ export function treatyArticleIssue(state: GameState, from: number, to: number, k
 
 export function treatyProposalIssue(state: GameState, from: number, to: number, terms: TreatyTerms, replacingId?: string): string | undefined {
   if (!Number.isInteger(terms.durationDays) || terms.durationDays < 1 || terms.durationDays > MAX_TREATY_DAYS) {
-    return `Set a minimum duration of 1–${MAX_TREATY_DAYS} real days.`;
+    return `Set a duration of 1–${MAX_TREATY_DAYS} real days.`;
   }
   if (terms.name !== undefined && (typeof terms.name !== 'string' || terms.name.trim().length > MAX_TREATY_NAME)) return 'The treaty name is too long.';
   const articles = treatyArticles(terms);
@@ -142,8 +145,8 @@ export function respondTreaty(ctx: TreatyContext, countryId: number, id: string,
   const kinds = treatyKinds(treaty);
   if (action === 'cancel') {
     if (treaty.status !== 'active') return { ok: false, reason: 'The treaty is no longer active.' };
-    if (now < treatyCancelableAt(treaty)) return { ok: false, reason: 'The minimum treaty duration has not passed.' };
     saveTreaty(state, { ...treaty, status: 'cancelled', endedAtEpochMs: now, endedByCountryId: countryId });
+    changeTreatyReputation(state, countryId, -earlyCancellationPenalty(treaty, now));
     if (kinds.includes('alliance') && relationOf(state, from, to) === 'allied') setRelation(state, from, to, 'peace', now);
     withdrawDirectTrades(state, from, to);
     return { ok: true };
@@ -189,7 +192,13 @@ export function respondTreaty(ctx: TreatyContext, countryId: number, id: string,
   }
   if (kinds.includes('alliance')) setRelation(state, from, to, 'allied', now);
   if (kinds.includes('ceasefire') || kinds.includes('peace')) haltOrdersBetween(ctx, from, to);
-  for (const [provinceId, receiver] of territory.destinations) transferProvinceOwnership(state, provinceId, receiver);
+  for (const [provinceId, receiver] of territory.destinations) {
+    transferProvinceOwnership(state, provinceId, receiver);
+    const receivingSide = receiver === to ? 'to' : 'from';
+    if (!articles[receivingSide].length && ctx.world.provinceOwner(provinceId) === receiver) {
+      changeTreatyReputation(state, receiver === to ? from : to, REPUTATION_PER_RETURNED_CORE);
+    }
+  }
   if (territory.destinations.size && state.economyEnabled) {
     recomputeIncome(state, ctx.world);
     refreshStockpileCaps(state, ctx.simulationSpeeds?.resources ?? 1);

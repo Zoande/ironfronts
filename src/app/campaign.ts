@@ -241,7 +241,6 @@ export async function startCampaign(
         }
       });
     },
-    diplomacyNow: () => session.serverNow(),
     respondResourceTrade: (proposalId, accept) => {
       diplomacyCommand(session, 'trade-response', (done) => session.respondResourceTrade(proposalId, accept, done));
     },

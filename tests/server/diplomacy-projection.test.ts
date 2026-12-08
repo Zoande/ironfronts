@@ -67,6 +67,16 @@ describe('private diplomacy projection', () => {
     expect(sender.diplomacy?.treatyQuotes?.[2].articles.rightOfWay.base).toBeGreaterThan(0);
     expect(serverMessageSchema.safeParse({ type: 'delta', fromRevision: 0, revision: 1,
       delta: diffProjection(before, sender), events: [] }).success).toBe(true);
+
+    expect(runtime.command(2, { type: 'respondTreaty', treatyId: result.orderId!, action: 'accept' }).ok).toBe(true);
+    const active = runtime.projection(2);
+    expect(runtime.command(2, { type: 'respondTreaty', treatyId: result.orderId!, action: 'cancel' }).ok).toBe(true);
+    expect(runtime.session.state.countryReputation![2]).toBeLessThan(100);
+    const cancelled = runtime.projection(2);
+    expect(cancelled.diplomacy?.treaties?.[0].status).toBe('cancelled');
+    for (const payload of [runtime.projection(1), cancelled, runtime.projection(3), diffProjection(active, cancelled)]) {
+      expect(JSON.stringify(payload)).not.toContain('countryReputation');
+    }
   });
 
   it('reveals records only to their sender and recipient in deterministic order', () => {

@@ -59,7 +59,6 @@ try {
       openPlayerProfile: profile.open,
       closePlayerProfile: profile.close,
       selectDiplomacyCountry: id => store.patch({ diplomacy: { ...store.get().diplomacy, selectedCountryId: id } }),
-      diplomacyNow: () => Date.now(),
       navSelect: panel => store.patch({ playerProfile: null, activeSidePanel: store.get().activeSidePanel === panel ? null : panel }),
       focusWorld: (x, z) => window.profileTest.focusPoints.push([x, z]),
     }, { get: (target, key) => target[key] ?? (() => undefined) });

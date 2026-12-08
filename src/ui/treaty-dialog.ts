@@ -1,7 +1,7 @@
 import type { TreatyCommandPayload } from '@ironfronts/protocol';
 import {
   AI_TREATY_ACCEPTANCE, isMutualArticle, isTerritorialArticle, MAX_TREATY_ARTICLES_PER_SIDE, MAX_TREATY_DAYS, MAX_TREATY_NAME, MAX_TREATY_TRANSFER, packageAcceptance,
-  TERRITORIAL_TREATY_LABELS, TREATY_DETAILS, TREATY_KINDS, TREATY_RESOURCE_LABELS, TREATY_RESOURCES, TREATY_SIDES, treatyArticles, treatyCancelableAt,
+  TERRITORIAL_TREATY_LABELS, TREATY_DETAILS, TREATY_KINDS, TREATY_RESOURCE_LABELS, TREATY_RESOURCES, TREATY_SIDES, treatyArticles,
   treatyArticleKey, treatyHasArticle, treatyTitle, type TerritorialTreatyArticle, type TerritorialTreatyKind, type LegacyTreatyKind, type Treaty, type TreatyArticle, type TreatyArticles, type TreatyKind,
   type TreatyQuotes, type TreatyResource, type TreatySide, type TreatyStatus,
 } from '../game/treaty-rules';
@@ -26,7 +26,7 @@ export const TREATY_STATUS_LABELS: Record<TreatyStatus, string> = {
 };
 
 const timeFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
-export const formatTreatyTime = (time: number): string => timeFormat.format(time);
+const formatTreatyTime = (time: number): string => timeFormat.format(time);
 export const formatTreatyDays = (days: number): string => `${days} real ${days === 1 ? 'day' : 'days'}`;
 
 export function treatyPartnerId(treaty: Treaty, viewerCountryId: number | null): number | undefined {
@@ -70,12 +70,6 @@ export function treatyActionButton(action: TreatyAction): HTMLButtonElement {
   return treatyButton(labels[action], action === 'accept');
 }
 
-export function updateCancelButton(button: HTMLButtonElement, treaty: Treaty, now: number): void {
-  const availableAt = treatyCancelableAt(treaty);
-  button.disabled = now < availableAt;
-  button.title = button.disabled && Number.isFinite(availableAt) ? `Can cancel from ${formatTreatyTime(availableAt)}` : '';
-}
-
 function resourceIcon(resource: TreatyResource): HTMLElement {
   return createIcon(resource === 'warheads' ? 'treaty-warheads' : RESOURCE_ICON[resource]);
 }
@@ -98,7 +92,7 @@ function articleBadge(article: TreatyArticle): HTMLElement {
 
 export function openTreatyDialog(
   country: DiplomacyCountryView, initial: Treaty | null, readView: () => DiplomacyView, readQuote: () => TreatyQuotes | undefined,
-  resources: () => readonly ResourceLine[], now: () => number, submit: TreatySubmit, onClose: () => void,
+  resources: () => readonly ResourceLine[], submit: TreatySubmit, onClose: () => void,
   territory?: TreatyTerritoryPicker,
   options?: { inline?: { chat(): void; amend(treaty: Treaty): void }; amend?: boolean },
 ) {
@@ -160,7 +154,7 @@ export function openTreatyDialog(
   const picker = node('summary', 'ifg-treaty__term-button');
   const termText = node('span');
   const termValue = node('strong');
-  termText.append(node('small', '', 'Minimum term'), termValue);
+  termText.append(node('small', '', 'Agreed term'), termValue);
   picker.append(createIcon('cmd-delay'), termText, node('i', 'ifg-treaty__term-caret'));
   const durationMenu = node('div', 'ifg-treaty__term-menu');
   const durationLabel = node('label', '', 'Custom term (real days)');
@@ -205,7 +199,7 @@ export function openTreatyDialog(
   }
 
   const rail = node('div', 'ifg-treaty__conditions');
-  const note = node('p', '', 'The minimum term starts on signing. Resources and territory transfer once on signing.');
+  const note = node('p', '', 'The term starts on signing. Resources and territory transfer at signing.');
   const score = node('section', 'ifg-treaty__score');
   const scoreValue = node('strong');
   const scoreBar = node('progress'); scoreBar.max = 100; scoreBar.setAttribute('aria-label', 'AI acceptance');
@@ -435,7 +429,7 @@ export function openTreatyDialog(
   function detailActions(treaty: Treaty): void {
     const incoming = readView().viewerCountryId === treaty.toCountryId;
     const locked = busy || Boolean(inline && readView().busy !== null);
-    const key = `${treaty.status}:${now() >= treatyCancelableAt(treaty)}:${locked}`;
+    const key = `${treaty.status}:${locked}`;
     if (actionKey === key) return;
     actionKey = key;
     controls.replaceChildren();
@@ -443,8 +437,7 @@ export function openTreatyDialog(
       const button = treatyActionButton(action);
       if (action === 'accept') button.prepend(createIcon('treaty-seal'));
       if (action === 'reject') button.classList.add('is-reject');
-      if (action === 'cancel') updateCancelButton(button, treaty, now());
-      button.disabled ||= locked;
+      button.disabled = locked;
       button.addEventListener('click', () => void send({ type: 'respondTreaty', treatyId: treaty.id, action }));
       controls.append(button);
     };
@@ -486,10 +479,9 @@ export function openTreatyDialog(
       detailsName.textContent = treatyTitle(current);
       activity.dataset.status = current.status;
       activity.textContent = TREATY_STATUS_LABELS[current.status];
-      const start = current.acceptedAtEpochMs, canCancelAt = treatyCancelableAt(current);
-      activeUntil.textContent = `${formatTreatyDays(current.durationDays)} minimum${start !== undefined ? ` · Signed ${formatTreatyTime(start)}` : ''}`;
-      if (current.status === 'active' && Number.isFinite(canCancelAt)) activeUntil.textContent += now() >= canCancelAt
-        ? ' · Either party may cancel' : ` · Cancellation opens ${formatTreatyTime(canCancelAt)}`;
+      const start = current.acceptedAtEpochMs;
+      activeUntil.textContent = `${formatTreatyDays(current.durationDays)} term${start !== undefined ? ` · Signed ${formatTreatyTime(start)}` : ''}`;
+      if (current.status === 'active') activeUntil.textContent += ' · Either party may cancel';
       if (current.endedAtEpochMs !== undefined) activeUntil.textContent += ` · Resolved ${formatTreatyTime(current.endedAtEpochMs)}`;
       detailActions(current);
       return;

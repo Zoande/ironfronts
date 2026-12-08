@@ -54,7 +54,7 @@ try {
           return result;
         },
         close() {}, openPlayerProfile() {}, sendMessage() {}, declareWar() {}, respondTrade() {},
-        now: () => now, resources: () => [],
+        resources: () => [],
         treatyTerritory: { pick: async () => null, name: () => '' },
       });
       document.body.append(panel.element);
@@ -74,6 +74,20 @@ try {
       return tile;
     }
     const isBlocked = (label, side) => tile(label, side).disabled;
+
+    {
+      const ctx = campaign();
+      sign(ctx, 2, 1, { kind: 'alliance', name: 'French alliance' });
+      const ui = openPanel(ctx);
+      check(!button(ui.panel.element, 'Cancel Treaty').disabled, 'An active treaty card must allow immediate cancellation');
+      button(ui.panel.element, 'View Treaty').click();
+      const cancel = button(dialog(), 'Cancel Treaty');
+      check(!cancel.disabled, 'A signed treaty must be immediately cancellable in the reader');
+      cancel.click();
+      check(ui.submitted[0].action === 'cancel', 'The reader must submit the cancellation');
+      check(Object.values(ctx.state.treaties)[0].status === 'cancelled', 'The server must cancel the treaty immediately');
+      ui.close();
+    }
 
     {
       const ctx = campaign();

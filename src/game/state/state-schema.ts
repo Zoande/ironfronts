@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { GameState, ResearchState } from './game-state';
+import { STARTING_COUNTRY_REPUTATION, type GameState, type ResearchState } from './game-state';
 import { INITIAL_GAME_EPOCH_MS } from '../time';
 import { baseUnitId, legacyAircraftMaxHp, legacyTrainingCost, retiredUnitLevel, UNIT_TYPE_BY_ID, unitLevelCap, unitMaxHpAtLevel, unitType } from '../units/unit-catalog';
 import { inferLegacyTechnologyLevels, legacyResearchCovers, scaledTechnologyCost, technologyCost } from '../technology';
@@ -174,6 +174,7 @@ const stateSchema = z.object({ version: z.literal(4), aircraftBalanceVersion: z.
   diplomacyMessages: record(z.object({ id: z.string(), fromCountryId: id, toCountryId: id, body: z.string(), sentAtTick: id })).default({}),
   diplomacyProposals: record(z.object({ id: z.string(), fromCountryId: id, toCountryId: id, kind: z.enum(['alliance', 'peace']), status: z.enum(['pending', 'accepted', 'declined', 'withdrawn']), createdAtTick: id, resolvedAtTick: id.optional() })).default({}),
   treaties: record(treatySchema).optional(),
+  countryReputation: record(number).default({}),
   treatyAiSchedule: record(z.object({ checkAt: positive, offerAt: positive })).optional(),
   resourceTradeProposals: record(z.object({ id: z.string(), fromCountryId: id, toCountryId: id,
     offer: z.object({ resource: resourceKey, amount: positive }), request: z.object({ resource: resourceKey, amount: positive }),
@@ -203,6 +204,7 @@ export function parseGameState(input: unknown, initialEpochMs = INITIAL_GAME_EPO
     if (relation === 'war') parsed.warStartedAtEpochMs[pair] ??= nowEpochMs;
   }
   for (const country of Object.values(parsed.countries)) {
+    parsed.countryReputation[country.id] ??= STARTING_COUNTRY_REPUTATION;
     country.warheads ??= 0;
     country.upkeep ??= { funds: 0, manpower: 0, food: 0, stone: 0, metal: 0, oil: 0 };
     country.netIncome ??= { ...country.income };

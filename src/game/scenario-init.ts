@@ -17,7 +17,7 @@ import type { WorldData, WorldProvince } from './world-data';
 import type {
   ControllerType, CountryState, GameState, ProductionOrder, ProvinceBuildings,
 } from './game-state';
-import { GAME_STATE_VERSION, emptyStockpile } from './game-state';
+import { GAME_STATE_VERSION, STARTING_COUNTRY_REPUTATION, emptyStockpile } from './game-state';
 import type { ArmyStack, UnitGroup } from './units/army';
 import { makeGroup } from './units/army';
 import { buildLandGraph, nearestNode, type LandGraph } from './movement/graph';
@@ -326,6 +326,7 @@ export function initGameState(
     diplomacyMessages: {},
     diplomacyProposals: {},
     treaties: {},
+    countryReputation: Object.fromEntries(Object.keys(countries).map(id => [id, STARTING_COUNTRY_REPUTATION])),
     resourceTradeProposals: {},
     nextDiplomacyId: 1,
     nextArmyId,

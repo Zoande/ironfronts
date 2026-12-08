@@ -119,14 +119,18 @@ export function treatyTitle(terms: TreatyTerms): string {
     : transfersTerritory ? 'Territorial Transfer' : 'Resource Exchange');
 }
 
+export function treatyResourceTransferValue(resource: TreatyResource, amount: number): number {
+  const price = resource === 'funds' ? 1 : resource === 'warheads' ? 10_000 : MARKET_REFERENCE_CENTS[resource] / 100;
+  return amount * price;
+}
+
 function treatyTransferValue(articles: readonly TreatyArticle[], valuePerProvince: number, values?: Record<number, number>): number {
   return articles.reduce((total, article) => {
     if (article.kind === 'provinceTransfer') return total + (values?.[article.provinceId] ?? valuePerProvince);
     if (article.kind === 'countryTransfer') return total + (article.provinceIds ?? []).reduce(
       (sum, id) => sum + (values?.[id] ?? valuePerProvince), 0);
     if (article.kind !== 'transfer') return total;
-    const price = article.resource === 'funds' ? 1 : article.resource === 'warheads' ? 10_000 : MARKET_REFERENCE_CENTS[article.resource] / 100;
-    return total + article.amount * price;
+    return total + treatyResourceTransferValue(article.resource, article.amount);
   }, 0);
 }
 
@@ -165,10 +169,6 @@ export function packageAcceptance(quotes: TreatyQuotes, terms: TreatyTerms): num
   base += Math.max(-40, Math.min(37, (gain - cost) / scale * 24));
   if (!kinds.length && gain && cost) base += 7;
   return treatyAcceptance({ base, penaltyPerDay }, terms.durationDays);
-}
-
-export function treatyCancelableAt(treaty: Treaty): number {
-  return (treaty.acceptedAtEpochMs ?? Infinity) + treaty.durationDays * REAL_DAY_MS;
 }
 
 export function treatyAcceptance(assessment: TreatyAssessment, durationDays: number): number {

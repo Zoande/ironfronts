@@ -16,7 +16,7 @@ Send a `command` envelope with a unique `commandId` and payload. The connection 
 - `cancelProvinceOrder` identifies the province, training or construction queue, and order ID. The ID guards against acting on an order that already finished or moved.
 - `research` starts the next project in a named branch. The owning player's projection uses level 0 for an unresearched branch and includes active Level I projects.
 - `marketPlaceOrder` supplies a side, resource, amount, and price in hundredths of a fund. `marketFillOrder` takes an order ID and amount. `marketCancelOrder` takes an order ID. The projection lists public offers with fillable quantities and includes the viewer's fills in `marketSummary`.
-- `proposeTreaty` supplies a target, optional name, minimum duration in real days, and separate `from` and `to` articles. An optional `amendId` counteroffers an incoming pending treaty. `respondTreaty` accepts, rejects, withdraws, or cancels by ID. The two parties receive their treaty history. Public diplomatic colors and effective relations use the corresponding projected relationship data.
+- `proposeTreaty` supplies a target, optional name, an agreed duration in real days, and separate `from` and `to` articles. An optional `amendId` counteroffers an incoming pending treaty. `respondTreaty` accepts, rejects, withdraws, or cancels by ID. Either signatory can cancel an active treaty at any time. The two parties receive their treaty history. Public diplomatic colors and effective relations use the corresponding projected relationship data.
 
 The complete command list and validation rules are in [the client message schema](../../packages/protocol/src/client-messages.ts).
 

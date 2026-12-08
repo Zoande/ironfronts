@@ -18,6 +18,7 @@ import type { TechnologyBranch, TechnologyLevels } from '../technology-branches'
 export type { TechnologyBranch, TechnologyLevels } from '../technology-branches';
 
 export const GAME_STATE_VERSION = 4;
+export const STARTING_COUNTRY_REPUTATION = 100;
 
 export type ResourceKey = 'funds' | 'manpower' | 'food' | 'stone' | 'metal' | 'oil';
 
@@ -320,6 +321,8 @@ export interface GameState {
   /** Optional for compatibility with v2 snapshots created before diplomacy. */
   diplomacyProposals?: Record<string, DiplomacyProposal>;
   treaties?: Record<string, Treaty>;
+  /** Private campaign reputation by country. An absent entry starts at 100. */
+  countryReputation?: Record<number, number>;
   treatyAiSchedule?: Record<number, { checkAt: number; offerAt: number }>;
   /** Optional additive field — absent on saves from before resource trading. */
   resourceTradeProposals?: Record<string, ResourceTradeProposal>;

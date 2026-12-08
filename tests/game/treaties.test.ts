@@ -75,6 +75,30 @@ describe('territorial treaty articles', () => {
     expect(applyCommand(restored, { type: 'respondTreaty', countryId: 2, treatyId: id, action: 'accept' }).ok).toBe(false);
   });
 
+  it('rewards the giver only for unpriced returns of the receiving country’s original provinces', () => {
+    const sim = territoryCampaign();
+    const gift = applyCommand(sim, { type: 'proposeTreaty', countryId: 3, targetCountryId: 1,
+      durationDays: 1, articles: { from: [], to: [{ kind: 'countryTransfer', countryId: 3 }] } });
+    expect(gift.ok).toBe(true);
+    expect(sim.state.countryReputation?.[1]).toBeUndefined();
+    expect(respond(sim, 1, gift.orderId!, 'accept').ok).toBe(true);
+    expect(sim.state.countryReputation).toEqual({ 1: 106 });
+    expect(respond(sim, 1, gift.orderId!, 'accept').ok).toBe(false);
+
+    const unrelated = applyCommand(sim, { type: 'proposeTreaty', countryId: 3, targetCountryId: 2,
+      durationDays: 1, articles: { from: [{ kind: 'provinceTransfer', provinceId: 10 }], to: [] } });
+    expect(unrelated.ok).toBe(true);
+    expect(respond(sim, 2, unrelated.orderId!, 'accept').ok).toBe(true);
+
+    sim.state.countries[3].stockpile.funds = 1_000;
+    const sale = applyCommand(sim, { type: 'proposeTreaty', countryId: 2, targetCountryId: 3,
+      durationDays: 1, articles: { from: [{ kind: 'provinceTransfer', provinceId: 11 }],
+        to: [{ kind: 'transfer', resource: 'funds', amount: 1 }] } });
+    expect(sale.ok).toBe(true);
+    expect(respond(sim, 3, sale.orderId!, 'accept').ok).toBe(true);
+    expect(sim.state.countryReputation).toEqual({ 1: 106 });
+  });
+
   it('rejects overlapping transfers and a province the giver does not hold', () => {
     const sim = territoryCampaign();
     const offer = (from: TreatyArticle[]) =>
@@ -131,7 +155,7 @@ describe('liberating treaty partners’ core provinces', () => {
 });
 
 describe('bilateral treaties', () => {
-  it('turns an amendment into a reverse proposal and locks cancellation until real days pass', () => {
+  it('turns an amendment into a reverse proposal and charges its early cancellation only once', () => {
     const sim = campaign();
     const original = propose(sim, 1, 2, 'alliance', 7).orderId!;
     expect(propose(sim, 3, 1, 'alliance', 2, original).ok).toBe(false);
@@ -142,15 +166,29 @@ describe('bilateral treaties', () => {
     expect(respond(sim, 1, revised, 'accept').ok).toBe(true);
     expect(hasPassage(sim.state, 1, 2) && sharesVision(sim.state, 1, 2)).toBe(true);
     sim.state.clock.gameTimeHours += 1_000;
-    sim.wallTimeMs += REAL_DAY_MS * 2 - 1;
-    expect(respond(sim, 2, revised, 'cancel').ok).toBe(false);
-    sim.wallTimeMs++;
-    expect(sim.state.treaties?.[revised].status).toBe('active');
+    sim.wallTimeMs += REAL_DAY_MS;
+    expect(respond(sim, 3, revised, 'cancel').ok).toBe(false);
     expect(respond(sim, 2, revised, 'cancel').ok).toBe(true);
+    expect(respond(sim, 1, revised, 'cancel').ok).toBe(false);
+    expect(sim.state.countryReputation).toEqual({ 2: 94 });
     expect(relationOf(sim.state, 1, 2)).toBe('peace');
     const restored = deserializeGameState(JSON.stringify(sim.state));
     expect(restored.treaties?.[original].status).toBe('amended');
     expect(restored.treaties?.[revised].status).toBe('cancelled');
+    expect(restored.countryReputation).toEqual({ 1: 100, 2: 94, 3: 100, 4: 100 });
+  });
+
+  it('charges more for a larger treaty cancelled at the same time after signing', () => {
+    const sim = campaign();
+    const small = sign(sim, 1, 2, 'intelligence');
+    const large = applyCommand(sim, { type: 'proposeTreaty', countryId: 1, targetCountryId: 3,
+      durationDays: 1, articles: { from: [{ kind: 'alliance' }, { kind: 'intelligence' }],
+        to: [{ kind: 'alliance' }, { kind: 'intelligence' }] } });
+    expect(large.ok).toBe(true);
+    expect(respond(sim, 3, large.orderId!, 'accept').ok).toBe(true);
+    expect(respond(sim, 2, small, 'cancel').ok).toBe(true);
+    expect(respond(sim, 3, large.orderId!, 'cancel').ok).toBe(true);
+    expect(sim.state.countryReputation![3]).toBeLessThan(sim.state.countryReputation![2]);
   });
 
   it('keeps rejected and withdrawn proposals and gives passage and vision distinct effects', () => {
@@ -254,7 +292,8 @@ describe('bilateral treaties', () => {
     expect(second.warheads).toBe(0);
     expect(respond(sim, 2, id, 'accept').ok).toBe(false);
     sim.wallTimeMs += REAL_DAY_MS * 3;
-    expect(respond(sim, 1, id, 'cancel').ok).toBe(true);
+    expect(respond(sim, 2, id, 'cancel').ok).toBe(true);
+    expect(sim.state.countryReputation?.[2]).toBeUndefined();
     expect(hasPassage(sim.state, 2, 1)).toBe(false);
     expect(first.stockpile).toMatchObject({ funds: 700, oil: 125 });
   });

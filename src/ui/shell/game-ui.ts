@@ -185,7 +185,6 @@ export function mountGameUi(store: UiStore, actions: GameUiActions): GameUiHandl
     treatyQuote: actions.treatyQuote,
     treatyTerritory: actions.treatyTerritory,
     declareWar: actions.declareWar,
-    now: actions.diplomacyNow,
     resources: () => store.get().resources,
     respondTrade: actions.respondResourceTrade,
   });
