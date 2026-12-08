@@ -80,7 +80,7 @@ export function createWorldAssetReader(url = '/world', expectedHashes: Readonly<
 
   async function fetchChunkIndex(): Promise<Record<string, string[]> | null> {
     if (!chunkIndex) {
-      chunkIndex = fetch(worldAssetUrl('world-chunks.json'), { cache: 'force-cache' }).then(async (response) => {
+      chunkIndex = fetch(worldAssetUrl('world-chunks.json'), { cache: 'no-cache' }).then(async (response) => {
         if (response.status === 404) return null;
         if (!response.ok) throw new Error(`Unable to load world chunk index: ${response.status}`);
         // A dev server without a real static-file 404 (Vite's SPA fallback

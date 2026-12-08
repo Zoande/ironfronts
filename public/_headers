@@ -1,0 +1,12 @@
+/
+  Cache-Control: no-cache
+/index.html
+  Cache-Control: no-cache
+/login
+  Cache-Control: no-cache
+/login.html
+  Cache-Control: no-cache
+/world/*
+  Cache-Control: no-cache
+/europe/*
+  Cache-Control: no-cache

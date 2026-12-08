@@ -1,4 +1,5 @@
 import { commonWgsl } from './common';
+import { ARMY_MARKER_HIDDEN_ALTITUDE, ARMY_MARKER_FADE_ALTITUDE } from '../rendering/army-marker-visibility';
 
 /**
  * World-space instanced army-stack markers.
@@ -25,6 +26,10 @@ import { commonWgsl } from './common';
  * two-column field roster with all six exact icon-and-amount entries.
  */
 export const armyMarkerShader = commonWgsl + /* wgsl */ `
+fn armyMarkerCloseFade(altitude: f32) -> f32 {
+  return smoothstep(${ARMY_MARKER_HIDDEN_ALTITUDE.toFixed(1)}, ${ARMY_MARKER_FADE_ALTITUDE.toFixed(1)}, altitude);
+}
+
 struct ArmyMarker {
   a: vec4f,
   b: vec4f,
@@ -115,12 +120,7 @@ fn armyMarkerVertex(
   let clip = uniforms.viewProjection * vec4f(worldPos, 1.0);
 
   let zoom = uniforms.interaction.y;
-  let contact = marker.a.w > 1.5;
-  // Close in, the badge never vanishes — it thins to a floating ID tag over
-  // the 3D models instead of disappearing. Far out, it holds much longer so
-  // the strategic overview still shows where every stack is.
-  let nearBadge=select(.13,.5,(u32(marker.b.z)&1u)!=0u);
-  let closeFade = select(mix(nearBadge, 1.0, smoothstep(650.0, 1300.0, zoom)), 1.0, contact);
+  let closeFade = armyMarkerCloseFade(zoom);
   let rangeFade = closeFade * (1.0 - smoothstep(7600.0, 9200.0, zoom));
   let zoomScale = mix(1.0, 1.28, smoothstep(4600.0, 900.0, zoom));
   // Fixed 4:3 proportions match the generated cartouche so neither its
@@ -303,7 +303,7 @@ fn armyCompositionVertex(
   let selected = output.selected > 0.5;
   output.alpha = select(
     0.0,
-    1.0 - smoothstep(1400.0, 1800.0, uniforms.interaction.y),
+    armyMarkerCloseFade(uniforms.interaction.y) * (1.0 - smoothstep(1400.0, 1800.0, uniforms.interaction.y)),
     identified && needsManifest && selected,
   )
     * (1.0 - mapFog(worldPos.xz));
@@ -320,7 +320,7 @@ fn armyCompositionVertex(
 
 @fragment
 fn armyCompositionFragment(input: CompositionOut) -> @location(0) vec4f {
-  if (input.alpha < 0.01) { discard; }
+  if (input.alpha <= 0.0) { discard; }
   let uv = input.uv;
   let plateUv = vec2f(uv.x * 0.5 + 0.5, 0.5 - uv.y * 0.5);
   let plaque = textureSampleLevel(armyRosterPlate, armyMarkerPlateSampler, plateUv, 0.0);
@@ -372,7 +372,7 @@ fn armyCompositionFragment(input: CompositionOut) -> @location(0) vec4f {
 
 @fragment
 fn armyMarkerFragment(input: ArmyOut) -> @location(0) vec4f {
-  if (input.alpha < 0.01) { discard; }
+  if (input.alpha <= 0.0) { discard; }
   let uv = input.uv; // -1..1 across the plaque
   if (input.state > 3.5) {
     // Rally point: a filled brass diamond with a dark rim, constant on-screen

@@ -5,6 +5,7 @@ import {
 } from '@ironfronts/protocol';
 import { NORMAL_GAME_SPEED } from '../game/pacing';
 import { connectGame } from './auth-api';
+import { refreshClientOnce } from './refresh-client';
 import { applyDelta } from './replica-store';
 import { InterpolatedGameClock, type GameClockReading } from './game-clock';
 import { CommandQueue } from './command-queue';
@@ -127,7 +128,10 @@ export class GameConnection extends EventTarget {
       websocketUrl: new URL(descriptor.websocketUrl).origin,
     });
     if (this.closed || attempt !== this.attempt) return;
-    if (descriptor.protocolVersion !== PROTOCOL_VERSION) throw new Error('Unsupported game protocol. Reload the client.');
+    if (descriptor.protocolVersion !== PROTOCOL_VERSION) {
+      if (refreshClientOnce()) throw new Error('Updating the game client…');
+      throw new Error('The game client and server are on different versions. Try again shortly.');
+    }
     await new Promise<void>((resolve, reject) => {
       const socket = new WebSocket(descriptor.websocketUrl);
       this.socket = socket;
