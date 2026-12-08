@@ -17,7 +17,7 @@ function encounter(family:string){
   }])) as unknown as Record<string,ProjectedArmy>;
   const session={state:{armies,provinceBuildings:{},relations:{'1:2':'war'},provinceOwners:{1:1}},serverNow:()=>t*1000};
   const renderer={manifest:{world:{width:2000}},camera:{distance:100,target:[100,0,100]},
-    get unitAnimationTime(){return t;},provinceIdAtWorld:()=>1,provinceCenter:()=>[112,100],
+    get unitAnimationTime(){return t;},clearGroundPose:()=>true,vehicleGrade:()=>[0,0],provinceIdAtWorld:()=>1,provinceCenter:()=>[112,100],
     isWorldPointVisible:()=>true,expandRoadRoute:()=>[],setFieldworks:(_:unknown,n:number)=>{works=n;},
     setArmyMarkers:(_:unknown,_n:number,_p:unknown,records:Float32Array,n:number)=>{
       models=Array.from({length:n},(_,i)=>Array.from(records.slice(i*16,i*16+16)));

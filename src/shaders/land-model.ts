@@ -173,6 +173,16 @@ fn landModelVertex(
     local=vec3f(local.x,local.y*cos(pitch)-local.z*sin(pitch)+sin(seaTime*.72)*.055,local.y*sin(pitch)+local.z*cos(pitch));
     localNormal=vec3f(localNormal.x,localNormal.y*cos(pitch)-localNormal.z*sin(pitch),localNormal.y*sin(pitch)+localNormal.z*cos(pitch));
   }
+  if((flags & 4194304u)!=0u){
+    let roll=(f32((flags>>12u)&31u)-16.0)*.025;
+    let pitch=(f32((flags>>17u)&31u)-16.0)*.025;
+    let bank=mat2x2f(cos(roll),sin(roll),-sin(roll),cos(roll));
+    let incline=mat2x2f(cos(pitch),-sin(pitch),sin(pitch),cos(pitch));
+    local=vec3f(bank*local.xy,local.z);
+    local=vec3f(local.x,incline*local.yz);
+    localNormal=vec3f(bank*localNormal.xy,localNormal.z);
+    localNormal=vec3f(localNormal.x,incline*localNormal.yz);
+  }
   let rotated = vec3f(local.x * cosine - local.z * sine, local.y, local.x * sine + local.z * cosine);
   let rotatedNormal = normalize(vec3f(
     localNormal.x * cosine - localNormal.z * sine,

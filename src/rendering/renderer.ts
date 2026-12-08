@@ -45,6 +45,7 @@ import {
   extractFrustumPlanes, sphereIntersectsFrustum, sphereIntersectsHorizontalWorldWindow, WORLD_COPY_INDICES, worldCopies,
 } from './visibility';
 import { sampleWrappedField } from './world-sampling';
+import { GroundClearance, contactSize } from './ground-clearance';
 import { NavalModelWater, type NavalModelLeg } from './naval-model-placement';
 import { defaultWorldAssetReader, type CanvasWorldAssetBuffers, type WorldAssetBuffers, type WorldAssetReader } from './world-assets';
 import { getVisibleInstanceView, updateVisibleInstanceView } from './visible-instance-cache';
@@ -172,6 +173,7 @@ export class WorldRenderer {
   private scenarioProvinceOwners!: Uint32Array;
   private provinceOwners!: Uint32Array;
   private campaignFog!: CampaignFog;
+  private groundClearance!: GroundClearance;
   private navalModelWater!: NavalModelWater;
   private campaignFogTexture?: GPUTexture;
   private provinceById = new Map<number, ProvinceRecord>();
@@ -514,6 +516,8 @@ export class WorldRenderer {
     this.camera.minimumAltitude = Math.max(80,this.heightData.reduce((peak,height)=>Math.max(peak,height),0)+24);
     this.roadCenterlines = new Float32Array(roadCenterlineBuffer);
     this.provinceData = new Uint16Array(provinceBuffer);
+    this.groundClearance = new GroundClearance(this.manifest.world, this.manifest.fields.coast,
+      new Uint8Array(buffers.coastBuffer), new Float32Array(buffers.treeBuffer), new Float32Array());
     this.navalModelWater = new NavalModelWater(
       this.manifest.world, this.manifest.fields.coast, new Uint8Array(buffers.coastBuffer),
     );
@@ -619,6 +623,7 @@ export class WorldRenderer {
   private async initializeWebGpu(worldBuffers: WorldAssetBuffers, report: ProgressReporter): Promise<void> {
     const { heightBuffer, surfaceBuffer, terrainNormalBuffer, terrainAlbedoBuffer, navigationBuffer, coastBuffer,
       provinceBuffer, borderBuffer, treeBuffer, buildingBuffer, lampBuffer, barrierBuffer, signBuffer } = worldBuffers;
+    this.groundClearance.addObstacles(new Float32Array(buildingBuffer), false);
     this.politicalCache = new PoliticalCache(
       this.manifest, this.provinceData, this.provinceOwners, this.countryColors, borderBuffer,
     );
@@ -1170,6 +1175,27 @@ export class WorldRenderer {
   setArtilleryTargets(records: Float32Array, count: number): void {
     this.canvas2d?.units.setArtilleryTargets(records, count);
     this.armyOverlays?.setArtilleryTargets(records, count);
+  }
+
+  clearGroundPose(x:number, z:number, heading:number, kind:number, pad=0):boolean {
+    return this.groundClearance.clear(x,z,heading,kind,pad);
+  }
+
+  vehicleGrade(x:number,z:number,heading:number,kind:number):[number,number] {
+    const [width,length]=contactSize(kind);
+    const s=Math.sin(heading),c=Math.cos(heading);
+    const height=(right:number,back:number)=>{
+      const field=this.manifest.fields.height, world=this.manifest.world;
+      const u=(x+right*c-back*s)*field.width/world.width-.5;
+      const v=(z+right*s+back*c)*field.height/world.height-.5;
+      const col=Math.floor(u),row=Math.floor(v),fx=u-col,fz=v-row;
+      const h=(dx:number,dz:number)=>this.heightData[
+        Math.max(0,Math.min(field.height-1,row+dz))*field.width+((col+dx)%field.width+field.width)%field.width];
+      return (h(0,0)*(1-fx)+h(1,0)*fx)*(1-fz)+(h(0,1)*(1-fx)+h(1,1)*fx)*fz;
+    };
+    const fl=height(-width,-length),fr=height(width,-length);
+    const bl=height(-width,length),br=height(width,length);
+    return [Math.atan((fr+br-fl-bl)/(4*width)),Math.atan((bl+br-fl-fr)/(4*length))];
   }
 
   placeNavalModel(

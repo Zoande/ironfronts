@@ -22,7 +22,9 @@ import { diplomacyRelation } from './diplomacy-presentation';
 import { SpatialIndex } from '../game/spatial-index';
 import { relationKey } from '../game/game-state';
 import { treatyHasArticle } from '../game/treaty-rules';
-import { FieldMotion, Fieldworks, approachAmount, fieldSlot, isFoot, fitShoulder, deploymentSeconds } from '../rendering/engagement-motion';
+import { ColumnRoute } from '../rendering/column-route';
+import { contactSize, GroundMotion, nearestClearSlot, type GroundPose } from '../rendering/ground-clearance';
+import { Fieldworks, approachAmount, fieldSlot, isFoot, fitShoulder, deploymentSeconds } from '../rendering/engagement-motion';
 import { stoppedColumnOffset } from '../rendering/land-contact-formation';
 
 const TRANSPORT_COUNTER_KIND = visualKindForUnit('transport');
@@ -34,7 +36,10 @@ export function createArmyPresentation(
   audio: AudioManager,
   pushNotification: Notify,
 ) {
-  const fieldMotion=new FieldMotion();
+  const fieldMotion=new GroundMotion();
+  const columns=new Map<string,ColumnRoute>();
+  const grades=new Map<string,[number,number]>();
+
   const fieldworks=new Fieldworks();
   const battleFacing=new Map<string,number>();
   const fought=new Set<string>();
@@ -443,7 +448,7 @@ export function createArmyPresentation(
         // Head along the actual first leg of the authoritative road route (own
         // armies only) so the column sits on the road even where it bends;
         // fall back to a straight line at the destination.
-        const route = moveRoute;
+        const route = moveRoute?.length ? moveRoute : army.motion?.route;
         const worldW = renderer.manifest?.world.width ?? 0;
         const previousHeading = previousArmyHeading.get(army.id);
         // A stopped army keeps its last facing; a marching one aims a little way
@@ -505,9 +510,6 @@ export function createArmyPresentation(
           ? desiredHeading
           : dampAngle(previousHeading, desiredHeading, marching ? 0.4 : 0.25);
         previousArmyHeading.set(army.id, heading);
-        if(opponent && !marching){
-          if(!stationaryHullHeadings.has(army.id))stationaryHullHeadings.set(army.id,previousHeading??heading);
-        } else stationaryHullHeadings.delete(army.id);
         const formationHeading = closeCombat ? desiredHeading : heading;
         const forwardX = Math.sin(formationHeading);
         const forwardZ = -Math.cos(formationHeading);
@@ -515,20 +517,17 @@ export function createArmyPresentation(
         const rightZ = Math.sin(formationHeading);
         const stoppingAt = land && !spread && marching && target && wrappedDistance(armyMotion.x, armyMotion.z, target.x, target.z, worldW) < 28
           ? target : undefined;
-        // Two layouts, 0 A.D.-style: a tight box at rest, and a narrow column
-        // strung along the heading while marching so the stack hugs the road
-        // instead of sprawling across it. A small deterministic per-unit jitter
-        // (0 A.D. calls it "sloppiness") keeps it from reading as a rigid grid.
-        // Tight so the stack reads as one force sitting on the road, not a mob
-        // sprawled across it. Marching = a near-single-file column along the
-        // heading with barely any lateral spread; resting = a small loose clump.
+        let road:ColumnRoute|undefined;
+        if(land && marching){
+          road=columns.get(army.id)??new ColumnRoute();
+          columns.set(army.id,road);
+          road.update(armyMotion,route??[],desiredHeading,worldW);
+        } else columns.delete(army.id);
         const restSlots: ReadonlyArray<readonly [number, number]> = [
           [-5, 4.5], [5, 4.5], [-5, -5], [5, -5], [-15, 4.5], [15, 4.5], [-15, -5], [15, -5],
         ];
-        const marchSlots: ReadonlyArray<readonly [number, number]> = [
-          [0, 13.5], [-.3, 4.5], [.3, -4.5], [0, -13.5], [-.3, -22.5], [.3, -31.5], [0, -40.5], [0, -49.5],
-        ];
-        const slots = marching ? marchSlots : restSlots;
+        let along=13.5;
+        const assigned:Array<{x:number;z:number;radius:number}>=[];
         const jitterR = marching ? 0.9 : 1.9;
         const jitterF = marching ? 2.8 : 2.2;
         const familyCounts=new Map<number,number>();
@@ -541,7 +540,10 @@ export function createArmyPresentation(
           familyCounts.set(group.kind,ordinal+1);
           const modelKey=JSON.stringify([army.id,group.kind,ordinal]);
           const phase=hashUnit(modelKey);
-          const [slotR,slotF]=formation.length===1?[0,0]:slots[index];
+          if(index)along-=land ? Math.max(9,contactSize(formation[index-1].kind)[1]+contactSize(group.kind)[1]+2) : 9;
+          const [restR,restF]=restSlots[index%restSlots.length];
+          const [slotR,slotF]=formation.length===1?[0,0]:marching?[index%3===0?0:index%3===1?-.3:.3,along]
+            :[restR,restF-19*Math.floor(index/restSlots.length)];
           const [fieldR,fieldF]=fieldSlot(index,group.kind,phase);
           const shoulder=land && marching && formation.length>1 ? (index%2===0?-1:1)*1.4 : 0;
           const jr = (hashUnit(modelKey+':r') - 0.5) * jitterR;
@@ -562,24 +564,48 @@ export function createArmyPresentation(
           let targetZ=motionTarget.z+rightZ*right+forwardZ*offset(endOffset);
           let legSeconds=armyMotion.remainingMs/1000;
           let placing=false, traversing=false;
+          let modelHeading=heading,fromHeading=previousHeading??heading;
           if(land){
             const center=rally?{x:rally[0],z:rally[1]}:armyMotion;
             const lookahead=Math.min(1,.46/Math.max(.001,legSeconds));
-            let goal=fitShoulder(center,{
-              x:center.x+(x-armyMotion.x)+(targetX-x)*lookahead,
-              z:center.z+(z-armyMotion.z)+(targetZ-z)*lookahead
-            },isFoot(group.kind)?.48:1.55,(px,pz)=>renderer.provinceIdAtWorld(px,pz));
+            const advance=Math.hypot(wrappedDeltaX(armyMotion.x,motionTarget.x,worldW),motionTarget.z-armyMotion.z)*lookahead;
+            const routePose=(at:number,side:number)=>road?.sample(at,side);
+            const first=routePose(startOffset,lane),last=routePose(endOffset+advance,lane);
+            // Fade from the local road tangent into the contact layout. Both
+            // endpoints use the same frame so the lead does not cut the bend.
+            const blend=(pose:GroundPose|undefined,px:number,pz:number):GroundPose=>pose
+              ? {x:pose.x+wrappedDeltaX(pose.x,px,worldW)*spread,z:pose.z+(pz-pose.z)*spread,
+                heading:dampAngle(pose.heading,formationHeading,spread)}
+              : {x:px,z:pz,heading:formationHeading};
+            const desired=blend(last,center.x+(x-armyMotion.x)+wrappedDeltaX(x,targetX,worldW)*lookahead,
+              center.z+(z-armyMotion.z)+(targetZ-z)*lookahead);
+            const initial=blend(first,x,z);
+            if(spread>0||rally){
+              Object.assign(desired,fitShoulder(center,desired,isFoot(group.kind)?.48:1.55,
+                (px,pz)=>renderer.provinceIdAtWorld(px,pz)));
+            }
             const existing=fieldworks.get(modelKey);
             if(existing && spread>.6 && isFoot(group.kind)){
               const drift=closeCombat?pressure:0;
-              goal={x:existing.x+Math.sin(existing.heading)*(drift-1.75),z:existing.z-Math.cos(existing.heading)*(drift-1.75)};
+              desired.x=existing.x+Math.sin(existing.heading)*(drift-1.75);
+              desired.z=existing.z-Math.cos(existing.heading)*(drift-1.75);
             }
-            const speed=Math.hypot(targetX-x,targetZ-z)/Math.max(.1,legSeconds);
-            const leg=fieldMotion.follow(modelKey,{x,z},goal,renderer.unitAnimationTime,worldW,Math.max(7,speed*1.35));
+            const clear=(px:number,pz:number,h:number,pad:number)=>renderer.clearGroundPose(px,pz,h,group.kind,pad);
+            const radius=contactSize(group.kind)[0];
+            const free=(px:number,pz:number,h:number,pad:number)=>clear(px,pz,h,pad)
+              && assigned.every(other=>wrappedDistance(px,pz,other.x,other.z,worldW)>radius+other.radius+.5);
+            const spine=road && spread<.5 ? road.sample(endOffset+advance) : desired;
+            const goal=nearestClearSlot(desired,spine,free);
+            const start=free(initial.x,initial.z,initial.heading,0)?initial:goal??initial;
+            const speed=advance/Math.max(.01,Math.min(.46,legSeconds));
+            const leg=fieldMotion.follow(modelKey,start,goal,renderer.unitAnimationTime,worldW,Math.max(7,speed*1.35),group.kind,clear);
+            if(!leg)continue;
             x=leg.start.x;z=leg.start.z;targetX=leg.end.x;targetZ=leg.end.z;legSeconds=leg.duration;
+            fromHeading=leg.start.heading;modelHeading=leg.end.heading;
+            assigned.push({...goal??leg.end,radius});
             traversing=Math.hypot(targetX-x,targetZ-z)>.22;
-            const firstArrival=spread>.70 && index<2 && Math.hypot(goal.x-x,goal.z-z)<3.8;
-            const atPost=Math.hypot(goal.x-x,goal.z-z)<1.9;
+            const firstArrival=spread>.70 && index<2 && Math.hypot((goal?.x??x)-x,(goal?.z??z)-z)<3.8;
+            const atPost=Math.hypot((goal?.x??x)-x,(goal?.z??z)-z)<1.9;
             if(spread>.62 && isFoot(group.kind) && (existing || firstArrival || (closeCombat && atPost))){
               const work=fieldworks.place(modelKey,army.id,{x,z},formationHeading,renderer.unitAnimationTime);
               if(work && !existing && renderer.isWorldPointVisible(x,z,12)){
@@ -623,7 +649,15 @@ export function createArmyPresentation(
           if(flakTarget?.contact==='visible'){
             armyModelScratch[modelCursor+6] |= 8 | 2048;
             armyModelScratch[modelCursor+7]=Math.atan2(wrappedDeltaX(x,flakTarget.x,worldW),z-flakTarget.z);
-          } else armyModelScratch[modelCursor + 7] = heading;
+          } else armyModelScratch[modelCursor + 7] = modelHeading;
+          if(land && !isFoot(group.kind)){
+            const grade=renderer.vehicleGrade(x,z,fromHeading,group.kind);
+            const prior=grades.get(modelKey)??grade;
+            const filtered:[number,number]=[prior[0]+(grade[0]-prior[0])*.45,prior[1]+(grade[1]-prior[1])*.45];
+            grades.set(modelKey,filtered);
+            const encode=(angle:number)=>Math.max(0,Math.min(31,Math.round(angle/.025)+16));
+            armyModelScratch[modelCursor+6] |= (1<<22) | (encode(filtered[0])<<12) | (encode(filtered[1])<<17);
+          }
           const previousTravel = landTravel.get(modelKey) ?? 0;
           const travelled = previousTravel + (modelMarching ? Math.min(30, Math.hypot(x-previousX,z-previous.z)) : 0);
           // Emission follows distance travelled, so paused or stationary columns leave no trail.
@@ -635,7 +669,7 @@ export function createArmyPresentation(
               const rear=group.kind===6?4.4:group.kind===2?3.5:2.4;
               const lateral=retreatSmoke ? .56 : Math.floor(travelled/spacing)%2===0 ? -1.05 : 1.05;
               combatEffects.spawn(retreatSmoke?EFFECT_KIND.smoke:EFFECT_KIND.dust,
-                x-forwardX*rear+rightX*lateral,z-forwardZ*rear+rightZ*lateral,{
+                x-Math.sin(fromHeading)*rear+Math.cos(fromHeading)*lateral,z+Math.cos(fromHeading)*rear+Math.sin(fromHeading)*lateral,{
                   height:retreatSmoke?1.65:.12,worldSize:retreatSmoke?1.25:.72,
                   lifetimeMs:retreatSmoke?1350:620,intensity:retreatSmoke?.74:.46,
                 });
@@ -646,16 +680,15 @@ export function createArmyPresentation(
           armyModelScratch[modelCursor + 8] = travelled;
           armyModelScratch[modelCursor + 9] = phase;
           if (!aircraft && group.kind !== 5) {
-            landCombatVisuals.set(modelKey, { recordOffset: modelCursor, armyId: army.id, kind: group.kind, x, z, heading, phase,
-              hullHeading:isFoot(group.kind)?heading:stationaryHullHeadings.get(army.id)??heading,
+            landCombatVisuals.set(modelKey, { recordOffset: modelCursor, armyId: army.id, kind: group.kind, x, z, heading:modelHeading, phase,
+              hullHeading:fromHeading,
               firing:group.kind!==17 && !placing && !modelMarching && (army.status==='engaged'||(!!opponent)),targetArmyId:opponent?.id });
           }
           armyModelScratch[modelCursor + 10] = 0;
           // Facing before this update — the shader eases from it to slot +7 over
           // the same window it uses to slide the model, so the turn is smooth
           // between the 2.5 Hz marker syncs.
-          armyModelScratch[modelCursor + 11] = !isFoot(group.kind) && land && opponent
-            ? stationaryHullHeadings.get(army.id)??heading : previousHeading??heading;
+          armyModelScratch[modelCursor + 11] = fromHeading;
           armyModelScratch[modelCursor + 12] = targetX;
           armyModelScratch[modelCursor + 13] = targetZ;
           armyModelScratch[modelCursor + 14] = legSeconds;
@@ -693,16 +726,17 @@ export function createArmyPresentation(
     for (const key of previousLandAim.keys()) if (!activeModelKeys.has(key)) previousLandAim.delete(key);
     for(const [id,last] of lastArmyLandModels)if(Date.now()-last.at>10000)lastArmyLandModels.delete(id);
     for (const key of previousArmyModelPositions.keys()) {
-      if (!activeModelKeys.has(key)) { previousArmyModelPositions.delete(key); landTravel.delete(key); }
+      if (!activeModelKeys.has(key)) { previousArmyModelPositions.delete(key); landTravel.delete(key); grades.delete(key); }
     }
     fieldMotion.retain(activeModelKeys);
+    for(const id of columns.keys())if(!activeArmyIds.has(id))columns.delete(id);
     for(const id of fought)if(!activeArmyIds.has(id))fought.delete(id);
     for(const id of battleFacing.keys())if(!activeArmyIds.has(id))battleFacing.delete(id);
     const works=fieldworks.collect(renderer.unitAnimationTime,new Set(armies.filter(a=>a.contact==='visible').map(a=>a.id)),(x,z)=>renderer.isWorldPointVisible(x,z,12));
     renderer.setFieldworks(works.records,works.count);
     armyMotionInterpolator.retain(activeArmyIds);
     for (const id of previousArmyHeading.keys()) {
-      if (!activeArmyIds.has(id)) {previousArmyHeading.delete(id);stationaryHullHeadings.delete(id);}
+      if (!activeArmyIds.has(id)) {previousArmyHeading.delete(id);}
     }
     for (const id of armyPresentationCache.keys()) {
       if (!activeArmyIds.has(id)) armyPresentationCache.delete(id);
@@ -820,7 +854,6 @@ export function createArmyPresentation(
     }
     renderer.setArtilleryTargets(artilleryTargetScratch, targetCount);
   }
-  const stationaryHullHeadings=new Map<string,number>();
   const landBombardmentTargets=new Map<string,{target:string;at:number;air?:boolean}>();
   const lastArmyLandModels = new Map<string,{records:Float32Array;at:number}>();
   const landCombatVisuals = new Map<string, {
@@ -896,8 +929,7 @@ export function createArmyPresentation(
     armyPresentationCache.clear();
     previousArmyModelPositions.clear();
     previousArmyHeading.clear();
-    fieldMotion.retain(new Set());fieldworks.clear();fought.clear();battleFacing.clear();
-    stationaryHullHeadings.clear();
+    columns.clear();grades.clear();fieldMotion.retain(new Set());fieldworks.clear();fought.clear();battleFacing.clear();
     landBombardmentTargets.clear();
     lastArmyLandModels.clear();
     landCombatVisuals.clear();
