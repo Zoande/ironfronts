@@ -47,8 +47,14 @@ export function orderRouteForClient(
     returnAnchor?.x ?? armyX, returnAnchor?.z ?? armyZ, 0.1);
   for (const [index, to] of order.path.entries()) {
     const firstOccupied = occupied && index === 0 && (to === occupied.from || to === occupied.to);
+    // Parallel roads share endpoints. The exact final stop names the selected
+    // centerline; choosing the graph's shortest edge can render another road.
+    const destination = index === order.path.length - 1
+      && order.roadDestination?.from === from && order.roadDestination.to === to
+      ? order.roadDestination : undefined;
     const edgeId = graph.seaAdjacency[from]?.includes(to) ? -1 : firstOccupied
-      ? (occupied.edgeId ?? edgeIdBetween(graph, occupied.from, occupied.to)) : edgeIdBetween(graph, from, to);
+      ? (occupied.edgeId ?? edgeIdBetween(graph, occupied.from, occupied.to))
+      : (destination?.edgeId ?? edgeIdBetween(graph, from, to));
     const edge = graph.edges[edgeId];
     if (edge) {
       const start = to === edge.to ? edge.from : edge.to;
@@ -144,9 +150,12 @@ export function roadRouteForClient(
     const to = order.path[i];
     if (graph.seaAdjacency[from]?.includes(to)) return null;
     const firstOccupied = i === 0 && occupied && (to === occupied.from || to === occupied.to);
+    const destination = i === order.path.length - 1
+      && order.roadDestination?.from === from && order.roadDestination.to === to
+      ? order.roadDestination : undefined;
     const edgeId = firstOccupied
       ? (occupied.edgeId ?? edgeIdBetween(graph, occupied.from, occupied.to))
-      : edgeIdBetween(graph, from, to);
+      : (destination?.edgeId ?? edgeIdBetween(graph, from, to));
     const edge = graph.edges[edgeId];
     if (!edge) return null;
     const start = to === edge.to ? edge.from : edge.to;

@@ -2,6 +2,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { randomUUID } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
+import { monitorEventLoopDelay, performance } from 'node:perf_hooks';
 import { simpleAuth } from '../../server/auth-mode';
 import { config } from './config';
 import { loadWorld } from './world-loader';
@@ -13,6 +14,8 @@ import {
   CLOCK_SYNC_INTERVAL_MS, SIMULATION_INTERVAL_MS, clampSimSpeed, offlineSimulationHours,
 } from './timing';
 import { GamePersistence, type PersistedGame } from './persistence';
+import { SaveCoordinator } from './save-coordinator';
+import { CommanderXpSync } from './commander-xp-sync';
 import { restoreCampaign } from './campaign-restore';
 import { createInternalApiServer } from './internal-api';
 import { GameplayGateway } from './gameplay-gateway';
@@ -29,10 +32,11 @@ const { campaignTickets, ticketApplication, createGameSessionClient, createSqlit
     };
 
 const diagnosticLog = new DiagnosticLog(config.diagnosticsPath);
+const processInstanceId = randomUUID();
 const consoleInfoEvents = new Set(['listening', 'diagnostics_file_enabled']);
 const fileOnlyEvents = new Set(['server_health', 'slow_projection_publish']);
 function log(level: DiagnosticLevel, event: string, fields: Record<string, unknown> = {}): void {
-  fields = { gameId: config.gameId, ...fields };
+  fields = { gameId: config.gameId, processInstanceId, ...fields };
   const record = { ...fields, timestamp: new Date().toISOString(), level, service: 'game-server', event };
   if (consoleInfoEvents.has(event) || (!config.diagnosticsPath && !fileOnlyEvents.has(event) && (level === 'warn' || level === 'error'))) {
     console[level === 'error' ? 'error' : level === 'warn' ? 'warn' : 'log'](JSON.stringify(record));
@@ -50,12 +54,25 @@ process.on('unhandledRejection', (reason) => log('error', 'unhandled_rejection',
   ...failureFields(reason),
 }));
 if (config.diagnosticsPath) {
-  log('info', 'diagnostics_file_enabled', { path: config.diagnosticsPath });
+  log('info', 'diagnostics_file_enabled', { path: config.diagnosticsPath, processId: process.pid });
 }
 
-const loaded = await loadWorld(config.worldDirectory);
+async function startupPhase<T>(phase: string, operation: () => T | Promise<T>): Promise<T> {
+  const started = performance.now();
+  try {
+    const result = await operation();
+    log('info', 'startup_phase_completed', { phase, durationMs: performance.now() - started });
+    return result;
+  } catch (error) {
+    log('error', 'startup_phase_failed', { phase, durationMs: performance.now() - started, ...failureFields(error) });
+    await diagnosticLog.flush();
+    throw error;
+  }
+}
+
+const loaded = await startupPhase('load_world', () => loadWorld(config.worldDirectory));
 const gamePersistence = new GamePersistence(config.gameDataPath);
-const { runtime, persisted, migratedWorldHash, migrationBackupPath } = await restoreCampaign({
+const { runtime, persisted, migratedWorldHash, migrationBackupPath } = await startupPhase('restore_campaign', () => restoreCampaign({
   persistence: gamePersistence, gameId: config.gameId, gameVersion: config.gameVersion,
   worldHash: loaded.hash, allowLegacyWorldHash: config.allowLegacyWorldHash,
   legacyWorldHashes: [
@@ -63,13 +80,13 @@ const { runtime, persisted, migratedWorldHash, migrationBackupPath } = await res
     { gameVersion: 'world-at-war@2', hash: loaded.legacyHash },
   ],
   createRuntime: (snapshot) => new GameRuntime(loaded.world, snapshot),
-});
+}));
 let offlineCatchupHours = 0;
 if (persisted) {
   const restartAt = Date.now();
   offlineCatchupHours = offlineSimulationHours(persisted.savedAtEpochMs, restartAt);
   if (offlineCatchupHours > 0) {
-    runtime.catchUp(offlineCatchupHours, restartAt);
+    await startupPhase('offline_catchup', () => runtime.catchUp(offlineCatchupHours, restartAt));
     runtime.session.pendingCompletions.length = 0;
     runtime.session.pendingBuildings.length = 0;
     runtime.session.pendingCaptures.length = 0;
@@ -96,49 +113,33 @@ function persistedGame(): PersistedGame {
   };
 }
 
-const syncedCommanderXp = new Map<string, number>();
-let syncingCommanderXp = false;
-async function syncCommanderXp(snapshot: PersistedGame): Promise<void> {
-  if (syncingCommanderXp) return;
-  const totals: Array<[string, number]> = [];
-  for (const [accountId, countryId] of snapshot.runtime.seats) {
-    const xp = snapshot.runtime.state.countries[countryId]?.commanderXp ?? 0;
-    if (xp > (syncedCommanderXp.get(accountId) ?? 0)) totals.push([accountId, xp]);
-  }
-  if (!totals.length) return;
-  syncingCommanderXp = true;
-  try {
-    const response = await fetch(`${config.authInternalOrigin}/internal/v1/commander-xp`, {
-      method: 'POST',
-      headers: { authorization: `Bearer ${config.internalSecret}`, 'content-type': 'application/json' },
-      body: JSON.stringify({ campaignId: commanderXpCampaignId, totals }),
-      signal: AbortSignal.timeout(3_000),
-    });
-    await response.arrayBuffer();
-    if (!response.ok) throw new Error(`Profile service returned HTTP ${response.status}.`);
-    for (const [accountId, xp] of totals) syncedCommanderXp.set(accountId, xp);
-  } catch (error) {
-    log('warn', 'commander_xp_sync_failed', failureFields(error));
-  } finally {
-    syncingCommanderXp = false;
-  }
-}
+const commanderXpSync = new CommanderXpSync({
+  origin: config.authInternalOrigin, secret: config.internalSecret, campaignId: commanderXpCampaignId,
+  onFailure: (error, fields) => log('warn', 'commander_xp_sync_failed', { ...fields, ...failureFields(error) }),
+});
 
-async function saveGame(): Promise<void> {
+const saves = new SaveCoordinator(async (requestMetrics) => {
   const started = performance.now();
   const snapshot = persistedGame();
-  await gamePersistence.save(snapshot);
+  const snapshotMilliseconds = performance.now() - started;
+  const persistenceMetrics = await gamePersistence.save(snapshot);
   if (config.diagnosticsPath) log('debug', 'campaign_saved', {
     tick: snapshot.runtime.state.simulationTick,
-    seats: snapshot.runtime.seats.length, durationMs: performance.now() - started,
+    seats: snapshot.runtime.seats.length,
+    durationMs: requestMetrics.queueWaitMilliseconds + performance.now() - started,
+    snapshotMilliseconds, ...requestMetrics, ...persistenceMetrics,
   });
-  // Only publish durable totals. A missed send is retried from the next save.
-  void syncCommanderXp(snapshot);
+  // Only submit successfully saved absolute totals; the synchronizer holds no
+  // campaign snapshot and safely retries an ambiguous HTTP timeout.
+  commanderXpSync.submit(snapshot.runtime.seats.map(([accountId, countryId]) =>
+    [accountId, snapshot.runtime.state.countries[countryId]?.commanderXp ?? 0] as const));
+}, error => log('error', 'game_save_failed', failureFields(error)));
+
+function saveGame(): Promise<void> {
+  return saves.request();
 }
 function saveGameInBackground(): void {
-  void saveGame().catch((error) => log('error', 'game_save_failed', {
-    ...failureFields(error),
-  }));
+  void saves.request();
 }
 if (!persisted?.commanderXpCampaignId || migratedWorldHash || offlineCatchupHours > 0) await saveGame();
 if (migratedWorldHash) log('warn', 'legacy_world_identity_migrated', {
@@ -146,12 +147,14 @@ if (migratedWorldHash) log('warn', 'legacy_world_identity_migrated', {
   previousWorldHash: persisted?.worldHash, worldHash: loaded.hash,
 });
 
+let shuttingDown = false;
 const server = createInternalApiServer({
   diagnostics: Boolean(config.diagnosticsPath),
   runtime,
   internalSecret: config.internalSecret,
   revision: () => publisher.revision,
   afterJoin: saveGame,
+  isClosing: () => shuttingDown,
   log,
 });
 const devControlsEnabled = config.debugControlsEnabled;
@@ -261,14 +264,30 @@ const weatherTimer = setInterval(() => {
   saveGameInBackground();
 }, 60_000);
 const debugDiagnosticsTimer = setInterval(() => gateway.broadcastDebugState(), 1_000);
+const eventLoopDelay = monitorEventLoopDelay({ resolution: 20 });
+eventLoopDelay.enable();
 let previousHealthAt = performance.now();
+let previousEventLoopUtilization = performance.eventLoopUtilization();
+let previousCpuUsage = process.cpuUsage();
 const healthTimer = setInterval(() => {
   const now = performance.now();
   const intervalMilliseconds = now - previousHealthAt;
   previousHealthAt = now;
   const memory = process.memoryUsage();
+  const cpu = process.cpuUsage();
+  const eventLoopUtilization = performance.eventLoopUtilization();
+  const loopUsage = performance.eventLoopUtilization(eventLoopUtilization, previousEventLoopUtilization);
   log(intervalMilliseconds >= 7_500 || lastPumpMilliseconds >= 250 ? 'warn' : 'info', 'server_health', {
+    // Keep the original timer-drift field for existing readers. The histogram
+    // below measures event-loop scheduling throughout the whole interval.
     eventLoopDelayMilliseconds: Math.max(0, intervalMilliseconds - 5_000),
+    eventLoopDelayP50Milliseconds: eventLoopDelay.percentile(50) / 1e6,
+    eventLoopDelayP95Milliseconds: eventLoopDelay.percentile(95) / 1e6,
+    eventLoopDelayP99Milliseconds: eventLoopDelay.percentile(99) / 1e6,
+    eventLoopDelayMaxMilliseconds: eventLoopDelay.max / 1e6,
+    eventLoopUtilization: loopUsage.utilization,
+    cpuUtilization: (cpu.user - previousCpuUsage.user + cpu.system - previousCpuUsage.system)
+      / Math.max(1, intervalMilliseconds * 1_000),
     simulationSpeed: campaignSpeed(),
     effectiveSpeed,
     pendingSimulationSeconds: pendingCampaignSeconds(),
@@ -280,7 +299,15 @@ const healthTimer = setInterval(() => {
     connections: gateway.connections.size,
     rssBytes: memory.rss,
     heapUsedBytes: memory.heapUsed,
+    heapTotalBytes: memory.heapTotal,
+    externalBytes: memory.external,
+    arrayBuffersBytes: memory.arrayBuffers,
+    persistence: saves.stats,
+    diagnostics: diagnosticLog.stats,
   });
+  eventLoopDelay.reset();
+  previousEventLoopUtilization = eventLoopUtilization;
+  previousCpuUsage = cpu;
   maximumPublishMilliseconds = 0;
 }, 5_000);
 
@@ -300,7 +327,6 @@ const rulesTimer = config.diagnosticsPath ? setInterval(() => {
 
 server.listen(config.port, '127.0.0.1', () => log('info', 'listening', { port: config.port, gameId: config.gameId }));
 
-let shuttingDown = false;
 function shutdown(signal: string): void {
   if (shuttingDown) return;
   shuttingDown = true;
@@ -312,16 +338,43 @@ function shutdown(signal: string): void {
   clearInterval(weatherTimer);
   clearInterval(debugDiagnosticsTimer);
   clearInterval(healthTimer);
+  eventLoopDelay.disable();
   clearInterval(rulesTimer);
+  // Stop new HTTP joins/upgrades before taking the final snapshot. Requests
+  // already reading a body also check isClosing before they mutate a seat.
+  const serverClosed = new Promise<void>(resolve => server.close(() => resolve()));
   gateway.closeAll();
-  ticketDb.close();
-  void saveGame().then(() => gamePersistence.flush()).then(() => diagnosticLog.flush()).then(() => {
-    server.close(() => process.exit(0));
-  }).catch((error) => {
+  void (async () => {
+    await saveGame();
+    await saves.flush();
+    await gamePersistence.flush();
+    await commanderXpSync.flush();
+    commanderXpSync.close();
+    log('info', 'shutdown_saved', { persistence: saves.stats });
+    await diagnosticLog.flush();
+    gateway.terminateRemaining();
+    server.closeAllConnections();
+    await serverClosed;
+    // Transport teardown can enqueue its own close/request records after the
+    // durable-save message was flushed. Preserve those final diagnostics too.
+    await diagnosticLog.flush();
+    ticketDb.close();
+    process.exit(0);
+  })().catch(async (error) => {
     log('error', 'final_game_save_failed', failureFields(error));
-    server.close(() => process.exit(1));
+    commanderXpSync.close();
+    await diagnosticLog.flush();
+    gateway.terminateRemaining();
+    server.closeAllConnections();
+    await serverClosed;
+    await diagnosticLog.flush();
+    process.exit(1);
   });
-  setTimeout(() => process.exit(1), 5_000).unref();
+  setTimeout(() => {
+    commanderXpSync.close();
+    log('error', 'shutdown_timeout', { timeoutMilliseconds: config.shutdownTimeoutMs, persistence: saves.stats });
+    process.exit(1);
+  }, config.shutdownTimeoutMs).unref();
 }
 process.on('SIGINT', () => shutdown('SIGINT'));
 process.on('SIGTERM', () => shutdown('SIGTERM'));

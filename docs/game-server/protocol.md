@@ -1,4 +1,4 @@
-# Gameplay protocol v20
+# Gameplay protocol v23
 
 ## Authentication
 
@@ -39,6 +39,10 @@ On the final part, the server revalidates the whole assembled selection's owners
 
 A delta names its `fromRevision` and `revision`. The client applies changes only from its installed revision. A revision mismatch or an acknowledgement timeout can trigger one resync request. The client gives the resync five seconds, then reconnects if needed. Reconnection obtains a fresh ticket and current baseline. A different world identity requires a new campaign launch.
 
+Temporary outages reconnect after one second, then use jittered exponential backoff capped at thirty seconds and honor the auth service's `Retry-After` header (up to five minutes). Descriptor requests time out after ten seconds and are cancelled when the campaign closes. Authentication failures and other permanent HTTP client errors stop automatic retries and show the player how to sign in or rejoin; HTTP 408 and 429 remain retryable. There is no session-refresh endpoint in the current fixed-lifetime authentication model.
+
+An explicit session revocation closes the socket with code 4401. Temporary session-authority failures retain an already authenticated connection only within the existing twelve-second confirmation grace period, then close with the reconnectable code 1013. A new ticket always requires a positive authority response. Protocol or policy close codes 1002/1008 stop automatic reconnection after an established session. No pending gameplay commands are silently replayed.
+
 Nested messages validate concrete projections, catalogs, timeline, routes, market entries, treaties, and events. Events have monotonic IDs and carry the applicable ownership and location fields. The publisher keeps bounded per-country event backlogs, and the client deduplicates delivered IDs. [Server message schema](../../packages/protocol/src/server-schema.ts)
 
 Country projections describe current territory. Commanders keep their assigned seats and diplomatic and market access after losing their last province.
@@ -46,3 +50,7 @@ Country projections describe current territory. Commanders keep their assigned s
 ## Connection limits
 
 The gateway caps WebSocket message size at 32 KiB. It allows 240 inbound messages per socket per ten-second window, applies separate resync limits, and caps concurrent connections per account. The browser shares one FIFO between gameplay commands, sends at 75 ms intervals, limits queued work to 10,000 commands, and starts acknowledgement deadlines only on transmission. Browser diagnostics are bounded to two uploads per second so a large selection does not exhaust the inbound allowance. Persistent send backpressure closes the socket with code 1013. Debug operations require the deployment gate and the authenticated account entitlement. [Configuration and operations](operations.md)
+
+Speed and debug-access messages are sent on admission and when those values change. Inspector health diagnostics are sent only to connections with debug access. Track-speed controls also update from authoritative state deltas, so another inspector's change remains visible without repeated unchanged control messages.
+
+Shutdown stops accepting upgrades, ticket admissions, and gameplay messages before the final save. Connections first receive a normal 1001 close; any peer still waiting to acknowledge the close can be terminated after durable shutdown work completes.

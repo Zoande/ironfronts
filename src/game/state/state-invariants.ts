@@ -15,9 +15,7 @@ export function validateWorldState(ctx: SimContext): void {
   const nodeExists = (id: number): boolean => Number.isInteger(id) && id >= 0 && id < graph.nodeCount;
   const provinceIds = new Set(world.provinces.map((province) => province.id));
   const countryExists = (id: number): boolean => id === 0 || Boolean(state.countries[id]);
-  const onEdge = (army: typeof state.armies[string], from: number, to: number): boolean => {
-    const edgeId = edgeIdBetween(graph, from, to);
-    if (edgeId < 0) return false;
+  const onEdge = (army: typeof state.armies[string], edgeId: number, from: number): boolean => {
     const distance = edgeDistanceAtPoint(graph, edgeId, from, army.x, army.z);
     const point = edgePositionFrom(graph, edgeId, from, distance);
     return wrappedDistance(point.x, point.z, army.x, army.z, world.width) < 0.1;
@@ -115,9 +113,12 @@ export function validateWorldState(ctx: SimContext): void {
     }
     if (army.edge) {
       const edgeId = army.edge.edgeId ?? edgeIdBetween(graph, army.edge.from, army.edge.to);
+      const road = graph.edges[edgeId];
       if (!nodeExists(army.edge.from) || army.edge.from !== army.graphNodeId
-        || edgeId < 0 || !graph.adjacency[army.edge.from]?.includes(army.edge.to)
-        || !onEdge(army, army.edge.from, army.edge.to)) throw new Error('Invalid occupied movement edge.');
+        || !road || !graph.adjacency[army.edge.from]?.includes(army.edge.to)
+        || !((road.from === army.edge.from && road.to === army.edge.to)
+          || (road.to === army.edge.from && road.from === army.edge.to))
+        || !onEdge(army, edgeId, army.edge.from)) throw new Error('Invalid occupied movement edge.');
       army.edge.edgeId = edgeId;
       army.edge.distanceAlongEdge ??= edgeDistanceAtPoint(
         graph, edgeId, army.edge.from, army.x, army.z,
@@ -134,20 +135,32 @@ export function validateWorldState(ctx: SimContext): void {
       if (order.edgeProgress < 0 || order.path.some((id) => !nodeExists(id))) throw new Error('Invalid order node.');
       if (order.roadDestination) {
         const roadOrigin = army.navalLandingNodeId ?? army.graphNodeId;
-        const destination=order.roadDestination;
-        const road=graph.edges[destination.edgeId];
-        const last=order.path[order.path.length-1];
-        const finalEdge=order.path.length===1 && army.edge
-          ? army.edge.edgeId : edgeIdBetween(graph,order.path.length>1?order.path[order.path.length-2]:roadOrigin,last);
-        if (!road || destination.to!==last || finalEdge!==road.id
-          || !((destination.from===road.from && destination.to===road.to)
-            || (destination.from===road.to && destination.to===road.from))
-          || destination.distanceAlongEdge<0 || destination.distanceAlongEdge>road.length) {
+        const destination = order.roadDestination;
+        const road = graph.edges[destination.edgeId];
+        const last = order.path[order.path.length - 1];
+        const occupiedFinal = order.path.length === 1 ? army.edge : undefined;
+        const finalFrom = occupiedFinal ? (last === occupiedFinal.to ? occupiedFinal.from : occupiedFinal.to)
+          : order.path.length > 1 ? order.path[order.path.length - 2] : roadOrigin;
+        // Node adjacency selects the shortest parallel road. An exact stop
+        // instead names its physical road, whose endpoints must match this leg.
+        if (!road || destination.to !== last || destination.from !== finalFrom
+          || (occupiedFinal && destination.edgeId !== occupiedFinal.edgeId)
+          || !((destination.from === road.from && destination.to === road.to)
+            || (destination.from === road.to && destination.to === road.from))) {
           throw new Error('Invalid exact road destination.');
         }
+        const roundingTolerance = Number.EPSILON * Math.max(1, road.length) * 8;
+        if (destination.distanceAlongEdge < 0 || destination.distanceAlongEdge > road.length + roundingTolerance) {
+          throw new Error('Invalid exact road destination.');
+        }
+        // Older snaps summed sqrt(dx²+dz²), which can exceed the stored hypot
+        // length by a few rounding steps at an endpoint. Normalize only that noise.
+        const distanceAlongEdge = Math.min(road.length, destination.distanceAlongEdge);
         // Repair cached destination coordinates from older interrupted/replanned orders.
-        const point=edgePositionFrom(graph,road.id,destination.from,destination.distanceAlongEdge);
-        Object.assign(order,{destX:point.x,destZ:point.z});
+        const point = edgePositionFrom(graph, road.id, destination.from, distanceAlongEdge);
+        Object.assign(order, { destX: point.x, destZ: point.z,
+          ...(distanceAlongEdge !== destination.distanceAlongEdge
+            ? { roadDestination: { ...destination, distanceAlongEdge } } : {}) });
       }
       if (order.seaDestination && (!nodeExists(order.seaDestination.anchorNodeId)
         || !graph.seaAdjacency[order.seaDestination.anchorNodeId]?.length

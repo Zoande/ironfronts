@@ -87,7 +87,9 @@ export class GameplayGateway {
   private readonly socketIds = new WeakMap<WebSocket, number>();
   private readonly backpressureStartedAt = new WeakMap<WebSocket, number>();
   private readonly skippedSendLogged = new WeakSet<WebSocket>();
+  private readonly lastSpeedState = new WeakMap<GameplayConnection, { multiplier: number; enabled: boolean }>();
   private nextSocketId = 1;
+  private closing = false;
 
   constructor(private readonly options: GameplayGatewayOptions) {
     this.dispatch = createAuthenticatedDispatch(options, {
@@ -97,6 +99,11 @@ export class GameplayGateway {
       broadcastDebugState: () => this.broadcastDebugState(),
     });
     options.server.on('upgrade', (request, socket, head) => {
+      if (this.closing) {
+        socket.write('HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\nRetry-After: 5\r\n\r\n');
+        socket.destroy();
+        return;
+      }
       try {
         const target = request.url ?? '/';
         if (!target.startsWith('/') || target.startsWith('//')) throw new Error('Invalid upgrade request target.');
@@ -134,14 +141,18 @@ export class GameplayGateway {
   }
 
   private sendDebugState(connection: GameplayConnection): void {
-    this.send(connection, {
-      type: 'devSimSpeed', multiplier: this.options.devSimSpeed.get(),
-      devControlsEnabled: connection.debugEnabled,
-    });
-    this.send(connection, {
-      type: 'devDiagnostics', ...this.options.devDiagnostics.get(),
-      devControlsEnabled: connection.debugEnabled,
-    });
+    const multiplier = this.options.devSimSpeed.get();
+    const previous = this.lastSpeedState.get(connection);
+    if (!previous || previous.multiplier !== multiplier || previous.enabled !== connection.debugEnabled) {
+      if (this.send(connection, {
+        type: 'devSimSpeed', multiplier, devControlsEnabled: connection.debugEnabled,
+      })) this.lastSpeedState.set(connection, { multiplier, enabled: connection.debugEnabled });
+    }
+    if (connection.debugEnabled) {
+      this.send(connection, {
+        type: 'devDiagnostics', ...this.options.devDiagnostics.get(), devControlsEnabled: true,
+      });
+    }
   }
 
   broadcastDebugState(): void {
@@ -149,8 +160,17 @@ export class GameplayGateway {
   }
 
   closeAll(code = 1001, reason = 'Server shutting down'): void {
+    if (this.closing) return;
+    this.closing = true;
     for (const socket of this.sockets.clients) socket.close(code, reason);
     this.sockets.close();
+  }
+
+  /** Finish a previously requested shutdown after durable work has completed.
+   * An unresponsive peer must not hold the HTTP server open indefinitely. */
+  terminateRemaining(): void {
+    if (!this.closing) return;
+    for (const socket of this.sockets.clients) socket.terminate();
   }
 
   private sendSocket(socket: WebSocket, message: ServerMessage): boolean {
@@ -221,6 +241,7 @@ export class GameplayGateway {
   }
 
   private handleConnection(socket: WebSocket): void {
+    if (this.closing) { socket.close(1001, 'Server shutting down'); return; }
     const socketId = this.nextSocketId++;
     this.socketIds.set(socket, socketId);
     const openedAt = performance.now();
@@ -248,7 +269,7 @@ export class GameplayGateway {
     }, 9_000);
 
     socket.on('message', async (data) => {
-      if (closedForAbuse || socket.readyState !== WebSocket.OPEN) return;
+      if (this.closing || closedForAbuse || socket.readyState !== WebSocket.OPEN) return;
       receivedMessages++;
       const now = Date.now();
       if (now - inboundWindowStarted >= INBOUND_WINDOW_MILLISECONDS) {
@@ -297,7 +318,7 @@ export class GameplayGateway {
           if (connection) throw new Error('Connection is already authenticated.');
           authenticating = true;
           const claims = await this.options.tickets.accept(message.ticket, this.options.ticketAuthority);
-          if (socket.readyState !== WebSocket.OPEN) return;
+          if (this.closing || socket.readyState !== WebSocket.OPEN) return;
           const data = ticketData.parse(claims.data);
           if (this.options.runtime.seat(claims.accountId) !== data.countryId) {
             throw new Error('Ticket does not match the authoritative seat.');
@@ -332,14 +353,15 @@ export class GameplayGateway {
           const active = connection;
           const watch = this.options.watchSession ? undefined
             : this.options.watchGameSession ?? (await import('@elitedevs-org/auth/game-ticket')).watchGameSession;
-          if (socket.readyState !== WebSocket.OPEN) {
+          if (this.closing || socket.readyState !== WebSocket.OPEN) {
             this.connections.delete(active);
             return;
           }
           const endSession = (reason: SessionEndReason): void => {
             this.connections.delete(active);
             this.options.log('warn', 'gameplay_session_closed', { socketId, reason });
-            socket.close(4401, reason === 'revoked' ? 'Session ended' : 'Session verification unavailable');
+            socket.close(reason === 'revoked' ? 4401 : 1013,
+              reason === 'revoked' ? 'Session ended' : 'Session verification unavailable');
           };
           if (this.options.watchSession) stopWatching = this.options.watchSession(claims, endSession);
           else if (watch) stopWatching = watch(claims, this.options.ticketAuthority.isSessionActive, () => endSession('revoked'));

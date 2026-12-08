@@ -20,6 +20,7 @@ const speedOverride = debugSpeed ? clampSimSpeed(Number(debugSpeed)) : undefined
 
 export const config = {
   port: numberEnv('GAME_PORT', europe ? 3003 : 3002),
+  shutdownTimeoutMs: numberEnv('GAME_SHUTDOWN_TIMEOUT_MS', 15_000),
   gameId: europe ? 'europe-at-war-1' : 'world-at-war-2',
   gameVersion: europe ? 'europe-at-war@1' : 'world-at-war@4',
   /** One-time operator opt-in after checking older, incomplete world identities. */

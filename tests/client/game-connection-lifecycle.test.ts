@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { GameConnection } from '../../src/client/game-connection';
 import { connectGame } from '../../src/client/auth-api';
+import { AuthApiError } from '../../src/client/api-error';
 import { ArmyMotionInterpolator } from '../../src/rendering/army-motion';
 import { GAMEPLAY_MAX_PAYLOAD_BYTES, PROTOCOL_VERSION, clientMessageSchema } from '@ironfronts/protocol';
 import type { ProjectedArmy } from '@ironfronts/protocol';
@@ -12,6 +13,10 @@ class Socket extends EventTarget {
   constructor(_url:string){super();Socket.instances.push(this);}
   send(text:string){const message=JSON.parse(text);this.sent.push(message);this.onSend?.(message);}
   close=vi.fn(()=>{this.readyState=3;this.dispatchEvent(new Event('close'));});
+  serverClose(code: number, reason = '') {
+    this.readyState=3;
+    this.dispatchEvent(Object.assign(new Event('close'), { code, reason, wasClean: true }));
+  }
   open(){this.readyState=1;this.dispatchEvent(new Event('open'));}
   message(data:unknown){this.dispatchEvent(new MessageEvent('message',{data:JSON.stringify(data)}));}
 }
@@ -116,6 +121,65 @@ describe('connection handshake cleanup',()=>{
     expect(connection.state.armies.a.motion).toBeUndefined();
     connection.close();
   });
+  it('stops reconnecting when the descriptor confirms the login expired', async () => {
+    const opened=GameConnection.open(); await Promise.resolve(); handshake(Socket.instances[0]);
+    const connection=await opened;
+    vi.mocked(connectGame).mockRejectedValue(new AuthApiError('Authentication required.',401));
+    Socket.instances[0].serverClose(1006);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(connectGame).toHaveBeenCalledTimes(2);
+    expect(connection.status).toBe('closed');
+    expect(connection.failureReason).toContain('sign in again');
+    expect(vi.getTimerCount()).toBe(0);
+  });
+  it('honors Retry-After and retries a temporary outage with a new ticket', async () => {
+    const opened=GameConnection.open(); await Promise.resolve(); handshake(Socket.instances[0]);
+    const connection=await opened;
+    vi.mocked(connectGame).mockRejectedValueOnce(new AuthApiError('Temporarily unavailable.',503,5_000));
+    Socket.instances[0].serverClose(1013,'Session verification unavailable');
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(connectGame).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(4_999);
+    expect(connectGame).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(connectGame).toHaveBeenCalledTimes(3);
+    handshake(Socket.instances[1]);
+    expect(connection.status).toBe('ready');
+    connection.close();
+  });
+  it('backs off repeated failures instead of polling every 2.5 seconds forever', async () => {
+    const random=vi.spyOn(Math,'random').mockReturnValue(0);
+    try {
+      const opened=GameConnection.open(); await Promise.resolve(); handshake(Socket.instances[0]);
+      const connection=await opened;
+      vi.mocked(connectGame).mockRejectedValue(new TypeError('network down'));
+      Socket.instances[0].serverClose(1006);
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(vi.mocked(connectGame).mock.calls.length).toBeLessThan(10);
+      expect(connection.status).toBe('disconnected');
+      connection.close();
+    } finally { random.mockRestore(); }
+  });
+  it('does not retry a revoked gameplay session', async () => {
+    const opened=GameConnection.open(); await Promise.resolve(); handshake(Socket.instances[0]);
+    const connection=await opened;
+    Socket.instances[0].serverClose(4401,'Session ended');
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(connectGame).toHaveBeenCalledTimes(1);
+    expect(connection.status).toBe('closed');
+    expect(connection.failureReason).toContain('sign in again');
+  });
+  it('aborts an in-progress descriptor request when closed', async () => {
+    vi.mocked(connectGame).mockImplementation((_gameId,signal)=>new Promise((_,reject)=>{
+      signal?.addEventListener('abort',()=>reject(new DOMException('Cancelled','AbortError')),{once:true});
+    }));
+    const connection=new GameConnection();
+    const result=(connection as unknown as {connect():Promise<void>}).connect().catch(error=>error);
+    connection.close();
+    expect((await result).name).toBe('AbortError');
+    expect(Socket.instances).toHaveLength(0);
+    expect(vi.getTimerCount()).toBe(0);
+  });
   it('exposes debug access only when the authenticated hello grants it',async()=>{
     const opened=GameConnection.open(); await Promise.resolve();
     handshake(Socket.instances[0],0,true);
@@ -128,6 +192,30 @@ describe('connection handshake cleanup',()=>{
     const ordinary=await ordinaryOpened;
     expect(ordinary.debugEnabled).toBe(false);
     ordinary.close();
+  });
+  it('refreshes track-speed controls from deltas and resync baselines without repeated speed broadcasts', async () => {
+    const opened=GameConnection.open(); await Promise.resolve(); handshake(Socket.instances[0]);
+    const connection=await opened;
+    const changed=vi.fn(); connection.addEventListener('dev-sim-speed',changed);
+    const speeds={movement:1,training:1,construction:1,combat:1,research:4,resources:1};
+    const timeline={elapsedSeconds:1,speed:1,speeds,sampledAtEpochMs:1,generation:0};
+    Socket.instances[0].message({type:'delta',fromRevision:0,revision:1,
+      delta:{changed:{timeline},upserts:{},removals:{},redactions:[]},events:[]});
+    expect(changed).toHaveBeenCalledOnce();
+    Socket.instances[0].message({type:'delta',fromRevision:1,revision:2,
+      delta:{changed:{timeline:{...timeline,elapsedSeconds:2,sampledAtEpochMs:2}},upserts:{},removals:{},redactions:[]},events:[]});
+    expect(changed).toHaveBeenCalledOnce();
+    Socket.instances[0].message({type:'delta',fromRevision:8,revision:9,
+      delta:{changed:{},upserts:{},removals:{},redactions:[]},events:[]});
+    expect(connection.status).toBe('resyncing');
+    Socket.instances[0].message({type:'baseline',revision:9,
+      state:{...state(),timeline:{...timeline,speed:3,speeds:{...speeds,research:6}}},
+      catalogs:{units:[],buildings:[]},
+      clock:{gameStartedAtEpochMs:0,gameEpochMs:0,serverEpochMs:0,speed:1,generation:0,utcOffsetMinutes:120}});
+    expect(connection.status).toBe('ready');
+    expect(connection.devSimSpeed).toBe(3);
+    expect(changed).toHaveBeenCalledTimes(2);
+    connection.close();
   });
   it('requests one baseline for a revision gap and closes if resync stalls',async()=>{
     const opened=GameConnection.open(); await Promise.resolve(); handshake(Socket.instances[0],2);
@@ -165,6 +253,25 @@ describe('connection handshake cleanup',()=>{
       Array.from({length:30},(_,index)=>[`field-${index}`,'\u0000'.repeat(1_000)])));
     await vi.advanceTimersByTimeAsync(1_000);
     expect(Socket.instances[0].sent.every(message=>new TextEncoder().encode(JSON.stringify(message)).byteLength<=GAMEPLAY_MAX_PAYLOAD_BYTES)).toBe(true);
+    connection.close();
+  });
+  it('keeps telemetry from a previous connection identifiable and isolates diagnostic send failures', async () => {
+    const opened=GameConnection.open(); await Promise.resolve();
+    handshake(Socket.instances[0],0,false,['client-diagnostics']);
+    const connection=await opened;
+    connection.reportDiagnostic('warn','test_browser_warning');
+    Socket.instances[0].serverClose(1006);
+    await vi.advanceTimersByTimeAsync(1_000);
+    handshake(Socket.instances[1],0,false,['client-diagnostics']);
+    await vi.advanceTimersByTimeAsync(4_000);
+    const diagnostics=Socket.instances[1].sent.filter(message=>(message as {type:string}).type==='clientDiagnostic') as
+      Array<{event:string;fields:{connectionAttempt:number;eventSequence:number;browserSessionId:string}}>;
+    expect(diagnostics.find(message=>message.event==='test_browser_warning')?.fields.connectionAttempt).toBe(1);
+    expect(diagnostics.find(message=>message.event==='connection_attempt_started')?.fields.connectionAttempt).toBe(2);
+    Socket.instances[1].onSend=message=>{if(message.type==='clientDiagnostic')throw new Error('socket closing');};
+    expect(()=>connection.reportDiagnostic('warn','test_browser_warning')).not.toThrow();
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(connection.status).toBe('ready');
     connection.close();
   });
   it('paces a large selection with diagnostics and starts each ACK deadline only after transmission',async()=>{

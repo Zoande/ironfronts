@@ -42,9 +42,17 @@ export class SaveCompatibilityError extends Error {
   }
 }
 
+export interface PersistenceMetrics {
+  bytes: number;
+  serializationMilliseconds: number;
+  persistenceQueueWaitMilliseconds: number;
+  writeMilliseconds: number;
+}
+
 /** Serialized queue plus same-directory rename keeps every JSON snapshot whole. */
 export class GamePersistence {
   private queue: Promise<void> = Promise.resolve();
+  private lastFailure?: { error: unknown };
 
   constructor(readonly filePath: string) {}
 
@@ -67,25 +75,42 @@ export class GamePersistence {
     }
   }
 
-  save(snapshot: PersistedGame): Promise<void> {
-    const serialized = `${JSON.stringify(snapshot)}\n`;
+  save(snapshot: PersistedGame): Promise<PersistenceMetrics> {
+    const started = performance.now();
+    let serialized = '';
+    let serializationFailure: { error: unknown } | undefined;
+    try { serialized = `${JSON.stringify(snapshot)}\n`; }
+    catch (error) { serializationFailure = { error }; }
+    const serializationMilliseconds = performance.now() - started;
+    const queuedAt = performance.now();
     const operation = this.queue.then(async () => {
+      // Failed captures participate in call order too: flush must not report a
+      // successful final save when JSON encoding rejected that requested state.
+      if (serializationFailure) throw serializationFailure.error;
+      const writeStarted = performance.now();
       const directory = path.dirname(this.filePath);
       const temporaryPath = `${this.filePath}.tmp`;
       await mkdir(directory, { recursive: true });
       try {
-        await writeFile(temporaryPath, serialized, { encoding: 'utf8', mode: 0o600 });
+        // Flush the complete file before atomically making it the current save.
+        await writeFile(temporaryPath, serialized, { encoding: 'utf8', mode: 0o600, flush: true });
         await renameSnapshot(temporaryPath, this.filePath);
       } catch (error) {
         await unlink(temporaryPath).catch(() => undefined);
         throw error;
       }
+      return { bytes: Buffer.byteLength(serialized), serializationMilliseconds,
+        persistenceQueueWaitMilliseconds: writeStarted - queuedAt,
+        writeMilliseconds: performance.now() - writeStarted };
     });
-    this.queue = operation.catch(() => undefined);
+    this.queue = operation.then(() => { this.lastFailure = undefined; }, error => { this.lastFailure = { error }; });
     return operation;
   }
 
-  async flush(): Promise<void> { await this.queue; }
+  async flush(): Promise<void> {
+    await this.queue;
+    if (this.lastFailure) throw this.lastFailure.error;
+  }
 
   /** Preserve the original bytes before an explicitly approved identity migration. */
   async backupExisting(): Promise<string> {

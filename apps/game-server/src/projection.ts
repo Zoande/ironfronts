@@ -2,16 +2,15 @@ import {
   armyUpgradeQuote, computeArmyIntelligence, friendlyVisionSources, projectArmyView, sharesVision,
   currentMovementLeg, remainingOrderTravelHours, legalRetreatPaths, unitType, buildOptions, producibleUnits,
   activeMovementWait, delayUnavailable,
-  provinceHourlyOutput, marketFillableAmount, treatyQuotesFor,
+  marketFillableAmount, treatyQuotesFor,
   unitProductionWorkRate, provinceQueueLimitReason,
   GAME_PACE, initialTechnologyLevels,
   type GameState, type LandGraph, type SimulationSpeeds, type WorldData
 } from '@ironfronts/game-core';
-import type { PlayerProjection, PublicCountry } from '@ironfronts/protocol';
+import type { PlayerProjection } from '@ironfronts/protocol';
 
 import { compactOrderPolyline, orderRouteForClient, rallyRouteForClient, retreatExitsForClient, roadRouteForClient } from './projection-routes';
-import { projectTerritory } from './territorial-profile';
-import { projectNationalPower } from './national-power';
+import { createProjectionContext, type ProjectionContext } from './projection-context';
 import { wrappedDistance } from '../../../src/game/geometry';
 import { SpatialIndex } from '../../../src/game/spatial-index';
 
@@ -38,31 +37,20 @@ export function projectFor(
   state: GameState, world: WorldData, graph: LandGraph, viewerCountryId: number,
   gameHoursPerRealSecond = 1 / 3_600, sampledAtEpochMs = Date.now(),
   speeds?: SimulationSpeeds,
+  context?: ProjectionContext,
 ): PlayerProjection {
+  if (context && (context.state !== state || context.world !== world)) {
+    throw new Error('Projection context belongs to a different campaign.');
+  }
   const movementRate = speeds ? GAME_PACE.clock.simulationHoursPerRealSecond * speeds.movement : gameHoursPerRealSecond;
   const combatRate = speeds ? GAME_PACE.clock.simulationHoursPerRealSecond * speeds.combat : gameHoursPerRealSecond;
-  const territory = projectTerritory(state, world);
-  const countries: Record<number, PublicCountry> = {};
-  for (const country of Object.values(state.countries)) {
-    const nationalTerritory = territory.countries.get(country.id);
-    const controlled = world.provinces.filter((province) => state.provinceOwners[province.id] === country.id);
-    const record = state.combatRecords?.countries[country.id];
-    countries[country.id] = {
-      id: country.id,
-      name: country.name,
-      color: country.color,
-      controller: country.controller,
-      territory: nationalTerritory,
-      power: projectNationalPower(state, country.id, controlled),
-      combatRecord: record ? { ...record } : { kills: 0, deaths: 0 },
-    };
-  }
+  const shared = context ?? createProjectionContext(state, world);
   const ownProvince = (id: number): boolean => state.provinceOwners[id] === viewerCountryId;
   const privateMap = <T>(source: Record<number, T>): Record<number, T> => Object.fromEntries(
     Object.entries(source).filter(([id]) => ownProvince(Number(id))),
   ) as Record<number, T>;
   const sources = state.fogOfWar ? friendlyVisionSources(state, world, viewerCountryId) : [];
-  const intelligence = computeArmyIntelligence(state, world, viewerCountryId, sources);
+  const intelligence = computeArmyIntelligence(state, world, viewerCountryId, sources, shared.diplomacy.visibility);
   const armyVision = new Map(sources.filter(source => source.armyId !== undefined && source.revealLevel === undefined).map(source =>
     [source.armyId, { inner: Math.sqrt(source.innerSq), outer: Math.sqrt(source.outerSq) }] as const,
   ));
@@ -187,7 +175,7 @@ export function projectFor(
     return [[army.id, vision ? { ...projected, vision } : projected]];
   }));
   const own = state.countries[viewerCountryId];
-  const owned = world.provinces.filter((province) => state.provinceOwners[province.id] === viewerCountryId);
+  const owned = shared.ownedByCountry.get(viewerCountryId) ?? [];
   const provinceActions = Object.fromEntries(owned.map((province) => {
     const context = { state, world, graph };
     const trainingOptions = producibleUnits(context, province.id, viewerCountryId);
@@ -227,27 +215,18 @@ export function projectFor(
       .map((proposal) => ({ ...proposal }))
       .sort((a, b) => a.createdAtTick - b.createdAtTick || a.id.localeCompare(b.id)),
     treaties: Object.values(state.treaties ?? {}).filter(treaty => treaty.fromCountryId === viewerCountryId || treaty.toCountryId === viewerCountryId),
-    treatyQuotes: treatyQuotesFor(state, world, viewerCountryId),
+    treatyQuotes: treatyQuotesFor(state, world, viewerCountryId, shared.diplomacy),
   };
   const scoutedProvinces = closeReconProvinces(world, sources);
   const provinceBuildings: PlayerProjection['provinceBuildings'] = {};
-  const provinceBuildingCounts: NonNullable<PlayerProjection['provinceBuildingCounts']> = {};
   for (const { id } of world.provinces) {
     const buildings = state.provinceBuildings[id];
-    const count = Object.values(buildings ?? {}).filter(level => level > 0).length;
-    if (count) provinceBuildingCounts[id] = count;
     if (!state.fogOfWar || ownProvince(id) || scoutedProvinces.has(id)) {
       scoutedProvinces.add(id);
       // A disclosed empty record distinguishes an empty province from unknown intel.
       provinceBuildings[id] = buildings ?? { barracks: 0, tankPlant: 0, ordnance: 0, missileSite: 0 };
     }
   }
-  const provinceEconomies = Object.fromEntries(Object.entries(state.provinceEconomies ?? {}).flatMap(([id, economy]) => {
-    if (!economy.resource) return [];
-    const output = provinceHourlyOutput(state, world, Number(id));
-    return [[id, { resource: economy.resource, funds: output.funds * 24,
-      manpower: output.manpower * 24, amount: output[economy.resource] * 24 }]];
-  }));
   function knownQueues<T, P>(source: Record<number, T[]>, project: (order: T, provinceId: number) => P) {
     return Object.fromEntries(Object.entries(source).flatMap(([id, queue]) => {
       const provinceId = Number(id);
@@ -277,10 +256,6 @@ export function projectFor(
       capital?.center ?? null,
       world.width, world.height,
     ),
-    countries,
-    campaignProfile: { landProvinces: territory.landProvinces, rankedCountries: territory.rankedCountries,
-      combatStartedAtTick: state.combatRecords?.startedAtTick },
-    provinceOwners: { ...state.provinceOwners },
     provinceBuildings,
     provinceActions,
     productionQueues,
@@ -293,7 +268,7 @@ export function projectFor(
     armies,
     ownCountry: own ? {
       id: own.id, name: own.name, color: own.color, controller: own.controller,
-      power: projectNationalPower(state, own.id, owned),
+      power: shared.countries[own.id]?.power,
       stockpile: { ...own.stockpile }, income: { ...own.income }, industryCapacity: own.industryCapacity,
       stockpileCap: own.stockpileCap ? { ...own.stockpileCap } : undefined,
       marketReserved: own.marketReserved,
@@ -314,8 +289,9 @@ export function projectFor(
     })),
     marketSummary: { prices: state.market?.prices ?? {}, history: state.market?.history[viewerCountryId] ?? [] },
   });
-  // These public values are built for the snapshot and do not reference live state.
-  return { ...projection, provinceEconomies, provinceBuildingCounts };
+  return { ...projection, countries: shared.countries, campaignProfile: shared.campaignProfile,
+    provinceOwners: shared.provinceOwners, provinceEconomies: shared.provinceEconomies,
+    provinceBuildingCounts: shared.provinceBuildingCounts };
 }
 
 /**

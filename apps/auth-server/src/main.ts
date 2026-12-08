@@ -11,6 +11,8 @@ import { config } from './config';
 import { clientAddress } from './client-address';
 
 import { isDebugEntitledUsername } from './debug-entitlement';
+import { HttpRequestError, publicRequestError } from './http-errors';
+import { gameServiceRequest } from './game-service-request';
 
 const { Store, RegistrationError, createRateLimiter, readSessionCookie, createGameSessionEndpoint,
   campaignTickets, ticketApplication } = simpleAuth
@@ -60,6 +62,7 @@ function corsHeaders(): Record<string, string> {
   return {
     'access-control-allow-origin': config.clientOrigin,
     'access-control-allow-credentials': 'true',
+    'access-control-expose-headers': 'Retry-After',
     'vary': 'Origin',
   };
 }
@@ -72,13 +75,18 @@ function sendJson(response: ServerResponse, status: number, value: unknown, head
 async function body(request: IncomingMessage): Promise<Record<string, unknown>> {
   const chunks: Buffer[] = [];
   let size = 0;
-  for await (const chunk of request) {
+  // Preserve the response socket when rejecting an oversized streaming body.
+  for await (const chunk of request.iterator({ destroyOnReturn: false })) {
     const buffer = Buffer.from(chunk);
     size += buffer.length;
-    if (size > 16_384) throw new Error('Request body is too large.');
+    if (size > 16_384) {
+      request.resume();
+      throw new HttpRequestError(413, 'Request body is too large.');
+    }
     chunks.push(buffer);
   }
-  return JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}') as Record<string, unknown>;
+  try { return JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}') as Record<string, unknown>; }
+  catch { throw new HttpRequestError(400, 'Request body must be valid JSON.'); }
 }
 
 function cookie(token: string, maxAgeSeconds: number): string {
@@ -109,18 +117,11 @@ const issuer = new Map([GAME_ID, EUROPE_GAME_ID].map((id) => [id, campaignTicket
 function gameService(gameId: string) {
   if (gameId === GAME_ID) return { internalUrl: config.gameInternalUrl, websocketUrl: config.gamePublicWsUrl };
   if (gameId === EUROPE_GAME_ID) return { internalUrl: config.europeInternalUrl, websocketUrl: config.europePublicWsUrl };
-  throw new Error('Unknown campaign.');
+  throw new HttpRequestError(400, 'Unknown campaign.');
 }
 
 async function gameRequest<T>(gameId: string, pathname: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(`${gameService(gameId).internalUrl}${pathname}`, {
-    ...init,
-    signal: AbortSignal.timeout(5_000),
-    headers: { 'content-type': 'application/json', authorization: `Bearer ${config.internalSecret}`, ...init?.headers },
-  });
-  const value = await response.json() as T & { reason?: string; error?: string };
-  if (!response.ok) throw new Error(value.reason ?? value.error ?? 'Game server rejected the request.');
-  return value;
+  return gameServiceRequest<T>(`${gameService(gameId).internalUrl}${pathname}`, config.internalSecret, init);
 }
 
 async function assignment(
@@ -266,10 +267,9 @@ const server = createServer(async (request, response) => {
       log('warn', 'request_failed', { route, errorType: 'ValidationError' });
       return;
     }
-    const message = error instanceof Error ? error.message : 'Unexpected server error.';
-    const conflict = /already|permanently|claimed/i.test(message);
-    sendJson(response, conflict ? 409 : 400, { error: message });
-    log('warn', 'request_failed', { route, ...failureFields(error) });
+    const { status, message } = publicRequestError(error);
+    sendJson(response, status, { error: message }, status === 503 || status === 504 ? { 'retry-after': '5' } : {});
+    log(status >= 500 ? 'error' : 'warn', 'request_failed', { route, status, ...failureFields(error) });
   }
 });
 

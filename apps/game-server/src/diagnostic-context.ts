@@ -46,6 +46,7 @@ const clientFields = new Set([
   'readyState', 'wasClean', 'connectedMilliseconds', 'lastMessageAgeMilliseconds', 'pendingCommands', 'receivedMessages',
   'receivedDeltas', 'mainThreadDelayMilliseconds', 'online', 'delayMilliseconds', 'timeoutMilliseconds', 'ok', 'code',
   'appliedRevision', 'line', 'column', 'x', 'y', 'deltaX', 'deltaY', 'canvasTarget', 'armyCount',
+  'eventSequence', 'connectionAttempt', 'clientMonotonicMs', 'status',
 ]);
 
 export function browserDiagnostic(event: string, fields: Record<string, unknown> | undefined) {
@@ -53,7 +54,7 @@ export function browserDiagnostic(event: string, fields: Record<string, unknown>
   const context: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(fields ?? {})) {
     if (clientFields.has(key) && (typeof value === 'number' || typeof value === 'boolean')) context[key] = value;
-    else if (key === 'commandId' && typeof value === 'string') context[key] = diagnosticId(value);
+    else if ((key === 'commandId' || key === 'browserSessionId') && typeof value === 'string') context[key] = diagnosticId(value);
     else if (key === 'visibility' && (value === 'visible' || value === 'hidden')) context[key] = value;
     else if (key === 'pointerType' && (value === 'mouse' || value === 'touch' || value === 'pen')) context[key] = value;
   }
