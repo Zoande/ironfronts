@@ -31,11 +31,23 @@ beforeEach(()=>{
 });
 afterEach(()=>{vi.useRealTimers();vi.unstubAllGlobals();});
 describe('connection handshake cleanup',()=>{
-  it('rejects the previous protocol before connecting or authenticating an unstaged client',async()=>{
-    vi.mocked(connectGame).mockResolvedValue({protocolVersion:PROTOCOL_VERSION-1,websocketUrl:'ws://localhost',ticket:'ticket'} as Awaited<ReturnType<typeof connectGame>>);
-    await expect(GameConnection.open()).rejects.toThrow(/Unsupported game protocol/);
+  it('refreshes once for the previous protocol without opening a socket', async () => {
+    vi.setSystemTime(1_790_000_000_000);
+    const location = {
+      href: 'https://ironfronts.test/?campaign=europe#orders',
+      replace: vi.fn((href: string) => { location.href = href; }),
+    };
+    vi.stubGlobal('location', location);
+    const previousVersion = PROTOCOL_VERSION - 1;
+    vi.mocked(connectGame).mockResolvedValue({ protocolVersion: previousVersion, websocketUrl: 'ws://localhost', ticket: 'ticket' } as Awaited<ReturnType<typeof connectGame>>);
+
+    await expect(GameConnection.open()).rejects.toThrow('Updating the game client');
+    await expect(GameConnection.open()).rejects.toThrow('The game client and server are on different versions');
+    expect(location.replace).toHaveBeenCalledExactlyOnceWith(
+      'https://ironfronts.test/?campaign=europe&_clientRefresh=1790000000000#orders',
+    );
     expect(Socket.instances).toHaveLength(0);
-    expect(clientMessageSchema.safeParse({type:'authenticate',protocolVersion:PROTOCOL_VERSION-1,ticket:'ticket'}).success).toBe(false);
+    expect(clientMessageSchema.safeParse({ type: 'authenticate', protocolVersion: previousVersion, ticket: 'ticket' }).success).toBe(false);
   });
   it('presents server movement independently of browser wall-clock skew and never rewinds time on a pong',async()=>{
     let monotonic=0;

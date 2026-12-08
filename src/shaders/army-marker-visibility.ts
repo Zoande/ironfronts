@@ -1,3 +1,4 @@
+/** Shared zoom fade for GPU and Canvas2D army markers. */
 export const ARMY_MARKER_HIDDEN_ALTITUDE = 100;
 export const ARMY_MARKER_FADE_ALTITUDE = 200;
 

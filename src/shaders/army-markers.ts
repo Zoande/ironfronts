@@ -1,5 +1,5 @@
 import { commonWgsl } from './common';
-import { ARMY_MARKER_HIDDEN_ALTITUDE, ARMY_MARKER_FADE_ALTITUDE } from '../rendering/army-marker-visibility';
+import { ARMY_MARKER_HIDDEN_ALTITUDE, ARMY_MARKER_FADE_ALTITUDE } from './army-marker-visibility';
 
 /**
  * World-space instanced army-stack markers.

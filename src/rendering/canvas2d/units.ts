@@ -1,4 +1,4 @@
-import { armyMarkerOpacity } from '../army-marker-visibility';
+import { armyMarkerOpacity } from '../../shaders/army-marker-visibility';
 import { presentedArmyPosition, type ArmyPickEntry } from '../army-motion';
 import { EFFECT_KIND, EFFECT_STRIDE } from '../combat-effects';
 import { ARMY_UNIT_SILHOUETTES_URL } from '../army-textures';
