@@ -5,18 +5,18 @@ import { mkdir, writeFile } from 'node:fs/promises';
 const [directory, quality='high', mode='stills'] = process.argv.slice(2);
 if (!directory) throw Error('Pass output directory, quality and film | stills | bench | canvas');
 await mkdir(directory,{recursive:true});
-const browser=await chromium.launch({executablePath:process.env.IRONFRONTS_BROWSER??'/usr/bin/chromium',
-  args:['--no-sandbox','--disable-dev-shm-usage','--enable-unsafe-webgpu','--enable-features=Vulkan',
-    '--use-vulkan=swiftshader','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
-const origin=process.env.IRONFRONTS_ORIGIN??'http://127.0.0.1:5173';
 const fallback=mode==='canvas';
+const browser=await chromium.launch({executablePath:process.env.IRONFRONTS_BROWSER??'/usr/bin/chromium',
+  args:['--no-sandbox','--disable-dev-shm-usage',...(fallback?['--disable-gpu']:['--enable-unsafe-webgpu','--enable-features=Vulkan',
+    '--use-vulkan=swiftshader','--use-angle=swiftshader','--enable-unsafe-swiftshader'])]});
+const origin=process.env.IRONFRONTS_ORIGIN??'http://127.0.0.1:5173';
 const reviewUrl=origin+'/__coastal'+(fallback?'?renderer=canvas2d':'');
 try {
   const page=await browser.newPage({viewport:{width:768,height:432},deviceScaleFactor:1});
   page.on('pageerror',error=>console.error(error));
   page.on('console',message=>{if(message.type()==='error')console.error(message.text());});
   await page.route(reviewUrl,route=>route.fulfill({contentType:'text/html',
-    body:'<style>*{margin:0}canvas{width:100vw;height:100vh;display:block}</style><canvas></canvas>'}));
+    body:'<style>*{margin:0}canvas{position:absolute;inset:0;width:100vw;height:100vh;display:block}</style><canvas></canvas>'}));
   await page.goto(reviewUrl);
   await page.evaluate(async ({quality,fallback})=>{
     const {WorldRenderer}=await import('/src/rendering/renderer.ts');
