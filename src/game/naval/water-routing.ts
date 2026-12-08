@@ -5,6 +5,14 @@ import type { WorldData } from '../world-data';
 
 type Point = { x: number; z: number };
 type Waypoint = Point & { id: number };
+interface WaterGraph {
+  readonly size: number;
+  point(id: number): Point;
+  nearby(origin: Point): number[];
+  neighbors(id: number, from: Point): number[];
+  traversable(from: number, to: number, a: Point, b: Point): boolean;
+}
+
 const GRID_SPACING = 24;
 const GRID_SEARCH_RADIUS = 3;
 const ENDPOINT_RANGE = GRID_SPACING * 4;
@@ -85,30 +93,104 @@ function buildWaterGraph(world: WorldData) {
   }
   const index = new SpatialIndex(waypoints, world.width, ENDPOINT_RANGE);
   const point = (id: number): Point => id < gridSize ? gridPoint(id) : waypoints[id - gridSize];
-  const nearby = (origin: Point): number[] => [
-    ...nearbyGridIds(origin, GRID_SEARCH_RADIUS), ...index.query(origin.x, origin.z, ENDPOINT_RANGE).map(({ id }) => id),
-  ].filter(id => clearWaterSegment(world, origin, point(id)));
+  const nearbyIds = (origin: Point, gridRadius: number, waypointRange: number): number[] => [
+    ...nearbyGridIds(origin, gridRadius), ...index.query(origin.x, origin.z, waypointRange).map(({ id }) => id),
+  ];
+  const nearby = (origin: Point): number[] => nearbyIds(origin, GRID_SEARCH_RADIUS, ENDPOINT_RANGE)
+    .filter(id => clearWaterSegment(world, origin, point(id)));
   const neighbors = (id: number, from: Point): number[] => {
     const authored = seaLinks.get(id) ?? [];
     if (id >= gridSize) return authored;
     return [...authored, ...nearbyGridIds(from, 1)];
   };
-  return { size: gridSize + waypoints.length, gridSize, point, nearby, neighbors };
+  const traversable = (from: number, to: number, a: Point, b: Point): boolean =>
+    (from >= gridSize && to >= gridSize) || clearWaterSegment(world, a, b);
+  return { size: gridSize + waypoints.length, point, nearby, neighbors, traversable, nearbyIds };
 }
 
 const waterGraphs = new WeakMap<WorldData, ReturnType<typeof buildWaterGraph>>();
 
-/** Water-only A* over the open-water grid and authored sea links. */
-export function waterRoute(world: WorldData, start: Point, destination: Point): Point[] | null {
-  const goal = { x: destination.x, z: destination.z };
-  if (!isWater(world, start) || !isWater(world, goal)) return null;
-  if (clearWaterSegment(world, start, goal)) return [goal];
-  let graph = waterGraphs.get(world);
-  if (!graph) {
-    graph = buildWaterGraph(world);
-    waterGraphs.set(world, graph);
+/** Use raster cells around both endpoints to reach the main sea network around bends. */
+function refineWaterApproaches(
+  world: WorldData, base: ReturnType<typeof buildWaterGraph>,
+  { width: columns, height: rows }: NonNullable<WorldData['provinceIdField']>,
+  start: Point, goal: Point,
+): WaterGraph {
+  const cellWidth = world.width / columns, cellHeight = world.height / rows;
+  const firstApproachId = base.size;
+  const approachNodes: Array<Point & { column: number; row: number }> = [];
+  const byCell = new Map<number, number>();
+  const wrapColumn = (column: number): number => ((column % columns) + columns) % columns;
+  const cellAt = ({ x, z }: Point) => ({
+    column: Math.min(columns - 1, Math.floor(wrapX(x, world.width) / world.width * columns)),
+    row: Math.min(rows - 1, Math.floor(z / world.height * rows)),
+  });
+  const radiusX = Math.ceil(ENDPOINT_RANGE / cellWidth), radiusZ = Math.ceil(ENDPOINT_RANGE / cellHeight);
+  const endpoints = [start, goal];
+  for (const origin of endpoints) {
+    const { column, row } = cellAt(origin);
+    const bottom = Math.min(row + radiusZ, rows - 1);
+    for (let r = Math.max(0, row - radiusZ); r <= bottom; r++) {
+      for (let dx = -radiusX; dx <= radiusX; dx++) {
+        const c = wrapColumn(column + dx), cell = r * columns + c;
+        if (byCell.has(cell)) continue;
+        const p = { x: (c + 0.5) * cellWidth, z: (r + 0.5) * cellHeight };
+        if (!isWater(world, p)) continue;
+        byCell.set(cell, firstApproachId + approachNodes.length);
+        approachNodes.push({ ...p, column: c, row: r });
+      }
+    }
   }
-  const { size, gridSize, point, nearby, neighbors } = graph;
+
+  const approachAt = (point: Point): number | undefined => {
+    const { column, row } = cellAt(point);
+    return byCell.get(row * columns + column);
+  };
+  const coarseToFine = new Map<number, number>();
+  const fineToCoarse = new Map<number, number[]>();
+  for (const origin of endpoints) {
+    // Include coarse waypoints out to the corners of the square search area.
+    const candidates = base.nearbyIds(origin, GRID_SEARCH_RADIUS + 2, Math.SQRT2 * (ENDPOINT_RANGE + GRID_SPACING));
+    for (const id of candidates) {
+      if (coarseToFine.has(id)) continue;
+      const fine = approachAt(base.point(id));
+      if (fine === undefined) continue;
+      coarseToFine.set(id, fine);
+      const links = fineToCoarse.get(fine) ?? [];
+      links.push(id);
+      fineToCoarse.set(fine, links);
+    }
+  }
+
+  return {
+    size: firstApproachId + approachNodes.length,
+    point: (id) => id < firstApproachId ? base.point(id) : approachNodes[id - firstApproachId],
+    nearby(origin) {
+      const fine = approachAt(origin);
+      return fine === undefined ? base.nearby(origin) : [...base.nearby(origin), fine];
+    },
+    neighbors(id, from) {
+      if (id < firstApproachId) {
+        const fine = coarseToFine.get(id);
+        return fine === undefined ? base.neighbors(id, from) : [...base.neighbors(id, from), fine];
+      }
+      const { column, row } = approachNodes[id - firstApproachId];
+      const steps = [row * columns + wrapColumn(column - 1), row * columns + wrapColumn(column + 1),
+        (row - 1) * columns + column, (row + 1) * columns + column];
+      const neighbors = [...(fineToCoarse.get(id) ?? [])];
+      for (const cell of steps) {
+        const next = byCell.get(cell);
+        if (next !== undefined) neighbors.push(next);
+      }
+      return neighbors;
+    },
+    // Refined links connect points in the same water cell or two adjacent water cells.
+    traversable: (from, to, a, b) => from >= firstApproachId || to >= firstApproachId || base.traversable(from, to, a, b),
+  };
+}
+
+function searchWaterGraph(world: WorldData, graph: WaterGraph, start: Point, goal: Point): Point[] | null {
+  const { size, point, nearby, neighbors, traversable } = graph;
   const starts = nearby(start), ends = new Set(nearby(goal));
   if (!starts.length || !ends.size) return null;
   const cost = new Float64Array(size).fill(Infinity), previous = new Int32Array(size).fill(-1);
@@ -148,12 +230,26 @@ export function waterRoute(world: WorldData, start: Point, destination: Point): 
       if (closed[next]) continue;
       const q = point(next), candidate = cost[id] + distance(p, q);
       if (candidate >= cost[next]) continue;
-      // Authored links were checked when built. Check grid links on demand.
-      if ((id < gridSize || next < gridSize) && !clearWaterSegment(world, p, q)) continue;
+      if (!traversable(id, next, p, q)) continue;
       cost[next] = candidate;
       previous[next] = id;
       heap.push(candidate + distance(q, goal), next);
     }
   }
   return null;
+}
+
+/** Water-only routing with finer coastal approaches when the sea network cannot reach a click. */
+export function waterRoute(world: WorldData, start: Point, destination: Point): Point[] | null {
+  const goal = { x: destination.x, z: destination.z };
+  if (!isWater(world, start) || !isWater(world, goal)) return null;
+  if (clearWaterSegment(world, start, goal)) return [goal];
+  let graph = waterGraphs.get(world);
+  if (!graph) {
+    graph = buildWaterGraph(world);
+    waterGraphs.set(world, graph);
+  }
+  const route = searchWaterGraph(world, graph, start, goal);
+  if (route || !world.provinceIdField) return route;
+  return searchWaterGraph(world, refineWaterApproaches(world, graph, world.provinceIdField, start, goal), start, goal);
 }

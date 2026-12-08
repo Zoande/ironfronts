@@ -138,6 +138,7 @@ export function buildWorldData(input: WorldDataInputs): WorldData {
     provinceOwner: (provinceId: number) => provinceOwners[provinceId + 1] ?? 0,
     landNeighbors,
     provinceAt,
+    provinceIdField,
     isWaterSegment,
     terrainClassAt,
     connections: input.connections,
