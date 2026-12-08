@@ -60,7 +60,7 @@ const TECHNOLOGY_CATEGORIES: ReadonlyArray<{
   { id: 'armored', label: 'Armored', icon: 'unit-medium-tank', lines: [
     { id: 'light-tank', technology: 'lightTank', label: 'Light Tanks', shortLabel: 'Light Tanks', icon: 'unit-light-tank', description: 'Develops fast tanks for mobile operations.' },
     { id: 'medium-tank', technology: 'mediumTank', label: 'Medium Tanks', shortLabel: 'Medium Tanks', icon: 'unit-medium-tank', description: 'Develops frontline tanks with balanced mobility and firepower.' },
-    { id: 'heavy-tank', technology: 'heavyTank', label: 'Heavy Tanks', shortLabel: 'Heavy Tanks', icon: 'unit-medium-tank', description: 'Develops slow tanks with thick armor and stronger anti-armor fire.' },
+    { id: 'heavy-tank', technology: 'heavyTank', label: 'Heavy Tanks', shortLabel: 'Heavy Tanks', icon: 'unit-heavy-tank', description: 'Develops slow tanks with thick armor and stronger anti-armor fire.' },
   ] },
   { id: 'navy', label: 'Navy', icon: 'unit-battleship', lines: [
     { id: 'transport-service', technology: 'navy', label: 'Transport Ships', shortLabel: 'Transports', icon: 'unit-transport', description: 'Unlocks sea movement for land armies and improves the convoys that form when they embark.' },
@@ -72,7 +72,7 @@ const TECHNOLOGY_CATEGORIES: ReadonlyArray<{
   { id: 'airforce', label: 'Air Force', icon: 'unit-fighter', lines: [
     { id: 'light-fighter', technology: 'lightFighter', label: 'Light Fighters', shortLabel: 'Fighters', icon: 'unit-fighter', description: 'Fast aircraft for air superiority and interception.' },
     { id: 'medium-bomber', technology: 'mediumBomber', label: 'Medium Bombers', shortLabel: 'Medium Bombers', icon: 'unit-bomber', description: 'Tactical aircraft effective against infantry and light armor.' },
-    { id: 'heavy-bomber', technology: 'heavyBomber', label: 'Heavy Bombers', shortLabel: 'Heavy Bombers', icon: 'unit-bomber', description: 'Long-range aircraft for heavy armor.' },
+    { id: 'heavy-bomber', technology: 'heavyBomber', label: 'Heavy Bombers', shortLabel: 'Heavy Bombers', icon: 'unit-heavy-bomber', description: 'Long-range aircraft for heavy armor.' },
     { id: 'naval-bomber', technology: 'navalBomber', label: 'Naval Bombers', shortLabel: 'Naval Bombers', icon: 'unit-naval-bomber', description: 'Maritime strike aircraft for ships and detected submarines.' },
   ] },
 ];

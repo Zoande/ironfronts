@@ -36,7 +36,7 @@ const UNIT_PRODUCTION_ICON: Readonly<Partial<Record<string, IconName>>> = {
   'armored-car': 'unit-armored-car',
   'light-tank': 'unit-light-tank',
   'medium-tank': 'unit-medium-tank',
-  'heavy-tank': 'unit-medium-tank',
+  'heavy-tank': 'unit-heavy-tank',
 };
 
 export function createProvincePanel(

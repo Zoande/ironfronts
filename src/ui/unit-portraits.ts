@@ -61,7 +61,7 @@ export function createUnitPortrait(typeId: string, label: string): HTMLElement {
   frame.className = 'ifg-army-unit__portrait';
   frame.setAttribute('role', 'img');
   frame.setAttribute('aria-label', label);
-  const raster = rasterPortrait(portraitFamily(typeId));
+  const raster = rasterPortrait(unitFamilyId(typeId)) ?? rasterPortrait(portraitFamily(typeId));
   if (raster) {
     const img = document.createElement('img');
     img.src = raster;

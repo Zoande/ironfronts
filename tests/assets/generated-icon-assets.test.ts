@@ -14,6 +14,7 @@ const paintedIcons = [
   'unit-light-tank-icon.png',
   'unit-medium-tank-icon.png',
   'structure-barracks-icon.png',
+  'structure-airbase-icon.png',
   'structure-tank-plant-icon.png',
   'structure-ordnance-icon.png',
   'command-move.png',
@@ -55,6 +56,17 @@ describe('painted WW2 icon assets', () => {
 
   it.each(paintedIcons)('%s is wired through the HUD icon registry', (name) => {
     expect(iconRegistry).toContain(`ironfrontsPng('${name.slice(0, -4)}')`);
+  });
+
+  it.each(['cruiser', 'anti-air', 'heavy-tank', 'heavy-bomber', 'naval-bomber'])('%s shares transparent artwork between its HUD icon and portrait', (unit) => {
+    const bytes = readFileSync(path.join(root, 'src/ui/assets/units', `${unit}.png`));
+    const image = PNG.sync.read(bytes);
+    expect([image.width, image.height]).toEqual([256, 256]);
+    expect(image.data[3]).toBe(0);
+    expect(image.data.some((value, index) => index % 4 === 3 && value === 255)).toBe(true);
+    expect(bytes.byteLength).toBeLessThan(140_000);
+    expect(iconRegistry).toContain(`./assets/units/${unit}.png?url`);
+    expect(iconRegistry).toContain(`'unit-${unit}': { kind: 'img'`);
   });
 });
 

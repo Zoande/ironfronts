@@ -124,7 +124,7 @@ const LAND_UNIT_TYPES: readonly UnitType[] = [
     name: 'Heavy Tank',
     category: 'armor',
     armorClass: 'heavy',
-    icon: 'unit-medium-tank',
+    icon: 'unit-heavy-tank',
     maxHp: 240,
     speed: GAME_PACE.movement.unitWorldUnitsPerHour['heavy-tank'],
     attack: damagePerHour(31, 28, 21),
