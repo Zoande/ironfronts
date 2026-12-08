@@ -124,3 +124,15 @@ it('keeps surviving actors at their interpolated poses when reinforcements join 
     }
   }
 });
+
+it('drops hidden representatives and starts a fresh column at the observed position on reacquisition',()=>{
+  const {tick,armies}=encounter('infantry');
+  const first=tick(0,68,'moving').models.slice(0,4);
+  const phases=new Set(first.map(m=>m[9]));
+  armies[1].contact='contact';
+  expect(tick(.2,72,'moving').models.every(m=>!phases.has(m[9]))).toBe(true);
+  armies[1].contact='visible';
+  const visible=tick(8,150,'moving').models.filter(m=>phases.has(m[9]));
+  expect(visible).toHaveLength(4);
+  expect(visible.every(m=>Math.abs(m[0]-armies[1].x)<20)).toBe(true);
+});

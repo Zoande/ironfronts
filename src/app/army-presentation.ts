@@ -181,6 +181,7 @@ export function createArmyPresentation(
     const worldWidth = renderer.manifest?.world.width ?? 0;
     const routeWidth = renderer.manifest?.world.wrapX ? worldWidth : 0;
     const activeArmyIds = new Set<string>();
+    const visibleColumns = new Set<string>();
     const activeModelKeys = new Set<string>();
     let selectedCenter: ArmyMotionSample | undefined;
     armyPickScratch.length = 0;
@@ -522,6 +523,7 @@ export function createArmyPresentation(
         if(land && marching){
           road=columns.get(army.id)??new ColumnRoute();
           columns.set(army.id,road);
+          visibleColumns.add(army.id);
           road.update(armyMotion,route??[],desiredHeading,worldW);
         } else columns.delete(army.id);
         const restSlots: ReadonlyArray<readonly [number, number]> = [
@@ -735,7 +737,7 @@ export function createArmyPresentation(
       if (!activeModelKeys.has(key)) { previousArmyModelPositions.delete(key); landTravel.delete(key); grades.delete(key); }
     }
     fieldMotion.retain(activeModelKeys);
-    for(const id of columns.keys())if(!activeArmyIds.has(id))columns.delete(id);
+    for(const id of columns.keys())if(!visibleColumns.has(id))columns.delete(id);
     for(const id of fought)if(!activeArmyIds.has(id))fought.delete(id);
     for(const id of battleFacing.keys())if(!activeArmyIds.has(id))battleFacing.delete(id);
     const works=fieldworks.collect(renderer.unitAnimationTime,new Set(armies.filter(a=>a.contact==='visible').map(a=>a.id)),(x,z)=>renderer.isWorldPointVisible(x,z,12));
