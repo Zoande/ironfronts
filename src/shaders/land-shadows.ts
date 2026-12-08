@@ -25,7 +25,7 @@ struct ShadowOut {
   var local=select(corner*radii[min(family,3u)]*${TROOP_MODEL_SCALE},vec2f(corner.x*6.5,corner.y*12.0+9.0),ship);
   // The new silhouettes have different beam and length at the authored map scale.
   let paintedShip = ship;
-  let hulls = array<vec2f,5>(vec2f(2.10,9.1),vec2f(3.20,15.6),vec2f(1.46,12.1),vec2f(1.08,10.4),vec2f(1.96,14.4));
+  let hulls = array<vec2f,5>(vec2f(3.15,13.65),vec2f(3.20,15.6),vec2f(1.46,12.1),vec2f(1.08,10.4),vec2f(1.96,14.4));
   let hull = hulls[select(0u,clamp(kind,9u,12u)-8u,kind>=9u)];
   if (paintedShip) {
     local = vec2f(corner.x * hull.x * 4.0, mix(-hull.y,hull.y*3.1,corner.y*.5+.5));

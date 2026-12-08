@@ -45,7 +45,7 @@ import {
   extractFrustumPlanes, sphereIntersectsFrustum, sphereIntersectsHorizontalWorldWindow, WORLD_COPY_INDICES, worldCopies,
 } from './visibility';
 import { sampleWrappedField } from './world-sampling';
-import { findTransferSite } from './shore-transfer';
+import { findTransferSite, type TransferSite } from './shore-transfer';
 import { GroundClearance, contactSize } from './ground-clearance';
 import { NavalModelWater, type NavalModelLeg } from './naval-model-placement';
 import { defaultWorldAssetReader, type CanvasWorldAssetBuffers, type WorldAssetBuffers, type WorldAssetReader } from './world-assets';
@@ -160,6 +160,7 @@ export class WorldRenderer {
   /** Static road junction and small-town markers. */
   private mapMarkers?: InstanceLayer;
   private mapReferences?: MapReferenceLayer;
+  private readonly staticQuays=new Map<{x:number;z:number},TransferSite|null>();
   private armyOverlays?: ArmyOverlays;
   private static readonly ARMY_MODEL_RANGE_BASE = 1_900;
   /** Flat (ax, az, bx, bz) edges of the movement/road graph — junction input. */
@@ -793,6 +794,7 @@ export class WorldRenderer {
   private releaseGpu(): void {
     this.armyOverlays = undefined;
     this.mapReferences = undefined;
+    this.staticQuays.clear();
     if (!this.deviceReady) return;
     this.deviceReady = false;
     this.device.removeEventListener('uncapturederror', this.onUncapturedError);
@@ -1180,13 +1182,33 @@ export class WorldRenderer {
 
   transferSite(x:number,z:number,occupied:readonly {x:number;z:number}[]){
     const width=this.manifest.world.width;
-    const quay=this.mapReferences?.ports.some(p=>Math.hypot((p.x-x)-width*Math.round((p.x-x)/width),p.z-z)<18)??false;
-    return findTransferSite({x,z},quay,{
+    let nearest=18,port:{x:number;z:number}|undefined;
+    for(const p of this.mapReferences?.ports??[]){
+      const dx=p.x-x,d=Math.hypot(dx-width*Math.round(dx/width),p.z-z);
+      if(d<nearest){nearest=d;port=p;}
+    }
+    if(port && !occupied.length && this.staticQuays.has(port))return this.staticQuays.get(port)??null;
+    const site=findTransferSite(port??{x,z},!!port,{
       land:(x,z)=>this.provinceIdAtWorld(x,z)>=0,
       clear:(x,z,h,k)=>this.clearGroundPose(x,z,h,k),
       water:(x,z)=>this.navalModelWater.fitsHull(x,z,this.armyOverlays?.navalHullRadius(5)??12),
       height:(x,z)=>this.sampleHeight(x,z),
     },occupied,width);
+    if(port && !occupied.length)this.staticQuays.set(port,site);
+    return site;
+  }
+
+  nearbyQuays():TransferSite[]{
+    if(this.camera.distance>350 || !this.mapReferences)return [];
+    const [x,,z]=this.camera.target,width=this.manifest.world.width;
+    const local=this.mapReferences.ports.map(port=>{
+      const dx=port.x-x;
+      return {port,d:Math.hypot(dx-width*Math.round(dx/width),port.z-z)};
+    }).filter(p=>p.d<155).sort((a,b)=>a.d-b.d).slice(0,3);
+    return local.flatMap(({port})=>{
+      const site=this.transferSite(port.x,port.z,[]);
+      return site?[site]:[];
+    });
   }
 
   clearGroundPose(x:number, z:number, heading:number, kind:number, pad=0):boolean {

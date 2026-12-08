@@ -51,7 +51,7 @@ export function createArmyPresentation(
   const armyMarkerScratch = new Float32Array(28 * 1_024);
   const armyModelScratch = new Float32Array(16 * 4_096);
   const docks=new Map<string,{anchor:{x:number;z:number};site:TransferSite|null}>();
-  const lastVessels=new Map<string,{x:number;z:number;at:number;heading:number}>();
+  const lastVessels=new Map<string,{x:number;z:number;endX:number;endZ:number;at:number;heading:number;turnTo:number}>();
   const shoreProps=new Float32Array(256*16);
   const meshDetails=new Float32Array(4096*2);
   const reactions=new Map<string,number>();
@@ -185,6 +185,7 @@ export function createArmyPresentation(
     let routeCount = 0;
     let propCount=0;
     const activeDocks=new Set<string>();
+    const visibleBerths:TransferSite[]=[];
     const prop=(values:number[])=>{
       if(propCount<256){shoreProps.fill(0,propCount*16,(propCount+1)*16);shoreProps.set(values,propCount++*16);}
     };
@@ -371,7 +372,8 @@ export function createArmyPresentation(
         const marker=shorePoint(site,site.length*.4,0);
         Object.assign(armyMotion,marker,{targetX:marker.x,targetZ:marker.z,remainingMs:0});
         if(selected && selectedArmyIds.size===1)selectedCenter=armyMotion;
-        prop([site.stage.x,site.stage.z,site.quay?1:2,site.length-2.6,site.height+.18,1,0,site.heading]);
+        visibleBerths.push(site);
+        prop([site.stage.x,site.stage.z,site.quay?1:2,site.length-3.1,site.height+.18,1,0,site.heading]);
       }
       displayedPositions.set(army.id, armyMotion);
 
@@ -614,7 +616,7 @@ export function createArmyPresentation(
               transferAlpha=unloading?Math.min(1,(1-progress)/.14):Math.min(1,progress/.10);
               const future=Math.min(1,progress+460/Math.max(1,phaseInfo.durationMs));
               endAlpha=unloading?Math.min(1,(1-future)/.14):Math.min(1,future/.10);
-              lastVessels.set(army.id,{x,z,heading:modelHeading,at:now});
+              lastVessels.set(army.id,{x,z,endX:x,endZ:z,heading:modelHeading,turnTo:modelHeading,at:now});
             } else {
               const queue=shorePoint(site,-5-index*7,(index%2===0?-1:1)*2.4);
               const legal=nearestClearSlot({...queue,heading:site.heading},{...site.stage,heading:site.heading},
@@ -700,12 +702,20 @@ export function createArmyPresentation(
           if(!handling && group.kind===5){
             const prev=lastVessels.get(army.id),now=renderer.unitAnimationTime;
             if(prev && now-prev.at<1.6){
-              const d=wrappedDistance(prev.x,prev.z,x,z,worldW),f=Math.min(1,Math.max(.01,now-prev.at)*14/Math.max(.001,d));
-              const next={x:prev.x+wrappedDeltaX(prev.x,x,worldW)*f,z:prev.z+(z-prev.z)*f};
-              const safe=renderer.placeNavalModel(5,{start:prev,end:next},{start:prev,end:prev},{x:forwardX,z:forwardZ});
-              if(safe){x=safe.end.x;z=safe.end.z;fromHeading=prev.heading;
-                modelHeading=dampAngle(prev.heading,modelHeading,.35);targetX=x;targetZ=z;}
-              if(d<1)lastVessels.delete(army.id);else lastVessels.set(army.id,{x,z,at:now,heading:modelHeading});
+              const age=now-prev.at,t=Math.min(1,Math.max(0,age/.46));
+              const start={x:prev.x+wrappedDeltaX(prev.x,prev.endX,worldW)*t,z:prev.z+(prev.endZ-prev.z)*t};
+              const d=wrappedDistance(start.x,start.z,targetX,targetZ,worldW);
+              const speed=legSeconds>.01?wrappedDistance(x,z,targetX,targetZ,worldW)/legSeconds:0;
+              const fraction=Math.min(1,.46*Math.max(14,speed*1.35+d*.6)/Math.max(.001,d));
+              const next={x:start.x+wrappedDeltaX(start.x,targetX,worldW)*fraction,z:start.z+(targetZ-start.z)*fraction};
+              const safe=renderer.placeNavalModel(5,{start,end:next},{start,end:start},{x:forwardX,z:forwardZ});
+              if(safe){
+                x=safe.start.x;z=safe.start.z;targetX=safe.end.x;targetZ=safe.end.z;legSeconds=.46;
+                fromHeading=displayedYaw(prev.heading,prev.turnTo,age);
+                modelHeading=dampAngle(fromHeading,modelHeading,.55);
+                lastVessels.set(army.id,{x,z,endX:targetX,endZ:targetZ,at:now,heading:fromHeading,turnTo:modelHeading});
+              }
+              if(d<1)lastVessels.delete(army.id);
             }
           }
           const modelMarching = handling ? traversing : land ? !waiting && traversing && !placing && (!closeCombat || Math.hypot(targetX-x,targetZ-z)>1.4) : marching;
@@ -732,7 +742,7 @@ export function createArmyPresentation(
             | (army.composition?.airMode === 'airborne' ? 128 : 0)
             | (army.composition?.airMode === 'airborne' && army.status === 'idle' ? 64 : 0)
             | (handling ? 64 : 0) | (placing ? 32 : 0) | (group.kind!==17 && !placing && (army.status === 'engaged' || (opponent && (!marching || navalPulse))) ? 8 : 0);
-          const flakTarget=group.kind===13 && observed?.air && Date.now()-observed.at<900
+          const flakTarget=group.kind===13 && observed?.air && Date.now()-observed.at<1400
             ? session.state.armies[observed.target] : undefined;
           if(flakTarget?.contact==='visible'){
             armyModelScratch[modelCursor+6] |= 8 | 2048;
@@ -757,7 +767,7 @@ export function createArmyPresentation(
           const previousTravel = landTravel.get(modelKey) ?? 0;
           const travelled = previousTravel + (modelMarching ? Math.min(30, Math.hypot(x-previousX,z-previous.z)) : 0);
           // Emission follows distance travelled, so paused or stationary columns leave no trail.
-          if(land && modelMarching && !isFoot(group.kind) && trailBudget>0 && renderer.camera.distance<420){
+          if(land && !handling && modelMarching && !isFoot(group.kind) && trailBudget>0 && renderer.camera.distance<420){
             const retreatSmoke=army.status==='retreating' && group.kind!==3;
             const spacing=retreatSmoke ? 2.8 : 6.5;
             if(Math.floor(previousTravel/spacing+phase)!==Math.floor(travelled/spacing+phase)
@@ -769,6 +779,16 @@ export function createArmyPresentation(
                   height:retreatSmoke?1.65:.12,worldSize:retreatSmoke?1.25:.72,
                   lifetimeMs:retreatSmoke?1350:620,intensity:retreatSmoke?.74:.46,
                 });
+              trailBudget--;
+            }
+          }
+          // World-fixed stern foam survives a turn or a stop for a few seconds.
+          if(!land && !aircraft && group.kind!==11 && modelMarching && trailBudget>0 && renderer.camera.distance<420
+            && Math.floor(previousTravel/5)!==Math.floor(travelled/5) && renderer.isWorldPointVisible(x,z,24)){
+            const stern=group.kind===9?15:group.kind===10?12:14;
+            const wx=x-Math.sin(fromHeading)*stern,wz=z+Math.cos(fromHeading)*stern;
+            if(renderer.provinceIdAtWorld(wx,wz)<0){
+              combatEffects.spawn(EFFECT_KIND.ripple,wx,wz,{height:.1,worldSize:1.55,intensity:.24,lifetimeMs:2300});
               trailBudget--;
             }
           }
@@ -835,6 +855,11 @@ export function createArmyPresentation(
     for(const id of columns.keys())if(!visibleColumns.has(id))columns.delete(id);
     for(const id of fought)if(!activeArmyIds.has(id))fought.delete(id);
     for(const id of battleFacing.keys())if(!activeArmyIds.has(id))battleFacing.delete(id);
+    for(const quay of renderer.nearbyQuays?.()??[]){
+      if(visibleBerths.some(site=>wrappedDistance(site.berth.x,site.berth.z,quay.berth.x,quay.berth.z,worldWidth)<22))continue;
+      visibleBerths.push(quay);
+      prop([quay.stage.x,quay.stage.z,1,quay.length-3.1,quay.height+.18,1,0,quay.heading]);
+    }
     const works=fieldworks.collect(renderer.unitAnimationTime,new Set(armies.filter(a=>a.contact==='visible').map(a=>a.id)),(x,z)=>renderer.isWorldPointVisible(x,z,12));
     // The existing 256-instance scenery batch holds cover, gangways and crates.
     const retainWorks=Math.min(works.count,256-propCount);
@@ -1061,7 +1086,7 @@ export function createArmyPresentation(
     lastCombatCameraDistance = renderer.camera.distance;
     const packed = combatEffects.collect(
       Date.now(), { x: renderer.camera.target[0], z: renderer.camera.target[2] },
-      renderer.combatEffectMaxDistance, undefined, (x, z) => renderer.isWorldPointVisible(x, z, 160),
+      renderer.combatEffectMaxDistance, undefined, (x, z) => renderer.isWorldPointVisible(x, z, 160), renderer.manifest?.world.wrapX?renderer.manifest.world.width:0,
     );
     renderer.setCombatEffects(packed.floats, packed.count);
   }

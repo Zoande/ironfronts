@@ -162,7 +162,7 @@ export class CombatEffectPool {
       for (const delay of [80,160]) {
         this.spawn(EFFECT_KIND.muzzleFlash,x,z,{...options,now:now+delay,dir,worldSize:.3,lifetimeMs:45});
         this.spawn(EFFECT_KIND.tracer,x,z,{...options,now:now+delay,dir,travel:distance,worldSize:.2,lifetimeMs:flight});
-        this.spawn(EFFECT_KIND.impact,targetX,targetZ,{now:impactAt+delay,dir,height:.25,worldSize:.35,lifetimeMs:120});
+        this.spawn(water?EFFECT_KIND.splash:EFFECT_KIND.impact,targetX,targetZ,{now:impactAt+delay,dir,height:.25,worldSize:.35,lifetimeMs:120});
       }
     }
     this.spawn(EFFECT_KIND.smoke,x,z,{ ...options,now: now+50,worldSize: small ? .38 : 1.1,
@@ -416,6 +416,7 @@ export class CombatEffectPool {
     maxDistance: number,
     budget = this.capacity,
     isVisible?: (x: number, z: number) => boolean,
+    wrapWidth = 0,
   ): CollectResult {
     const cap = Math.min(budget, this.capacity);
     const out = this.packed;
@@ -446,10 +447,14 @@ export class CombatEffectPool {
       if (count >= cap) break;
       const age = now - r.birth;
       if (age < 0 || age >= r.lifetime) continue;
-      const dx = r.x - camera.x;
-      const dz = r.z - camera.z;
+      const distance=(r.kind===EFFECT_KIND.tracer || r.kind===EFFECT_KIND.projectile) && Number.isFinite(r.dir)
+        ? r.travel*age/r.lifetime : 0;
+      const x=distance?r.x+Math.cos(r.dir)*distance:r.x,z=distance?r.z+Math.sin(r.dir)*distance:r.z;
+      let dx=x-camera.x;
+      if(wrapWidth>0)dx-=Math.round(dx/wrapWidth)*wrapWidth;
+      const dz=z-camera.z;
       if (dx * dx + dz * dz > maxSq) continue;
-      if (isVisible && !isVisible(r.x, r.z)) continue;
+      if (isVisible && !isVisible(x,z)) continue;
       write(r.kind, r.x, r.z, age / r.lifetime, r.seed, r.scale, r.intensity, r.dir,
         r.height, r.travel, r.arc, r.worldSize);
     }

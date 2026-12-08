@@ -292,7 +292,7 @@ export function createCombatFeedback(
                 landBombardmentTargets.set(ev.armyId,{target:ev.targetArmyId,at:Date.now(),air:true});
               }
               if(pendingAir.length>=64)pendingAir.shift();
-              pendingAir.push({at:renderer.unitAnimationTime+(flak&&allowed?.kind===13?.55:0),
+              pendingAir.push({at:renderer.unitAnimationTime+(flak&&allowed?.kind===13?.82:0),
                 source:allowed?ev.armyId:undefined,target:ev.targetArmyId,spot,flak});
             } else if (!visibleShooter) {
               combatEffects.spawn(EFFECT_KIND.explosion,spot.x,spot.z,{height:.4,worldSize:3,lifetimeMs:650});

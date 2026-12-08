@@ -84,9 +84,13 @@ fn combatEffectVertex(
   }
   let uvGround = worldXZ / uniforms.map.xy;
   var ground = heightAt(uvGround);
+  var shotSlope=0.;
   if((kind==1 || kind==2) && effect.c.w>0.0){
     let end=effect.a.xy+vec2f(cos(dir),sin(dir))*effect.c.y;
-    ground=mix(max(SEA_LEVEL,heightAt(effect.a.xy/uniforms.map.xy)),max(SEA_LEVEL,heightAt(end/uniforms.map.xy)),age);
+    let startY=max(SEA_LEVEL,heightAt(effect.a.xy/uniforms.map.xy));
+    let endY=max(SEA_LEVEL,heightAt(end/uniforms.map.xy));
+    ground=mix(startY,endY,age);
+    shotSlope=(endY-startY+select(.15,-effect.c.z,effect.c.z<0.)-effect.c.x)/max(.1,effect.c.y);
   }
   if(kind==10 || kind==11){ground=SEA_LEVEL;}
   var rise = select(0.0, age * select(26.0,effect.c.w*1.3,effect.c.w>0.0), kind == 4 || kind == 5); // dust / smoke drift up
@@ -150,7 +154,7 @@ fn combatEffectVertex(
     // diagonal or vertical shot look detached from the combatants.
     let aheadWorld = vec3f(
       worldPos.x + cos(dir) * 24.0,
-      worldPos.y,
+      worldPos.y + shotSlope * 24.,
       worldPos.z + sin(dir) * 24.0,
     );
     let aheadClip = uniforms.viewProjection * vec4f(aheadWorld, 1.0);

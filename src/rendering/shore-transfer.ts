@@ -58,10 +58,10 @@ export function transferActor(site:TransferSite,queue:Point,index:number,count:n
   const t=unloading?1-progress:progress;
   const width=Math.min(.46,Math.max(.00001,5600/Math.max(1,durationMs)));
   const start=.95-width-(count-1-index)*(.72-width)/Math.max(1,count-1);
-  const step=ease((t-start)/width),ramp=Math.max(2,site.length-2.6);
+  const step=ease((t-start)/width),ramp=Math.max(2,site.length-3.1);
   const seconds=t*durationMs/1000;
-  const carryPhase=(seconds/7+phase)%1;
-  const work=foot && step===0 && t>.025 && t<start;
+  const carryPhase=(seconds/7+phase*.18)%1;
+  const work=foot && step===0 && t<start;
   const walk=work?(.5-.5*Math.cos(carryPhase*2*Math.PI))*.67:0;
   const approach=Math.max(walk,clamp(step*2.7));
   const lift=clamp((step-.37)/.63);
@@ -72,5 +72,5 @@ export function transferActor(site:TransferSite,queue:Point,index:number,count:n
   const retreat=unloading!==Boolean(work && carryPhase>.5);
   const heading=lift>0?site.heading:Math.atan2(entrance.x-queue.x,queue.z-entrance.z);
   return {x,z,heading:heading+(retreat?Math.PI:0),opacity:1-ease((step-.79)/.21),
-    deck:lift>0?site.height+.18+(2.6-site.height-.18)*lift:-1,crate:work && carryPhase<.51};
+    deck:lift>0?site.height+.18+(2.6-site.height-.18)*lift:-1,crate:foot && ((work && carryPhase<.51) || (step>0 && step<.81))};
 }

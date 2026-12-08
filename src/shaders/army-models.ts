@@ -67,7 +67,7 @@ fn transferProp(vertex:u32,m:ArmyModel,copy:f32)->ModelOut {
     if(part==1u||part==2u){size=vec3f(.04,.415,.45);off.x=select(-.32,.32,part==2u);tint=vec3f(.17,.18,.15);}
     if(part==3u){size=vec3f(.55,.045,.045);off=vec3f(0,.29,-.445);tint=vec3f(.60,.43,.24);}
   } else {
-    let beach=m.a.z==2.;let width=select(3.0,2.4,beach);
+    let beach=m.a.z==2.;let width=select(3.65,3.10,beach);
     if(part<18u){
       let t=(f32(part)+.5)/18.;off=vec3f(0,mix(m.b.x,2.6,t)-.14,-length*t);
       size=vec3f(width,.14,length/36.-.018);
@@ -147,7 +147,7 @@ fn armyKindCountVertex(
   output.uv = corner;
   output.color = unpackModelRgb(model.a.z);
   output.count = model.b.x;
-  output.alpha = (1.0 - smoothstep(1500.0, 1900.0, uniforms.interaction.y)) * (1.0 - mapFog(worldPosition.xz));
+  output.alpha = transferOpacity(model.b.y,uniforms.sunTime.w-model.d.w) * (1.0 - smoothstep(1500.0, 1900.0, uniforms.interaction.y)) * (1.0 - mapFog(worldPosition.xz));
   let pixelCenter = vec2f(23.0, 1.0);
   // viewport.z (backing-store scale) holds the count badge at a constant CSS
   // size so it doesn't grow when the graphics preset lowers the render scale.
