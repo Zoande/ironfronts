@@ -4,7 +4,9 @@ import {
   type ArmyCommandOutcome, type DelayBatchAcknowledgement,
 } from '@ironfronts/protocol';
 import { NORMAL_GAME_SPEED } from '../game/pacing';
+import { SIMULATION_SPEED_TRACKS } from '../game/session/simulation-speeds';
 import { connectGame } from './auth-api';
+import { AuthApiError } from './api-error';
 import { refreshClientOnce } from './refresh-client';
 import { applyDelta } from './replica-store';
 import { InterpolatedGameClock, type GameClockReading } from './game-clock';
@@ -31,6 +33,8 @@ export class GameConnection extends EventTarget {
   revision = 0;
   baselineGeneration = 0;
   status: ConnectionStatus = 'connecting';
+  /** A terminal failure needs the player to return to command/rejoin, not another automatic retry. */
+  failureReason?: string;
   /** Granted by the authenticated server handshake for this connection. */
   debugEnabled = false;
   authoritativeOrderQueues = false;
@@ -48,6 +52,8 @@ export class GameConnection extends EventTarget {
   private closed = false;
   private attempt = 0;
   private retryTimer?: number;
+  private reconnectFailures = 0;
+  private descriptorAbort?: AbortController;
   private resyncTimer?: number;
   private heartbeat?: number;
   private cancelConnect?: () => void;
@@ -65,6 +71,7 @@ export class GameConnection extends EventTarget {
   private lastHeartbeatAt = 0;
   private lastHealthLogAt = 0;
   private readonly diagnosticSessionId = crypto.randomUUID();
+  private diagnosticSequence = 0;
   private readonly diagnosticBacklog: Array<{
     level: 'debug' | 'info' | 'warn' | 'error'; event: string;
     clientEpochMs: number; fields: DiagnosticFields;
@@ -114,14 +121,21 @@ export class GameConnection extends EventTarget {
     onStage?.('Contacting command server');
     const descriptorStarted = performance.now();
     let descriptor: Awaited<ReturnType<typeof connectGame>>;
+    const descriptorAbort = new AbortController();
+    this.descriptorAbort = descriptorAbort;
+    const descriptorTimeout = window.setTimeout(() => descriptorAbort.abort(), 10_000);
     try {
-      descriptor = await connectGame(this.gameId);
+      descriptor = await connectGame(this.gameId, descriptorAbort.signal);
     } catch (error) {
       this.trace('error', 'connection_descriptor_failed', {
         attempt, milliseconds: performance.now() - descriptorStarted,
+        status: error instanceof AuthApiError ? error.status : null,
         message: error instanceof Error ? error.message : String(error),
       });
       throw error;
+    } finally {
+      window.clearTimeout(descriptorTimeout);
+      if (this.descriptorAbort === descriptorAbort) this.descriptorAbort = undefined;
     }
     this.trace('info', 'connection_descriptor_received', {
       attempt, milliseconds: performance.now() - descriptorStarted,
@@ -129,8 +143,10 @@ export class GameConnection extends EventTarget {
     });
     if (this.closed || attempt !== this.attempt) return;
     if (descriptor.protocolVersion !== PROTOCOL_VERSION) {
-      if (refreshClientOnce()) throw new Error('Updating the game client…');
-      throw new Error('The game client and server are on different versions. Try again shortly.');
+      const message = refreshClientOnce() ? 'Updating the game client…'
+        : 'The game client and server are on different versions. Try again shortly.';
+      this.stopReconnecting(message, 'incompatible');
+      throw new Error(message);
     }
     await new Promise<void>((resolve, reject) => {
       const socket = new WebSocket(descriptor.websocketUrl);
@@ -183,8 +199,7 @@ export class GameConnection extends EventTarget {
           this.debugUnlockAvailable = message.debugUnlockAvailable ?? message.debugEnabled;
           this.dispatchEvent(new Event('debug-access'));
           if (this.world && this.world.hash !== message.world.hash) {
-            this.setStatus('incompatible'); this.closed = true;
-            this.dispatchEvent(new CustomEvent('connection-error', { detail: 'The world changed. Return to command and rejoin.' }));
+            this.stopReconnecting('The world changed. Return to command and rejoin.', 'incompatible');
             settleError(new Error('World changed.'), 1008, 'World changed'); return;
           }
           this.world = message.world;
@@ -203,6 +218,8 @@ export class GameConnection extends EventTarget {
           this.lastServerNow = this.serverEpochMs;
           this.gameClock.synchronize(message.clock);
           this.setStatus('ready');
+          this.reconnectFailures = 0;
+          this.failureReason = undefined;
           this.commandQueue.resume();
           this.flushDiagnosticBacklog();
           this.trace('info', 'baseline_applied', {
@@ -210,6 +227,7 @@ export class GameConnection extends EventTarget {
             bytes: rawBytes, connectionMilliseconds: performance.now() - this.connectedAtMs,
           });
           this.dispatchEvent(new CustomEvent('state', { detail: { baseline: true } }));
+          this.dispatchEvent(new Event('dev-sim-speed'));
           if (!ready) {
             ready = true; settled = true; window.clearTimeout(timeout); this.cancelConnect = undefined;
             this.startHeartbeat(); resolve();
@@ -224,9 +242,16 @@ export class GameConnection extends EventTarget {
             });
             this.resync(); return;
           }
+          const previousTimeline = this.state.timeline;
           this.state = applyDelta(this.state, message.delta); this.revision = message.revision;
           this.receivedDeltas++;
           this.dispatchEvent(new CustomEvent('state', { detail: { baseline: false } }));
+          const timeline = this.state.timeline;
+          if (previousTimeline?.speed !== timeline?.speed || SIMULATION_SPEED_TRACKS.some(track =>
+            previousTimeline?.speeds?.[track] !== timeline?.speeds?.[track])) {
+            this.devSimSpeed = timeline?.speed ?? this.devSimSpeed;
+            this.dispatchEvent(new Event('dev-sim-speed'));
+          }
           for (const entry of message.events) this.emitEvent(entry);
         } else if (message.type === 'commandAck') {
           const pending = this.pending.get(message.commandId);
@@ -287,7 +312,15 @@ export class GameConnection extends EventTarget {
         this.commandQueue.clear('Connection lost; queued order was not sent.');
         this.failPending('Connection lost; command outcome may be unknown.');
         if (!ready) { settleError(new Error('Game connection closed before the battlefield state arrived.')); return; }
-        if (!this.closed) { this.setStatus('disconnected'); this.scheduleReconnect(1_000); }
+        if (!this.closed) {
+          if (event.code === 4401) {
+            this.stopReconnecting('Your session has ended. Return to command and sign in again.');
+          } else if (event.code === 1008 || event.code === 1002) {
+            this.stopReconnecting(event.reason || 'The server rejected this connection. Return to command and rejoin.');
+          } else {
+            this.setStatus('disconnected'); this.scheduleReconnect();
+          }
+        }
       });
     });
   }
@@ -324,13 +357,33 @@ export class GameConnection extends EventTarget {
       this.send({ type: 'ping', sentAt: now });
     }, 1_000);
   }
-  private scheduleReconnect(delay: number): void {
+  private stopReconnecting(message: string, status: 'closed' | 'incompatible' = 'closed'): void {
+    this.failureReason = message;
+    this.terminate(status);
+    this.dispatchEvent(new CustomEvent('connection-error', { detail: message }));
+  }
+  private scheduleReconnect(retryAfterMs = 0): void {
     window.clearTimeout(this.retryTimer);
     if (this.closed) return;
+    const backoff = Math.min(30_000, 1_000 * 2 ** Math.min(this.reconnectFailures++, 5));
+    // Keep the first reconnect fast; spread repeated failures so all players
+    // do not hammer a recovering service on the same 2.5-second boundary.
+    const delay = Math.max(Math.min(retryAfterMs, 300_000), this.reconnectFailures === 1
+      ? backoff : Math.round(backoff * (0.75 + Math.random() * 0.25)));
     this.trace('warn', 'reconnect_scheduled', { delayMilliseconds: delay, attempt: this.attempt + 1 });
     this.retryTimer = window.setTimeout(() => {
       this.retryTimer = undefined;
-      if (!this.closed) void this.connect().catch(() => { if (!this.closed) { this.setStatus('disconnected'); this.scheduleReconnect(2_500); } });
+      if (!this.closed) void this.connect().catch((error: unknown) => {
+        if (this.closed) return;
+        if (error instanceof AuthApiError && error.status >= 400 && error.status < 500
+          && error.status !== 408 && error.status !== 429) {
+          this.stopReconnecting(error.status === 401
+            ? 'Your session has ended. Return to command and sign in again.' : error.message);
+          return;
+        }
+        this.setStatus('disconnected');
+        this.scheduleReconnect(error instanceof AuthApiError ? error.retryAfterMs : undefined);
+      });
     }, delay);
   }
   private emitEvent(event: FilteredEvent): void {
@@ -401,7 +454,12 @@ export class GameConnection extends EventTarget {
     if (level === 'error') console.error('[ironfronts]', {
       timestamp: new Date().toISOString(), source: 'browser', event, ...consoleFields,
     });
-    const entry = { level, event: event.slice(0, 80), clientEpochMs: Date.now(), fields: boundedFields };
+    const entry = { level, event: event.slice(0, 80), clientEpochMs: Date.now(), fields: {
+      ...boundedFields, browserSessionId: this.diagnosticSessionId,
+      eventSequence: ++this.diagnosticSequence,
+      connectionAttempt: typeof fields.attempt === 'number' ? fields.attempt : this.attempt,
+      clientMonotonicMs: performance.now(),
+    } };
     if (this.status !== 'ready' || this.socket?.readyState !== WebSocket.OPEN) {
       this.diagnosticBacklog.push(entry);
       if (this.diagnosticBacklog.length > 100) this.diagnosticBacklog.shift();
@@ -420,11 +478,14 @@ export class GameConnection extends EventTarget {
     const payload = JSON.stringify({
       type: 'clientDiagnostic', level: entry.level, event: entry.event,
       clientEpochMs: entry.clientEpochMs,
-      fields: { browserSessionId: this.diagnosticSessionId, ...entry.fields },
+      fields: entry.fields,
     } satisfies ClientMessage);
     // Diagnostic text may expand under JSON escaping; optional telemetry must
     // never close the gameplay connection by exceeding its payload contract.
-    if (new TextEncoder().encode(payload).byteLength <= GAMEPLAY_MAX_PAYLOAD_BYTES) this.socket?.send(payload);
+    if (new TextEncoder().encode(payload).byteLength <= GAMEPLAY_MAX_PAYLOAD_BYTES) {
+      try { this.socket?.send(payload); }
+      catch { /* Optional telemetry must never interrupt gameplay or reconnect cleanup. */ }
+    }
   }
 
   private flushDiagnosticBacklog(): void {
@@ -466,14 +527,16 @@ export class GameConnection extends EventTarget {
     for (const entry of this.pending.values()) { window.clearTimeout(entry.timer); entry.settle(false, reason); }
     this.pending.clear();
   }
-  close(): void {
-    if (this.closed && this.status === 'closed') return;
+  close(): void { this.terminate('closed'); }
+  private terminate(status: 'closed' | 'incompatible'): void {
+    if (this.closed) return;
     this.closed = true; this.attempt++;
+    this.descriptorAbort?.abort(); this.descriptorAbort = undefined;
     window.clearTimeout(this.retryTimer); window.clearTimeout(this.resyncTimer); window.clearInterval(this.heartbeat);
     window.clearTimeout(this.diagnosticTimer); this.diagnosticTimer = undefined;
     this.cancelConnect?.(); this.cancelConnect = undefined;
     this.commandQueue.clear('Connection closed; queued order was not sent.');
-    this.failPending('Connection closed.'); this.setStatus('closed');
+    this.failPending('Connection closed.'); this.setStatus(status);
     this.socket?.close(1000, 'Client closed'); this.socket = null;
   }
 }

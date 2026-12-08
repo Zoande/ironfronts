@@ -129,4 +129,31 @@ describe('restored state invariants', () => {
     ctx.state.armies = { a: crossing };
     expect(() => parseGameState(ctx.state)).toThrow(/transport manifestation/i);
   });
+
+  it.each(['embarking', 'atSea', 'disembarking'] as const)(
+    'restores an expired legacy %s timer without discarding the convoy or its cargo', status => {
+      const ctx = fixture();
+      const crossing = army();
+      crossing.status = status;
+      crossing.navalCrossing = { fromNodeId: 0, toNodeId: 1, hoursRemaining: -0.125 };
+      crossing.transport = createTransportManifestation(crossing, 1);
+      ctx.state.armies = { a: crossing };
+      const restored = parseGameState(ctx.state);
+      expect(restored.armies.a.status).toBe(status);
+      expect(restored.armies.a.navalCrossing).toEqual({ fromNodeId: 0, toNodeId: 1, hoursRemaining: 0 });
+      expect(restored.armies.a.units).toEqual(crossing.units);
+      expect(restored.armies.a.transport).toEqual(crossing.transport);
+      expect(parseGameState(restored).armies.a).toEqual(restored.armies.a);
+    },
+  );
+
+  it.each([NaN, Infinity, -Infinity])('still rejects a non-finite crossing timer (%s)', hoursRemaining => {
+    const ctx = fixture();
+    const crossing = army();
+    crossing.status = 'embarking';
+    crossing.navalCrossing = { fromNodeId: 0, toNodeId: 1, hoursRemaining };
+    crossing.transport = createTransportManifestation(crossing, 1);
+    ctx.state.armies = { a: crossing };
+    expect(() => parseGameState(ctx.state)).toThrow();
+  });
 });

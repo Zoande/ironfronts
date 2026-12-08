@@ -6,14 +6,16 @@ import { treatyArticleIssue } from './treaties';
 import { observeArmies } from '../ai/observations';
 import { provinceHourlyOutput } from '../economy/province-output';
 import { MARKET_REFERENCE_CENTS } from '../economy/market-rules';
+import { createArmyVisibilityContext } from '../visibility';
 
 export function assessDiplomacy(state: GameState, world: WorldData) {
+  const visibility = state.fogOfWar ? createArmyVisibilityContext(state, world) : undefined;
   const knownStrength = new Map<number, Map<number, number>>();
   const strengthFor = (viewer: number): ReadonlyMap<number, number> => {
     let strength = knownStrength.get(viewer);
     if (!strength) {
       strength = new Map();
-      for (const army of observeArmies(state, world, viewer)) {
+      for (const army of observeArmies(state, world, viewer, visibility)) {
         const estimate = army.units?.reduce((sum, group) => sum + group.count, 0) ?? 3;
         strength.set(army.ownerCountryId, (strength.get(army.ownerCountryId) ?? 0) + estimate);
       }
@@ -40,7 +42,7 @@ export function assessDiplomacy(state: GameState, world: WorldData) {
     const [a, b] = key.split(':').map(Number);
     if (state.countries[a] && state.countries[b] && areHostile(state, a, b)) { link(enemies, a, b); link(enemies, b, a); }
   }
-  return { strengthFor, neighbors, enemies, world };
+  return { strengthFor, neighbors, enemies, world, visibility };
 }
 
 export type DiplomacyAssessment = ReturnType<typeof assessDiplomacy>;
@@ -117,8 +119,11 @@ export function assessTreatyPackage(state: GameState, intel: DiplomacyAssessment
   return { articles, transferScale, provinceValues, protectedProvinceIds, recipientProvinceCount };
 }
 
-export function treatyQuotesFor(state: GameState, world: WorldData, viewer: number) {
-  const intel = assessDiplomacy(state, world);
+/** A caller publishing multiple views of the same state can share the
+ * assessment, including each recipient's fog-filtered strength estimate. */
+export function treatyQuotesFor(
+  state: GameState, world: WorldData, viewer: number, intel = assessDiplomacy(state, world),
+) {
   return Object.fromEntries(Object.values(state.countries).map(country => country.id).filter(id => id !== viewer)
     .map(countryId => [countryId, assessTreatyPackage(state, intel, viewer, countryId)]));
 }

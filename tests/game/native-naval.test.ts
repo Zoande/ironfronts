@@ -297,8 +297,8 @@ describe('native fleet and stealth rules', () => {
   });
 
   it('automatically merges militia with infantry and hides militia from scouts below its reveal level', () => {
-    const c = fixture();
-    c.state.fogOfWar = true;
+    const base = fixture();
+    const c = { ...base, state: { ...base.state, fogOfWar: true } };
     c.state.armies.i = army('i', 1, 300, 100, 1, 'infantry', 5);
     c.state.armies.m = army('m', 1, 100, 100, 0, 'militia-l2', 3);
     expect(applyCommand(c, { type: 'moveArmy', countryId: 1, armyId: 'm', x: 300, z: 100 }).ok).toBe(true);

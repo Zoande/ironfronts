@@ -211,7 +211,7 @@ describe('single authoritative game runtime', () => {
     mixed.units.push(makeGroup('militia-l2', 3));
     const scout = army('scout', 2, 250, 100, 2, 'armored-car-l2', 1);
     const observer = army('observer', 2, 250, 100, 2, 'infantry', 1);
-    state.fogOfWar = true;
+    expect(state.fogOfWar).toBe(true);
     state.armies = { mixed, scout, observer };
 
     const before = projectionSchema.parse(runtime.projection(2));

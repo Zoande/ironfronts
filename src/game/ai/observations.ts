@@ -3,7 +3,7 @@ import type { GameState } from '../game-state';
 import type { WorldData } from '../world-data';
 import type { ArmyStatus, ArmyStance, UnitGroup } from '../units/army';
 import type { AircraftMode } from '../air/state';
-import { computeArmyIntelligence } from '../visibility';
+import { computeArmyIntelligence, type ArmyVisibilityContext } from '../visibility';
 import { combatDomain, type CombatDomain } from '../naval/transport';
 
 export interface ObservedArmy {
@@ -21,8 +21,10 @@ export interface ObservedArmy {
   readonly airMode?: AircraftMode;
 }
 
-export function observeArmies(state: GameState, world: WorldData, viewer: number): ObservedArmy[] {
-  const { contacts, partialGroups } = computeArmyIntelligence(state, world, viewer);
+export function observeArmies(
+  state: GameState, world: WorldData, viewer: number, context?: ArmyVisibilityContext,
+): ObservedArmy[] {
+  const { contacts, partialGroups } = computeArmyIntelligence(state, world, viewer, undefined, context);
   return Object.values(state.armies).flatMap(army => {
     const contact = contacts.get(army.id) ?? 'hidden';
     if (contact === 'hidden') return [];

@@ -218,6 +218,35 @@ describe('naval crossing (embark / at sea / disembark)', () => {
     expect(army.navalCrossing).toBeNull();
   });
 
+  it('can save after an oversized embark step and finish an expired legacy crossing after restart', () => {
+    const army = seaArmy();
+    const c = ctx(army);
+    const cargo = structuredClone(army.units);
+    expect(issueMoveOrder(c, army.id, 1000, 0).ok).toBe(true);
+    stepMovement(c, 1);
+    stepMovement(c, NAVAL_DWELL_HOURS + 10);
+    expect(army.status).toBe('atSea');
+    expect(army.navalCrossing?.hoursRemaining).toBe(0);
+
+    // Older production saves could contain the negative remainder instead.
+    army.navalCrossing!.hoursRemaining = -10;
+    const restored = { ...c, state: deserializeGameState(serializeGameState(c.state)) };
+    const convoy = restored.state.armies[army.id];
+    expect(convoy.navalCrossing?.hoursRemaining).toBe(0);
+    expect(convoy.status).toBe('atSea');
+    expect(() => validateWorldState(restored)).not.toThrow();
+    stepMovement(restored, 100);
+    expect(convoy.status).toBe('disembarking');
+
+    convoy.navalCrossing!.hoursRemaining = -0.01;
+    const landed = { ...restored, state: deserializeGameState(serializeGameState(restored.state)) };
+    stepMovement(landed, 0.01);
+    expect(landed.state.armies[army.id]).toMatchObject({
+      status: 'idle', x: 1000, order: null, navalCrossing: null, transport: null, units: cargo,
+    });
+    expect(() => validateWorldState(landed)).not.toThrow();
+  });
+
   it('stops a ferry crossing at a stationary submarine concealed along the route', () => {
     const convoy = seaArmy();
     const c = ctx(convoy);

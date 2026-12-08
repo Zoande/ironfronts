@@ -2,8 +2,9 @@ import type { PlayerProjection, ServerMessage } from '@ironfronts/protocol';
 import type { GameRuntime } from './runtime';
 import type { GameplayConnection } from './gameplay-gateway';
 import { diffProjection } from './projection';
-import { collectPendingEvents, eventsForCountry } from './event-feed';
+import { collectPendingEvents, eventsForCountry, type PendingEventBatch } from './event-feed';
 import { deliverBaseline } from './baseline-delivery';
+import type { ProjectionBatch } from './projection-context';
 
 /** Connections advance only after an actual delivery; events can create an
  * otherwise empty delta. Baselines reconcile state after missed events. */
@@ -13,13 +14,15 @@ export class ProjectionPublisher {
   constructor(private readonly runtime: GameRuntime,
     private readonly connections: () => Iterable<GameplayConnection>,
     private readonly send: (connection: GameplayConnection, message: ServerMessage) => boolean,
-    private readonly speed: () => number) {}
+    private readonly speed: () => number,
+    private readonly observeEvents?: (batch: PendingEventBatch, revision: number) => void) {}
 
   publish(): void {
     const batch = collectPendingEvents(this.runtime, this.revision);
     // eventsForCountry is a no-op for every country when the batch is empty
     // (the common case, most ticks) — skip the ~200-country scan entirely.
     if (batch.countryEvents.length || batch.combatEvents.length || batch.publicEvents.length) {
+      this.observeEvents?.(batch, this.revision);
       for (const country of Object.values(this.runtime.session.state.countries)) {
         const additions = eventsForCountry(batch, country.id, this.revision + 1);
         if (!additions.length) continue;
@@ -29,6 +32,7 @@ export class ProjectionPublisher {
     }
     const connections = [...this.connections()];
     const projections = new Map<number, PlayerProjection>();
+    const projectionBatch: ProjectionBatch = { sampledAtEpochMs: Date.now() };
     const revision = this.revision + 1;
     let delivered = false;
     const eventDelivery = new Map<number, { attempted: number; succeeded: number }>();
@@ -36,7 +40,7 @@ export class ProjectionPublisher {
       if (connection.pendingBaseline && !deliverBaseline(connection, connection.pendingBaseline, this.send)) continue;
       let next = projections.get(connection.countryId);
       if (!next) {
-        next = this.runtime.projection(connection.countryId, this.speed());
+        next = this.runtime.projection(connection.countryId, this.speed(), projectionBatch);
         projections.set(connection.countryId, next);
       }
       const delta = diffProjection(connection.projection, next);
