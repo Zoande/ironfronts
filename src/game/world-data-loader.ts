@@ -10,7 +10,7 @@ import type {
   CanonicalRoadNetwork, TerrainClass, WorldCountry, WorldData, WorldProvince,
 } from './world-data';
 import { TERRAIN_CLASS } from './world-data';
-import { wrapX } from './geometry';
+import { wrappedDeltaX, wrapX } from './geometry';
 
 export interface FieldDescriptor {
   readonly width: number;
@@ -71,6 +71,28 @@ export function buildWorldData(input: WorldDataInputs): WorldData {
     return encoded > 0 ? encoded - 1 : -1;
   };
 
+  const isWaterSegment = (startX: number, startZ: number, endX: number, endZ: number): boolean => {
+    const { width: columns, height: rows } = provinceIdField;
+    const x = wrapX(startX, width) / width * columns;
+    const z = startZ / height * rows;
+    const dx = wrappedDeltaX(startX, endX, width) / width * columns;
+    const dz = (endZ - startZ) / height * rows;
+    let column = Math.floor(x), row = Math.floor(z);
+    const stepX = Math.sign(dx), stepZ = Math.sign(dz);
+    const strideX = 1 / Math.abs(dx), strideZ = 1 / Math.abs(dz);
+    let crossX = stepX === 0 ? Infinity : (column + (stepX > 0 ? 1 : 0) - x) / dx;
+    let crossZ = stepZ === 0 ? Infinity : (row + (stepZ > 0 ? 1 : 0) - z) / dz;
+    // Visit each tile the route enters, including thin land between samples.
+    while (true) {
+      const wrappedColumn = ((column % columns) + columns) % columns;
+      if (row < 0 || row >= rows || provinceIdRaster[row * columns + wrappedColumn] !== 0) return false;
+      const crossing = Math.min(crossX, crossZ);
+      if (crossing >= 1) return provinceAt(endX, endZ) < 0;
+      if (crossX === crossing) { column += stepX; crossX += strideX; }
+      if (crossZ === crossing) { row += stepZ; crossZ += strideZ; }
+    }
+  };
+
   const terrainClassAt = (x: number, z: number): TerrainClass => {
     const base = sampleTexel(surfaceField, x, z) * 4;
     if ((surface[base + 3] ?? 0) === 0) return TERRAIN_CLASS.water;
@@ -116,6 +138,7 @@ export function buildWorldData(input: WorldDataInputs): WorldData {
     provinceOwner: (provinceId: number) => provinceOwners[provinceId + 1] ?? 0,
     landNeighbors,
     provinceAt,
+    isWaterSegment,
     terrainClassAt,
     connections: input.connections,
     roadNetwork: input.roadNetwork,

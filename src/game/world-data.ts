@@ -86,6 +86,8 @@ export interface WorldData {
    * nearest-centroid for authoritative assignment.
    */
   readonly provinceAt: (x: number, z: number) => number;
+  /** Tests every province-raster cell along a wrapped straight segment. */
+  readonly isWaterSegment?: (startX: number, startZ: number, endX: number, endZ: number) => boolean;
   /**
    * Authored terrain class under a world position (X wraps), from the surface
    * field. -1 (`TERRAIN_CLASS.water`) when the point is not land.
