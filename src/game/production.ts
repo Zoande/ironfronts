@@ -12,10 +12,11 @@ import { isNativeNavy } from './units/army';
 import type { SimContext } from './sim-context';
 import { awardCommanderXp } from './commander-xp';
 import type { ProductionOrder } from './game-state';
-import type { BuildingId } from './units/unit-types';
+import { BUILDING_MAX_LEVEL, type BuildingId } from './building-ids';
+import { BUILDINGS } from './construction';
 import { BASE_UNIT_IDS, UNIT_TYPE_BY_ID, unitLevelCap, unitType } from './units/unit-catalog';
 import { GAME_PACE } from './pacing';
-import { TECHNOLOGY_LABELS, TECHNOLOGY_MAX_LEVEL, technologyLevels } from './technology';
+import { TECHNOLOGY_LABELS, technologyLevels } from './technology';
 import { generatedArmyName, makeGroup } from './units/army';
 import { mergeFormationAt } from './units/formation-merging';
 import { nearestNode } from './movement/graph';
@@ -42,7 +43,7 @@ export function unitProductionWorkRate(
 ): number {
   const type = UNIT_TYPE_BY_ID.get(unitTypeId);
   if (!type) return 0;
-  const level = Math.min(TECHNOLOGY_MAX_LEVEL, buildingLevel(session, provinceId, type.requiredBuilding));
+  const level = Math.min(BUILDING_MAX_LEVEL, buildingLevel(session, provinceId, type.requiredBuilding));
   if (!level || (type.domain === 'naval' && !shipyardLaunchPoint(session.world, provinceId))) return 0;
   if (type.domain === 'air' && !provinceById(session.world, provinceId)?.urban) return 0;
   const base = session.state.provinceEconomies?.[provinceId]?.productionCapacity ?? 1;
@@ -82,7 +83,7 @@ export function queueUnit(
     return { ok: false, reason: type.domain === 'naval'
       ? 'Requires a Shipyard in a city with navigable sea access.'
       : type.domain === 'air' ? 'Requires an Aircraft Factory in a city.'
-        : `Requires a ${TECHNOLOGY_LABELS[type.requiredBuilding]}.` };
+        : `Requires a ${BUILDINGS[type.requiredBuilding].label}.` };
   }
   const country = session.state.countries[countryId];
   if (!country) return { ok: false, reason: 'Unknown country.' };

@@ -1,7 +1,7 @@
 import { PROTOCOL_VERSION } from './version';
 import { SIMULATION_SPEED_TRACKS } from '../../../src/game/session/simulation-speeds';
-import { AIRCRAFT_FACTORY_MAX_LEVEL, MILITIA_MAX_LEVEL, TECHNOLOGY_BRANCHES, UNIT_TECHNOLOGY_BRANCHES } from '../../../src/game/technology-branches';
-import { BUILDING_IDS } from '../../../src/game/building-ids';
+import { MILITIA_MAX_LEVEL, TECHNOLOGY_BRANCHES, UNIT_TECHNOLOGY_BRANCHES } from '../../../src/game/technology-branches';
+import { BUILDING_IDS, BUILDING_MAX_LEVEL } from '../../../src/game/building-ids';
 import { marketFillSchema, marketOrderSchema, marketPricesSchema } from '../../../src/game/economy/market-schema';
 import { MARKET_HISTORY_SIZE } from '../../../src/game/economy/market-rules';
 import { treatyQuotesSchema, treatySchema } from '../../../src/game/treaty-schema';
@@ -27,13 +27,13 @@ const country = z.object({
   combatRecord: z.object({ kills: integer, deaths: integer }).optional(),
 });
 const buildings = z.object({
-  barracks: integer.max(8), tankPlant: integer.max(8), ordnance: integer.max(8), missileSite: integer.max(8),
-  industry: integer.max(5).optional(), recruitmentOffice: integer.max(5).optional(), fort: integer.max(5).optional(), shipyard: integer.max(8).optional(), airbase: integer.max(3).optional(),
-  aircraftFactory: integer.max(AIRCRAFT_FACTORY_MAX_LEVEL).optional(),
+  barracks: integer.max(BUILDING_MAX_LEVEL), tankPlant: integer.max(BUILDING_MAX_LEVEL), ordnance: integer.max(BUILDING_MAX_LEVEL), missileSite: integer.max(BUILDING_MAX_LEVEL),
+  industry: integer.max(BUILDING_MAX_LEVEL).optional(), recruitmentOffice: integer.max(BUILDING_MAX_LEVEL).optional(), fort: integer.max(BUILDING_MAX_LEVEL).optional(), shipyard: integer.max(BUILDING_MAX_LEVEL).optional(), airbase: integer.max(3).optional(),
+  aircraftFactory: integer.max(BUILDING_MAX_LEVEL).optional(),
 });
 const queue = z.object({ id: z.string(), ownerCountryId: integer, progressWork: nonnegative.optional(), totalWork: finite.positive().optional(), progressHours: nonnegative.optional(), totalHours: finite.positive().optional(), targetTier: integer.optional(), workRate: nonnegative.optional() });
 const unitQueue = queue.extend({ unitTypeId: z.string() });
-const buildingQueue = queue.extend({ buildingId });
+const buildingQueue = queue.extend({ buildingId, targetTier: integer.max(BUILDING_MAX_LEVEL).optional() });
 const record = <T extends z.ZodType>(schema: T) => z.record(z.string(), schema);
 const combatRateModifiers = z.object({
   frontageUsed: integer, frontageLimit: integer, coordination: nonnegative,
@@ -110,12 +110,10 @@ const ownCountry = z.object({ id: integer, name: z.string(), color: z.string(), 
     battleship: unlockLevel.optional(), destroyer: unlockLevel.optional(), submarine: unlockLevel.optional(),
     antiAir: unlockLevel.optional(), cruiser: unlockLevel.optional(),
     lightFighter: unlockLevel.optional(), mediumBomber: unlockLevel.optional(), heavyBomber: unlockLevel.optional(), navalBomber: unlockLevel.optional(),
-    aircraftFactory: technologyLevel.max(AIRCRAFT_FACTORY_MAX_LEVEL).optional(),
-    barracks: technologyLevel, tankPlant: technologyLevel, ordnance: technologyLevel, shipyard: technologyLevel,
   }).optional(),
   researchSlots: z.array(z.object({
     branch: z.enum(TECHNOLOGY_BRANCHES), targetLevel: technologyLevel,
-    progressHours: nonnegative, totalHours: finite.positive(), legacyFleetUnlock: z.boolean().optional(), legacyFacilityUnlock: z.boolean().optional(),
+    progressHours: nonnegative, totalHours: finite.positive(), legacyFleetUnlock: z.boolean().optional(),
     legacyGroundUnlock: z.enum(['armored', 'hybrid']).optional(),
     legacyUnitUnlock: z.enum(['militia', 'submarine']).optional(),
   }).nullable()).max(2).optional(),

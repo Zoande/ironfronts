@@ -320,7 +320,7 @@ describe('native fleet and stealth rules', () => {
     expect(queueBuilding(c, 10, 'shipyard', 1).ok).toBe(true);
     expect(producibleUnits(c, 10, 1)).not.toContain('destroyer');
     stepConstruction(c, BUILDINGS.shipyard.tiers[0].work);
-    expect(queueBuilding(c, 10, 'shipyard', 1)).toMatchObject({ ok: false, reason: 'Requires Shipyard research Level 2.' });
+    expect(queueBuilding(c, 10, 'shipyard', 1).ok).toBe(true);
     expect(producibleUnits(c,10,1)).toContain('destroyer');
     expect(producibleUnits(c,11,1)).not.toContain('destroyer');
     expect(queueUnit(c,11,'destroyer',1).ok).toBe(false);
@@ -332,9 +332,8 @@ describe('native fleet and stealth rules', () => {
     c.state.provinceBuildings[10].shipyard = 1;
     const done=stepProduction(c,4);expect(done).toHaveLength(1);
     const fleet=c.state.armies[done[0].armyId];expect(fleet.status).toBe('atSea');expect(c.world.provinceAt(fleet.x,fleet.z)).toBeLessThan(0);
-    expect(applyCommand(c, { type: 'research', countryId: 1, branch: 'shipyard' }).ok).toBe(true);
-    stepTechnology(c.state.countries, 6);
-    expect(queueBuilding(c, 10, 'shipyard', 1).ok).toBe(true);
+    stepConstruction(c, BUILDINGS.shipyard.tiers[1].work);
+    expect(c.state.provinceBuildings[10].shipyard).toBe(2);
     Object.assign(c.state,parseGameState(c.state));validateWorldState(c);
   });
 

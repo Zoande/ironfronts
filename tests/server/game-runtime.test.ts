@@ -171,7 +171,6 @@ describe('single authoritative game runtime', () => {
     delete city.aircraftFactory;
     const country = state.countries[1];
     Object.assign(country.technologies!, { airbase: 2 });
-    Reflect.deleteProperty(country.technologies!, 'aircraftFactory');
     Object.assign(country, { researchSlots: [{ branch: 'airbase', targetLevel: 3, progressHours: 4, totalHours: 10 }, null] });
     state.constructionQueues[4] = [{ id: 'legacy-airbase-upgrade', buildingId: 'airbase', ownerCountryId: 1,
       targetTier: 3, progressWork: 10, totalWork: 56 }];
@@ -190,16 +189,17 @@ describe('single authoritative game runtime', () => {
     expect(after.constructionQueues[4]).toEqual([{ ...state.constructionQueues[4][0], buildingId: 'aircraftFactory' }]);
     expect(after.productionQueues[4]).toEqual(state.productionQueues[4]);
     expect(after.productionQueues[1]).toBeUndefined();
-    expect(after.countries[1].stockpile.funds).toBe(fundsBefore + paidCost.funds!);
-    expect(after.countries[1].technologies?.aircraftFactory).toBe(2);
-    expect(after.countries[1].researchSlots?.[0]).toMatchObject({ branch: 'aircraftFactory', targetLevel: 3, progressHours: 4 });
+    expect(after.countries[1].stockpile.funds).toBe(fundsBefore + paidCost.funds! + 295);
+    expect(after.countries[1].technologies).not.toHaveProperty('aircraftFactory');
+    expect(after.countries[1].researchSlots?.[0]).toBeNull();
 
     const wire = projectionSchema.parse(restored.projection(1));
     expect(wire.provinceBuildings[4]?.aircraftFactory).toBe(2);
-    expect(wire.ownCountry?.technologies?.aircraftFactory).toBe(2);
-    expect(wire.ownCountry?.researchSlots?.[0]?.branch).toBe('aircraftFactory');
-    expect(commandPayloadSchema.safeParse({ type: 'research', branch: 'aircraftFactory' }).success).toBe(true);
-    expect(commandPayloadSchema.safeParse({ type: 'research', branch: 'airbase' }).success).toBe(false);
+    expect(wire.ownCountry?.technologies).not.toHaveProperty('aircraftFactory');
+    expect(wire.ownCountry?.researchSlots?.[0]).toBeNull();
+    for (const branch of ['barracks', 'tankPlant', 'ordnance', 'shipyard', 'aircraftFactory', 'airbase', 'drone', 'nuclear']) {
+      expect(commandPayloadSchema.safeParse({ type: 'research', branch }).success).toBe(false);
+    }
     const loadedAgain = new GameRuntime(world, restored.snapshot());
     expect(loadedAgain.session.state.countries[1].stockpile).toEqual(after.countries[1].stockpile);
   });

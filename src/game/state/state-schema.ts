@@ -2,9 +2,10 @@ import { z } from 'zod';
 import type { GameState } from './game-state';
 import { INITIAL_GAME_EPOCH_MS } from '../time';
 import { baseUnitId, legacyAircraftMaxHp, legacyTrainingCost, retiredUnitLevel, UNIT_TYPE_BY_ID, unitLevelCap, unitType } from '../units/unit-catalog';
-import { inferLegacyTechnologyLevels, technologyCost } from '../technology';
-import { AIRCRAFT_FACTORY_MAX_LEVEL, technologyLevelCap, TECHNOLOGY_BRANCHES } from '../technology-branches';
-import { BUILDING_IDS } from '../building-ids';
+import { inferLegacyTechnologyLevels, scaledTechnologyCost, technologyCost } from '../technology';
+import { technologyLevelCap, TECHNOLOGY_BRANCHES } from '../technology-branches';
+import { BUILDING_IDS, BUILDING_MAX_LEVEL, FACILITY_IDS } from '../building-ids';
+import { migrateBuildingTiers } from './building-migration';
 import { createTransportManifestation, transportType } from '../naval/transport';
 import { MAX_ARMY_WAIT_MS } from '../movement/delay-schedule';
 import { ensureArmyNameOrigin, SUPPLY_CAPACITY_PER_UNIT, type ArmyStack } from '../units/army';
@@ -59,36 +60,35 @@ const order = z.object({ path: z.array(id), destX: number, destZ: number, intent
     z.object({ kind: z.literal('province'), provinceId: id, x: number.optional(), z: number.optional() }),
     z.object({ kind: z.literal('army'), armyId: z.string(), lastKnownX: number, lastKnownZ: number })]).optional() });
 const side = z.object({ countryId: id, directionNodeId: id, role: z.enum(['attack', 'defense']), armyIds: z.array(z.string()), entryMaxHpByArmy: record(positive) });
-const queue = z.object({ id: z.string(), ownerCountryId: id, progressWork: positive.optional(), totalWork: number.positive().optional(), progressHours: positive.optional(), totalHours: number.positive().optional(), targetTier: id.optional() });
+const queue = z.object({ id: z.string(), ownerCountryId: id, progressWork: positive.optional(), totalWork: number.positive().optional(), progressHours: positive.optional(), totalHours: number.positive().optional(), targetTier: id.min(1).max(8).optional() });
 const shortage = z.object({ severity: positive.max(100), notifiedThreshold: z.union([z.literal(0), z.literal(25), z.literal(50), z.literal(75)]) });
 const upkeepAmounts = z.object({ funds: positive, food: positive, metal: positive, oil: positive });
 const upkeepCoverage = z.object({ funds: positive.max(1), food: positive.max(1), metal: positive.max(1), oil: positive.max(1) });
 const supplyPayment = z.object({ hours: positive, paid: upkeepAmounts, required: upkeepAmounts }).refine(payment =>
   (['funds', 'food', 'metal', 'oil'] as const).every(resource => payment.paid[resource] <= payment.required[resource] + 1e-9),
   'Recorded supply payments cannot exceed required upkeep.');
-const technologyBranch = z.enum([...TECHNOLOGY_BRANCHES, 'airbase', 'armored', 'hybrid', 'training', 'resources', 'resourceBuildings']);
+const technologyBranch = z.enum([...TECHNOLOGY_BRANCHES, ...FACILITY_IDS, 'airbase', 'armored', 'hybrid', 'training', 'resources', 'resourceBuildings']);
+const retiredBuildingResearchMultipliers = {
+  barracks: .4, tankPlant: .5, ordnance: .55, shipyard: .6, airbase: .65, aircraftFactory: .65, training: .4,
+} as const;
 const technologyLevel = id.min(1).max(8);
 const unlockLevel = id.max(8);
 const technologyLevelsSchema = z.object({
-  infantry: technologyLevel, training: technologyLevel.optional(), hybrid: technologyLevel.optional(), armored: technologyLevel.optional(),
+  infantry: technologyLevel, hybrid: technologyLevel.optional(), armored: technologyLevel.optional(),
   militia: unlockLevel.max(technologyLevelCap('militia')).optional(),
   armoredCar: technologyLevel.optional(), artillery: technologyLevel.optional(), lightTank: technologyLevel.optional(),
   mediumTank: technologyLevel.optional(), heavyTank: technologyLevel.optional(),
   navy: unlockLevel.optional(), battleship: unlockLevel.optional(), destroyer: unlockLevel.optional(), submarine: unlockLevel.optional(),
   antiAir: unlockLevel.optional(), cruiser: unlockLevel.optional(),
-  lightFighter: unlockLevel.optional(), mediumBomber: unlockLevel.optional(), heavyBomber: unlockLevel.optional(), navalBomber: unlockLevel.optional(), airbase: technologyLevel.optional(),
-  aircraftFactory: technologyLevel.max(AIRCRAFT_FACTORY_MAX_LEVEL).optional(),
-  barracks: technologyLevel.optional(), tankPlant: technologyLevel.optional(),
-  ordnance: technologyLevel.optional(), shipyard: technologyLevel.optional(),
+  lightFighter: unlockLevel.optional(), mediumBomber: unlockLevel.optional(), heavyBomber: unlockLevel.optional(), navalBomber: unlockLevel.optional(),
 });
 const research = z.object({
   branch: technologyBranch, targetLevel: technologyLevel, progressHours: positive, totalHours: number.positive(),
   legacyFleetUnlock: z.boolean().optional(),
-  legacyFacilityUnlock: z.boolean().optional(),
   legacyGroundUnlock: z.enum(['armored', 'hybrid']).optional(),
   legacyUnitUnlock: z.enum(['militia', 'submarine']).optional(),
 });
-const stateSchema = z.object({ version: z.literal(4), aircraftBalanceVersion: z.literal(1).optional(), seed: number, scenarioId: z.string(), mode: z.enum(['campaign', 'sandbox']),
+const stateSchema = z.object({ version: z.literal(4), aircraftBalanceVersion: z.literal(1).optional(), buildingBalanceVersion: z.literal(1).optional(), seed: number, scenarioId: z.string(), mode: z.enum(['campaign', 'sandbox']),
   fogOfWar: z.boolean(), economyEnabled: z.boolean(),
   clock: z.object({
     gameTimeHours: positive, startDate: z.string(),
@@ -115,10 +115,10 @@ const stateSchema = z.object({ version: z.literal(4), aircraftBalanceVersion: z.
   provinceOwners: record(id), provinceBuildings: record(z.object({
     barracks: id.max(8), tankPlant: id.max(8), ordnance: id.max(8), missileSite: id.max(8).default(0),
     industry: id.max(5).optional(), recruitmentOffice: id.max(5).optional(), fort: id.max(5).optional(), shipyard: id.max(8).optional(), airbase: id.max(3).optional(),
-    aircraftFactory: id.max(AIRCRAFT_FACTORY_MAX_LEVEL).optional(),
+    aircraftFactory: id.max(BUILDING_MAX_LEVEL).optional(),
   })),
   productionQueues: record(z.array(queue.extend({ unitTypeId: unit, paidCost: stockpile.partial().optional() }))),
-  constructionQueues: record(z.array(queue.extend({ buildingId: building }))), rallyPoints: record(point),
+  constructionQueues: record(z.array(queue.extend({ buildingId: building, paidCost: stockpile.partial().optional() }))), rallyPoints: record(point),
   armies: record(point.extend({ air: z.object({
     mode: z.enum(['grounded', 'airborne', 'truck']), homeProvinceId: id.optional(),
     mission: airMission.optional(), queued: airMission.optional(), refuelRemaining: positive.optional(),
@@ -210,10 +210,6 @@ export function parseGameState(input: unknown, initialEpochMs = INITIAL_GAME_EPO
     if (sharedSubmarine) country.technologies.submarine = Math.max(country.technologies.submarine ?? 1, country.technologies.navy);
     country.technologies.battleship ??= country.technologies.navy;
     country.technologies.destroyer ??= country.technologies.navy;
-    country.technologies.barracks ??= country.technologies.training ?? 1;
-    country.technologies.tankPlant ??= country.technologies.training ?? 1;
-    country.technologies.ordnance ??= country.technologies.training ?? 1;
-    country.technologies.shipyard ??= 1;
     country.technologies.armoredCar = Math.min(
       country.technologies.armoredCar ?? country.technologies.hybrid ?? 1, technologyLevelCap('armoredCar'),
     );
@@ -227,14 +223,18 @@ export function parseGameState(input: unknown, initialEpochMs = INITIAL_GAME_EPO
     country.technologies.mediumBomber ??= 1;
     country.technologies.heavyBomber ??= 1;
     country.technologies.navalBomber ??= 1;
-    country.technologies.aircraftFactory ??= Math.min(country.technologies.airbase ?? 1, AIRCRAFT_FACTORY_MAX_LEVEL);
-    delete country.technologies.airbase;
-    delete country.technologies.training;
     delete country.technologies.hybrid;
     delete country.technologies.armored;
     const slots = country.researchSlots ?? [country.research ?? null, null];
     const activeSlots = slots.map(project => {
       if (!project || project.branch === 'resources' || project.branch === 'resourceBuildings') return null;
+      switch (project.branch) {
+        case 'airbase': case 'training': case 'aircraftFactory': case 'barracks': case 'tankPlant': case 'ordnance': case 'shipyard': {
+          const cost = scaledTechnologyCost(project.targetLevel, retiredBuildingResearchMultipliers[project.branch]);
+          for (const resource of resourceKey.options) country.stockpile[resource] += cost[resource] ?? 0;
+          return null;
+        }
+      }
       if (project.branch === 'armoredCar' && project.targetLevel > technologyLevelCap(project.branch)) {
         const cost = technologyCost(project.branch, project.targetLevel);
         for (const resource of resourceKey.options) country.stockpile[resource] += cost[resource] ?? 0;
@@ -242,8 +242,6 @@ export function parseGameState(input: unknown, initialEpochMs = INITIAL_GAME_EPO
       }
       if (project.branch === 'armored') return { ...project, branch: 'mediumTank' as const, legacyGroundUnlock: project.branch };
       if (project.branch === 'hybrid') return { ...project, branch: 'artillery' as const, legacyGroundUnlock: project.branch };
-      if (project.branch === 'training') return { ...project, branch: 'barracks' as const, legacyFacilityUnlock: true };
-      if (project.branch === 'airbase') return { ...project, branch: 'aircraftFactory' as const };
       return {
         ...project, branch: project.branch,
         ...(sharedFleet && project.branch === 'navy' ? { legacyFleetUnlock: true } : {}),
@@ -385,7 +383,8 @@ export function parseGameState(input: unknown, initialEpochMs = INITIAL_GAME_EPO
   for (const [key, order] of Object.entries(parsed.market?.orders ?? {})) {
     if (key !== order.id || !parsed.countries[order.countryId]) throw new Error('Invalid market order ownership.');
   }
-  const state = { ...parsed, version: 4, aircraftBalanceVersion: 1 } as GameState;
+  const state = { ...parsed, version: 4, aircraftBalanceVersion: 1, buildingBalanceVersion: 1 } as GameState;
+  if (parsed.buildingBalanceVersion === undefined) migrateBuildingTiers(state);
   rebuildMarketReservations(state);
   normalizeDiplomacySequence(state);
   migrateLegacyTreaties(state);

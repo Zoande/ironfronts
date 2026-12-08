@@ -38,7 +38,6 @@ export interface ResearchState {
   /** Navy research purchased before Battleships and Destroyers became separate branches. */
   legacyFleetUnlock?: boolean;
   /** Shared Military Facilities project paid for in a previous version. */
-  legacyFacilityUnlock?: boolean;
   /** Shared ground research paid for before the troop families separated. */
   legacyGroundUnlock?: 'armored' | 'hybrid';
   /** Shared project started before Militia or Submarines had their own branch. */
@@ -133,6 +132,7 @@ export interface ProvinceBuildings {
 export interface ConstructionOrder {
   readonly id: string;
   readonly buildingId: keyof ProvinceBuildings;
+  readonly paidCost?: Partial<Stockpile>;
   readonly ownerCountryId: number;
   progressWork?: number;
   readonly totalWork?: number;
@@ -267,6 +267,7 @@ export interface WorldWeather {
 export interface GameState {
   readonly version: number;
   readonly aircraftBalanceVersion?: 1;
+  readonly buildingBalanceVersion?: 1;
   readonly seed: number;
   readonly scenarioId: string;
   readonly mode: 'campaign' | 'sandbox';

@@ -185,8 +185,12 @@ export function validateWorldState(ctx: SimContext): void {
       }
     }
   }
-  for (const provinceIdText of Object.keys(state.provinceBuildings)) {
+  for (const [provinceIdText, buildings] of Object.entries(state.provinceBuildings)) {
     if (!provinceIds.has(Number(provinceIdText))) throw new Error('Invalid building province.');
+    for (const [id, level] of Object.entries(buildings)) {
+      const definition = BUILDINGS[id as keyof typeof BUILDINGS];
+      if (definition && level > definition.tiers.length) throw new Error(`Invalid ${definition.label} level.`);
+    }
   }
   for (const queue of Object.values(state.constructionQueues)) {
     for (const order of queue) {

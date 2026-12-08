@@ -47,7 +47,7 @@ describe('province production and construction catalogue', () => {
     } as unknown as RemoteGameSession;
     expect(createCatalogPresentation(session).constructionCatalogue(10)).toMatchObject([{
       name: 'Barracks', targetTier: 2, affordable: false, available: false, reason: 'Insufficient resources.',
-      etaSeconds: 1_200, costItems: [{ resource: 'funds', amount: 1100 }, { resource: 'stone', amount: 280 }],
+      etaSeconds: 3_300, costItems: [{ resource: 'funds', amount: 2800 }, { resource: 'stone', amount: 700 }],
     }]);
   });
 });

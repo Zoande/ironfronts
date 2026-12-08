@@ -1,5 +1,6 @@
-import { combatTimeHours } from './session/time';
 /** Strategic strike: a one-shot, war-triggering province wipe. */
+import { PREVIOUS_FACILITY_LEVEL_BY_TIER } from './building-ids';
+import { combatTimeHours } from './session/time';
 
 import type { SimContext } from './sim-context';
 import { destroyArmy } from './combat';
@@ -53,7 +54,8 @@ export function stepWarheads(ctx: SimContext, dtHours: number): void {
   }
   const levelsByCountry = new Map<number, number>();
   for (const [provinceIdRaw, buildings] of Object.entries(ctx.state.provinceBuildings)) {
-    const levels = (buildings.ordnance ?? 0) + (buildings.missileSite ?? 0);
+    const levels = PREVIOUS_FACILITY_LEVEL_BY_TIER[buildings.ordnance ?? 0]
+      + PREVIOUS_FACILITY_LEVEL_BY_TIER[buildings.missileSite ?? 0];
     if (!levels) continue;
     const owner = ctx.state.provinceOwners[Number(provinceIdRaw)];
     if (!owner) continue;

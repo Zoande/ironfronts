@@ -71,14 +71,15 @@ describe('queueBuilding', () => {
     expect(s.constructionQueues[10].map(order => order.buildingId)).toEqual(['barracks', 'ordnance']);
   });
 
-  it('refuses a second copy of a building already built or queued', () => {
+  it('queues sequential upgrades and stops when the fifth level is already queued', () => {
     const s = state();
     const c = ctx(s);
+    Object.assign(s.countries[1].stockpile, { funds: 100_000, stone: 100_000 });
+    s.provinceBuildings[10] = { barracks: 3, tankPlant: 0, ordnance: 0, missileSite: 0 };
     expect(queueBuilding(c, 10, 'barracks', 1).ok).toBe(true);
-    expect(queueBuilding(c, 10, 'barracks', 1).ok).toBe(false); // already queued
-    s.provinceBuildings[10] = { barracks: 1, tankPlant: 0, ordnance: 0, missileSite: 0 };
-    s.constructionQueues = {};
-    expect(queueBuilding(c, 10, 'barracks', 1).ok).toBe(false); // already built
+    expect(queueBuilding(c, 10, 'barracks', 1).ok).toBe(true);
+    expect(s.constructionQueues[10].map(order => order.targetTier)).toEqual([4, 5]);
+    expect(queueBuilding(c, 10, 'barracks', 1)).toMatchObject({ ok: false, reason: 'Maximum level reached.' });
   });
 
   it('refuses a country that cannot afford it', () => {
@@ -92,13 +93,14 @@ describe('queueBuilding', () => {
     const s = state();
     const c = ctx(s);
     const country = s.countries[1];
-    country.technologies = { ...initialTechnologyLevels(), infantry: 2, barracks: 8 };
+    country.technologies = { ...initialTechnologyLevels(), infantry: 2 };
     for (const resource of Object.keys(country.stockpile) as Array<keyof typeof country.stockpile>) {
-      country.stockpile[resource] = 100_000;
+      country.stockpile[resource] = 200_000;
     }
     s.provinceBuildings[10] = { barracks: 1, tankPlant: 0, ordnance: 0, missileSite: 0 };
-    for (let index = 0; index < PROVINCE_QUEUE_LIMIT - 1; index++) expect(queueBuilding(c, 10, 'barracks', 1).ok).toBe(true);
-    expect(queueBuilding(c, 10, 'ordnance', 1).ok).toBe(true);
+    for (const id of ['barracks', 'ordnance'] as const) {
+      for (let index = 0; index < 4; index++) expect(queueBuilding(c, 10, id, 1).ok).toBe(true);
+    }
     for (let index = 0; index < PROVINCE_QUEUE_LIMIT; index++) expect(queueUnit(c, 10, 'infantry-l2', 1).ok).toBe(true);
 
     const balance = { ...country.stockpile };
@@ -149,12 +151,13 @@ describe('stepConstruction', () => {
 });
 
 describe('buildableBuildings', () => {
-  it('offers research-free buildings alongside military buildings and gates military upgrades on research', () => {
+  it('offers all affordable construction and upgrade options without research', () => {
     const s = state();
     const c = ctx(s);
-    expect(buildableBuildings(c, 10, 1).sort()).toEqual(['aircraftFactory', 'barracks', 'fort', 'industry', 'ordnance', 'recruitmentOffice', 'tankPlant']);
+    expect(buildableBuildings(c, 10, 1).sort()).toEqual(['aircraftFactory', 'barracks', 'fort', 'industry', 'missileSite', 'ordnance', 'recruitmentOffice', 'tankPlant']);
+    Object.assign(s.countries[1].stockpile, { funds: 100_000, stone: 100_000, metal: 100_000 });
     s.provinceBuildings[10] = { barracks: 1, tankPlant: 1, ordnance: 1, missileSite: 1 };
-    expect(buildableBuildings(c, 10, 1).sort()).toEqual(['aircraftFactory', 'fort', 'industry', 'recruitmentOffice']);
+    expect(buildableBuildings(c, 10, 1).sort()).toEqual(['aircraftFactory', 'barracks', 'fort', 'industry', 'missileSite', 'ordnance', 'recruitmentOffice', 'tankPlant']);
   });
 
   it('is empty for a province the country does not own', () => {
@@ -175,12 +178,12 @@ describe('buildOptions', () => {
     expect(buildableBuildings(ctx(s), 10, 1)).toEqual([]); // none actually startable
   });
 
-  it('turns a queued building into a gated next-tier upgrade', () => {
+  it('offers the next-tier upgrade for a queued building', () => {
     const s = state();
     const c = ctx(s);
     queueBuilding(c, 10, 'barracks', 1);
     expect(buildOptions(c, 10, 1).find((option) => option.id === 'barracks')).toMatchObject({
-      targetTier: 2, affordable: false, reason: expect.stringMatching(/level 2/i),
+      targetTier: 2, affordable: true, reason: undefined,
     });
   });
 

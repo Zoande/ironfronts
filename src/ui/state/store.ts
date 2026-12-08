@@ -144,7 +144,7 @@ export type NavId =
 
 export type SidePanelId = 'diplomacy' | 'research' | 'trade';
 /** Tabs include future presentation-only services that have no server branch yet. */
-export type TechnologyCategory = 'infantry' | 'hybrid' | 'armored' | 'navy' | 'training' | 'airforce';
+export type TechnologyCategory = 'infantry' | 'hybrid' | 'armored' | 'navy' | 'experimental' | 'airforce';
 
 interface TechnologyQuote {
   readonly etaSeconds: number;

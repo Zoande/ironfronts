@@ -27,7 +27,6 @@ describe('technology tree presentation', () => {
     expect(ui).toContain('technologyUnlocks(selectedTechnology, selectedTechnologyLevel)');
     expect(ui).toContain("el('button', 'ifg-tech__unlock')");
     expect(ui).toContain('dossier.openUnit(unlock.id)');
-    expect(ui).toContain('dossier.openBuilding(unlock.id, unlock.level)');
     expect(ui).toContain('createRankInsignia(candidate');
     expect(css).toContain('.ifg-tech__unlock-grid');
     expect(css).toContain('.ifg-dossier__card');
@@ -44,7 +43,7 @@ describe('technology tree presentation', () => {
     expect(ui).toContain("unit('medium-bomber', 'Medium Bomber')");
     expect(ui).toContain("unit('heavy-bomber', 'Heavy Bomber')");
     expect(ui).toContain("unit('naval-bomber', 'Naval Bomber')");
-    expect(ui.match(/comingSoon: true/g)).toHaveLength(1);
+    expect(ui).toMatch(/id: 'commandos'[^\n]*comingSoon: true/);
     expect(ui).not.toContain("id: 'resources'");
     expect(css).toContain('.ifg-tech__coming-soon');
     expect(ui).toContain("icon: 'unit-infantry'");
@@ -54,9 +53,19 @@ describe('technology tree presentation', () => {
     ]) expect(ui).toContain(`id: '${family}', technology: '${branch}'`);
   });
 
+  it('replaces Training with inactive experimental lines', () => {
+    expect(ui).not.toContain("id: 'training'");
+    expect(ui).toContain("id: 'experimental', label: 'Experimental'");
+    for (const line of ['drone', 'nuclear']) {
+      const row = ui.split('\n').find(row => row.includes(`id: '${line}'`));
+      expect(row).toContain('comingSoon: true');
+      expect(row).not.toContain('technology:');
+    }
+    expect(ui).toContain("el('div', 'ifg-tech__future-banner', 'Coming soon')");
+  });
+
   it('uses the aircraft factory for training and ships the air and navy backdrops', () => {
     expect(ui).toContain('Training requires an Aircraft Factory.');
-    expect(ui).toContain("case 'aircraftFactory': return [building('aircraftFactory', 'Aircraft Factory')]");
     for (const tab of ['airforce', 'navy']) {
       const backdrop = readFileSync(path.join(root, `src/ui/assets/technology/backdrop-${tab}.jpg`));
       expect(backdrop.subarray(0, 3)).toEqual(Buffer.from([0xff, 0xd8, 0xff]));

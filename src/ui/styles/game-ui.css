@@ -2616,16 +2616,15 @@
   .ifg-tech__timeline, .ifg-tech__line { min-width: 790px; }
 }
 
-/* Seven service tabs, including the two deliberately inactive future arms. */
-.ifg-tech__tabs { grid-template-columns: repeat(7, minmax(105px, 1fr)); }
+.ifg-tech__tabs { grid-template-columns: repeat(6, minmax(105px, 1fr)); }
 .ifg-tech__tree { position: relative; }
-.ifg-tech__tree.is-future-category .ifg-tech__timeline,
-.ifg-tech__tree.is-future-category .ifg-tech__line { opacity: .24; filter: blur(3px) grayscale(1); pointer-events: none; user-select: none; }
-.ifg-tech__future-veil { position: absolute; z-index: 20; inset: 46px 0 0; display: grid; place-items: center; color: #ded2ae; background: repeating-linear-gradient(135deg,rgba(8,10,8,.72) 0 12px,rgba(17,20,16,.78) 12px 24px); border: 1px solid rgba(201,164,99,.28); font: 800 clamp(16px,2vw,28px)/1 var(--ifg-serif); letter-spacing: .22em; text-align: center; text-transform: uppercase; }
+.ifg-tech__tree.is-future-category .ifg-tech__line { min-width: 0; grid-template-columns: 138px minmax(0, 1fr); overflow: hidden; opacity: 1; }
+.ifg-tech__tree.is-future-category .ifg-tech__line-label strong { align-self: center; grid-row: 1 / 3; }
+.ifg-tech__tree.is-future-category .ifg-tech__track { opacity: .24; filter: blur(2px) grayscale(1); pointer-events: none; user-select: none; }
+.ifg-tech__future-banner { display: grid; place-items: center; min-height: 46px; color: #ded2ae; background: repeating-linear-gradient(135deg,rgba(8,10,8,.72) 0 12px,rgba(17,20,16,.78) 12px 24px); border: 1px solid rgba(201,164,99,.28); font: 800 17px/1 var(--ifg-serif); letter-spacing: .22em; text-transform: uppercase; }
 .ifg-tech__future-details { place-items: center; align-content: center; text-align: center; }
 .ifg-tech__future-details>.ifg-icon { width: 72px; height: 72px; color: #6c684f; }
 .ifg-tech__future-details>strong { font: 800 19px/1 var(--ifg-serif); letter-spacing: .14em; text-transform: uppercase; }
-.ifg-tech__future-details>p { max-width: 250px; margin: 0; color: #696556; font-size: 10px; line-height: 1.45; }
 
 /* Compact vertical rhythm keeps every detail and the research action visible
    after multi-item unlock tiles were introduced. */
@@ -2651,7 +2650,7 @@
 .ifg-tech__details .ifg-tech__start { padding: 10px 8px; }
 
 @media (max-width: 760px) {
-  .ifg-tech__tabs { grid-template-columns: repeat(7, minmax(104px,1fr)); }
+  .ifg-tech__tabs { grid-template-columns: minmax(104px, 1fr) minmax(138px, 1fr) repeat(4, minmax(104px, 1fr)); }
 }
 
 /* Small screens keep the national economy and every army section readable. */

@@ -5,7 +5,7 @@ import { createUnitPortrait, unitFamilyId, UNIT_ROLE_NOTE } from './unit-portrai
 import { realSecondsForHours, type SimulationSpeedTrack } from '../game/session/simulation-speeds';
 import { formatEta } from './shell/dom';
 import { transportType } from '../game/naval/transport';
-import type { BuildingId } from '../game/building-ids';
+import { FACILITY_IDS, type BuildingId } from '../game/building-ids';
 import { FORT_CAMOUFLAGE_LEVELS, FORT_DEFENSE_MULTIPLIERS, RECRUITMENT_MANPOWER_MULTIPLIERS } from '../game/building-effects';
 import { INDUSTRY_BONUSES } from '../game/economy/industry';
 import { AIRBASE_REFUEL_HOURS } from '../game/air/bases';
@@ -24,10 +24,10 @@ export const BUILDING_ICON: Record<BuildingId, IconName> = {
 const BUILDING_DESCRIPTION: Record<BuildingId, string> = {
   barracks: 'Trains infantry and militia. Higher tiers train them faster.',
   tankPlant: 'Produces reconnaissance vehicles and tanks in cities. Higher tiers train them faster.',
-  ordnance: 'Trains artillery faster at higher tiers. Ordnance research also caps Missile Site upgrades.',
+  ordnance: 'Trains artillery and anti-air units. Higher tiers train them faster.',
   airbase: 'Launches, lands, and refuels aircraft in non-city provinces. Higher levels shorten refuelling and are available without research.',
-  aircraftFactory: 'Produces aircraft in cities. Higher levels require research and speed up production. The runway provides Level 1 Airbase service at every factory level.',
-  shipyard: 'Builds battleships, destroyers and submarines faster at higher tiers. Requires a city with navigable sea access.',
+  aircraftFactory: 'Produces aircraft in cities. Higher levels speed up production. The runway provides Level 1 Airbase service at every factory level.',
+  shipyard: 'Builds warships faster at higher tiers. Requires a city with navigable sea access.',
   missileSite: 'Stores strategic warheads and enables long-range strikes.',
   industry: 'Increases local funds and resource production in cities, up to level 5.',
   recruitmentOffice: 'Increases local manpower production. Available in any owned province without research.',
@@ -42,8 +42,8 @@ const BUILDING_UNLOCKS: Partial<Record<BuildingId, readonly [string, string][]>>
 };
 
 export function buildingBonuses(id: BuildingId, tier: number): string[] {
-  if (id === 'aircraftFactory') {
-    return [`×${GAME_PACE.training.facilityWorkRateByLevel[tier] ?? 1} aircraft production`];
+  if (FACILITY_IDS.some(facility => facility === id)) {
+    return [`×${GAME_PACE.training.facilityWorkRateByLevel[tier] ?? 1} unit production`];
   }
   if (id === 'industry') {
     const bonus = INDUSTRY_BONUSES[tier];

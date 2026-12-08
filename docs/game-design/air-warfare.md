@@ -19,17 +19,17 @@ Airbases can be built in owned provinces outside cities. They support landing, t
 | II | 21 | 5,000 | 1,000 | 450 | 12 min |
 | III | 56 | 10,000 | 2,500 | 1,000 | 8 min |
 
-Aircraft Factories can be built in owned cities. New aircraft complete production at the factory runway, which provides Level I Airbase service at every factory level. Factory Levels II–V each require research. Production uses the same work-rate multipliers as Barracks. Aircraft research advances one level at a time through Level VIII.
+Aircraft Factories can be built in owned cities. New aircraft complete production at the factory runway, which provides Level I Airbase service at every factory level. Factories have five levels available without research and use the same production multipliers as Barracks. Aircraft research advances one level at a time through Level VIII.
 
 | Aircraft Factory level | Work hours | Funds | Stone | Metal | Production rate |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | I | 7 | 2,500 | 500 | 200 | 1× |
-| II | 21 | 5,000 | 1,000 | 450 | 1.5× |
-| III | 56 | 10,000 | 2,500 | 1,000 | 2× |
-| IV | 84 | 15,000 | 3,500 | 1,800 | 3× |
-| V | 112 | 24,000 | 5,000 | 3,000 | 4× |
+| II | 28 | 7,500 | 1,300 | 650 | 2× |
+| III | 64 | 15,000 | 3,000 | 1,500 | 4× |
+| IV | 112 | 24,000 | 5,000 | 3,000 | 10× |
+| V | 175 | 42,000 | 8,500 | 5,500 | 16× |
 
-On save restore, city airbases and their construction orders become same-level factories. Existing Airbase research transfers to the Aircraft Factory branch. Rural airbases keep their levels, and paid rural aircraft orders are refunded.
+On save restore, city airbases and their construction orders become same-level factories. Active building research is cancelled and refunded. Rural airbases keep their levels, and paid rural aircraft orders are refunded.
 
 | Level I | HP | Speed | Radius | Attack per pass (soft/light/heavy/ship/sub/aircraft) | Funds | Metal | Oil | Manpower |
 | --- | ---: | ---: | ---: | --- | ---: | ---: | ---: | ---: |

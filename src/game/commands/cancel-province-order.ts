@@ -7,7 +7,7 @@ import { stockpileRoom } from '../economy/stockpile-cap';
 
 function refundUnusedCost(country: CountryState, order: ConstructionOrder | ProductionOrder): void {
   const cost = 'buildingId' in order
-    ? BUILDINGS[order.buildingId]?.tiers[(order.targetTier ?? 1) - 1]?.cost
+    ? order.paidCost ?? BUILDINGS[order.buildingId]?.tiers[(order.targetTier ?? 1) - 1]?.cost
     : order.paidCost ?? UNIT_TYPE_BY_ID.get(order.unitTypeId)?.buildCost;
   if (!cost) return;
 

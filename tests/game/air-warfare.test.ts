@@ -430,7 +430,7 @@ describe('air combat domains', () => {
     expect(ctx.state.armies.land.units).toHaveLength(1);
     expect(parseGameState(ctx.state).armies[finished.armyId].air).toEqual({ mode: 'grounded', homeProvinceId: 10 });
     ctx.state.provinceBuildings[10].aircraftFactory = 3;
-    expect(unitProductionWorkRate(ctx, 10, 'light-fighter')).toBe(2);
+    expect(unitProductionWorkRate(ctx, 10, 'light-fighter')).toBe(4);
   });
 
   it('lands and launches from a Level 5 factory with Level 1 refuelling, then refuels faster at a Level 3 airbase', () => {

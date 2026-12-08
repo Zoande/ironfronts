@@ -71,52 +71,31 @@ describe('level-one campaign unlocks', () => {
   });
 });
 
-describe('facility research and construction', () => {
-  it('allows researched facilities at the start of the campaign', () => {
-    const ctx = fixture();
-    const country = ctx.state.countries[1];
-    for (const resource of Object.keys(country.stockpile) as Array<keyof typeof country.stockpile>) {
-      country.stockpile[resource] = 100_000;
-    }
-    const options = buildOptions(ctx, 11, 1);
-    for (const id of ['barracks', 'tankPlant', 'ordnance', 'aircraftFactory'] as const) {
-      expect(options.find(option => option.id === id)).toMatchObject({ affordable: true });
-      expect(options.find(option => option.id === id)?.reason).toBeUndefined();
-    }
-    expect(options.find(option => option.id === 'missileSite')?.reason).toMatch(/Artillery Level 8/i);
-  });
-
-  it('still requires the previous research level for higher facility construction', () => {
-    const ctx = fixture();
-    ctx.state.provinceBuildings[11] = { barracks: 0, tankPlant: 1, ordnance: 0, missileSite: 0 };
-    expect(buildOptions(ctx, 11, 1).find(option => option.id === 'tankPlant')?.reason)
-      .toBe('Requires Tank Plant research Level 2.');
-  });
-
-  it('researches and builds factory levels 2–5 in order and speeds up aircraft work like a Barracks', () => {
-    const ctx = fixture();
-    const country = ctx.state.countries[1];
-    country.technologies = initialTechnologyLevels('unlocked');
-    Object.assign(country.stockpile, { funds: 100_000, stone: 100_000, metal: 100_000, food: 10_000, oil: 1000 });
-
-    for (const [index, tier] of BUILDINGS.aircraftFactory.tiers.entries()) {
-      const level = index + 1;
-      if (level > 1) {
-        const blocked = { ok: false, reason: `Requires Aircraft Factory research Level ${level}.` };
-        expect(queueBuilding(ctx, 10, 'aircraftFactory', 1)).toMatchObject(blocked);
-        expect(startResearch(country, 'aircraftFactory')).toEqual({ ok: true });
-        expect(queueBuilding(ctx, 10, 'aircraftFactory', 1)).toMatchObject(blocked);
-        stepTechnology(ctx.state.countries, TECHNOLOGY_HOURS_BY_LEVEL[level]);
+describe('construction without research', () => {
+  it.each(['barracks', 'tankPlant', 'ordnance', 'missileSite', 'aircraftFactory'] as const)(
+    'builds every %s level in order without research', id => {
+      const ctx = fixture();
+      ctx.state.provinceBuildings[11] = { barracks: 0, tankPlant: 0, ordnance: 0, missileSite: 0 };
+      const country = ctx.state.countries[1];
+      country.technologies = initialTechnologyLevels();
+      Object.assign(country.stockpile, { funds: 300_000, stone: 100_000, metal: 100_000 });
+      for (const [index, tier] of BUILDINGS[id].tiers.entries()) {
+        expect(buildOptions(ctx, 11, 1).find(option => option.id === id))
+          .toMatchObject({ targetTier: index + 1, affordable: true });
+        expect(queueBuilding(ctx, 11, id, 1).ok).toBe(true);
+        stepConstruction(ctx, tier.work);
+        expect(ctx.state.provinceBuildings[11][id]).toBe(index + 1);
       }
-      expect(queueBuilding(ctx, 10, 'aircraftFactory', 1).ok).toBe(true);
-      stepConstruction(ctx, tier.work);
-      const buildings = ctx.state.provinceBuildings[10];
-      expect(buildings.aircraftFactory).toBe(level);
-      buildings.barracks = level;
-      expect(unitProductionWorkRate(ctx, 10, 'light-fighter')).toBe(unitProductionWorkRate(ctx, 10, 'infantry'));
+      expect(queueBuilding(ctx, 11, id, 1)).toMatchObject({ ok: false, reason: 'Maximum level reached.' });
+    },
+  );
+
+  it('uses the same five production bonuses for aircraft and ground troops', () => {
+    const ctx = fixture();
+    for (const [index, rate] of [1, 2, 4, 10, 16].entries()) {
+      Object.assign(ctx.state.provinceBuildings[10], { barracks: index + 1, aircraftFactory: index + 1 });
+      expect(unitProductionWorkRate(ctx, 10, 'light-fighter')).toBe(rate);
+      expect(unitProductionWorkRate(ctx, 10, 'infantry')).toBe(rate);
     }
-    expect(unitProductionWorkRate(ctx, 10, 'light-fighter')).toBe(4);
-    expect(startResearch(country, 'aircraftFactory').ok).toBe(false);
-    expect(queueBuilding(ctx, 10, 'aircraftFactory', 1)).toMatchObject({ ok: false, reason: 'Maximum level reached.' });
   });
 });

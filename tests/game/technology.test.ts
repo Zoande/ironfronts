@@ -8,7 +8,7 @@ import { parseGameState } from '../../src/game/state-schema';
 import { army, fixture } from '../helpers/simulation';
 
 describe('technology progression', () => {
-  it('starts every branch at level I, charges immediately, and permits two projects', () => {
+  it('charges immediately and permits two troop research projects', () => {
     const ctx = fixture();
     const country = ctx.state.countries[1];
     Object.assign(country.stockpile, { funds: 10_000, food: 10_000, metal: 10_000, oil: 10_000 });
@@ -18,7 +18,7 @@ describe('technology progression', () => {
     expect(country.stockpile.funds).toBe(10_000 - infantryCost.funds!);
     expect(startResearch(country, 'mediumTank')).toMatchObject({ ok: true });
     expect(country.researchSlots?.[1]).toMatchObject({ branch: 'mediumTank', targetLevel: 2 });
-    expect(startResearch(country, 'barracks')).toMatchObject({ ok: false, reason: 'Both research slots are occupied.' });
+    expect(startResearch(country, 'lightTank')).toMatchObject({ ok: false, reason: 'Both research slots are occupied.' });
   });
 
   it('completes on game time and caps the final project at two days', () => {
@@ -39,12 +39,12 @@ describe('technology progression', () => {
     const country = ctx.state.countries[1];
     Object.assign(country.stockpile, { funds: 10_000, food: 10_000, metal: 10_000, oil: 10_000 });
     expect(startResearch(country, 'infantry')).toMatchObject({ ok: true });
-    expect(startResearch(country, 'barracks')).toMatchObject({ ok: true });
+    expect(startResearch(country, 'lightTank')).toMatchObject({ ok: true });
 
     stepTechnology(ctx.state.countries, 3);
     expect(country.researchSlots?.map((slot) => slot?.progressHours)).toEqual([3, 3]);
     stepTechnology(ctx.state.countries, 3);
-    expect(country.technologies).toMatchObject({ infantry: 2, barracks: 2, tankPlant: 1, ordnance: 1, shipyard: 1 });
+    expect(country.technologies).toMatchObject({ infantry: 2, lightTank: 2 });
     expect(country.researchSlots).toEqual([null, null]);
   });
 
@@ -77,7 +77,7 @@ describe('technology progression', () => {
   it('applies each infantry and Barracks multiplier to the 15-minute Level I baseline', () => {
     const ctx = fixture();
     const baseMinutes = [15, 45, 90, 180, 360, 720, 1_440, 2_400];
-    const facilityBoosts = [1, 1.5, 2, 3, 4, 6, 10, 16];
+    const facilityBoosts = [1, 2, 4, 10, 16];
     for (const [index, boost] of facilityBoosts.entries()) {
       ctx.state.provinceBuildings[10].barracks = index + 1;
       for (const [unitIndex, minutes] of baseMinutes.entries()) {
@@ -223,47 +223,45 @@ describe('technology progression', () => {
     expect(recorded).toMatchObject({ totalWork: 80, paidCost: { funds: 1_400, manpower: 58.5 } });
   });
 
-  it('infers legacy technology floors from buildings, units, and missile prerequisites', () => {
+  it('infers legacy unit research from owned units and historical prerequisites', () => {
     const ctx = fixture();
     ctx.state.provinceBuildings[10] = { barracks: 5, tankPlant: 3, ordnance: 2, missileSite: 1 };
     ctx.state.armies.legacyArmor = army('legacyArmor', 1, 100, 100, 0, 'medium-tank-l6', 1);
 
     expect(inferLegacyTechnologyLevels(ctx.state, 1)).toEqual({
       ...initialTechnologyLevels('unlocked'),
-      barracks: 5, tankPlant: 3, ordnance: 2,
       artillery: 8, armoredCar: 5,
       mediumTank: 6,
     });
   });
 
-  it('uses inferred floors only when an old save has no technology ledger', () => {
+  it('uses inferred unit levels only when an old save has no technology ledger', () => {
     const ctx = fixture();
-    ctx.state.provinceBuildings[10] = { barracks: 4, tankPlant: 0, ordnance: 0, missileSite: 0 };
+    ctx.state.armies.legacyArmor = army('legacyArmor', 1, 100, 100, 0, 'medium-tank-l6', 1);
     delete ctx.state.countries[1].technologies;
+    expect(parseGameState(ctx.state).countries[1].technologies?.mediumTank).toBe(6);
 
-    const migrated = parseGameState(structuredClone(ctx.state));
-    expect(migrated.countries[1].technologies?.barracks).toBe(4);
-
-    ctx.state.countries[1].technologies = {
-      ...initialTechnologyLevels(), barracks: 2,
-    };
-    const existingLedger = parseGameState(structuredClone(ctx.state));
-    expect(existingLedger.countries[1].technologies?.barracks).toBe(2);
+    ctx.state.countries[1].technologies = { ...initialTechnologyLevels(), mediumTank: 2 };
+    expect(parseGameState(ctx.state).countries[1].technologies?.mediumTank).toBe(2);
   });
 
-  it('carries paid Military Facilities research into its three original facilities', () => {
+  it('refunds retired facility research once and preserves ongoing unit research', () => {
     const ctx = fixture();
+    const before = ctx.state.countries[1].stockpile;
     Object.assign(ctx.state.countries[1], {
       technologies: { infantry: 1, training: 2, hybrid: 1, armored: 1, navy: 1 },
-      researchSlots: [{ branch: 'training', targetLevel: 3, progressHours: 9, totalHours: 10 }, null],
+      researchSlots: [
+        { branch: 'training', targetLevel: 3, progressHours: 9, totalHours: 10 },
+        { branch: 'infantry', targetLevel: 2, progressHours: 3, totalHours: 6 },
+      ],
     });
-    const restored = parseGameState(ctx.state);
-    const country = restored.countries[1];
-    expect(country.technologies).toMatchObject({ barracks: 2, tankPlant: 2, ordnance: 2, shipyard: 1 });
-    expect(country.researchSlots?.[0]).toMatchObject({ progressHours: 9, legacyFacilityUnlock: true });
-    expect(startResearch(country, 'tankPlant').ok).toBe(false);
-    stepTechnology(restored.countries, 1);
-    expect(country.technologies).toMatchObject({ barracks: 3, tankPlant: 3, ordnance: 3, shipyard: 1 });
+    const country = parseGameState(parseGameState(ctx.state)).countries[1];
+    expect(country.technologies).not.toHaveProperty('training');
+    expect(country.researchSlots?.[0]).toBeNull();
+    expect(country.researchSlots?.[1]).toMatchObject({ branch: 'infantry', progressHours: 3 });
+    expect(country.stockpile.funds).toBe(before.funds + 180);
+    expect(country.stockpile.food).toBe(before.food + 40);
+    expect(country.stockpile.metal).toBe(before.metal + 20);
   });
 
   it('keeps independent ground research and carries shared projects through consecutive saves', () => {

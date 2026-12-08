@@ -1,6 +1,6 @@
 # Naval units, concealment, and refits
 
-Battleships, destroyers, cruisers, and submarines are built at Shipyards. Shipyards require a city with navigable sea access. Training research has separate lines for Barracks, Tank Plants, Ordnance Workshops, and Shipyards. Shipyard research unlocks faster Shipyards. A finished Shipyard can build each vessel at its highest researched level. Each warship family has its own research line and starts unresearched in new campaigns. Warships launch into navigable water, route around land, and cannot capture provinces.
+Battleships, destroyers, cruisers, and submarines are built at Shipyards. Shipyards require a city with navigable sea access. Shipyards have five levels available without research. Higher levels speed up production. A finished Shipyard can build each vessel at its highest researched level. Each warship family has its own research line and starts unresearched in new campaigns. Warships launch into navigable water, route around land, and cannot capture provinces.
 
 | Vessel | Role | Hull at I | Surface damage/h at I | Submarine damage/h at I | Range |
 |---|---|---:|---:|---:|---:|

@@ -48,7 +48,7 @@ export const GAME_PACE = {
     infantryBaseWorkHours: 0.5,
     aircraftWorkMultiplierByLevel: [0, 1, 1.5, 2, 3, 4, 5, 6.5, 8],
     landUnitWorkMultiplierByLevel: [0, 1, 3, 6, 12, 24, 48, 96, 160],
-    facilityWorkRateByLevel: [0, 1, 1.5, 2, 3, 4, 6, 10, 16],
+    facilityWorkRateByLevel: [0, 1, 2, 4, 10, 16],
   },
   combat: {
     /** A 1v1 infantry fight lasts roughly 1.5 hours at full readiness. */
