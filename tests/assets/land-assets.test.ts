@@ -26,6 +26,11 @@ describe('campaign assets shared by all graphics presets',()=>{
         expect(triangles).toBeGreaterThan(100);
         previous=triangles;
         const names:string[]=glb.skins[0].joints.map((i:number)=>glb.nodes[i].name);
+        const mounts=family==='battleship'?4:family==='cruiser'?3:family==='destroyer'?2:0;
+        for(let mount=0;mount<mounts;mount++){
+          const suffix=mount===0?'':String(mount);
+          expect(names).toEqual(expect.arrayContaining(['Turret','Gun','Muzzle'].map(bone=>bone+suffix)));
+        }
         if(!lod){
           palette=names;
           const actions=glb.animations.map((a:{name:string})=>a.name);

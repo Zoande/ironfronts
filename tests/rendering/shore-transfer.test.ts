@@ -30,3 +30,12 @@ it('samples a sailing hull and its turn at the moment it hands off to the berth'
   expect(middle.x).toBeCloseTo(501);expect(middle.z).toBeCloseTo(13);
   expect(Math.abs(middle.heading-Math.PI)).toBeLessThan(.02);
 });
+
+it('carries a crate up the ramp and hands it off before the soldier clears the deck',()=>{
+  const site=findTransferSite({x:50,z:8},true,surfaces,[],500)!;
+  const queue=shorePoint(site,-6,1);
+  const frames=Array.from({length:101},(_,i)=>transferActor(site,queue,0,3,true,i/100,6000,false,.3));
+  expect(frames.some(p=>p.crate && p.deck>0 && p.opacity>.7)).toBe(true);
+  expect(frames.at(-1)?.crate).toBe(false);
+  expect(frames.at(-1)?.opacity).toBe(0);
+});
