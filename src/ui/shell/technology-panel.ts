@@ -60,7 +60,7 @@ const TECHNOLOGY_CATEGORIES: ReadonlyArray<{
     { id: 'submarines', technology: 'submarine', label: 'Submarines', shortLabel: 'Submarines', icon: 'unit-submarine', description: 'Concealed torpedo boats. Destroyers reveal submarines of equal or lower camouflage level.' },
   ] },
   { id: 'airforce', label: 'Air Force', icon: 'unit-fighter', lines: [
-    { id: 'light-fighter', technology: 'lightFighter', label: 'Light Fighters', shortLabel: 'Fighters', icon: 'unit-fighter', description: 'Fast aircraft for air superiority and interception.' },
+    { id: 'light-fighter', technology: 'lightFighter', label: 'Light Fighters', shortLabel: 'Fighters', icon: 'unit-fighter', description: 'Fast interceptors. Higher levels can spot concealed formations.' },
     { id: 'medium-bomber', technology: 'mediumBomber', label: 'Medium Bombers', shortLabel: 'Medium Bombers', icon: 'unit-bomber', description: 'Tactical aircraft effective against infantry and light armor.' },
     { id: 'heavy-bomber', technology: 'heavyBomber', label: 'Heavy Bombers', shortLabel: 'Heavy Bombers', icon: 'unit-heavy-bomber', description: 'Long-range aircraft for heavy armor.' },
     { id: 'naval-bomber', technology: 'navalBomber', label: 'Naval Bombers', shortLabel: 'Naval Bombers', icon: 'unit-naval-bomber', description: 'Maritime strike aircraft for ships and detected submarines.' },

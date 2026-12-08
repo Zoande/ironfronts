@@ -2,7 +2,7 @@
 import type { CommandResult } from './commands/types';
 import type { CountryState, GameState, ResearchState, Stockpile, TechnologyBranch, TechnologyLevels } from './game-state';
 import { baseUnitId, retiredUnitLevel, UNIT_TYPE_BY_ID } from './units/unit-catalog';
-import { initialTechnologyLevels, technologyLevelCap, TECHNOLOGY_BRANCHES, TECHNOLOGY_MAX_LEVEL } from './technology-branches';
+import { initialTechnologyLevels, technologyLevelCap, TECHNOLOGY_BRANCHES } from './technology-branches';
 import { DEFAULT_SIMULATION_SPEEDS, realSecondsForHours } from './session/simulation-speeds';
 
 export { initialTechnologyLevels, technologyLevelCap, TECHNOLOGY_BRANCHES, TECHNOLOGY_MAX_LEVEL } from './technology-branches';
@@ -91,7 +91,7 @@ export function inferLegacyTechnologyLevels(state: GameState, countryId: number)
     if (state.provinceOwners[provinceId] !== countryId) continue;
     if (buildings.missileSite > 0) {
       // A legacy Missile Site required the shared Mobile Support research.
-      levels.artillery = TECHNOLOGY_MAX_LEVEL;
+      levels.artillery = technologyLevelCap('artillery');
       levels.armoredCar = technologyLevelCap('armoredCar');
     }
   }

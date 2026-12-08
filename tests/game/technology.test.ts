@@ -3,7 +3,9 @@ import { inferLegacyTechnologyLevels, initialTechnologyLevels, startResearch, st
 import { producibleUnits, queueUnit, stepProduction, unitProductionWorkRate } from '../../src/game/production';
 import { DEFAULT_SIMULATION_SPEEDS } from '../../src/game/session/simulation-speeds';
 import { armyUpgradeQuote, stepArmyUpgrades } from '../../src/game/units/upgrades';
-import { BASE_UNIT_IDS, UNIT_TYPE_BY_ID, unitType } from '../../src/game/units/unit-catalog';
+import { BASE_UNIT_IDS, UNIT_TYPE_BY_ID, unitLevelCap, unitType } from '../../src/game/units/unit-catalog';
+import { technologyLevelCap, type TechnologyBranch } from '../../src/game/technology-branches';
+import { countryTransportLevel, transportType, TRANSPORT_TYPES } from '../../src/game/naval/transport';
 import { parseGameState } from '../../src/game/state-schema';
 import { army, fixture } from '../helpers/simulation';
 
@@ -76,7 +78,7 @@ describe('technology progression', () => {
 
   it('applies each infantry and Barracks multiplier to the 15-minute Level I baseline', () => {
     const ctx = fixture();
-    const baseMinutes = [15, 45, 90, 180, 360, 720, 1_440, 2_400];
+    const baseMinutes = [15, 45, 90, 180, 360, 720, 1_440];
     const facilityBoosts = [1, 2, 4, 10, 16];
     for (const [index, boost] of facilityBoosts.entries()) {
       ctx.state.provinceBuildings[10].barracks = index + 1;
@@ -91,19 +93,22 @@ describe('technology progression', () => {
 
   it('makes advanced variants materially stronger and slower to train', () => {
     const first = UNIT_TYPE_BY_ID.get('medium-tank')!;
-    const eighth = UNIT_TYPE_BY_ID.get('medium-tank-l8')!;
+    const last = unitType('medium-tank-l7');
     expect(first.buildTimeHours).toBe(1.25);
-    expect(eighth.buildTimeHours).toBeGreaterThanOrEqual(72);
-    expect(eighth.maxHp).toBeGreaterThan(first.maxHp * 2);
-    expect(eighth.attack.heavy).toBeGreaterThan(first.attack.heavy * 2);
-    expect(eighth.buildCost.funds).toBe(first.buildCost.funds! * 4);
+    expect(last.buildTimeHours).toBeGreaterThanOrEqual(72);
+    expect(last.maxHp).toBeGreaterThan(first.maxHp * 1.9);
+    expect(last.attack.heavy).toBeGreaterThan(first.attack.heavy * 2);
+    expect(last.buildCost.funds).toBe(first.buildCost.funds! * 3.25);
   });
 
 
   it.each(BASE_UNIT_IDS)('scales %s firepower, equipment costs, and manpower separately', (id) => {
     const base = unitType(id);
-    const [maxLevel, damage, cost, manpower] = id === 'militia' ? [4, 2.5, 1.75, 1.12]
-      : id === 'armored-car' ? [5, 3.25, 2, 1.16] : [8, base.domain === 'air' ? 2.2 : 6, 4, 1.3];
+    const maxLevel = unitLevelCap(id);
+    const damage = base.domain === 'air' ? [0, 1, 1.15, 1.3, 1.45, 1.65, 1.8, 2, 2.2][maxLevel]
+      : [0, 1, 1.5, 2, 2.5, 3.25, 4, 5, 6][maxLevel];
+    const cost = [0, 1, 1.25, 1.5, 1.75, 2, 2.5, 3.25, 4][maxLevel];
+    const manpower = [0, 1, 1.04, 1.08, 1.12, 1.16, 1.2, 1.25, 1.3][maxLevel];
     const max = unitType(`${id}-l${maxLevel}`);
     for (const key of ['soft', 'light', 'heavy', 'ship', 'submarine'] as const) {
       expect(Math.abs(max.attack[key]! - base.attack[key]! * damage)).toBeLessThan(0.0051);
@@ -111,13 +116,13 @@ describe('technology progression', () => {
     }
     if (base.domain === 'air') {
       expect(max.attack.aircraft).toBeCloseTo(base.attack.aircraft! * damage);
-      expect(max.maxHp).toBeCloseTo(base.maxHp * 3.6);
-      expect(max.speed).toBeCloseTo(base.speed * 1.32);
-      expect(max.operationalRadius).toBeCloseTo(base.operationalRadius! * 1.35);
-      expect(max.buildWork).toBe(base.buildWork * 8);
+      expect(max.maxHp).toBeCloseTo(base.maxHp * (maxLevel === 4 ? 2 : 3.6));
+      expect(max.speed).toBeGreaterThan(base.speed);
+      expect(max.operationalRadius).toBeGreaterThan(base.operationalRadius!);
+      expect(max.buildWork).toBe(base.buildWork * (maxLevel === 4 ? 3 : 8));
     }
     if (base.airDefense !== undefined) expect(max.airDefense).toBeGreaterThan(base.airDefense);
-    if (base.airDamage !== undefined) expect(max.airDamage).toBe(base.airDamage * 3);
+    if (base.airDamage !== undefined) expect(max.airDamage).toBeCloseTo(base.airDamage * 2.3);
     for (const [resource, value] of Object.entries(base.buildCost)) {
       expect(max.buildCost[resource as keyof typeof max.buildCost])
         .toBeCloseTo(value * (resource === 'manpower' ? manpower : cost), 2);
@@ -131,13 +136,66 @@ describe('technology progression', () => {
     }
   });
 
+  it.each([
+    ['infantry', 'infantry', 7], ['militia', 'militia', 4], ['armoredCar', 'armored-car', 5],
+    ['artillery', 'artillery', 6], ['antiAir', 'anti-air', 6], ['lightTank', 'light-tank', 6],
+    ['mediumTank', 'medium-tank', 7], ['heavyTank', 'heavy-tank', 7], ['battleship', 'battleship', 6],
+    ['cruiser', 'cruiser', 6], ['destroyer', 'destroyer', 8], ['submarine', 'submarine', 8],
+    ['lightFighter', 'light-fighter', 8], ['mediumBomber', 'medium-bomber', 4],
+    ['heavyBomber', 'heavy-bomber', 8], ['navalBomber', 'naval-bomber', 8],
+  ] satisfies Array<[TechnologyBranch, string, number]>)('caps %s research and the %s roster at Level %d', (branch, family, cap) => {
+    const { state } = fixture();
+    const country = state.countries[1];
+    country.technologies = { ...initialTechnologyLevels(), [branch]: cap };
+    expect(technologyLevelCap(branch)).toBe(cap);
+    expect(unitLevelCap(family)).toBe(cap);
+    expect(UNIT_TYPE_BY_ID.has(`${family}-l${cap}`)).toBe(true);
+    expect(UNIT_TYPE_BY_ID.has(`${family}-l${cap + 1}`)).toBe(false);
+    expect(startResearch(country, branch)).toMatchObject({ ok: false, reason: 'Maximum technology level reached.' });
+  });
+
+  it('caps both transport research and convoy hulls at Level V', () => {
+    const { state } = fixture();
+    const country = state.countries[1];
+    country.technologies = { ...initialTechnologyLevels(), navy: 5 };
+    expect(TRANSPORT_TYPES).toHaveLength(5);
+    expect(transportType(5)).toMatchObject({ level: 5, maxHp: 190 });
+    expect(transportType(8)).toBe(transportType(5));
+    expect(countryTransportLevel(country)).toBe(5);
+    expect(startResearch(country, 'navy')).toMatchObject({ ok: false, reason: 'Maximum technology level reached.' });
+  });
+
+  it('loads advanced convoys and research at current caps without restoring damage', () => {
+    const ctx = fixture();
+    const country = ctx.state.countries[1];
+    country.technologies = { ...initialTechnologyLevels(), navy: 8, infantry: 8, battleship: 8, mediumBomber: 7 };
+    country.researchSlots = [
+      { branch: 'mediumBomber', targetLevel: 8, progressHours: 6, totalHours: 48 },
+      { branch: 'submarine', targetLevel: 8, progressHours: 5, totalHours: 48 },
+    ];
+    const convoy = ctx.state.armies.convoy = army('convoy', 1, 100, 100, 0, 'infantry', 1);
+    convoy.status = 'atSea';
+    convoy.units = [{ typeId: 'infantry-l8', count: 2, hp: 318, experience: 2 }];
+    convoy.transport = { kind: 'transport', hpScale: 10, level: 8,
+      cargo: [{ cargoTypeId: 'infantry-l8', shipHp: [150, 300] }] };
+
+    const restored = parseGameState(ctx.state);
+    expect(restored.countries[1].technologies).toMatchObject({ navy: 5, infantry: 7, battleship: 6, mediumBomber: 4 });
+    expect(restored.countries[1].researchSlots).toMatchObject([null, { branch: 'submarine', progressHours: 5 }]);
+    expect(restored.countries[1].stockpile.funds).toBe(country.stockpile.funds + technologyCost('mediumBomber', 8).funds!);
+    expect(restored.armies.convoy.units).toEqual([{ typeId: 'infantry-l7', count: 2, hp: 294, experience: 2 }]);
+    expect(restored.armies.convoy.transport).toMatchObject({ level: 5,
+      cargo: [{ cargoTypeId: 'infantry-l7', shipHp: [95, 190] }] });
+    expect(parseGameState(restored)).toEqual(restored);
+  });
+
   it('caps trained and refitted militia at IV and armored cars at V', () => {
     const ctx = fixture();
     const country = ctx.state.countries[1];
-    country.technologies = { ...initialTechnologyLevels(), infantry: 8, militia: 4, armoredCar: 5 };
+    country.technologies = { ...initialTechnologyLevels(), infantry: 7, militia: 4, armoredCar: 5 };
     Object.assign(country.stockpile, { funds: 10_000, manpower: 1_000, food: 1_000, metal: 1_000, oil: 1_000 });
     Object.assign(ctx.state.provinceBuildings[10], { barracks: 1, tankPlant: 1 });
-    expect(producibleUnits(ctx, 10, 1)).toEqual(expect.arrayContaining(['infantry-l8', 'militia-l4', 'armored-car-l5']));
+    expect(producibleUnits(ctx, 10, 1)).toEqual(expect.arrayContaining(['infantry-l7', 'militia-l4', 'armored-car-l5']));
     for (const [family, max] of [['militia', 4], ['armored-car', 5]] as const) {
       expect(queueUnit(ctx, 10, `${family}-l${max}`, 1).ok).toBe(true);
       expect(queueUnit(ctx, 10, `${family}-l${max - 1}`, 1).ok).toBe(false);
@@ -155,16 +213,16 @@ describe('technology progression', () => {
     expect(startResearch(country, 'militia')).toMatchObject({ ok: false, reason: 'Maximum technology level reached.' });
   });
 
-  it('caps legacy shared research for armored cars without limiting artillery', () => {
+  it('applies separate caps when completing legacy shared ground research', () => {
     const ctx = fixture();
     const country = ctx.state.countries[1];
     Object.assign(country, {
-      technologies: { infantry: 8, armoredCar: 3, artillery: 6 },
-      researchSlots: [{ branch: 'hybrid', targetLevel: 7, progressHours: 39, totalHours: 40 }, null],
+      technologies: { infantry: 8, armoredCar: 3, artillery: 5 },
+      researchSlots: [{ branch: 'hybrid', targetLevel: 6, progressHours: 31, totalHours: 32 }, null],
     });
     const restored = parseGameState(ctx.state);
     stepTechnology(restored.countries, 1);
-    expect(restored.countries[1].technologies).toMatchObject({ infantry: 8, armoredCar: 5, artillery: 7 });
+    expect(restored.countries[1].technologies).toMatchObject({ infantry: 7, armoredCar: 5, artillery: 6 });
   });
 
   it('migrates capped units, transport cargo, paid orders, refits and research from saved campaigns', () => {
@@ -196,7 +254,7 @@ describe('technology progression', () => {
 
     const restored = parseGameState(parseGameState(ctx.state));
     expect(restored.countries[1].stockpile.funds).toBe(originalFunds + technologyCost('armoredCar', 7).funds!);
-    expect(restored.countries[1].technologies).toMatchObject({ infantry: 8, armoredCar: 5 });
+    expect(restored.countries[1].technologies).toMatchObject({ infantry: 7, armoredCar: 5 });
     expect(restored.countries[1].researchSlots).toEqual([null, null]);
     expect(restored.armies.convoy.units).toEqual([{ typeId: 'militia-l4', count: 3, hp: 222, experience: 5 }]);
     expect(restored.armies.convoy.transport?.cargo).toEqual([{ cargoTypeId: 'militia-l4', shipHp: [100, 50, 50] }]);
@@ -207,19 +265,20 @@ describe('technology progression', () => {
     stepArmyUpgrades({ state: restored }, 3);
     expect(restored.armies.recon.units).toMatchObject([{ typeId: 'armored-car-l5', count: 2 }]);
     expect(restored.productionQueues[10][0]).toMatchObject({
-      unitTypeId: 'militia-l4', totalWork: 20, progressWork: 5, paidCost: { funds: 700 },
+      unitTypeId: 'militia-l4', totalWork: unitType('militia-l4').buildWork,
+      progressWork: unitType('militia-l4').buildWork * .25, paidCost: { funds: 700 },
     });
   });
 
   it('restores old paid training at its original work and refund cost', () => {
     const ctx = fixture();
     ctx.state.productionQueues[10] = [
-      { id: 'ord-1', unitTypeId: 'infantry-l8', ownerCountryId: 1, totalWork: 72, progressWork: 15 },
-      { id: 'ord-2', unitTypeId: 'infantry-l8', ownerCountryId: 1, totalWork: 80, progressWork: 0,
+      { id: 'ord-1', unitTypeId: 'infantry-l7', ownerCountryId: 1, totalWork: 72, progressWork: 15 },
+      { id: 'ord-2', unitTypeId: 'infantry-l7', ownerCountryId: 1, totalWork: 80, progressWork: 0,
         paidCost: { funds: 1_400, manpower: 58.5, food: 140 } },
     ];
     const [legacy, recorded] = parseGameState(ctx.state).productionQueues[10];
-    expect(legacy).toMatchObject({ totalWork: 72, progressWork: 15, paidCost: { funds: 2_824.5 } });
+    expect(legacy).toMatchObject({ totalWork: 72, progressWork: 15, paidCost: { funds: 2_303 } });
     expect(recorded).toMatchObject({ totalWork: 80, paidCost: { funds: 1_400, manpower: 58.5 } });
   });
 
@@ -230,7 +289,7 @@ describe('technology progression', () => {
 
     expect(inferLegacyTechnologyLevels(ctx.state, 1)).toEqual({
       ...initialTechnologyLevels('unlocked'),
-      artillery: 8, armoredCar: 5,
+      artillery: 6, armoredCar: 5,
       mediumTank: 6,
     });
   });
@@ -303,6 +362,20 @@ describe('technology progression', () => {
     expect(country.technologies).toMatchObject({ navy: 4, battleship: 4, destroyer: 4, submarine: 4 });
     country.technologies!.battleship = 5;
     expect(parseGameState(restored).countries[1].technologies).toMatchObject({ navy: 4, battleship: 5, destroyer: 4 });
+  });
+
+  it('preserves paid legacy naval projects for branches that still support the level', () => {
+    const { state } = fixture();
+    Object.assign(state.countries[1], {
+      technologies: { infantry: 1, navy: 7 },
+      researchSlots: [{ branch: 'navy', targetLevel: 8, progressHours: 47, totalHours: 48 }, null],
+    });
+    const restored = parseGameState(state);
+    expect(restored.countries[1].researchSlots?.[0]).toMatchObject({
+      branch: 'destroyer', targetLevel: 8, progressHours: 47,
+    });
+    stepTechnology(restored.countries, 1);
+    expect(restored.countries[1].technologies).toMatchObject({ navy: 5, battleship: 6, destroyer: 8, submarine: 8 });
   });
 
   it('carries paid Infantry Doctrine research forward for legacy militia', () => {

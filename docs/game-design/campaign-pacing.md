@@ -54,9 +54,19 @@ Recruitment Offices and Forts each have five levels available without research. 
 | IV | 5× | +100% | 2 | 16 h | 12,500 | 4,200 | 2,400 |
 | V | 8× | +200% | 3 | 32 h | 30,000 | 8,500 | 6,500 |
 
-The Technology panel governs unit tiers, refits, and naval logistics. The Experimental tab previews future Drone and Nuclear research. The Train tab shows the highest researched level of each unit. A finished facility can train it at any facility level. Building upgrades are available without research. Each production facility has five levels with 1×, 2×, 4×, 10×, and 16× training speed. Level I Infantry in a Level I Barracks is the 15-minute baseline at the default 2× training speed. Apply the unit’s work multiplier and divide by the facility’s speed boost. Level VIII Infantry takes 40 hours in a Level I Barracks and 2 hours 30 minutes in a Level V Barracks. The Train and Build workshop shows current jobs and previews upcoming entries in each queue.
+The Technology panel governs unit tiers, refits, and naval logistics. The Experimental tab previews future Drone and Nuclear research. The Train tab shows the highest researched level of each unit. A finished facility can train it at any facility level. Building upgrades are available without research. Each production facility has five levels with 1×, 2×, 4×, 10×, and 16× training speed. Level I Infantry in a Level I Barracks is the 15-minute baseline at the default 2× training speed. Apply the unit’s work multiplier and divide by the facility’s speed boost. Level VII Infantry takes 24 hours in a Level I Barracks and 1 hour 30 minutes in a Level V Barracks. The Train and Build workshop shows current jobs and previews upcoming entries in each queue.
 
-New campaigns require Level I research for militia, anti-air, aircraft, warships, and transport ships. Militia has its own branch through Level IV. Transport Ships Level I enables land armies to embark. [Unit research times and costs](unit-balance.csv)
+New campaigns require Level I research for militia, anti-air, aircraft, warships, and transport ships. Transport Ships Level I enables land armies to embark. [Unit research times and costs](unit-balance.csv)
+
+| Level cap | Research lines |
+| --- | --- |
+| IV | Militia, Medium Bomber |
+| V | Armored Car, Transport Ships |
+| VI | Artillery, Anti-Air, Light Tank, Battleship, Cruiser |
+| VII | Infantry, Medium Tank, Heavy Tank |
+| VIII | Submarine, Destroyer, Light Fighter, Heavy Bomber, Naval Bomber |
+
+When campaigns reload, retired troop and hull levels map to the highest remaining level with the same percentage of health. Retired training orders retain their completion percentage and payment record. Active research for retired levels is refunded.
 
 
 ## National Power

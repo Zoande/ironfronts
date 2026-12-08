@@ -5,12 +5,23 @@ export type TechnologyBranch = (typeof TECHNOLOGY_BRANCHES)[number];
 export type TechnologyLevels = Record<TechnologyBranch, number>;
 
 export const TECHNOLOGY_MAX_LEVEL = 8;
-export const ARMORED_CAR_MAX_LEVEL = 5;
-export const MILITIA_MAX_LEVEL = 4;
+const TECHNOLOGY_LEVEL_CAPS: Partial<Record<TechnologyBranch, number>> = {
+  infantry: 7,
+  militia: 4,
+  armoredCar: 5,
+  artillery: 6,
+  lightTank: 6,
+  mediumTank: 7,
+  heavyTank: 7,
+  navy: 5,
+  battleship: 6,
+  antiAir: 6,
+  cruiser: 6,
+  mediumBomber: 4,
+};
 
 export function technologyLevelCap(branch: TechnologyBranch): number {
-  if (branch === 'militia') return MILITIA_MAX_LEVEL;
-  return branch === 'armoredCar' ? ARMORED_CAR_MAX_LEVEL : TECHNOLOGY_MAX_LEVEL;
+  return TECHNOLOGY_LEVEL_CAPS[branch] ?? TECHNOLOGY_MAX_LEVEL;
 }
 
 export function initialTechnologyLevels(mode: 'campaign' | 'unlocked' = 'campaign'): TechnologyLevels {

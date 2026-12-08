@@ -1,12 +1,12 @@
 import { z } from 'zod';
-import type { GameState } from './game-state';
+import type { GameState, ResearchState } from './game-state';
 import { INITIAL_GAME_EPOCH_MS } from '../time';
-import { baseUnitId, legacyAircraftMaxHp, legacyTrainingCost, retiredUnitLevel, UNIT_TYPE_BY_ID, unitLevelCap, unitType } from '../units/unit-catalog';
-import { inferLegacyTechnologyLevels, scaledTechnologyCost, technologyCost } from '../technology';
+import { baseUnitId, legacyAircraftMaxHp, legacyTrainingCost, retiredUnitLevel, UNIT_TYPE_BY_ID, unitLevelCap, unitMaxHpAtLevel, unitType } from '../units/unit-catalog';
+import { inferLegacyTechnologyLevels, legacyResearchCovers, scaledTechnologyCost, technologyCost } from '../technology';
 import { technologyLevelCap, TECHNOLOGY_BRANCHES } from '../technology-branches';
 import { BUILDING_IDS, BUILDING_MAX_LEVEL, FACILITY_IDS } from '../building-ids';
 import { migrateBuildingTiers } from './building-migration';
-import { createTransportManifestation, transportType } from '../naval/transport';
+import { createTransportManifestation, migrateTransportLevel, transportType } from '../naval/transport';
 import { MAX_ARMY_WAIT_MS } from '../movement/delay-schedule';
 import { ensureArmyNameOrigin, SUPPLY_CAPACITY_PER_UNIT, type ArmyStack } from '../units/army';
 import { rebuildMarketReservations } from '../economy/market';
@@ -32,20 +32,30 @@ const signedStockpile = z.object({ funds: number, manpower: number, food: number
 const legacyEngineer = /^engineer(?:-l[2-8])?$/;
 const unit = z.string().refine(value => UNIT_TYPE_BY_ID.has(value)
   || legacyEngineer.test(value) || retiredUnitLevel(value) !== undefined, 'Unknown unit type');
+function infantryForLegacyEngineer(id: string): string {
+  return legacyEngineer.test(id) ? id.replace('engineer', 'infantry') : id;
+}
+
+function savedUnitLevel(id: string): number {
+  return UNIT_TYPE_BY_ID.get(id)?.level ?? retiredUnitLevel(id) ?? 1;
+}
+
 function activeUnitId(id: string): string {
-  if (legacyEngineer.test(id)) return id.replace('engineer', 'infantry');
-  if (retiredUnitLevel(id) === undefined) return id;
-  const family = baseUnitId(id);
+  const resolvedId = infantryForLegacyEngineer(id);
+  if (retiredUnitLevel(resolvedId) === undefined) return resolvedId;
+  const family = baseUnitId(resolvedId);
   return `${family}-l${unitLevelCap(family)}`;
 }
 
-function migratedGroupHp(oldTypeId: string, typeId: string, hp: number): number {
-  const retiredLevel = retiredUnitLevel(oldTypeId);
-  if (retiredLevel === undefined) return hp / 0.8; // Legacy engineers had 80% of infantry HP.
-  // HP per unit in the saved roster, before mapping the variant to its new cap.
-  const priorBaseHp = baseUnitId(oldTypeId) === 'militia' ? 75 : 90;
-  const priorMaxHp = priorBaseHp * (1 + (retiredLevel - 1) * 0.16);
-  return hp / priorMaxHp * unitType(typeId).maxHp;
+function savedGroupMaxHp(id: string, previousAircraftBalance: boolean): number {
+  const resolvedId = infantryForLegacyEngineer(id);
+  const family = baseUnitId(resolvedId);
+  const level = savedUnitLevel(resolvedId);
+  if (previousAircraftBalance) {
+    const aircraftHp = legacyAircraftMaxHp(family, level);
+    if (aircraftHp !== undefined) return aircraftHp;
+  }
+  return unitMaxHpAtLevel(family, level)! * (resolvedId === id ? 1 : 0.8);
 }
 const building = z.enum([...BUILDING_IDS, 'fields', 'quarry', 'mine', 'oilPump']);
 const order = z.object({ path: z.array(id), destX: number, destZ: number, intent: z.enum(['move', 'attack']), edgeProgress: positive,
@@ -75,7 +85,7 @@ const technologyLevel = id.min(1).max(8);
 const unlockLevel = id.max(8);
 const technologyLevelsSchema = z.object({
   infantry: technologyLevel, hybrid: technologyLevel.optional(), armored: technologyLevel.optional(),
-  militia: unlockLevel.max(technologyLevelCap('militia')).optional(),
+  militia: unlockLevel.optional(),
   armoredCar: technologyLevel.optional(), artillery: technologyLevel.optional(), lightTank: technologyLevel.optional(),
   mediumTank: technologyLevel.optional(), heavyTank: technologyLevel.optional(),
   navy: unlockLevel.optional(), battleship: unlockLevel.optional(), destroyer: unlockLevel.optional(), submarine: unlockLevel.optional(),
@@ -225,6 +235,10 @@ export function parseGameState(input: unknown, initialEpochMs = INITIAL_GAME_EPO
     country.technologies.navalBomber ??= 1;
     delete country.technologies.hybrid;
     delete country.technologies.armored;
+    for (const branch of TECHNOLOGY_BRANCHES) {
+      const currentLevel = country.technologies[branch];
+      if (currentLevel !== undefined) country.technologies[branch] = Math.min(currentLevel, technologyLevelCap(branch));
+    }
     const slots = country.researchSlots ?? [country.research ?? null, null];
     const activeSlots = slots.map(project => {
       if (!project || project.branch === 'resources' || project.branch === 'resourceBuildings') return null;
@@ -235,19 +249,24 @@ export function parseGameState(input: unknown, initialEpochMs = INITIAL_GAME_EPO
           return null;
         }
       }
-      if (project.branch === 'armoredCar' && project.targetLevel > technologyLevelCap(project.branch)) {
-        const cost = technologyCost(project.branch, project.targetLevel);
-        for (const resource of resourceKey.options) country.stockpile[resource] += cost[resource] ?? 0;
-        return null;
-      }
-      if (project.branch === 'armored') return { ...project, branch: 'mediumTank' as const, legacyGroundUnlock: project.branch };
-      if (project.branch === 'hybrid') return { ...project, branch: 'artillery' as const, legacyGroundUnlock: project.branch };
-      return {
-        ...project, branch: project.branch,
-        ...(sharedFleet && project.branch === 'navy' ? { legacyFleetUnlock: true } : {}),
-        ...(sharedMilitia && project.branch === 'infantry' ? { legacyUnitUnlock: 'militia' as const } : {}),
-        ...(sharedSubmarine && project.branch === 'navy' ? { legacyUnitUnlock: 'submarine' as const } : {}),
+      const branch = project.branch === 'armored' ? 'mediumTank'
+        : project.branch === 'hybrid' ? 'artillery' : project.branch;
+      const migrated: ResearchState = {
+        ...project, branch,
+        ...(project.branch === 'armored' || project.branch === 'hybrid' ? { legacyGroundUnlock: project.branch } : {}),
+        ...(sharedFleet && branch === 'navy' ? { legacyFleetUnlock: true } : {}),
+        ...(sharedMilitia && branch === 'infantry' ? { legacyUnitUnlock: 'militia' as const } : {}),
+        ...(sharedSubmarine && branch === 'navy' ? { legacyUnitUnlock: 'submarine' as const } : {}),
       };
+      if (project.targetLevel <= technologyLevelCap(branch)) return migrated;
+
+      // Preserve older shared projects when another branch can still reach the paid level.
+      const supportedBranch = TECHNOLOGY_BRANCHES.find(candidate =>
+        project.targetLevel <= technologyLevelCap(candidate) && legacyResearchCovers(migrated, candidate));
+      if (supportedBranch) return { ...migrated, branch: supportedBranch };
+      const cost = technologyCost(branch, project.targetLevel);
+      for (const resource of resourceKey.options) country.stockpile[resource] += cost[resource] ?? 0;
+      return null;
     });
     while (activeSlots.length < 2) activeSlots.push(null);
     const migratedCountry = country as unknown as GameState['countries'][number];
@@ -262,26 +281,33 @@ export function parseGameState(input: unknown, initialEpochMs = INITIAL_GAME_EPO
   }
   for (const queue of Object.values(parsed.productionQueues)) {
     for (const order of queue) {
-      const typeId = activeUnitId(order.unitTypeId);
-      order.paidCost ??= legacyTrainingCost(order.unitTypeId) ?? legacyTrainingCost(typeId);
+      const previousId = infantryForLegacyEngineer(order.unitTypeId);
+      const typeId = activeUnitId(previousId);
+      order.paidCost ??= legacyTrainingCost(previousId);
       order.unitTypeId = typeId;
       const type = unitType(typeId);
-      if (migrateAircraft && type.domain === 'air' && legacyAircraftMaxHp(type.baseId, type.level) !== undefined) {
+      if (retiredUnitLevel(previousId) !== undefined
+        || migrateAircraft && legacyAircraftMaxHp(type.baseId, type.level) !== undefined) {
         const previousWork = order.totalWork ?? order.totalHours ?? type.buildWork;
         const progressFraction = (order.progressWork ?? order.progressHours ?? 0) / previousWork;
         order.totalWork = type.buildWork;
         order.progressWork = Math.min(1, progressFraction) * type.buildWork;
+        if (order.totalHours !== undefined) order.totalHours = order.totalWork;
+        if (order.progressHours !== undefined) order.progressHours = order.progressWork;
       }
     }
   }
+  const migratedHealthRatios = new Map<string, number>();
   for (const army of Object.values(parsed.armies)) {
     const hadEngineers = army.units.some(group => legacyEngineer.test(group.typeId));
-    const replaced = army.units.filter(group => activeUnitId(group.typeId) !== group.typeId);
-    if (replaced.length) {
-      const units = new Map(army.units.filter(group => !replaced.includes(group)).map(group => [group.typeId, group]));
-      for (const group of replaced) {
+    const needsMigration = army.units.some(group => activeUnitId(group.typeId) !== group.typeId
+      || migrateAircraft && legacyAircraftMaxHp(baseUnitId(group.typeId), savedUnitLevel(group.typeId)) !== undefined);
+    if (needsMigration) {
+      const units = new Map<string, typeof army.units[number]>();
+      const previousHp = army.units.reduce((total, group) => total + group.hp, 0);
+      for (const group of army.units) {
         const typeId = activeUnitId(group.typeId);
-        const hp = migratedGroupHp(group.typeId, typeId, group.hp);
+        const hp = group.hp * unitType(typeId).maxHp / savedGroupMaxHp(group.typeId, migrateAircraft);
         const existing = units.get(typeId);
         if (existing) {
           existing.experience = (existing.experience * existing.count + group.experience * group.count) / (existing.count + group.count);
@@ -290,6 +316,7 @@ export function parseGameState(input: unknown, initialEpochMs = INITIAL_GAME_EPO
         } else units.set(typeId, { ...group, typeId, hp });
       }
       army.units = [...units.values()];
+      if (previousHp > 0) migratedHealthRatios.set(army.id, army.units.reduce((total, group) => total + group.hp, 0) / previousHp);
       if (army.transport) {
         const cargo = new Map<string, number[]>();
         for (const entry of army.transport.cargo) {
@@ -313,11 +340,6 @@ export function parseGameState(input: unknown, initialEpochMs = INITIAL_GAME_EPO
       army.supply = Math.min(capacity, Object.values(army.supplyStores).reduce((sum, value) => sum + value, 0));
     }
     delete army.supplyStores;
-    if (migrateAircraft) for (const group of army.units) {
-      const type = unitType(group.typeId);
-      const oldMaxHp = legacyAircraftMaxHp(type.baseId, type.level);
-      if (oldMaxHp !== undefined) group.hp *= type.maxHp / oldMaxHp;
-    }
     for (const movement of [army.order, army.suspendedOrder]) {
       if (movement && movement.serial === undefined) movement.serial = parsed.nextOrderId++;
     }
@@ -355,6 +377,7 @@ export function parseGameState(input: unknown, initialEpochMs = INITIAL_GAME_EPO
         for (const cargo of army.transport.cargo) cargo.shipHp = cargo.shipHp.map(hp => hp * 10);
         army.transport.hpScale = 10;
       }
+      army.transport = migrateTransportLevel(army.transport);
       const stats = transportType(army.transport.level);
       const cargoTypes = new Set<string>();
       const landByType = new Map(cargoGroups.map(group => [group.typeId, group]));
@@ -376,6 +399,14 @@ export function parseGameState(input: unknown, initialEpochMs = INITIAL_GAME_EPO
       }
     }
     if (!parsed.countries[army.ownerCountryId] || army.units.length === 0) throw new Error('Invalid army owner or empty army.');
+  }
+  for (const front of Object.values(parsed.battleFronts ?? {})) {
+    for (const side of [front.sideA, front.sideB]) {
+      for (const [armyId, entryHp] of Object.entries(side.entryMaxHpByArmy)) {
+        const ratio = migratedHealthRatios.get(armyId);
+        if (ratio !== undefined) side.entryMaxHpByArmy[armyId] = entryHp * ratio;
+      }
+    }
   }
   for (const [key, country] of Object.entries(parsed.countries)) if (String(country.id) !== key) throw new Error('Country key mismatch.');
   for (const [key, army] of Object.entries(parsed.armies)) if (army.id !== key) throw new Error('Army key mismatch.');

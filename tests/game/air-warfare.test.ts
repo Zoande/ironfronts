@@ -271,20 +271,21 @@ describe('air combat domains', () => {
     expect(restored.state.armies.bomber.air).toMatchObject({ mode: 'airborne', mission: { kind: 'attack', repeat: true } });
   });
 
-  it('needs three Level VIII medium-bomber passes against a full-health Level VIII infantry unit', () => {
+  it('needs four Level IV medium-bomber passes against a full-health Level VII infantry unit', () => {
     const ctx = fixture();
     ctx.state.provinceBuildings[10].airbase = 1;
     ctx.state.relations['1:2'] = 'war';
-    const wing = army('wing', 1, 100, 100, 0, 'medium-bomber-l8', 1);
+    const wing = army('wing', 1, 100, 100, 0, 'medium-bomber-l4', 1);
     wing.air = { mode: 'grounded', homeProvinceId: 10 };
-    const infantry = army('target', 2, 200, 100, 0, 'infantry-l8', 1);
+    const infantry = army('target', 2, 200, 100, 0, 'infantry-l7', 1);
     ctx.state.armies = { wing, target: infantry };
-    for (const remaining of [124, 38.39, 0]) {
+    for (let pass = 1; pass <= 4; pass++) {
       expect(issueAttack(ctx, { type: 'attackArmy', countryId: 1, armyId: wing.id,
         target: { kind: 'army', armyId: infantry.id } }).ok).toBe(true);
       stepAirMovement(ctx, 0.2, 0.04);
       stepCombat(ctx, 0.04);
-      expect(infantry.units[0]?.hp ?? 0).toBeCloseTo(remaining, 1);
+      expect(Boolean(ctx.state.armies.target)).toBe(pass < 4);
+      if (pass === 1) expect(infantry.units[0].hp).toBeCloseTo(138, 1);
       expect(wing.air.mission?.kind).toBe('return');
       stepAirMovement(ctx, 0.2, 0.04);
       stepAirMovement(ctx, 0, 2);
@@ -295,15 +296,15 @@ describe('air combat domains', () => {
   it('preserves aircraft health and training progress when restoring the previous balance', () => {
     const ctx = fixture();
     const saved = { ...ctx.state, aircraftBalanceVersion: undefined };
-    const wing = army('wing', 1, 100, 100, 0, 'medium-bomber-l8', 1);
+    const wing = army('wing', 1, 100, 100, 0, 'medium-bomber-l4', 1);
     wing.air = { mode: 'grounded', homeProvinceId: 10 };
-    wing.units[0].hp = 169.6;
+    wing.units[0] = { ...wing.units[0], typeId: 'medium-bomber-l8', hp: 169.6 };
     saved.armies = { wing };
     saved.productionQueues = { 10: [{ id: 'legacy-bomber', ownerCountryId: 1,
       unitTypeId: 'medium-bomber-l8', totalWork: 82.4, progressWork: 41.2 }] };
     const restored = parseGameState(saved);
-    expect(restored.armies.wing.units[0].hp).toBeCloseTo(162);
-    expect(restored.productionQueues[10][0]).toMatchObject({ totalWork: 32, progressWork: 16 });
+    expect(restored.armies.wing.units[0].hp).toBeCloseTo(90);
+    expect(restored.productionQueues[10][0]).toMatchObject({ unitTypeId: 'medium-bomber-l4', totalWork: 12, progressWork: 6 });
     expect(parseGameState(restored).armies.wing.units[0].hp).toBe(restored.armies.wing.units[0].hp);
   });
 

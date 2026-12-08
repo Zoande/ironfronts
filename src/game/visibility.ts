@@ -73,7 +73,7 @@ export function friendlyVisionSources(
     const inner = Math.max(0, ...living.map(group => radius(group, 'visionInner', 32)));
     sources.push({ armyId: army.id, x: army.x, z: army.z, outerSq: outer * outer, innerSq: inner * inner });
     for (const group of living) {
-      if (naval && transportStatsForGroup(army, group.typeId)) continue;
+      if (isAircraftTruckGroup(army, group) || (naval && transportStatsForGroup(army, group.typeId))) continue;
       const type = unitType(group.typeId);
       if (!type.revealLevel) continue;
       const radius = type.visionOuter * effectiveness;

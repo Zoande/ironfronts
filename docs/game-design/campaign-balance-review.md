@@ -1,5 +1,7 @@
 # Campaign balance review
 
+The matchup figures below come from the roster before the current level caps. The current caps and costs are in the [unit balance table](unit-balance.csv).
+
 The frontage correction resolves the convoy firepower loss found in this review. The next balance proposals are militia training and a slower late-game surface damage curve.
 
 Benchmarks use the default Combat 6×, Training 2× and Resources 3× settings. Land and sea duels start with full health and supply. Land duels start in contact on open terrain unless specified. Naval duels start in contact with both sides ordered to attack. Air tests include ordinary return fire, any dedicated air defense on the target, and a return to base between sorties. These are isolated engine runs. Reinforcements, prolonged resource shortages, evasion and player reactions can change live outcomes.

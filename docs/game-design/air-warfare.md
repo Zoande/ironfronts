@@ -7,7 +7,7 @@ Airborne formations occupy a separate combat domain. Surface weapons can fire on
 | Anti-Air | 90 | 65 | 5 / 5 / 20 / 0 / 0 | 130 | 150 | 1,200 | 160 | 20 | 30 |
 | Cruiser | 450 | 115 | 90 / 75 / 70 / 150 / 125 | 110 | 180 | 3,800 | 450 | 135 | 65 |
 
-Anti-Air trains at Ordnance Workshops. Cruisers build at Shipyards. Both research branches reach Level VIII. These models are procedural placeholders.
+Anti-Air trains at Ordnance Workshops. Cruisers build at Shipyards. Both research branches reach Level VI. These models are procedural placeholders.
 
 ## Aircraft and bases
 
@@ -19,7 +19,7 @@ Airbases can be built in owned provinces outside cities. They support landing, t
 | II | 21 | 5,000 | 1,000 | 450 | 12 min |
 | III | 56 | 10,000 | 2,500 | 1,000 | 8 min |
 
-Aircraft Factories can be built in owned cities. New aircraft complete production at the factory runway, which provides Level I Airbase service at every factory level. Factories have five levels available without research and use the same production multipliers as Barracks. Aircraft research advances one level at a time through Level VIII.
+Aircraft Factories can be built in owned cities. New aircraft complete production at the factory runway, which provides Level I Airbase service at every factory level. Factories have five levels available without research and use the same production multipliers as Barracks. Aircraft research advances one level at a time. Medium Bombers reach Level IV. Light Fighters, Heavy Bombers, and Naval Bombers reach Level VIII.
 
 | Aircraft Factory level | Work hours | Funds | Stone | Metal | Production rate |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -38,7 +38,7 @@ On save restore, city airbases and their construction orders become same-level f
 | Heavy Bomber | 125 | 500 | 1,300 | 28 / 80 / 110 / 65 / 5 / 12 | 5,000 | 550 | 350 | 45 |
 | Naval Bomber | 100 | 600 | 1,100 | 12 / 10 / 6 / 135 / 95 / 14 | 3,600 | 425 | 250 | 32 |
 
-At Level VIII, aircraft reach 3.6× their starting HP, 2.2× damage, 1.32× speed, 1.35× operational radius and 8× training work. Surface units' ordinary air return fire also reaches 2.2×, and dedicated ranged air defense reaches 3×. Existing campaigns preserve aircraft health and training progress as percentages when loaded. The Naval Bomber uses the Medium Bomber's campaign model and has its own strategic counter and unit portrait. Its anti-submarine weapons require a detected target.
+At Level VIII, Light Fighters, Heavy Bombers, and Naval Bombers reach 3.6× starting HP, 2.2× damage, 1.32× speed, 1.35× radius, and 8× training work. Level IV Medium Bombers reach 2× starting HP and 1.45× damage. Light Fighter reveal starts at Level II and stays one level below the aircraft. A fighter moved by truck uses truck vision. Dedicated ranged air defense reaches 2.3× at Level VI. Existing campaigns preserve aircraft health and training progress as percentages when loaded. The Naval Bomber uses the Medium Bomber's campaign model and has its own strategic counter and unit portrait. Its anti-submarine weapons require a detected target.
 
 Move flies a wing directly to an owned operational airbase within its assigned base's radius. Flight uses the Movement multiplier. Refuelling uses the Combat multiplier, with surface control of the airbase reassessed throughout flight. Stop returns an airborne wing. An order given during refuelling starts after preparation finishes. Flight orders warn about ceasefire crossings. Actual crossings use the formation center and can breach the treaty. Neutral overflight requires no passage agreement.
 
@@ -58,6 +58,6 @@ A wing in flight diverts to the nearest owned operational airbase it can reach f
 
 ## Example matchups
 
-At default speed, a Level VIII Anti-Air battery deals up to 45 HP per real minute to a single wing. A Cruiser deals up to 54 HP per real minute. This dedicated fire and each target's ordinary return fire both apply when the aircraft attacks the formation carrying those guns.
+At default speed, a Level VI Anti-Air battery deals up to 34.5 HP per real minute to a single wing. A Level VI Cruiser deals up to 41.4 HP per real minute. This dedicated fire and each target's ordinary return fire both apply when the aircraft attacks the formation carrying those guns.
 
-A Level VIII Medium Bomber deals 88 HP on its first direct pass against a supplied, full-health Level VIII Infantry unit. Three balanced sorties destroy that 212 HP infantry unit after accounting for return fire and before healing. Its patrol starts at 1.32 HP per real minute against each unarmored target in range.
+A Level IV Medium Bomber deals 58 HP on its first direct pass against a supplied, full-health Level VII Infantry unit. Four sorties destroy that 196 HP unit after accounting for return fire and before healing. Its patrol starts at 0.87 HP per real minute against each unarmored target in range.

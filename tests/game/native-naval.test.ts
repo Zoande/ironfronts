@@ -34,7 +34,7 @@ describe('native fleet and stealth rules', () => {
   it('gives every troop all five damage classes and scales camouflage and reveal through each family’s last level', () => {
     for (const type of UNIT_TYPES) for (const profile of [type.attack,type.defense]) for (const armor of ['soft','light','heavy','ship','submarine'] as const) expect(profile[armor],`${type.id}/${armor}`).toBeGreaterThanOrEqual(0);
     for (const type of UNIT_TYPES) {
-      if (type.baseId !== 'armored-car' && type.baseId !== 'destroyer') expect(type).not.toHaveProperty('revealLevel');
+      if ((type.baseId !== 'light-fighter' || type.level === 1) && type.baseId !== 'armored-car' && type.baseId !== 'destroyer') expect(type).not.toHaveProperty('revealLevel');
       if (type.baseId !== 'militia' && type.baseId !== 'submarine') expect(type).not.toHaveProperty('camouflageLevel');
     }
     for (let level=1;level<=8;level++) {
@@ -46,11 +46,11 @@ describe('native fleet and stealth rules', () => {
     }
   });
 
-  it('reduces battleship fire against land armor classes by 30% through Level VIII', () => {
+  it('reduces battleship fire against land armor classes by 30% through Level VI', () => {
     const expected = { soft: 175, light: 157.5, heavy: 140, ship: 225, submarine: 15 };
-    const scaled = { soft: 1050, light: 945, heavy: 840, ship: 1350, submarine: 90 };
+    const scaled = { soft: 700, light: 630, heavy: 560, ship: 900, submarine: 60 };
     expect(unitType('battleship')).toMatchObject({ attack: expected, defense: expected });
-    expect(unitType('battleship-l8')).toMatchObject({ attack: scaled, defense: scaled });
+    expect(unitType('battleship-l6')).toMatchObject({ attack: scaled, defense: scaled });
   });
 
   it('hides camouflage on owned land, reveals only matching levels inside detector vision, and expires firing reveals', () => {

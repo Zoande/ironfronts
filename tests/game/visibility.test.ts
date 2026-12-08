@@ -3,6 +3,7 @@ import { computeArmyVisibility, foreignDetailVisible } from '../../src/game/visi
 import { GAME_STATE_VERSION, emptyStockpile, type GameState } from '../../src/game/game-state';
 import type { WorldData } from '../../src/game/world-data';
 import { makeGroup, type ArmyStack } from '../../src/game/units/army';
+import { unitType } from '../../src/game/units/unit-catalog';
 import { revealFiringArmy } from '../../src/game/combat/targeting';
 
 function army(id: string, owner: number, x: number, z: number, typeId = 'infantry'): ArmyStack {
@@ -58,6 +59,29 @@ describe('fog of war visibility', () => {
 
     const far = state(true, [army('p', 1, 0, 0), army('e', 2, 400, 0)]);   // > outer
     expect(computeArmyVisibility(far, world, 1).get('e')).toBe('hidden');
+  });
+
+  it('gives fighters one fewer reveal level than their aircraft level and excludes trucks', () => {
+    expect(unitType('light-fighter')).not.toHaveProperty('revealLevel');
+    for (let level = 2; level <= 8; level++) {
+      expect(unitType(`light-fighter-l${level}`).revealLevel).toBe(level - 1);
+    }
+    const fighter = army('fighter', 1, 0, 0, 'light-fighter');
+    fighter.air = { mode: 'airborne' };
+    const close = army('close', 2, 30, 0, 'submarine');
+    const higher = army('higher', 2, 50, 0, 'submarine-l2');
+    const last = army('last', 2, 60, 0, 'submarine-l8');
+    const s = state(true, [fighter, close, higher, last]);
+    const contacts = () => computeArmyVisibility(s, world, 1);
+    expect(contacts().get('close')).toBe('hidden');
+    fighter.units = [makeGroup('light-fighter-l2', 1)];
+    expect(contacts().get('close')).toBe('visible');
+    expect(contacts().get('higher')).toBe('hidden');
+    fighter.units = [makeGroup('light-fighter-l8', 1)];
+    expect(contacts().get('higher')).toBe('visible');
+    expect(contacts().get('last')).toBe('hidden');
+    fighter.air = { mode: 'truck' };
+    expect(contacts().get('close')).toBe('hidden');
   });
 
   it('wraps X for the vision check', () => {

@@ -12,6 +12,7 @@ import { isNativeNavy, normalizeAircraftTrucks, stackBaseSpeed, type ArmyStack, 
 import { ordinaryAirDefenseAtLevel, unitType } from '../units/unit-catalog';
 import type { DamageProfile } from '../units/unit-types';
 import { isAirborne } from '../air/state';
+import { technologyLevelCap } from '../technology-branches';
 
 export type CombatDomain = 'land' | 'naval' | 'air';
 export type NavalUnitKind = 'transport' | 'battleship' | 'destroyer' | 'submarine' | 'cruiser';
@@ -47,14 +48,16 @@ export interface TransportManifestation {
   cargo: TransportCargoGroup[];
 }
 
+// Hull HP above the active cap is kept for rescaling saved transports.
 const TRANSPORT_MAX_HP = [0, 100, 120, 140, 160, 190, 220, 260, 300] as const;
-const TRANSPORT_SPEED = [0, 100, 104, 108, 112, 117, 122, 128, 135] as const;
+const TRANSPORT_SPEED = [0, 100, 104, 108, 112, 117] as const;
+export const TRANSPORT_MAX_LEVEL = technologyLevelCap('navy');
 
-/** Level 1-8 transport technology. Transports are fragile surface vessels with
+/** Transport technology through Level V. Transports are fragile surface vessels with
  * modest defensive armament; later native naval units can implement the same
  * NavalUnitStats contract without becoming cargo manifestations. */
 export const TRANSPORT_TYPES: readonly NavalUnitStats[] = Array.from(
-  { length: 8 },
+  { length: TRANSPORT_MAX_LEVEL },
   (_, index): NavalUnitStats => {
     const level = index + 1;
     const firepower = Math.round((0.8 + index * 0.2) * 100) / 100;
@@ -74,12 +77,22 @@ export const TRANSPORT_TYPES: readonly NavalUnitStats[] = Array.from(
 );
 
 export function transportType(level: number): NavalUnitStats {
-  const normalized = Math.max(1, Math.min(8, Math.trunc(level)));
+  const normalized = Math.max(1, Math.min(TRANSPORT_MAX_LEVEL, Math.trunc(level)));
   return TRANSPORT_TYPES[normalized - 1];
 }
 
+/** Restore older hulls at the active cap and retain each hull's condition. */
+export function migrateTransportLevel(transport: TransportManifestation): TransportManifestation {
+  if (transport.level <= TRANSPORT_MAX_LEVEL) return transport;
+  const stats = transportType(transport.level);
+  const factor = stats.maxHp / TRANSPORT_MAX_HP[transport.level];
+  return { ...transport, level: stats.level,
+    cargo: transport.cargo.map(group => ({ ...group, shipHp: group.shipHp.map(hp => hp * factor) })),
+  };
+}
+
 export function countryTransportLevel(country: CountryState | undefined): number {
-  return Math.max(0, Math.min(8, Math.trunc(country?.technologies?.navy ?? 1)));
+  return Math.max(0, Math.min(TRANSPORT_MAX_LEVEL, Math.trunc(country?.technologies?.navy ?? 1)));
 }
 
 export function createTransportManifestation(

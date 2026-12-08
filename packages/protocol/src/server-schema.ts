@@ -1,6 +1,6 @@
 import { PROTOCOL_VERSION } from './version';
 import { SIMULATION_SPEED_TRACKS } from '../../../src/game/session/simulation-speeds';
-import { MILITIA_MAX_LEVEL, TECHNOLOGY_BRANCHES, UNIT_TECHNOLOGY_BRANCHES } from '../../../src/game/technology-branches';
+import { technologyLevelCap, TECHNOLOGY_BRANCHES, TECHNOLOGY_MAX_LEVEL, UNIT_TECHNOLOGY_BRANCHES, type TechnologyBranch } from '../../../src/game/technology-branches';
 import { BUILDING_IDS, BUILDING_MAX_LEVEL } from '../../../src/game/building-ids';
 import { marketFillSchema, marketOrderSchema, marketPricesSchema } from '../../../src/game/economy/market-schema';
 import { MARKET_HISTORY_SIZE } from '../../../src/game/economy/market-rules';
@@ -12,8 +12,8 @@ const finite = z.number().finite();
 const nonnegative = finite.nonnegative();
 const integer = z.number().int().nonnegative();
 const countryPower = z.object({ total: integer, military: integer, territory: integer, economy: integer });
-const technologyLevel = integer.min(1).max(8);
-const unlockLevel = integer.max(8);
+const technologyLevel = integer.min(1).max(TECHNOLOGY_MAX_LEVEL);
+const branchLevel = (branch: TechnologyBranch, minimum = 0) => integer.min(minimum).max(technologyLevelCap(branch));
 const point = z.object({ x: finite, z: finite });
 const buildingId = z.enum(BUILDING_IDS);
 const stockpile = z.object({ funds: finite, manpower: finite, food: finite, stone: finite, metal: finite, oil: finite });
@@ -67,7 +67,7 @@ const army = point.extend({ queuedOrders: z.array(z.discriminatedUnion('kind', [
     airDefensePerPass: nonnegative.optional(),
     antiAirRange: nonnegative.optional(),
     combatProfile: z.object({ attack: profile, defense: profile }).optional(),
-    transport: z.object({ kind: z.literal('transport'), level: integer.min(1).max(8), shipCount: integer,
+    transport: z.object({ kind: z.literal('transport'), level: branchLevel('navy', 1), shipCount: integer,
       hp: nonnegative, maxHp: nonnegative, health: nonnegative.max(1),
       cargo: z.array(z.object({ typeId: z.string(), shipCount: integer, health: nonnegative.max(1) })) }).nullable().optional(),
   }).nullable(),
@@ -104,19 +104,20 @@ const ownCountry = z.object({ id: integer, name: z.string(), color: z.string(), 
   stockpile, stockpileCap: stockpile.optional(), income: stockpile, industryCapacity: nonnegative, warheads: nonnegative.optional(),
   marketReserved: stockpile.optional(),
   technologies: z.object({
-    infantry: technologyLevel, militia: unlockLevel.max(MILITIA_MAX_LEVEL).optional(), navy: unlockLevel,
-    armoredCar: technologyLevel, artillery: technologyLevel, lightTank: technologyLevel,
-    mediumTank: technologyLevel, heavyTank: technologyLevel,
-    battleship: unlockLevel.optional(), destroyer: unlockLevel.optional(), submarine: unlockLevel.optional(),
-    antiAir: unlockLevel.optional(), cruiser: unlockLevel.optional(),
-    lightFighter: unlockLevel.optional(), mediumBomber: unlockLevel.optional(), heavyBomber: unlockLevel.optional(), navalBomber: unlockLevel.optional(),
+    infantry: branchLevel('infantry', 1), militia: branchLevel('militia').optional(), navy: branchLevel('navy'),
+    armoredCar: branchLevel('armoredCar', 1), artillery: branchLevel('artillery', 1), lightTank: branchLevel('lightTank', 1),
+    mediumTank: branchLevel('mediumTank', 1), heavyTank: branchLevel('heavyTank', 1),
+    battleship: branchLevel('battleship').optional(), destroyer: branchLevel('destroyer').optional(), submarine: branchLevel('submarine').optional(),
+    antiAir: branchLevel('antiAir').optional(), cruiser: branchLevel('cruiser').optional(),
+    lightFighter: branchLevel('lightFighter').optional(), mediumBomber: branchLevel('mediumBomber').optional(),
+    heavyBomber: branchLevel('heavyBomber').optional(), navalBomber: branchLevel('navalBomber').optional(),
   }).optional(),
   researchSlots: z.array(z.object({
     branch: z.enum(TECHNOLOGY_BRANCHES), targetLevel: technologyLevel,
     progressHours: nonnegative, totalHours: finite.positive(), legacyFleetUnlock: z.boolean().optional(),
     legacyGroundUnlock: z.enum(['armored', 'hybrid']).optional(),
     legacyUnitUnlock: z.enum(['militia', 'submarine']).optional(),
-  }).nullable()).max(2).optional(),
+  }).refine(research => research.targetLevel <= technologyLevelCap(research.branch), 'Research level exceeds the branch cap.').nullable()).max(2).optional(),
   upkeep: stockpile.optional(), netIncome: stockpile.optional(), coverage: z.record(z.string(), nonnegative).optional(),
   reserveHours: z.record(z.string(), nonnegative.nullable()).optional(), shortages: z.record(z.string(), z.object({ severity: nonnegative, notifiedThreshold: nonnegative })).optional() });
 const diplomacyMessage = z.object({ id: z.string(), fromCountryId: integer, toCountryId: integer, body: z.string(), sentAtTick: integer });
@@ -158,7 +159,8 @@ const delta = z.object({ changed: projectionSchema.pick({ simulationTick: true, 
 const cost = stockpile.partial();
 const catalogs = z.object({ units: z.array(z.object({ id: z.string(), baseId: z.string(), level: technologyLevel, technology: z.enum(UNIT_TECHNOLOGY_BRANCHES), name: z.string(), category: z.enum(['infantry', 'recon', 'armor', 'artillery', 'naval', 'air']),
   domain: z.enum(['land','naval','air']).optional(), camouflageLevel: integer.max(8).optional(), revealLevel: integer.max(8).optional(), armorClass: z.enum(['soft', 'light', 'heavy', 'ship', 'submarine', 'aircraft']), icon: z.string(), maxHp: finite.positive(), speed: nonnegative, attack: profile, defense: profile,
-  visionOuter: nonnegative, visionInner: nonnegative, engagementRange: nonnegative, airDefense: nonnegative.optional(), airRange: nonnegative.optional(), airDamage: nonnegative.optional(), operationalRadius: nonnegative.optional(), buildCost: cost, buildWork: finite.positive(), upkeep: z.record(z.string(), nonnegative), cost, buildTimeHours: finite.positive(), requiredBuilding: buildingId, stackPriority: finite })),
+  visionOuter: nonnegative, visionInner: nonnegative, engagementRange: nonnegative, airDefense: nonnegative.optional(), airRange: nonnegative.optional(), airDamage: nonnegative.optional(), operationalRadius: nonnegative.optional(), buildCost: cost, buildWork: finite.positive(), upkeep: z.record(z.string(), nonnegative), cost, buildTimeHours: finite.positive(), requiredBuilding: buildingId, stackPriority: finite })
+  .refine(unit => unit.level <= technologyLevelCap(unit.technology), 'Unit level exceeds the branch cap.')),
   buildings: z.array(z.object({ id: buildingId, label: z.string(), kind: z.enum(['military', 'industry', 'recruitment', 'fortification']), tiers: z.array(z.unknown()), cost, buildWork: finite.positive(), buildTimeHours: finite.positive() })) });
 const eventBase = { id: z.string(), message: z.string().optional() };
 const locatedEvent = { ...eventBase, x: finite, z: finite };

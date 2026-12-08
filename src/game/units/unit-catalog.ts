@@ -13,7 +13,7 @@
  * balance lives in pacing.ts; debug speed is applied only by the server clock.
  */
 
-import { ARMORED_CAR_MAX_LEVEL, MILITIA_MAX_LEVEL, TECHNOLOGY_MAX_LEVEL } from '../technology-branches';
+import { technologyLevelCap, TECHNOLOGY_MAX_LEVEL } from '../technology-branches';
 import { GAME_PACE } from '../pacing';
 import { COMBAT_DAMAGE_SCALE } from '../combat/constants';
 import type { DamageProfile, ResourceCost, UnitType } from './unit-types';
@@ -212,11 +212,6 @@ function leveledTrainingCost(baseCost: ResourceCost, level: number): ResourceCos
     : { ...cost, manpower: scaled(baseCost.manpower, MANPOWER_COST_MULTIPLIER[level]) };
 }
 
-export function unitLevelCap(baseId: string): number {
-  if (baseId === 'militia') return MILITIA_MAX_LEVEL;
-  return baseId === 'armored-car' ? ARMORED_CAR_MAX_LEVEL : TECHNOLOGY_MAX_LEVEL;
-}
-
 const infantry = LAND_UNIT_TYPES[0];
 const militiaCost = scaleRecord(infantry.buildCost, 0.5);
 const militiaWork = infantry.buildWork / 3;
@@ -274,6 +269,25 @@ const BASE_UNIT_TYPES: readonly UnitType[] = [
     { funds: 2100, manpower: 30, metal: 220, oil: 70 }, 3),
 ];
 
+const BASE_UNIT_TYPE_BY_ID = new Map(BASE_UNIT_TYPES.map(unit => [unit.id, unit]));
+
+export function unitLevelCap(baseId: string): number {
+  if (baseId === 'transport') return technologyLevelCap('navy');
+  const definition = BASE_UNIT_TYPE_BY_ID.get(baseId);
+  return definition ? technologyLevelCap(definition.technology) : TECHNOLOGY_MAX_LEVEL;
+}
+
+function scaledMaxHp(base: UnitType, level: number): number {
+  const factor = base.domain === 'air' ? AIR_HP_MULTIPLIER[level] : 1 + (level - 1) * 0.16;
+  return scaled(base.maxHp, factor);
+}
+
+/** Historical caps are accepted by the save parser and use the original HP curve. */
+export function unitMaxHpAtLevel(baseId: string, level: number): number | undefined {
+  const base = BASE_UNIT_TYPE_BY_ID.get(baseId);
+  return base ? scaledMaxHp(base, level) : undefined;
+}
+
 /** Separately stackable troop levels sharing one family portrait/model. */
 export const UNIT_TYPES: readonly UnitType[] = BASE_UNIT_TYPES.flatMap((base) =>
   Array.from({ length: unitLevelCap(base.id) }, (_, index): UnitType => {
@@ -282,7 +296,6 @@ export const UNIT_TYPES: readonly UnitType[] = BASE_UNIT_TYPES.flatMap((base) =>
     if (level === 1) return { ...base, airDefense };
     const statStep = level - 1;
     const aircraft = base.domain === 'air';
-    const hpFactor = aircraft ? AIR_HP_MULTIPLIER[level] : 1 + statStep * 0.16;
     const speedFactor = aircraft ? GAME_PACE.movement.aircraftSpeedByLevel[level] : 1 + statStep * 0.025;
     const damageFactor = aircraft ? AIR_DAMAGE_MULTIPLIER[level] : DAMAGE_MULTIPLIER[level];
     const upkeepFactor = 1 + statStep * 0.2;
@@ -291,14 +304,15 @@ export const UNIT_TYPES: readonly UnitType[] = BASE_UNIT_TYPES.flatMap((base) =>
     const work = aircraft || base.domain === 'naval'
       ? scaled(base.buildWork, workFactor) : base.buildWork * workFactor;
     const buildCost = leveledTrainingCost(base.buildCost, level);
+    const revealLevel = base.technology === 'lightFighter' ? statStep : base.revealLevel ? level : 0;
     return {
       ...base,
       id: `${base.id}-l${level}`,
       name: `${base.name} Level ${level}`,
       level,
       ...(base.camouflageLevel ? { camouflageLevel: level } : {}),
-      ...(base.revealLevel ? { revealLevel: level } : {}),
-      maxHp: scaled(base.maxHp, hpFactor),
+      ...(revealLevel ? { revealLevel } : {}),
+      maxHp: scaledMaxHp(base, level),
       speed: scaled(base.speed, speedFactor),
       operationalRadius: base.operationalRadius === undefined ? undefined : scaled(base.operationalRadius, AIR_RANGE_MULTIPLIER[level]),
       attack: scaleRecord(base.attack, damageFactor),
@@ -326,8 +340,8 @@ export const UNIT_TYPE_BY_ID: ReadonlyMap<string, UnitType> =
 
 /** Retired variants are accepted only when migrating a campaign save. */
 export function retiredUnitLevel(id: string): number | undefined {
-  const match = /^(militia|armored-car)-l([2-8])$/.exec(id);
-  if (!match) return undefined;
+  const match = /^(.+)-l([2-8])$/.exec(id);
+  if (!match || !BASE_UNIT_TYPE_BY_ID.has(match[1])) return undefined;
   const level = Number(match[2]);
   return level > unitLevelCap(match[1]) ? level : undefined;
 }
