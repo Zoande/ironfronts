@@ -3,7 +3,7 @@ import { chromium } from 'playwright-core';
 import { mkdir, writeFile } from 'node:fs/promises';
 
 const [directory, quality='high', mode='stills'] = process.argv.slice(2);
-if (!directory) throw Error('Pass output directory, quality and film | stills | bench | canvas');
+if (!directory) throw Error('Pass output directory, quality and film | campaign | stills | bench | canvas');
 await mkdir(directory,{recursive:true});
 const fallback=mode==='canvas';
 const browser=await chromium.launch({executablePath:process.env.IRONFRONTS_BROWSER??'/usr/bin/chromium',
@@ -26,7 +26,7 @@ try {
     if(fallback ? r.backend!=='canvas2d' : !r.deviceReady||r.armyOverlays.landUnits.some(u=>!u.model))throw Error('Missing renderer or campaign assets');
     r.setTimeOfDay(14);r.setTimeMultiplier(0);r.setRainEnabled(false);
     r.setCountryOverlayVisible(false);r.setBordersVisible(false);r.setHiddenConnectionsVisible(false);
-    r.camera.minDistance=10;r.camera.minimumAltitude=2;
+    const minDistance=r.camera.minDistance,minimumAltitude=r.camera.minimumAltitude;
     const graph=await (await fetch('/world/road-network.json')).json();
     const data=new Float32Array(await (await fetch('/world/road-centerlines.f32')).arrayBuffer());
     const edge=graph.edges.find(e=>e.id===2608);
@@ -71,7 +71,10 @@ try {
       const p=point(d),a=point(64),b=point(82);
       const yaw=Math.atan2(b.z-a.z,a.x-b.x)+.16;
       const zoom=Math.min(1,Math.max(0,(time-3)/4));
-      r.focus(p.x,p.z,101-zoom*30+9*Math.min(1,Math.max(0,(time-retreat)/3)),yaw,.67);
+      const campaign=i<45;
+      r.camera.minDistance=campaign?minDistance:10;
+      r.camera.minimumAltitude=campaign?minimumAltitude:2;
+      r.focus(p.x,p.z,campaign?240:101-zoom*30+9*Math.min(1,Math.max(0,(time-retreat)/3)),yaw,campaign?.83:.67);
       r.camera.target[1]=r.sampleHeight(p.x,p.z)+1.4;r.camera.update(0);
       let syncMs=0;
       if(i%3===0){project(1);project(2);const t=performance.now();presenter.syncArmyMarkers();syncMs=performance.now()-t;}
@@ -97,12 +100,20 @@ try {
     };
   },{quality,fallback});
   const samples=[];
-  for(let i=0;i<=315;i++){
-    const draw=mode==='film'||(mode==='bench'?i%6===0:[0,54,102,174,216,267,315].includes(i));
+  for(let i=0;i<=(mode==='campaign'?44:315);i++){
+    const draw=mode==='film'||mode==='campaign'||(mode==='bench'?i%6===0:[0,54,102,174,216,267,315].includes(i));
     const s=await page.evaluate(([i,draw])=>window.frame(i,draw),[i,draw]);
     if(!draw)continue;
     samples.push({frame:i,...s});
     if(mode!=='bench')await page.screenshot({path:directory+'/'+String(i).padStart(4,'0')+'.jpg',quality:92});
   }
   await writeFile(directory+'/samples.json',JSON.stringify(samples));
+  if(mode==='bench'){
+    const warm=samples.slice(5);
+    const quantile=(field,p)=>warm.map(s=>s[field]).sort((a,b)=>a-b)[Math.ceil(warm.length*p)-1];
+    console.log(JSON.stringify({quality,frames:warm.length,
+      frameP95Ms:quantile('ms',.95),markerSyncP95Ms:quantile('syncMs',.95),
+      medianDrawCalls:quantile('draws',.5),medianTriangles:quantile('triangles',.5),
+      peakEffects:quantile('effects',1)}));
+  }
 } finally {await browser.close();}

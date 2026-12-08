@@ -23,7 +23,7 @@ try:
             frame = Image.new('RGB', (768, 478), '#242b25')
             frame.paste(im, (0, 0))
         time = i / 15
-        caption = ('March along the bank' if time < 5 else 'Round the bend' if time < 9
+        caption = ('Campaign view' if time < 3 else 'March along the bank' if time < 5 else 'Round the bend' if time < 9
                    else 'Deploy at the road' if time < 11 else 'Hold the line' if time < 15
                    else 'Turn back to the road' if time < 20 else 'Halt and regroup')
         pen = ImageDraw.Draw(frame)
