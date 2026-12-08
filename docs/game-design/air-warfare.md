@@ -15,19 +15,19 @@ Airbases can be built in owned provinces outside cities. They support landing, t
 
 | Airbase level | Work hours | Funds | Stone | Metal | Refuel time at 6× Combat |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| I | 7 | 2,500 | 500 | 200 | 20 min |
-| II | 21 | 5,000 | 1,000 | 450 | 12 min |
-| III | 56 | 10,000 | 2,500 | 1,000 | 8 min |
+| I | 7 | 600 | 220 | 60 | 20 min |
+| II | 21 | 1,200 | 400 | 150 | 12 min |
+| III | 56 | 2,500 | 850 | 350 | 8 min |
 
 Aircraft Factories can be built in owned cities. New aircraft complete production at the factory runway, which provides Level I Airbase service at every factory level. Factories have five levels available without research and use the same production multipliers as Barracks. Aircraft research advances one level at a time. Medium Bombers reach Level IV. Light Fighters, Heavy Bombers, and Naval Bombers reach Level VIII.
 
 | Aircraft Factory level | Work hours | Funds | Stone | Metal | Production rate |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| I | 7 | 2,500 | 500 | 200 | 1× |
-| II | 28 | 7,500 | 1,300 | 650 | 2× |
-| III | 64 | 15,000 | 3,000 | 1,500 | 4× |
-| IV | 112 | 24,000 | 5,000 | 3,000 | 10× |
-| V | 175 | 42,000 | 8,500 | 5,500 | 16× |
+| I | 7 | 2,000 | 350 | 300 | 1× |
+| II | 28 | 6,500 | 1,100 | 950 | 2× |
+| III | 64 | 12,000 | 2,200 | 1,700 | 4× |
+| IV | 112 | 22,000 | 4,200 | 3,200 | 10× |
+| V | 175 | 32,000 | 5,600 | 4,400 | 16× |
 
 On save restore, city airbases and their construction orders become same-level factories. Active building research is cancelled and refunded. Rural airbases keep their levels, and paid rural aircraft orders are refunded.
 

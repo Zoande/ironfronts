@@ -3,7 +3,7 @@ import type { SimContext } from './sim-context';
 import { awardCommanderXp } from './commander-xp';
 import type { ConstructionOrder, ProvinceBuildings, Stockpile } from './game-state';
 import type { BuildingId } from './building-ids';
-import { AIRBASE_TIERS, compressedBuildingTiers, type TierRecipe } from './building-recipes';
+import { compressedBuildingTiers, type TierRecipe } from './building-recipes';
 import { shipyardLaunchPoint } from './naval/navigation';
 import { provinceQueueLimitReason } from './province-queue-limit';
 
@@ -25,13 +25,17 @@ export const BUILDINGS: Record<BuildingId, BuildingDef> = {
   tankPlant: definition('Tank Plant', 'military', compressedBuildingTiers('tankPlant')),
   ordnance: definition('Ordnance Workshop', 'military', compressedBuildingTiers('ordnance')),
   shipyard: definition('Shipyard', 'military', compressedBuildingTiers('shipyard')),
-  airbase: definition('Airbase', 'military', AIRBASE_TIERS),
+  airbase: definition('Airbase', 'military', [
+    { work: 7, cost: { funds: 600, stone: 220, metal: 60 } },
+    { work: 21, cost: { funds: 1200, stone: 400, metal: 150 } },
+    { work: 56, cost: { funds: 2500, stone: 850, metal: 350 } },
+  ]),
   aircraftFactory: definition('Aircraft Factory', 'military', [
-    AIRBASE_TIERS[0],
-    { work: 28, cost: { funds: 7500, stone: 1300, metal: 650 } },
-    { work: 64, cost: { funds: 15000, stone: 3000, metal: 1500 } },
-    { work: 112, cost: { funds: 24000, stone: 5000, metal: 3000 } },
-    { work: 175, cost: { funds: 42000, stone: 8500, metal: 5500 } },
+    { work: 7, cost: { funds: 2000, stone: 350, metal: 300 } },
+    { work: 28, cost: { funds: 6500, stone: 1100, metal: 950 } },
+    { work: 64, cost: { funds: 12000, stone: 2200, metal: 1700 } },
+    { work: 112, cost: { funds: 22000, stone: 4200, metal: 3200 } },
+    { work: 175, cost: { funds: 32000, stone: 5600, metal: 4400 } },
   ]),
   missileSite: definition('Missile Site', 'military', compressedBuildingTiers('missileSite')),
   industry: definition('Industry', 'industry', [

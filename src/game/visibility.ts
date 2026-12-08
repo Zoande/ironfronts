@@ -152,7 +152,7 @@ export function computeArmyVisibility(
       ? 'visible' : pointContactLevel(nearby, army.x, army.z, world.width);
     if (level === 'hidden') { result.set(army.id, level); continue; }
     const revealed = (army.revealedUntilHours ?? 0) > combatHours;
-    if (revealed) { result.set(army.id, level); continue; }
+    if (revealed && !partialGroups) { result.set(army.id, level); continue; }
     let revealLevel = 0;
     for (const source of nearby) {
       const detectorLevel = source.revealLevel ?? 0;
@@ -160,11 +160,14 @@ export function computeArmyVisibility(
         revealLevel = detectorLevel;
       }
     }
-    if (armyCamouflageLevel(army) > revealLevel) { result.set(army.id, 'hidden'); continue; }
+    if (!revealed && armyCamouflageLevel(army) > revealLevel) { result.set(army.id, 'hidden'); continue; }
+    // Gunfire exposes the formation's position. Identifying its groups still requires matching reveal.
     if (partialGroups && army.units.some(group => groupCamouflageLevel(army, group) > revealLevel)) {
-      partialGroups.set(army.id, army.units.filter(group => groupCamouflageLevel(army, group) <= revealLevel));
+      const detectable = army.units.filter(group => groupCamouflageLevel(army, group) <= revealLevel);
+      partialGroups.set(army.id, detectable);
+      if (!detectable.length) { result.set(army.id, 'contact'); continue; }
     }
-    if (level === 'visible' && fortCamouflageLevel({ state, world }, army) > revealLevel) {
+    if (!revealed && level === 'visible' && fortCamouflageLevel({ state, world }, army) > revealLevel) {
       result.set(army.id, 'contact');
       continue;
     }

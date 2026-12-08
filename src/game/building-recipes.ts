@@ -15,7 +15,7 @@ function extendPreviousTiers(recipes: readonly TierRecipe[]): readonly TierRecip
   return tiers;
 }
 
-export const AIRBASE_TIERS: readonly TierRecipe[] = [
+const PREVIOUS_AIRBASE_TIERS: readonly TierRecipe[] = [
   { work: 7, cost: { funds: 2500, stone: 500, metal: 200 } },
   { work: 21, cost: { funds: 5000, stone: 1000, metal: 450 } },
   { work: 56, cost: { funds: 10000, stone: 2500, metal: 1000 } },
@@ -48,7 +48,7 @@ const PREVIOUS_EIGHT_TIER_RECIPES = {
 } satisfies Partial<Record<BuildingId, readonly TierRecipe[]>>;
 
 const PREVIOUS_FACTORY_TIERS: readonly TierRecipe[] = [
-  ...AIRBASE_TIERS,
+  ...PREVIOUS_AIRBASE_TIERS,
   { work: 84, cost: { funds: 15000, stone: 3500, metal: 1800 } },
   { work: 112, cost: { funds: 24000, stone: 5000, metal: 3000 } },
 ];
@@ -57,7 +57,7 @@ export type CompressedBuildingId = keyof typeof PREVIOUS_EIGHT_TIER_RECIPES;
 export const COMPRESSED_BUILDING_IDS = Object.keys(PREVIOUS_EIGHT_TIER_RECIPES) as CompressedBuildingId[];
 
 export function previousBuildingCost(id: BuildingId, tier: number): Partial<Stockpile> | undefined {
-  if (id === 'airbase') return AIRBASE_TIERS[tier - 1]?.cost;
+  if (id === 'airbase') return PREVIOUS_AIRBASE_TIERS[tier - 1]?.cost;
   if (id === 'aircraftFactory') return PREVIOUS_FACTORY_TIERS[tier - 1]?.cost;
   return PREVIOUS_EIGHT_TIER_RECIPES[id as CompressedBuildingId]?.[tier - 1]?.cost;
 }

@@ -99,6 +99,26 @@ describe('restored state invariants', () => {
     expect(reloaded.countries[1].stockpile.funds).toBe(fundsBefore + 1_700 + 4_000 + 1_300);
   });
 
+  it('refunds the original price of older airbase and factory orders after repricing', () => {
+    const ctx = fixture();
+    const legacy = { ...ctx.state, buildingBalanceVersion: undefined };
+    legacy.constructionQueues[10] = [
+      { id: 'bld-runway', buildingId: 'airbase', ownerCountryId: 1, totalWork: 7, progressWork: 3.5 },
+    ];
+    legacy.constructionQueues[11] = [
+      { id: 'bld-factory', buildingId: 'aircraftFactory', ownerCountryId: 1, totalWork: 84, progressWork: 42, targetTier: 4 },
+    ];
+    const restored = parseGameState(legacy);
+    expect(restored.constructionQueues[10][0].paidCost).toEqual({ funds: 2500, stone: 500, metal: 200 });
+    expect(restored.constructionQueues[11][0].paidCost).toEqual({ funds: 15000, stone: 3500, metal: 1800 });
+    for (const [provinceId, orderId] of [[10, 'bld-runway'], [11, 'bld-factory']] as const) {
+      expect(cancelProvinceOrder({ ...ctx, state: restored }, {
+        type: 'cancelProvinceOrder', queue: 'construction', provinceId, countryId: 1, orderId,
+      }).ok).toBe(true);
+    }
+    expect(restored.countries[1].stockpile).toMatchObject({ funds: 8750, stone: 2000, metal: 1000 });
+  });
+
   it('rejects a persisted transport whose ship pool disagrees with its cargo HP', () => {
     const ctx = fixture();
     const crossing = army();

@@ -411,8 +411,19 @@ describe('air combat domains', () => {
     Object.assign(country.stockpile, { funds: 30000, stone: 5000, metal: 3000, oil: 1000, manpower: 500 });
     expect(queueBuilding(ctx, 10, 'airbase', 1)).toMatchObject({ ok: false, reason: 'Airbases can only be built outside cities.' });
     expect(queueBuilding(ctx, 11, 'aircraftFactory', 1)).toMatchObject({ ok: false, reason: 'Aircraft Factories can only be built in a city.' });
+    const runwayCosts = [
+      { funds: 600, stone: 220, metal: 60 },
+      { funds: 1200, stone: 400, metal: 150 },
+      { funds: 2500, stone: 850, metal: 350 },
+    ];
     for (const [index, tier] of BUILDINGS.airbase.tiers.entries()) {
+      const before = { ...country.stockpile };
+      const cost = runwayCosts[index];
       expect(queueBuilding(ctx, 11, 'airbase', 1).ok).toBe(true);
+      expect(ctx.state.constructionQueues[11][0].paidCost).toEqual(cost);
+      expect(country.stockpile).toMatchObject({
+        funds: before.funds - cost.funds, stone: before.stone - cost.stone, metal: before.metal - cost.metal,
+      });
       expect(stepConstruction(ctx, tier.work)).toMatchObject([{ buildingId: 'airbase' }]);
       expect(ctx.state.provinceBuildings[11].airbase).toBe(index + 1);
     }
@@ -420,6 +431,7 @@ describe('air combat domains', () => {
     expect(producibleUnits(ctx, 11, 1)).not.toContain('light-fighter');
     expect(queueUnit(ctx, 11, 'light-fighter', 1)).toMatchObject({ ok: false, reason: 'Requires an Aircraft Factory in a city.' });
     expect(queueBuilding(ctx, 10, 'aircraftFactory', 1).ok).toBe(true);
+    expect(ctx.state.constructionQueues[10][0].paidCost).toEqual({ funds: 2000, stone: 350, metal: 300 });
     expect(stepConstruction(ctx, 7)).toMatchObject([{ buildingId: 'aircraftFactory' }]);
     ctx.state.armies.land = army('land', 1);
     expect(producibleUnits(ctx, 10, 1)).toContain('heavy-bomber');

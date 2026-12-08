@@ -141,7 +141,7 @@ describe('province and contact reconnaissance', () => {
     expect(replica.provinceBuildingCounts?.[11]).toBe(2);
   });
 
-  it('sends an unidentified force’s detectable troop-type count without troop identities or strength', () => {
+  it('requires matching reveal before counting or identifying a concealed group', () => {
     const { state, world, graph } = fixture();
     Object.assign(state, { fogOfWar: true });
     for (const country of Object.values(state.countries)) {
@@ -151,17 +151,38 @@ describe('province and contact reconnaissance', () => {
     state.provinceOwners[11] = 2;
     const scout = state.armies.scout = army('scout', 1, 150, 100, 0, 'infantry');
     const foreign = state.armies.enemy = army('enemy', 2, 300, 100, 1, 'infantry', 3);
-    foreign.units.push(makeGroup('infantry-l2', 4), makeGroup('anti-air', 5), makeGroup('militia', 6));
+    foreign.units.push(makeGroup('infantry-l2', 4), makeGroup('anti-air', 5), makeGroup('militia-l2', 6));
     const observe = () => projectionSchema.parse(projectFor(state, world, graph, 1)).armies.enemy;
     expect(observe()).toMatchObject({ contact: 'contact', contactTypeCount: 2, composition: null, status: 'unknown' });
     scout.units = [makeGroup('armored-car', 1)];
     scout.x = 130;
-    expect(observe()).toMatchObject({ contact: 'contact', contactTypeCount: 3, composition: null });
+    expect(observe()).toMatchObject({ contact: 'contact', contactTypeCount: 2, composition: null });
+
+    // A firing reveal, including one inherited by a merge, does not identify concealed troops.
+    foreign.revealedUntilHours = 1;
+    expect(observe()).toMatchObject({ contact: 'contact', contactTypeCount: 2, composition: null });
     scout.x = 240;
     expect(observe()).toMatchObject({ contact: 'visible', composition: {
-      unitCount: 18, groups: [{ typeId: 'infantry' }, { typeId: 'infantry-l2' }, { typeId: 'anti-air' }, { typeId: 'militia' }],
+      unitCount: 12, groups: [{ typeId: 'infantry' }, { typeId: 'infantry-l2' }, { typeId: 'anti-air' }],
+    } });
+
+    scout.x = 130;
+    for (const id of ['armored-car-l2', 'armored-car-l3']) {
+      scout.units = [makeGroup(id, 1)];
+      expect(observe()).toMatchObject({ contact: 'contact', contactTypeCount: 3, composition: null });
+    }
+    scout.units = [makeGroup('armored-car-l2', 1)];
+    scout.x = 240;
+    expect(observe()).toMatchObject({ contact: 'visible', composition: {
+      unitCount: 18, groups: [{ typeId: 'infantry' }, { typeId: 'infantry-l2' }, { typeId: 'anti-air' }, { typeId: 'militia-l2' }],
     } });
     expect(observe().contactTypeCount).toBeUndefined();
+
+    foreign.units = [makeGroup('militia-l2', 6)];
+    scout.units = [makeGroup('armored-car', 1)];
+    expect(observe()).toMatchObject({ contact: 'contact', contactTypeCount: 0, composition: null });
+    foreign.revealedUntilHours = undefined;
+    expect(observe()).toBeUndefined();
     scout.x = 1_000;
     expect(observe()).toBeUndefined();
   });
