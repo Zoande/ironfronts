@@ -159,7 +159,9 @@ fn landModelVertex(
   }
   if(independentTurret && (f32(joints.x)==animationParams.sizing.z || f32(joints.x)==animationParams.sizing.w)){
     let pivot=animationParams.turret.xyz*vec3f(1.0,1.0,-1.0)*scale;
-    let delta=model.b.w-model.c.w;let c=cos(delta);let s=sin(delta);
+    let turn=model.b.w-model.b.x;
+    let aim=model.b.x+(turn-round(turn/6.2831853)*6.2831853)*motion;
+    let delta=aim-model.c.w;let c=cos(delta);let s=sin(delta);
     let offset=local-pivot;
     local=pivot+vec3f(offset.x*c-offset.z*s,offset.y,offset.x*s+offset.z*c);
     localNormal=vec3f(localNormal.x*c-localNormal.z*s,localNormal.y,localNormal.x*s+localNormal.z*c);
@@ -183,6 +185,12 @@ fn landModelVertex(
     localNormal=vec3f(bank*localNormal.xy,localNormal.z);
     localNormal=vec3f(localNormal.x,incline*localNormal.yz);
   }
+  if(humanoid && !dead && model.b.x>0.0){
+    let since=uniforms.sunTime.w-(model.b.x-1.0);
+    let duck=smoothstep(0.0,.13,since)*(1.0-smoothstep(.22,.62,since));
+    local.y*=1.0-.26*duck;
+    local.z-=max(local.y,0.0)*.14*duck;
+  }
   let rotated = vec3f(local.x * cosine - local.z * sine, local.y, local.x * sine + local.z * cosine);
   let rotatedNormal = normalize(vec3f(
     localNormal.x * cosine - localNormal.z * sine,
@@ -202,7 +210,7 @@ fn landModelVertex(
   output.normal = rotatedNormal;
   output.uv = uv;
   output.ownerColor = unpackLandRgb(model.a.z);
-  output.alpha = (1.0 - smoothstep(1500.0, 1900.0, uniforms.interaction.y))
+  output.alpha = model.b.y * (1.0 - smoothstep(1500.0, 1900.0, uniforms.interaction.y))
     * (1.0 - mapFog(worldPosition.xz))
     * select(1.0,1.0-smoothstep(3.0,5.0,uniforms.sunTime.w-model.c.y),dead);
   output.selected = f32(flags & 1u);

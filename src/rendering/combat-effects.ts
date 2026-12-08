@@ -27,6 +27,8 @@ export const EFFECT_KIND = {
   targetFlash: 7,
   battleMarker: 8,
   debris: 9,
+  splash: 10,
+  ripple: 11,
 } as const;
 export type EffectKind = (typeof EFFECT_KIND)[keyof typeof EFFECT_KIND];
 
@@ -44,6 +46,8 @@ const DEFAULT_LIFETIME_MS: Record<number, number> = {
   [EFFECT_KIND.targetFlash]: 520,
   [EFFECT_KIND.battleMarker]: Number.POSITIVE_INFINITY,
   [EFFECT_KIND.debris]: 900,
+  [EFFECT_KIND.splash]: 650,
+  [EFFECT_KIND.ripple]: 1250,
 };
 
 interface Transient {
@@ -140,19 +144,19 @@ export class CombatEffectPool {
 
   /** A shot from an animated muzzle to a real displayed opponent, in world units.
    * Birth time comes from the same clock and firing phase as the skeletal clip. */
-  spawnWeaponShot(kind: number, x: number, z: number, targetX: number, targetZ: number, options: SpawnOptions): void {
+  spawnWeaponShot(kind: number, x: number, z: number, targetX: number, targetZ: number, options: SpawnOptions,water=false): number {
     const now = options.now ?? Date.now();
     const distance = Math.hypot(targetX-x,targetZ-z);
-    if (!Number.isFinite(distance) || distance < .1) return;
+    if (!Number.isFinite(distance) || distance < .1) return 0;
     const dir = Math.atan2(targetZ-z,targetX-x);
     const small = kind === 4 || kind < 2 || kind === 13 || kind === 7;
     const artillery = kind === 3 || kind === 9 || kind === 12;
-    const flight = small ? Math.max(65,Math.min(160,distance*2)) : artillery ? 850 : 320;
+    const flight = small ? Math.max(120,Math.min(220,distance*3)) : artillery ? 850 : 460;
     const impactAt = now + flight;
     this.spawn(EFFECT_KIND.muzzleFlash,x,z,{ ...options,now,dir,lifetimeMs: small ? 65 : 100,
       worldSize: small ? .32 : 1.15 });
     this.spawn(small ? EFFECT_KIND.tracer : EFFECT_KIND.projectile,x,z,{ ...options,now,dir,travel: distance,
-      arc: artillery ? Math.min(18,distance*.18) : 0,worldSize: small ? .22 : .16,lifetimeMs: flight });
+      arc: artillery ? Math.min(18,distance*.18) : 0,worldSize: small ? .28 : .48,lifetimeMs: flight });
     if (kind === 1 || kind === 4) {
       // Short machine-gun burst; each round has its own muzzle and impact time.
       for (const delay of [80,160]) {
@@ -163,6 +167,11 @@ export class CombatEffectPool {
     }
     this.spawn(EFFECT_KIND.smoke,x,z,{ ...options,now: now+50,worldSize: small ? .38 : 1.1,
       intensity: .5,lifetimeMs: 700 });
+    if(water){
+      this.spawn(EFFECT_KIND.splash,targetX,targetZ,{now:impactAt,height:.65,worldSize:small?1.2:3,lifetimeMs:620});
+      this.spawn(EFFECT_KIND.ripple,targetX,targetZ,{now:impactAt+100,height:.45,worldSize:small?2:4.5,lifetimeMs:1200});
+      return flight;
+    }
     this.spawn(EFFECT_KIND.impact,targetX,targetZ,{ now: impactAt,dir,height: .2,
       worldSize: small ? .3 : 1.1,lifetimeMs: 160 });
     if (!small) {
@@ -179,6 +188,7 @@ export class CombatEffectPool {
       worldSize: small ? .75 : artillery ? 4 : 2.8,lifetimeMs: small ? 650 : 1700 });
     if (!small) this.spawn(EFFECT_KIND.smoke,targetX,targetZ,{ now: impactAt+180,height: 1.6,
       worldSize: artillery ? 2.6 : 1.7,lifetimeMs: 2400 });
+    return flight;
   }
 
   /**

@@ -51,6 +51,7 @@ export class ArmyOverlays {
   private static readonly ARMY_MARKER_CAPACITY = 1_024;
   private static readonly ARMY_MODEL_CAPACITY = 4_096;
   private readonly armyModelSource = new Float32Array(ArmyOverlays.ARMY_MODEL_CAPACITY * 16);
+  private readonly modelDetails=new Float32Array(ArmyOverlays.ARMY_MODEL_CAPACITY*2);
   private armyModelSourceCount = 0;
   private readonly landTransitions = new Map<number,{state:number;previous:number;at:number}>();
   private readonly armyUploadScratch = new Float32Array(4096*16);
@@ -199,7 +200,7 @@ export class ArmyOverlays {
   setArmyMarkers(
     records: Float32Array, count: number,
     pickList: ReadonlyArray<ArmyPickEntry> | undefined,
-    elapsed: number, modelRecords: Float32Array = emptyModels, modelCount = 0,
+    elapsed: number, modelRecords: Float32Array = emptyModels, modelCount = 0, details?:Float32Array,
   ): void {
     if (!this.armyMarkers) return;
     const capped = Math.min(count, ArmyOverlays.ARMY_MARKER_CAPACITY);
@@ -216,6 +217,13 @@ export class ArmyOverlays {
     this.armyMarkers.count = capped;
     if (this.armyModels) {
       let cappedModels = Math.min(modelCount, ArmyOverlays.ARMY_MODEL_CAPACITY);
+      // Two mesh-only channels: turn origin or reaction time, and opacity.
+      // Counters still receive their original count and health.
+      this.modelDetails.fill(0);
+      for(let i=0;i<cappedModels;i++){
+        this.modelDetails[2*i]=details?.[2*i]??modelRecords[i*16+7];
+        this.modelDetails[2*i+1]=details?.[2*i+1]??1;
+      }
       this.armyUploadScratch.set(modelRecords.subarray(0,cappedModels*16));
       modelRecords=this.armyUploadScratch;
       this.landGhosts=this.landGhosts.filter(ghost=>ghost.until>elapsed);
@@ -303,6 +311,8 @@ export class ArmyOverlays {
       }
       if (!visible) continue;
       scratch.set(this.armyModelSource.subarray(sourceOffset, sourceOffset + 16), visibleCount * 16);
+      if(kind!==null)scratch[visibleCount*16+4]=this.modelDetails[index*2];
+      scratch[visibleCount*16+5]=(scratch[visibleCount*16+6]&16)?1:this.modelDetails[index*2+1];
       visibleCount += 1;
     }
     if (visibleCount > 0) {

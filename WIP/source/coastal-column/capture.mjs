@@ -47,7 +47,7 @@ try {
     const presenter=createArmyPresentation(session,r,selection,{playEffectCue:()=>{}},()=>{});
     const sync=r.setArmyMarkers.bind(r);
     let records=[],lastSync=0;
-    r.setArmyMarkers=(a,n,p,m,k)=>{lastSync=time;records=Array.from({length:k},(_,i)=>Array.from(m.slice(16*i,16*i+16)));sync(a,n,p,m,k);};
+    r.setArmyMarkers=(a,n,p,m,k,details)=>{lastSync=time;records=Array.from({length:k},(_,i)=>Array.from(m.slice(16*i,16*i+16)));sync(a,n,p,m,k,details);};
     const contact=11,retreat=15,halt=20;
     function project(side){
       const own=side===1,walking=time<contact,leaving=own&&time>=retreat&&time<halt;

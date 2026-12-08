@@ -83,7 +83,12 @@ fn combatEffectVertex(
     worldXZ += vec2f(cos(dir), sin(dir)) * travel;
   }
   let uvGround = worldXZ / uniforms.map.xy;
-  let ground = heightAt(uvGround);
+  var ground = heightAt(uvGround);
+  if((kind==1 || kind==2) && effect.c.w>0.0){
+    let end=effect.a.xy+vec2f(cos(dir),sin(dir))*effect.c.y;
+    ground=mix(max(SEA_LEVEL,heightAt(effect.a.xy/uniforms.map.xy)),max(SEA_LEVEL,heightAt(end/uniforms.map.xy)),age);
+  }
+  if(kind==10 || kind==11){ground=SEA_LEVEL;}
   var rise = select(0.0, age * select(26.0,effect.c.w*1.3,effect.c.w>0.0), kind == 4 || kind == 5); // dust / smoke drift up
   if (kind == 9) { rise = max(0.0, sin(age * 3.14159265) * 34.0 - age * 5.0); }
   var height = effect.c.x;
@@ -224,6 +229,13 @@ fn combatEffectFragment(input: EffectOut) -> @location(0) vec4f {
     );
     a = clamp(ring(uv, 0.78, 0.05) + cross, 0.0, 1.0);
     rgb = vec3f(0.95, 0.28, 0.20);
+  } else if(kind==10){
+    let plume=length(vec2f(uv.x*(2.2+input.age),uv.y+.3-input.age*.6));
+    a=softDisc(vec2f(plume,0),.15)*(1.0-input.age);
+    rgb=mix(vec3f(.43,.69,.74),vec3f(.96,.99,1),1.0-plume);
+  } else if(kind==11){
+    a=ring(uv*vec2f(1,2.4),.15+.72*input.age,.045)*(1.0-input.age);
+    rgb=vec3f(.72,.89,.92);
   } else if (kind == 9) {                 // debris — a few tumbling dark fragments
     let spin = input.age * 9.0 + input.seed * 6.2831853;
     let cs = cos(spin);
