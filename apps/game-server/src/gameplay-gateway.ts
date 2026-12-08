@@ -14,7 +14,7 @@ import { createAuthenticatedDispatch } from './authenticated-dispatch';
 import { config } from './config';
 import type { AuthoritativeGameClock } from './game-clock';
 import { deliverBaseline } from './baseline-delivery';
-import { diagnosticMessage, failureFields } from '../../server/diagnostic-log';
+import { diagnosticMessage, failureFields, type DiagnosticLevel } from '../../server/diagnostic-log';
 import { browserDiagnostic } from './diagnostic-context';
 import type { SessionEndReason } from '../../server/eliteauth-session';
 
@@ -72,7 +72,7 @@ export interface GameplayGatewayOptions {
     lastPumpSteps: number; lastPumpMilliseconds: number; overloaded: boolean;
   } };
   readonly log: (
-    level: 'info' | 'warn' | 'error', event: string, fields?: Record<string, unknown>,
+    level: DiagnosticLevel, event: string, fields?: Record<string, unknown>,
   ) => void;
   readonly clientLog?: (
     level: 'debug' | 'info' | 'warn' | 'error', event: string, fields?: Record<string, unknown>,

@@ -31,7 +31,7 @@ const { campaignTickets, ticketApplication, createGameSessionClient, createSqlit
 const diagnosticLog = new DiagnosticLog(config.diagnosticsPath);
 const consoleInfoEvents = new Set(['listening', 'diagnostics_file_enabled']);
 const fileOnlyEvents = new Set(['server_health', 'slow_projection_publish']);
-function log(level: 'info' | 'warn' | 'error', event: string, fields: Record<string, unknown> = {}): void {
+function log(level: DiagnosticLevel, event: string, fields: Record<string, unknown> = {}): void {
   fields = { gameId: config.gameId, ...fields };
   const record = { ...fields, timestamp: new Date().toISOString(), level, service: 'game-server', event };
   if (consoleInfoEvents.has(event) || (!config.diagnosticsPath && !fileOnlyEvents.has(event) && (level === 'warn' || level === 'error'))) {
@@ -284,6 +284,20 @@ const healthTimer = setInterval(() => {
   maximumPublishMilliseconds = 0;
 }, 5_000);
 
+const rulesTimer = config.diagnosticsPath ? setInterval(() => {
+  const state = runtime.session.state;
+  for (const country of Object.values(state.countries)) {
+    if (country.controller !== 'player') continue;
+    log('debug', 'country_rules_snapshot', {
+      tick: state.simulationTick, revision: publisher.revision, countryId: country.id,
+      stockpile: country.stockpile, storage: country.stockpileCap, escrow: country.marketReserved,
+      grossIncome: country.income, upkeep: country.upkeep, netIncome: country.netIncome,
+      supplyCoverage: country.supplyCoverage, shortages: country.shortages,
+      technologies: country.technologies, research: country.researchSlots, commanderXp: country.commanderXp,
+    });
+  }
+}, 30_000).unref() : undefined;
+
 server.listen(config.port, '127.0.0.1', () => log('info', 'listening', { port: config.port, gameId: config.gameId }));
 
 let shuttingDown = false;
@@ -298,6 +312,7 @@ function shutdown(signal: string): void {
   clearInterval(weatherTimer);
   clearInterval(debugDiagnosticsTimer);
   clearInterval(healthTimer);
+  clearInterval(rulesTimer);
   gateway.closeAll();
   ticketDb.close();
   void saveGame().then(() => gamePersistence.flush()).then(() => diagnosticLog.flush()).then(() => {
