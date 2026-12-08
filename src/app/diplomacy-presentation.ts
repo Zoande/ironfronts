@@ -27,7 +27,6 @@ export function createDiplomacyPresentation(uiStore: UiStore, pushNotification: 
     const treaties = diplomacy?.treaties ?? [];
     const messages = diplomacy?.messages ?? [];
     const trades = diplomacy?.tradeProposals ?? [];
-    const quotes = selected === null ? undefined : diplomacy?.treatyQuotes?.[selected];
     const observed = (key: string, value: string): string | undefined => {
       const previous = known.get(key);
       known.set(key, value);
@@ -66,7 +65,7 @@ export function createDiplomacyPresentation(uiStore: UiStore, pushNotification: 
       diplomacyRelation(session, country.id)]);
     const home = projection.countries[viewer];
     const signature = JSON.stringify([viewer, selected, home?.name, home?.color, home?.username, countryKey, messages.map(m => [m.id, readMessages.has(m.id)]),
-      treaties.map(t => [t.id, t.status]), trades.map(t => [t.id, t.status]), quotes]);
+      treaties.map(t => [t.id, t.status]), trades.map(t => [t.id, t.status])]);
     if (signature === lastSignature) return;
     lastSignature = signature;
     const withSelected = (item: { fromCountryId: number; toCountryId: number }): boolean =>
@@ -88,7 +87,7 @@ export function createDiplomacyPresentation(uiStore: UiStore, pushNotification: 
     uiStore.patch({ diplomacy: { ...current, viewerCountryId: viewer, viewerName: home?.name,
       viewerIdentity: home && { id: home.id, name: home.name, color: home.color, username: home.username },
       selectedCountryId: selected, countries, messages: messages.filter(withSelected), proposals: [],
-      tradeProposals: trades.filter(withSelected), treaties, treatyQuotes: quotes } });
+      tradeProposals: trades.filter(withSelected), treaties } });
   }
 
   function markDiplomacyRead(session: RemoteGameSession, countryId: number): void {

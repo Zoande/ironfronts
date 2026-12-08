@@ -227,6 +227,7 @@ export async function startCampaign(
       diplomacyCommand(session, 'message', (done) => session.sendDiplomaticMessage(countryId, body, done));
     },
     submitTreaty: (command) => session.submitTreaty(command),
+    treatyQuote: (countryId) => session.state.diplomacy?.treatyQuotes?.[countryId],
     declareWar: (countryId, countryName) => {
       void showGameConfirmation(
         `Declare war on ${countryName}?`,

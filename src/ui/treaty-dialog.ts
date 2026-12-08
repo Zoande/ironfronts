@@ -3,7 +3,7 @@ import {
   AI_TREATY_ACCEPTANCE, isMutualArticle, isTerritorialArticle, MAX_TREATY_ARTICLES_PER_SIDE, MAX_TREATY_DAYS, MAX_TREATY_NAME, MAX_TREATY_TRANSFER, packageAcceptance,
   TERRITORIAL_TREATY_LABELS, TREATY_DETAILS, TREATY_KINDS, TREATY_RESOURCE_LABELS, TREATY_RESOURCES, TREATY_SIDES, treatyArticles, treatyCancelableAt,
   treatyArticleKey, treatyHasArticle, treatyTitle, type TerritorialTreatyArticle, type TerritorialTreatyKind, type LegacyTreatyKind, type Treaty, type TreatyArticle, type TreatyArticles, type TreatyKind,
-  type TreatyResource, type TreatySide, type TreatyStatus,
+  type TreatyQuotes, type TreatyResource, type TreatySide, type TreatyStatus,
 } from '../game/treaty-rules';
 import { createFlag } from './flags';
 import { createIcon, RESOURCE_ICON, type IconName } from './icons';
@@ -28,6 +28,12 @@ export const TREATY_STATUS_LABELS: Record<TreatyStatus, string> = {
 const timeFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 export const formatTreatyTime = (time: number): string => timeFormat.format(time);
 export const formatTreatyDays = (days: number): string => `${days} real ${days === 1 ? 'day' : 'days'}`;
+
+export function treatyPartnerId(treaty: Treaty, viewerCountryId: number | null): number | undefined {
+  if (treaty.fromCountryId === viewerCountryId) return treaty.toCountryId;
+  if (treaty.toCountryId === viewerCountryId) return treaty.fromCountryId;
+  return undefined;
+}
 
 const TREATY_ICONS: Record<LegacyTreatyKind, IconName> = {
   alliance: 'treaty-alliance',
@@ -91,7 +97,7 @@ function articleBadge(article: TreatyArticle): HTMLElement {
 }
 
 export function openTreatyDialog(
-  country: DiplomacyCountryView, initial: Treaty | null, readView: () => DiplomacyView,
+  country: DiplomacyCountryView, initial: Treaty | null, readView: () => DiplomacyView, readQuote: () => TreatyQuotes | undefined,
   resources: () => readonly ResourceLine[], now: () => number, submit: TreatySubmit, onClose: () => void,
   territory?: TreatyTerritoryPicker,
   options?: { inline?: { chat(): void; amend(treaty: Treaty): void }; amend?: boolean },
@@ -398,19 +404,6 @@ export function openTreatyDialog(
     }
   }
 
-  function unavailable(side: TreatySide, kind: TreatyKind): string | undefined {
-    const view = readView();
-    const committing = isMutualArticle(kind) ? undefined : side === 'from' ? view.viewerCountryId ?? undefined : country.id;
-    if (view.treaties?.some(t => (!amending || t.id !== initial?.id) && (t.status === 'active' || t.status === 'pending')
-      && treatyHasArticle(t, kind, committing))) return 'This commitment is already pending or active.';
-    const endsWar = articles.from.some(article => article.kind === 'peace');
-    const hasCeasefire = articles.from.some(article => article.kind === 'ceasefire');
-    if ((kind === 'peace' && hasCeasefire) || (kind === 'ceasefire' && endsWar)) return 'Choose a Peace Treaty or Ceasefire.';
-    const reason = view.treatyQuotes?.articles[kind]?.unavailable;
-    if (endsWar && reason === 'End the war before proposing this article.') return undefined;
-    return reason;
-  }
-
   async function send(command: TreatyCommandPayload): Promise<void> {
     if (busy) return;
     busy = true;
@@ -501,6 +494,20 @@ export function openTreatyDialog(
       detailActions(current);
       return;
     }
+    const { treaties, viewerCountryId } = readView();
+    const pair = treaties?.filter(treaty => treatyPartnerId(treaty, viewerCountryId) === country.id
+      && (treaty.status === 'active' || treaty.status === 'pending') && (!amending || treaty.id !== initial?.id)) ?? [];
+    const assessment = readQuote();
+    const endsWar = articles.from.some(article => article.kind === 'peace');
+    const hasCeasefire = articles.from.some(article => article.kind === 'ceasefire');
+    function unavailable(side: TreatySide, kind: TreatyKind): string | undefined {
+      const committing = isMutualArticle(kind) ? undefined : side === 'from' ? viewerCountryId ?? undefined : country.id;
+      if (pair.some(treaty => treatyHasArticle(treaty, kind, committing))) return 'This commitment is already pending or active.';
+      if ((kind === 'peace' && hasCeasefire) || (kind === 'ceasefire' && endsWar)) return 'Choose a Peace Treaty or Ceasefire.';
+      const reason = assessment?.articles[kind]?.unavailable;
+      return endsWar && reason === 'End the war before proposing this article.' ? undefined : reason;
+    }
+
     for (const { side, article, button, marker } of choices) {
       const added = articles[side].some(other => treatyArticleKey(other) === treatyArticleKey(article));
       const reason = added ? 'Already in the treaty.'
@@ -526,7 +533,6 @@ export function openTreatyDialog(
       && JSON.stringify(oriented(current)) === JSON.stringify(articles)) issue ||= 'Change a term before sending the counterproposal.';
     constraint.textContent = issue;
     const count = articles.from.length + articles.to.length;
-    const assessment = readView().treatyQuotes;
     const rating = assessment && count && !issue ? packageAcceptance(assessment, { durationDays: duration.valueAsNumber || 1, articles }) : undefined;
     scoreBar.value = rating ?? 0;
     scoreValue.textContent = rating === undefined ? '—' : `${rating}%`;

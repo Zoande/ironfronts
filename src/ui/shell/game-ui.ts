@@ -182,6 +182,7 @@ export function mountGameUi(store: UiStore, actions: GameUiActions): GameUiHandl
     openPlayerProfile: openProfile,
     sendMessage: actions.sendDiplomaticMessage,
     submitTreaty: actions.submitTreaty,
+    treatyQuote: actions.treatyQuote,
     treatyTerritory: actions.treatyTerritory,
     declareWar: actions.declareWar,
     now: actions.diplomacyNow,
