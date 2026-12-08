@@ -136,3 +136,16 @@ it('drops hidden representatives and starts a fresh column at the observed posit
   expect(visible).toHaveLength(4);
   expect(visible.every(m=>Math.abs(m[0]-armies[1].x)<20)).toBe(true);
 });
+
+it('rallies the winning infantry toward its province center after the front closes',()=>{
+  const {tick,armies}=encounter('infantry');
+  armies[1].composition!.groups=[{typeId:'infantry',count:1,health:1}];
+  const soldier=tick(0,2,'engaged').models[0];
+  let survivor=soldier;
+  for(let i=1;i<=35;i++){
+    survivor=tick(i*.2,2,'idle').models.find(m=>m[9]===soldier[9])!;
+  }
+  expect(survivor[0]).toBeGreaterThan(108);
+  expect(Math.hypot(survivor[0]-112,survivor[1]-100)).toBeLessThan(3);
+  expect(survivor[6]&8).toBe(0);
+});

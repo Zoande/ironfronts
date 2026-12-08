@@ -14,6 +14,8 @@ Give roads, bridge decks, deep water, shore staging areas, building footprints a
 
 **Review gate.** Follow the outside wheel of a tank, one infantry figure and the back of a gun carriage through a coastal hairpin, a battle and an interrupted retreat. Repeat at a bridge and across the wrapped map seam. No wheel skates sideways over water, no ship cuts the cape and no survivor blinks out to change pose.
 
+The coastal pilot is available on the overhaul branch. The replay shows a mixed column rounding the bank, deploying and withdrawing. The review includes the crossing and seam checks, the software-renderer comparison and the capture instructions. [Watch the pilot](assets/coastal-column/coastal-column.mp4) · [Read the measurements](assets/coastal-column/README.md)
+
 ## 2. Give every exchange a visible beginning and end
 
 Extend the existing army presenter, weapon sockets and pooled effects. For a visible combat event, associate a displayed source, a displayed destination, a release cue and an arrival cue. Sample the source socket after hull movement, mount rotation and animation. Use the same target point for aim, the visible path and the receiving reaction. Retain the identity of the target through the short sequence. A committed shot finishes at its committed point if the target moves. A new burst can acquire a new target. For a hidden attacker, show only the impact information the player is entitled to see. [Army presenter](../src/app/army-presentation.ts) · [Combat feedback](../src/app/combat-feedback.ts) · [Effect pool](../src/rendering/combat-effects.ts)
