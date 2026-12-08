@@ -22,20 +22,27 @@ export class GroundClearance {
   }
 
   addObstacles(records:Float32Array,isTree:boolean):void {
-      for(let i=0;i<records.length;i+=8){
-        const x=records[i],z=records[i+1];
-        // Exclude the trunk, leaving the space underneath the crown available.
-        const radius=isTree ? records[i+2]*.075 : Math.hypot(records[i+2],records[i+4])*(records[i+7]===4?.74:.42)*.48;
-        const entry={x,z,radius};
+    for(let i=0;i<records.length;i+=8){
+      const x=records[i],z=records[i+1];
+      // The tree crown can overhang the lane. Keep the trunk clear.
+      const footprint=records[i+7]===4?.739:.42;
+      const radius=isTree ? records[i+2]*.075 : Math.hypot(records[i+2],records[i+4])*footprint*.5;
+      const obstacle={x,z,radius};
+      const insert=(center:number)=>{
+        const left=Math.max(0,Math.floor((center-radius)/BUCKET));
+        const right=Math.min(this.columns-1,Math.floor((center+radius)/BUCKET));
         for(let iz=Math.floor((z-radius)/BUCKET);iz<=Math.floor((z+radius)/BUCKET);iz++){
-          for(let ix=Math.floor((x-radius)/BUCKET);ix<=Math.floor((x+radius)/BUCKET);ix++){
-            const key=this.key(ix,iz),bucket=this.obstacles.get(key);
-            if(bucket)bucket.push(entry);else this.obstacles.set(key,[entry]);
+          for(let ix=left;ix<=right;ix++){
+            const key=iz*this.columns+ix,bucket=this.obstacles.get(key);
+            if(bucket)bucket.push(obstacle);else this.obstacles.set(key,[obstacle]);
           }
         }
-      }
+      };
+      insert(x);
+      if(this.world.wrapX && x-radius<0)insert(x+this.world.width);
+      if(this.world.wrapX && x+radius>=this.world.width)insert(x-this.world.width);
+    }
   }
-  private key(x:number,z:number){return z*this.columns+(x%this.columns+this.columns)%this.columns;}
 
   clear(x:number,z:number,heading:number,kind:number,pad=0):boolean{
     const [w,l]=contactSize(kind),a=w+pad,b=l+pad;
@@ -58,8 +65,8 @@ export class GroundClearance {
     for(const shift of [0,x-rx<0?world.width:x+rx>=world.width?-world.width:0]){
       for(let j=Math.floor((z-rz)/BUCKET);j<=Math.floor((z+rz)/BUCKET);j++){
         for(let i=Math.max(0,Math.floor((x+shift-rx)/BUCKET));i<=Math.min(this.columns-1,Math.floor((x+shift+rx)/BUCKET));i++){
-          for(const obstacle of this.obstacles.get(this.key(i,j)) ?? []){
-            const dx=wrappedDeltaX(x,obstacle.x,world.width),dz=obstacle.z-z;
+          for(const obstacle of this.obstacles.get(j*this.columns+i) ?? []){
+            const dx=world.wrapX?wrappedDeltaX(x,obstacle.x,world.width):obstacle.x-x,dz=obstacle.z-z;
             const right=Math.max(0,Math.abs(dx*c+dz*s)-a),forward=Math.max(0,Math.abs(dx*s-dz*c)-b);
             if(right*right+forward*forward<=obstacle.radius*obstacle.radius)return false;
           }
@@ -92,43 +99,138 @@ function sweptClear(leg:GroundLeg,radius:number,clear:ClearPose):boolean {
   // Upper bound on corner speed for the shader's smoothstep turn and linear slide.
   const extent=length+1.5*turn*radius*leg.duration/TURN_SECONDS;
   const steps=Math.max(1,Math.ceil(extent/1.5));
-  const padding=extent/(2*steps);
-  for(let i=0;i<steps;i++){
-    const pose=poseAt(leg,(i+.5)*leg.duration/steps);
-    if(!clear(pose.x,pose.z,pose.heading,padding))return false;
+  function interval(t:number,span:number,depth:number):boolean{
+    const pose=poseAt(leg,(t+.5*span)*leg.duration);
+    const padding=extent*span*.5;
+    if(clear(pose.x,pose.z,pose.heading,padding))return true;
+    if(depth===0||!clear(pose.x,pose.z,pose.heading,0))return false;
+    return interval(t,span*.5,depth-1)&&interval(t+.5*span,span*.5,depth-1);
   }
+  for(let i=0;i<steps;i++)if(!interval(i/steps,1/steps,2))return false;
   return true;
+}
+
+/** When a chassis noses into a trunk or an inlet, look a few car lengths
+ * ahead. Cache the whole maneuver so the next projection can finish backing
+ * out and steering around the obstacle even if the army center keeps moving. */
+function vehicleDetour(start:GroundPose,target:GroundPose,radius:number,clear:ClearPose):GroundPose[] {
+  const dx=target.x-start.x,dz=target.z-start.z,distance=Math.hypot(dx,dz);
+  if(distance<1)return [];
+  const horizon=Math.min(distance,14);
+  const x=start.x+dx/distance*horizon,z=start.z+dz/distance*horizon;
+  type Node={pose:GroundPose;parent?:Node;cost:number;score:number};
+  const open:Node[]=[{pose:start,cost:0,score:horizon}];
+  const visited=new Set<string>();
+  let best:Node|undefined,bestDistance=horizon;
+  for(let n=0;n<96 && open.length;n++){
+    let first=0;
+    for(let i=1;i<open.length;i++)if(open[i].score<open[first].score)first=i;
+    const node=open[first];open[first]=open[open.length-1];open.pop();
+    const p=node.pose;
+    const key=[Math.round((p.x-start.x)/1.8),Math.round((p.z-start.z)/1.8),
+      Math.round(Math.atan2(Math.sin(p.heading),Math.cos(p.heading))/.45)].join('/');
+    if(visited.has(key)){n--;continue;}
+    visited.add(key);
+    const remaining=Math.hypot(p.x-x,p.z-z);
+    if(remaining<bestDistance){bestDistance=remaining;best=node;}
+    if(remaining<2.8)break;
+    for(const step of [3,-3,0]){
+      for(const turn of [0,.62,-.62]){
+        if(!step&&!turn)continue;
+        const axis=p.heading+turn/2;
+        const next={x:p.x+Math.sin(axis)*step,z:p.z-Math.cos(axis)*step,heading:p.heading+turn};
+        if(!sweptClear({start:p,end:next,at:0,duration:LEG_SECONDS},radius,clear))continue;
+        const cost=node.cost+Math.abs(step)*(step<0?1.12:1)+Math.abs(turn)*1.8;
+        open.push({pose:next,parent:node,cost,score:cost*.8+Math.hypot(x-next.x,z-next.z)});
+      }
+    }
+  }
+  if(bestDistance>horizon-1.2)return [];
+  const result:GroundPose[]=[];
+  for(let node=best;node?.parent;node=node.parent)result.push(node.pose);
+  return result.reverse();
 }
 
 /** Start each new leg at the interpolated on-screen pose, including its yaw. */
 export class GroundMotion {
   private legs=new Map<string,GroundLeg>();
+  private detours=new Map<string,GroundPose[]>();
+  private lastSearch=new Map<string,number>();
+  private searches=0;
+  beginSync():void {this.searches=0;}
   follow(key:string,initial:GroundPose,target:GroundPose|undefined,now:number,width:number,speed:number,kind:number,
     clear:ClearPose):GroundLeg|undefined {
     const old=this.legs.get(key);
     const start=old?poseAt(old,now-old.at):initial;
     if(!old&&!target)return;
+    if(!target)this.detours.delete(key);
     target??=start;
     if(!old&&!clear(start.x,start.z,start.heading,0))return;
     const dx=wrappedDeltaX(start.x,target.x,width),dz=target.z-start.z;
-    const length=Math.hypot(dx,dz),step=Math.min(length,LEG_SECONDS*speed);
-    const turn=angleDelta(start.heading,target.heading);
-    const yaw=Math.max(-1,Math.min(1,turn));
+    const length=Math.hypot(dx,dz);
+    // Recover column spacing after a detour without snapping up to the army.
+    const catchup=Math.min(speed*.85,Math.max(0,length-6)*.65);
+    const step=Math.min(length,LEG_SECONDS*(speed+catchup));
+    const wheeled=kind!==0 && kind!==7;
+    const bearing=length>.001?Math.atan2(dx,-dz):target.heading;
+    // Steer into a displaced slot. At the end of the leg straighten along
+    // the road tangent. This also lets a retreating vehicle turn before driving.
+    const facing=wheeled && length>2.5
+      ? target.heading+angleDelta(target.heading,bearing)*Math.min(1,(length-2.5)/4)
+      : target.heading;
     const radius=Math.hypot(...contactSize(kind));
     const leg={start,end:start,at:now,duration:LEG_SECONDS};
-    // Try the direct leg first. Side steps bypass trunks and fold a blocked
-    // shoulder back onto a narrow road. A blocked actor holds its legal pose.
+    const accept=()=>sweptClear(leg,radius,clear);
+    const followDetour=(plan:GroundPose[])=>{
+      while(plan.length && Math.hypot(plan[0].x-start.x,plan[0].z-start.z)<.65 &&
+        Math.abs(angleDelta(start.heading,plan[0].heading))<.16)plan.shift();
+      if(!plan.length)return false;
+      const next=plan[0],distance=Math.hypot(next.x-start.x,next.z-start.z);
+      const yaw=angleDelta(start.heading,next.heading);
+      const t=Math.min(1,LEG_SECONDS*speed/Math.max(.001,distance),1.25/Math.max(.001,Math.abs(yaw)));
+      leg.end={x:start.x+(next.x-start.x)*t,z:start.z+(next.z-start.z)*t,heading:start.heading+yaw*t};
+      if(!accept())return false;
+      this.legs.set(key,leg);return true;
+    };
+    const plan=this.detours.get(key);
+    // A changed order can send the column back through the same bottleneck.
+    const exit=plan?.at(-1);
+    if(exit && (exit.x-start.x)*dx+(exit.z-start.z)*dz>=0 && followDetour(plan!))return leg;
+    this.detours.delete(key);
     for(const fraction of [1,.5,.18]){
-      for(const bias of [0,.48,-.48,.95,-.95,1.45,-1.45]){
-        const advance=length>.001?step*fraction/length:0,c=Math.cos(bias),s=Math.sin(bias);
-        leg.end={x:start.x+(dx*c-dz*s)*advance,z:start.z+(dz*c+dx*s)*advance,heading:start.heading+yaw*fraction};
-        if(sweptClear(leg,radius,clear)){this.legs.set(key,leg);return leg;}
+      for(const bias of [0,.55,-.55,1.1,-1.1]){
+        const turn=Math.max(-1.25,Math.min(1.25,angleDelta(start.heading,facing+bias)))*fraction;
+        const axis=wheeled?start.heading+turn*.5:bearing+bias;
+        const alignment=wheeled?Math.max(0,Math.cos(angleDelta(axis,bearing))):1;
+        const advance=step*fraction*alignment;
+        leg.end={x:start.x+Math.sin(axis)*advance,z:start.z-Math.cos(axis)*advance,heading:start.heading+turn};
+        if(accept()){this.legs.set(key,leg);return leg;}
+        if(wheeled && fraction===1 && bias===0 && length>2 && this.searches<4
+          && now-(this.lastSearch.get(key)??-Infinity)>.8){
+          this.searches++;
+          this.lastSearch.set(key,now);
+          const escape=vehicleDetour(start,{...target,x:start.x+dx},radius,clear);
+          if(followDetour(escape)){this.detours.set(key,escape);return leg;}
+        }
+      }
+    }
+    // A long chassis can fit along the bank with no space to pivot. Roll
+    // clear along its current axis, then try the turn on the next sync.
+    if(wheeled && length>1){
+      const side=Math.cos(angleDelta(start.heading,bearing))>=0?1:-1;
+      for(const sign of [side,-side]){
+        for(const amount of [1,.4,.12]){
+          const advance=step*amount*sign;
+          leg.end={x:start.x+Math.sin(start.heading)*advance,z:start.z-Math.cos(start.heading)*advance,
+            heading:start.heading};
+          if(accept()){this.legs.set(key,leg);return leg;}
+        }
       }
     }
     leg.end=start;
     this.legs.set(key,leg);return leg;
   }
-  retain(active:Set<string>):void{for(const key of this.legs.keys())if(!active.has(key))this.legs.delete(key);}
+  retain(active:Set<string>):void{for(const key of this.legs.keys())if(!active.has(key)){this.legs.delete(key);this.detours.delete(key);this.lastSearch.delete(key);}}
 }
 
 /** Keep longitudinal separation when the preferred shoulder is blocked. Search

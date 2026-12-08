@@ -24,7 +24,7 @@ import { relationKey } from '../game/game-state';
 import { treatyHasArticle } from '../game/treaty-rules';
 import { ColumnRoute } from '../rendering/column-route';
 import { contactSize, GroundMotion, nearestClearSlot, type GroundPose } from '../rendering/ground-clearance';
-import { Fieldworks, approachAmount, fieldSlot, isFoot, fitShoulder, deploymentSeconds } from '../rendering/engagement-motion';
+import { Fieldworks, approachAmount, fieldSlot, isFoot, deploymentSeconds } from '../rendering/engagement-motion';
 import { stoppedColumnOffset } from '../rendering/land-contact-formation';
 
 const TRANSPORT_COUNTER_KIND = visualKindForUnit('transport');
@@ -176,6 +176,7 @@ export function createArmyPresentation(
     let trailBudget = 16;
     let routeCursor = 0;
     let routeCount = 0;
+    fieldMotion.beginSync();
     const motionNow = session.serverNow();
     const worldWidth = renderer.manifest?.world.width ?? 0;
     const routeWidth = renderer.manifest?.world.wrapX ? worldWidth : 0;
@@ -580,10 +581,6 @@ export function createArmyPresentation(
             const desired=blend(last,center.x+(x-armyMotion.x)+wrappedDeltaX(x,targetX,worldW)*lookahead,
               center.z+(z-armyMotion.z)+(targetZ-z)*lookahead);
             const initial=blend(first,x,z);
-            if(spread>0||rally){
-              Object.assign(desired,fitShoulder(center,desired,isFoot(group.kind)?.48:1.55,
-                (px,pz)=>renderer.provinceIdAtWorld(px,pz)));
-            }
             const existing=fieldworks.get(modelKey);
             if(existing && spread>.6 && isFoot(group.kind)){
               const drift=closeCombat?pressure:0;
@@ -591,23 +588,32 @@ export function createArmyPresentation(
               desired.z=existing.z-Math.cos(existing.heading)*(drift-1.75);
             }
             const clear=(px:number,pz:number,h:number,pad:number)=>renderer.clearGroundPose(px,pz,h,group.kind,pad);
-            const radius=contactSize(group.kind)[0];
-            const free=(px:number,pz:number,h:number,pad:number)=>clear(px,pz,h,pad)
+            const radius=Math.hypot(...contactSize(group.kind))+.6;
+            const inProvince=(px:number,pz:number)=>!(spread>.5 || rally) || province<0
+              || renderer.provinceIdAtWorld(px,pz)===province;
+            const free=(px:number,pz:number,h:number,pad:number)=>clear(px,pz,h,pad) && inProvince(px,pz)
               && assigned.every(other=>wrappedDistance(px,pz,other.x,other.z,worldW)>radius+other.radius+.5);
             const spine=road && spread<.5 ? road.sample(endOffset+advance) : desired;
-            const goal=nearestClearSlot(desired,spine,free);
+            // At a waterfront keep the assigned depth. Try the inland wing
+            // before compressing everybody onto the road through the middle.
+            const mirror={x:desired.x-2*rightX*right,z:desired.z-2*rightZ*right,heading:desired.heading};
+            const preferMirror=spread>.5 && !existing && !free(desired.x,desired.z,desired.heading,0)
+              && free(mirror.x,mirror.z,mirror.heading,0);
+            const goal=nearestClearSlot(preferMirror?mirror:desired,spine,free);
             const start=free(initial.x,initial.z,initial.heading,0)?initial:goal??initial;
             const speed=advance/Math.max(.01,Math.min(.46,legSeconds));
             const leg=fieldMotion.follow(modelKey,start,goal,renderer.unitAnimationTime,worldW,Math.max(7,speed*1.35),group.kind,clear);
             if(!leg)continue;
             x=leg.start.x;z=leg.start.z;targetX=leg.end.x;targetZ=leg.end.z;legSeconds=leg.duration;
             fromHeading=leg.start.heading;modelHeading=leg.end.heading;
-            assigned.push({...goal??leg.end,radius});
+            assigned.push({...goal??leg.end,radius}, {...leg.end,radius});
             traversing=Math.hypot(targetX-x,targetZ-z)>.22;
             const firstArrival=spread>.70 && index<2 && Math.hypot((goal?.x??x)-x,(goal?.z??z)-z)<3.8;
             const atPost=Math.hypot((goal?.x??x)-x,(goal?.z??z)-z)<1.9;
             if(spread>.62 && isFoot(group.kind) && (existing || firstArrival || (closeCombat && atPost))){
-              const work=fieldworks.place(modelKey,army.id,{x,z},formationHeading,renderer.unitAnimationTime);
+              const siteX=x+Math.sin(formationHeading)*1.75,siteZ=z-Math.cos(formationHeading)*1.75;
+              const work=existing || renderer.clearGroundPose(siteX,siteZ,formationHeading,0,.65)
+                ? fieldworks.place(modelKey,army.id,{x,z},formationHeading,renderer.unitAnimationTime) : undefined;
               if(work && !existing && renderer.isWorldPointVisible(x,z,12)){
                 for(const delay of [220,690,1110])combatEffects.spawn(EFFECT_KIND.dust,work.x,work.z,
                   {now:Date.now()+delay,worldSize:.52,height:.16,lifetimeMs:420,intensity:.65});

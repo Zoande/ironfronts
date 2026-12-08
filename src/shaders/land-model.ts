@@ -125,7 +125,7 @@ fn landModelVertex(
   var headingDelta = model.b.w - model.c.w;
   headingDelta -= 6.2831853 * round(headingDelta / 6.2831853);
   var heading = model.c.w + headingDelta * motion;
-  let independentTurret=engaged && !aircraft && !humanoid && kind != 5u && kind != 11u;
+  let independentTurret=engaged && (!moving || ship || (flags&2048u)!=0u) && !aircraft && !humanoid && kind != 5u && kind != 11u;
   if(independentTurret){heading=model.c.w;}
   if(aircraft){
     let tangent=uniforms.sunTime.w*.44+phase*6.2831853+3.14159265;

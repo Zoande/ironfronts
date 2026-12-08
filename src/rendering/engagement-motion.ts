@@ -14,18 +14,6 @@ export function approachAmount(distance:number):number {
   return t*t*(3-2*t);
 }
 
-/** Remain in the current province for lateral excursions. Fold narrow shoulders into the road. */
-export function fitShoulder(center:GroundPoint, desired:GroundPoint, clearance:number,
-  province:(x:number,z:number)=>number):GroundPoint {
-  const id=province(center.x,center.z);
-  if(id<0)return center;
-  for(const amount of [1,.75,.5,.25,0]){
-    const x=center.x+(desired.x-center.x)*amount,z=center.z+(desired.z-center.z)*amount;
-    if([[0,0],[1,1],[1,-1],[-1,1],[-1,-1]].every(([dx,dz])=>province(x+dx*clearance,z+dz*clearance)===id)) return {x,z};
-  }
-  return center;
-}
-
 interface Work extends GroundPoint { heading:number; at:number; touched:number; army:string }
 export class Fieldworks {
   private sites=new Map<string,Work>();

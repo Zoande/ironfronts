@@ -58,3 +58,24 @@ it('keeps a carriage on its shore between safe endpoints and retains it on a blo
   expect(hold.end).toEqual(hold.start);
   expect(field.clear(.5,40,0,3)).toBe(true);
 });
+
+it('indexes a building footprint across a wrap with a partial final spatial bucket',()=>{
+  const field=surface(()=>true);
+  field.addObstacles(new Float32Array([98,40,25,5,25,0,0,4]),false);
+  expect(field.clear(7,40,0,0)).toBe(false);
+  expect(field.clear(20,40,0,0)).toBe(true);
+});
+
+it('backs a tank clear of a trunk and resumes its march without crossing it',()=>{
+  const field=surface(()=>true,[46,42]),motion=new GroundMotion();
+  const start={x:40,z:42,heading:Math.PI/2};
+  const clear=(x:number,z:number,h:number,pad:number)=>field.clear(x,z,h,2,pad);
+  let progress=start.x;
+  for(let i=0;i<90;i++){
+    motion.beginSync();
+    const leg=motion.follow('tank',start,{...start,x:75},i*.2,100,9,2,clear)!;
+    expect(clear(leg.start.x,leg.start.z,leg.start.heading,0)).toBe(true);
+    progress=leg.start.x;
+  }
+  expect(progress).toBeGreaterThan(69);
+});

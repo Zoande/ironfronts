@@ -15,7 +15,7 @@ export class ColumnRoute {
 
   update(center: GroundPoint, route: readonly GroundPoint[], heading:number, width:number): void {
     this.fallback = heading;
-    const unwrap=(x:number,near:number)=>width ? near+wrappedDeltaX(near % width,x,width) : x;
+    const unwrap=(x:number,near:number)=>width ? near+wrappedDeltaX((near % width + width) % width,x,width) : x;
     const last=this.history.at(-1);
     const anchor={x:last?unwrap(center.x,last.x):center.x,z:center.z};
     if(last && distance(last,anchor)>WINDOW)this.history=[];
@@ -42,6 +42,16 @@ export class ColumnRoute {
       previous=next;
       length+=step;
       if(length>WINDOW)break;
+    }
+    // A predicted display center can already be past the first server
+    // waypoint. Drop that prefix so front slots do not briefly face backwards.
+    for(let i=1;i<forward.length;i++){
+      const a=forward[i-1],b=forward[i],dx=b.x-a.x,dz=b.z-a.z;
+      const t=((anchor.x-a.x)*dx+(anchor.z-a.z)*dz)/(dx*dx+dz*dz);
+      if(t>=0 && t<=1 && Math.hypot(anchor.x-a.x-t*dx,anchor.z-a.z-t*dz)<.15){
+        forward.splice(0,i+(distance(b,anchor)<.08?1:0));
+        break;
+      }
     }
     this.preview=forward;
 
