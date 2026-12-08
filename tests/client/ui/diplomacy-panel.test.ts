@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
+  compareDiplomacyCountries,
   diplomacyContactBlock,
   diplomacyRelationLabel,
 } from '../../../src/ui/diplomacy-panel';
@@ -30,6 +31,21 @@ function country(overrides: Partial<DiplomacyCountryView> = {}): DiplomacyCountr
 }
 
 describe('diplomacy side drawer', () => {
+  it('sorts unread cables first, then incoming proposals and relationship priority', () => {
+    const roster = [
+      country({ id: 2, name: 'Albania' }),
+      country({ id: 3, name: 'Belgium', relation: 'allied' }),
+      country({ id: 4, name: 'Yugoslavia', relation: 'war', unreadCount: 1 }),
+      country({ id: 5, name: 'Canada', treatyKinds: ['intelligence'] }),
+      country({ id: 6, name: 'Finland', relation: 'war' }),
+      country({ id: 7, name: 'Germany', unreadCount: 2 }),
+      country({ id: 8, name: 'Hungary', incomingProposalCount: 1 }),
+    ];
+    expect(roster.sort(compareDiplomacyCountries).map(entry => entry.name)).toEqual([
+      'Yugoslavia', 'Germany', 'Hungary', 'Belgium', 'Finland', 'Canada', 'Albania',
+    ]);
+  });
+
   it('uses player-facing labels for every authoritative relation', () => {
     expect(diplomacyRelationLabel('neutral')).toBe('Neutral');
     expect(diplomacyRelationLabel('allied')).toBe('Allied');

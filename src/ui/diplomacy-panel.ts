@@ -46,6 +46,19 @@ export function diplomacyRelationLabel(relation: DiplomacyRelation): string {
   return 'Neutral';
 }
 
+const RELATION_ORDER: Record<DiplomacyRelation, number> = { allied: 1, war: 2, neutral: 5 };
+const TREATY_ORDER: Record<string, number> = { alliance: 0, intelligence: 3, rightOfWay: 4 };
+type RosterTab = 'countries' | 'treaties';
+
+export function compareDiplomacyCountries(a: DiplomacyCountryView, b: DiplomacyCountryView): number {
+  const standing = (country: DiplomacyCountryView): number => Math.min(
+    RELATION_ORDER[country.relation], ...(country.treatyKinds ?? []).map(kind => TREATY_ORDER[kind] ?? 5),
+  );
+  return Number(Boolean(b.unreadCount)) - Number(Boolean(a.unreadCount))
+    || Number(Boolean(b.incomingProposalCount)) - Number(Boolean(a.incomingProposalCount))
+    || standing(a) - standing(b) || a.name.localeCompare(b.name) || a.id - b.id;
+}
+
 export function diplomacyContactBlock(country: DiplomacyCountryView): string | null {
   if (country.controller !== 'player') {
     return 'Text cables require another player. Treaty proposals are handled by AI.';
@@ -129,7 +142,11 @@ export function createDiplomacyPanel(actions: DiplomacyPanelActions): DiplomacyP
   close.append(createIcon('close'));
   close.addEventListener('click', actions.close);
   const homeIdentity = node('span', 'ifg-dip__home');
-  header.append(titleBlock, homeIdentity, close);
+  const rosterToggle = node('button', 'ifg-dip__roster-toggle', 'Countries');
+  rosterToggle.type = 'button';
+  rosterToggle.setAttribute('aria-controls', 'ifg-diplomacy-roster');
+  rosterToggle.setAttribute('aria-expanded', 'false');
+  header.append(titleBlock, homeIdentity, rosterToggle, close);
 
   const body = node('div', 'ifg-dip__body');
   panel.append(header, body);
@@ -147,10 +164,37 @@ export function createDiplomacyPanel(actions: DiplomacyPanelActions): DiplomacyP
   let timer: number | undefined;
   let pendingCableAction: { countryId: number; action: 'message' | 'treaties' } | undefined;
   let displayedHome: DiplomacyView['viewerIdentity'];
-  let rosterTab: 'countries' | 'treaties' = 'countries';
+  let rosterTab: RosterTab = 'countries';
+  let rosterOpenedFrom: { tab: RosterTab; treatyId: string | null } | undefined;
   let selectedTreatyId: string | null = null;
   let renderedTab: string | null = null;
   let renderedTreaty: string | null = null;
+
+  function setRosterOpen(open: boolean): void {
+    rosterOpenedFrom = open ? rosterOpenedFrom ?? { tab: rosterTab, treatyId: selectedTreatyId } : undefined;
+    panel.classList.toggle('is-roster-open', open);
+    rosterToggle.setAttribute('aria-expanded', String(open));
+    rosterToggle.textContent = open ? 'Back' : rosterTab === 'treaties' ? 'Treaties' : 'Countries';
+  }
+
+  rosterToggle.addEventListener('click', () => {
+    if (rosterOpenedFrom) {
+      rosterTab = rosterOpenedFrom.tab;
+      selectedTreatyId = rosterOpenedFrom.treatyId;
+      setRosterOpen(false);
+      if (renderedView) render(true, renderedView);
+      return;
+    }
+    setRosterOpen(true);
+    body.querySelector<HTMLElement>('.ifg-dip__country-list')?.scrollTo(0, 0);
+    body.querySelector<HTMLElement>('.ifg-dip__roster')?.focus({ preventScroll: true });
+  });
+
+  function closeRosterAfterSelection(): void {
+    if (!rosterOpenedFrom) return;
+    setRosterOpen(false);
+    rosterToggle.focus({ preventScroll: true });
+  }
 
   function profileLinks(
     country: NonNullable<DiplomacyView['viewerIdentity']>, variant: 'inline' | 'command', place: 'roster' | 'cable' | 'home',
@@ -261,6 +305,8 @@ export function createDiplomacyPanel(actions: DiplomacyPanelActions): DiplomacyP
     const atBottom = !previousLog || previousLog.scrollHeight - previousLog.clientHeight - scroll < 35;
     const activeDraft = body.querySelector<HTMLTextAreaElement>('.ifg-dip__composer textarea');
     const focusedDraft = activeDraft && document.activeElement === activeDraft;
+    const activeFilter = body.querySelector<HTMLInputElement>('.ifg-dip__filter');
+    const focusedFilter = activeFilter && document.activeElement === activeFilter;
     const previousView = renderedView;
     const priorTab = renderedTab;
     const previousTreatyId = renderedTreaty;
@@ -282,8 +328,10 @@ export function createDiplomacyPanel(actions: DiplomacyPanelActions): DiplomacyP
       reader?.document.close();
       reader = undefined;
       pendingCableAction = undefined;
+      setRosterOpen(false);
       return;
     }
+    setRosterOpen(Boolean(rosterOpenedFrom));
     if (view.viewerIdentity !== displayedHome) {
       displayedHome = view.viewerIdentity;
       const home = displayedHome && profileLinks(displayedHome, 'inline', 'home');
@@ -294,6 +342,8 @@ export function createDiplomacyPanel(actions: DiplomacyPanelActions): DiplomacyP
     modal?.refresh();
 
     const roster = node('nav', 'ifg-dip__roster');
+    roster.id = 'ifg-diplomacy-roster';
+    roster.tabIndex = -1;
     roster.setAttribute('aria-label', 'Foreign countries');
     const rosterTabs = node('div', 'ifg-dip__roster-tabs');
     for (const [tab, label] of [['countries', 'Countries'], ['treaties', 'Treaties']] as const) {
@@ -306,15 +356,7 @@ export function createDiplomacyPanel(actions: DiplomacyPanelActions): DiplomacyP
     }
     roster.append(rosterTabs);
 
-    // Standing at a glance, then the roster with the relationships that matter
-    // (allies, then wars) floated to the top — the 0 A.D. stance board read.
-    const RELATION_ORDER: Record<DiplomacyRelation, number> = { allied: 1, war: 2, neutral: 5 };
-    const TREATY_ORDER: Record<string, number> = { alliance: 0, intelligence: 3, rightOfWay: 4 };
-    const sorted = [...view.countries].sort((a, b) =>
-      Number(!(b.unreadCount ?? 0)) - Number(!(a.unreadCount ?? 0)) ||
-      Math.min(RELATION_ORDER[a.relation], ...a.treatyKinds?.map(kind => TREATY_ORDER[kind] ?? 5) ?? [5]) -
-      Math.min(RELATION_ORDER[b.relation], ...b.treatyKinds?.map(kind => TREATY_ORDER[kind] ?? 5) ?? [5]) ||
-      a.name.localeCompare(b.name));
+    const sorted = [...view.countries].sort(compareDiplomacyCountries);
     const tally = { allied: 0, war: 0, neutral: 0 };
     for (const entry of view.countries) tally[entry.relation] += 1;
     const summary = node('div', 'ifg-dip__summary');
@@ -361,8 +403,13 @@ export function createDiplomacyPanel(actions: DiplomacyPanelActions): DiplomacyP
       row.dataset.relation = country.relation;
       row.classList.toggle('is-selected', country.id === view.selectedCountryId);
       button.setAttribute('aria-pressed', String(country.id === view.selectedCountryId));
-      button.setAttribute('aria-label', `${country.name}, ${diplomacyRelationLabel(country.relation)}`);
-      button.addEventListener('click', () => actions.selectCountry(country.id));
+      const unread = country.unreadCount ?? 0;
+      const unreadLabel = unread ? `, ${unread} unread ${unread === 1 ? 'message' : 'messages'}` : '';
+      button.setAttribute('aria-label', `${country.name}, ${diplomacyRelationLabel(country.relation)}${unreadLabel}`);
+      button.addEventListener('click', () => {
+        closeRosterAfterSelection();
+        actions.selectCountry(country.id);
+      });
       const signal = node('i', 'ifg-dip__signal');
       signal.setAttribute('aria-hidden', 'true');
       const identity = node('span', 'ifg-dip__country-identity');
@@ -395,7 +442,11 @@ export function createDiplomacyPanel(actions: DiplomacyPanelActions): DiplomacyP
         button.setAttribute('aria-pressed', String(selectedTreatyId === treaty.id));
         button.append(node('strong', undefined, treatyTitle(treaty)), node('span', undefined, other.name),
           node('small', undefined, TREATY_STATUS_LABELS[treaty.status]));
-        button.addEventListener('click', () => { selectedTreatyId = treaty.id; render(true, renderedView!); });
+        button.addEventListener('click', () => {
+          closeRosterAfterSelection();
+          selectedTreatyId = treaty.id;
+          render(true, renderedView!);
+        });
         treatyList.append(button);
       }
       if (!treaties.length) treatyList.append(node('p', 'ifg-dip__empty', 'No treaties yet.'));
@@ -539,7 +590,7 @@ export function createDiplomacyPanel(actions: DiplomacyPanelActions): DiplomacyP
 
     body.replaceChildren(roster, cable);
     const renderedRoster = roster.querySelector<HTMLElement>('.ifg-dip__country-list');
-    if (renderedRoster && renderedTab === priorTab) {
+    if (renderedRoster && !opening && renderedTab === priorTab) {
       renderedRoster.scrollTop = rosterTop;
       renderedRoster.scrollLeft = rosterLeft;
     }
@@ -553,6 +604,11 @@ export function createDiplomacyPanel(actions: DiplomacyPanelActions): DiplomacyP
       input?.focus({ preventScroll: true });
       input?.setSelectionRange(activeDraft.selectionStart, activeDraft.selectionEnd);
     }
+    if (focusedFilter && activeFilter) {
+      const input = body.querySelector<HTMLInputElement>('.ifg-dip__filter');
+      input?.focus({ preventScroll: true });
+      input?.setSelectionRange(activeFilter.selectionStart, activeFilter.selectionEnd);
+    }
     refreshCancel();
     if (opening) close.focus({ preventScroll: true });
     runCableAction();
@@ -560,7 +616,11 @@ export function createDiplomacyPanel(actions: DiplomacyPanelActions): DiplomacyP
 
   return { element: panel, render, followCableAction(countryId, action) {
     pendingCableAction = { countryId, action };
+    rosterTab = 'countries';
+    selectedTreatyId = null;
+    setRosterOpen(false);
     actions.selectCountry(countryId);
+    if (wasOpen && renderedView) render(true, renderedView);
     runCableAction();
   }, destroy: () => {
     if (timer !== undefined) window.clearInterval(timer);
