@@ -4,6 +4,10 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { credentialsSchema } from '@ironfronts/protocol';
 import { z } from 'zod';
 import type { GameRuntime } from './runtime';
+import { failureFields } from '../../server/diagnostic-log';
+import { observeResponse, requestRoute } from '../../server/http-diagnostics';
+
+const routes = new Set(['/health', '/internal/v2/lobby', '/internal/v2/join', '/internal/v2/seat-usernames']);
 
 const usernameSchema = credentialsSchema.shape.username;
 const seatUsernamesSchema = z.array(z.object({ accountId: z.string().min(1), username: usernameSchema }));
@@ -35,6 +39,7 @@ export interface InternalApiOptions {
   readonly internalSecret: string;
   readonly revision: () => number;
   readonly afterJoin: () => Promise<void>;
+  readonly diagnostics?: boolean;
   readonly log: (
     level: 'info' | 'warn' | 'error', event: string, fields?: Record<string, unknown>,
   ) => void;
@@ -42,6 +47,9 @@ export interface InternalApiOptions {
 
 export function createInternalApiServer(options: InternalApiOptions) {
   return createServer(async (request, response) => {
+    const route = requestRoute(request, routes);
+    if (options.diagnostics) observeResponse(request, response, route, (fields, completed) =>
+      options.log(completed ? 'info' : 'warn', 'http_request', fields));
     try {
       const url = new URL(request.url ?? '/', `http://${request.headers.host ?? 'localhost'}`);
       if (url.pathname === '/health') {
@@ -89,6 +97,7 @@ export function createInternalApiServer(options: InternalApiOptions) {
       }
       sendJson(response, 404, { error: 'Not found.' });
     } catch (error) {
+      options.log('error', 'request_failed', { route, ...failureFields(error) });
       const message = error instanceof Error ? error.message : 'Unexpected server error.';
       sendJson(response, 500, { error: message });
     }

@@ -16,7 +16,7 @@ import { GamePersistence, type PersistedGame } from './persistence';
 import { restoreCampaign } from './campaign-restore';
 import { createInternalApiServer } from './internal-api';
 import { GameplayGateway } from './gameplay-gateway';
-import { DiagnosticLog, type DiagnosticLevel } from './diagnostic-log';
+import { DiagnosticLog, failureFields, type DiagnosticLevel } from '../../server/diagnostic-log';
 import type { SimulationSpeedTrack } from '@ironfronts/game-core';
 
 const { campaignTickets, ticketApplication, createGameSessionClient, createSqliteTicketReplayStore,
@@ -31,9 +31,10 @@ const { campaignTickets, ticketApplication, createGameSessionClient, createSqlit
 const diagnosticLog = new DiagnosticLog(config.diagnosticsPath);
 const consoleInfoEvents = new Set(['listening', 'diagnostics_file_enabled']);
 const fileOnlyEvents = new Set(['server_health', 'slow_projection_publish']);
-function log(level: 'info' | 'warn' | 'error', event: string, fields: Record<string, unknown> = {}): void {
+function log(level: DiagnosticLevel, event: string, fields: Record<string, unknown> = {}): void {
+  fields = { gameId: config.gameId, ...fields };
   const record = { ...fields, timestamp: new Date().toISOString(), level, service: 'game-server', event };
-  if (!fileOnlyEvents.has(event) && (level !== 'info' || consoleInfoEvents.has(event))) {
+  if (consoleInfoEvents.has(event) || (!config.diagnosticsPath && !fileOnlyEvents.has(event) && (level === 'warn' || level === 'error'))) {
     console[level === 'error' ? 'error' : level === 'warn' ? 'warn' : 'log'](JSON.stringify(record));
   }
   diagnosticLog.write(level, 'game-server', event, fields);
@@ -43,11 +44,10 @@ function clientLog(level: DiagnosticLevel, event: string, fields: Record<string,
 }
 
 process.on('uncaughtExceptionMonitor', (error, origin) => log('error', 'uncaught_exception', {
-  origin, message: error.message, stack: error.stack ?? null,
+  origin, ...failureFields(error),
 }));
 process.on('unhandledRejection', (reason) => log('error', 'unhandled_rejection', {
-  message: reason instanceof Error ? reason.message : String(reason),
-  stack: reason instanceof Error ? reason.stack ?? null : null,
+  ...failureFields(reason),
 }));
 if (config.diagnosticsPath) {
   log('info', 'diagnostics_file_enabled', { path: config.diagnosticsPath });
@@ -118,21 +118,26 @@ async function syncCommanderXp(snapshot: PersistedGame): Promise<void> {
     if (!response.ok) throw new Error(`Profile service returned HTTP ${response.status}.`);
     for (const [accountId, xp] of totals) syncedCommanderXp.set(accountId, xp);
   } catch (error) {
-    log('warn', 'commander_xp_sync_failed', { message: error instanceof Error ? error.message : String(error) });
+    log('warn', 'commander_xp_sync_failed', failureFields(error));
   } finally {
     syncingCommanderXp = false;
   }
 }
 
 async function saveGame(): Promise<void> {
+  const started = performance.now();
   const snapshot = persistedGame();
   await gamePersistence.save(snapshot);
+  if (config.diagnosticsPath) log('debug', 'campaign_saved', {
+    tick: snapshot.runtime.state.simulationTick,
+    seats: snapshot.runtime.seats.length, durationMs: performance.now() - started,
+  });
   // Only publish durable totals. A missed send is retried from the next save.
   void syncCommanderXp(snapshot);
 }
 function saveGameInBackground(): void {
   void saveGame().catch((error) => log('error', 'game_save_failed', {
-    message: error instanceof Error ? error.message : String(error),
+    ...failureFields(error),
   }));
 }
 if (!persisted?.commanderXpCampaignId || migratedWorldHash || offlineCatchupHours > 0) await saveGame();
@@ -142,6 +147,7 @@ if (migratedWorldHash) log('warn', 'legacy_world_identity_migrated', {
 });
 
 const server = createInternalApiServer({
+  diagnostics: Boolean(config.diagnosticsPath),
   runtime,
   internalSecret: config.internalSecret,
   revision: () => publisher.revision,
@@ -183,15 +189,19 @@ function pumpSimulation(): void {
 mkdirSync(dirname(config.gameDataPath), { recursive: true });
 const ticketDb = new DatabaseSync(config.gameDataPath + (simpleAuth ? '.simpleauth.tickets.sqlite' : '.tickets.sqlite'));
 ticketDb.exec('PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;');
+const eliteAuthSession = simpleAuth ? undefined : (await import('../../server/eliteauth-session'))
+  .createEliteAuthSessionAuthority(config.authInternalOrigin, config.internalSecret,
+    config.diagnosticsPath ? (status, durationMs) => log('debug', 'eliteauth_probe', { status, durationMs }) : undefined);
 const gateway: GameplayGateway = new GameplayGateway({
   server,
   runtime,
   clientOrigin: config.clientOrigin,
   tickets: campaignTickets(config.gameId, config.ticketSecret),
   watchGameSession,
+  watchSession: eliteAuthSession?.watch,
   ticketAuthority: {
     replay: createSqliteTicketReplayStore(ticketDb),
-    isSessionActive: createGameSessionClient({
+    isSessionActive: eliteAuthSession?.isSessionActive ?? createGameSessionClient({
       origin: config.authInternalOrigin, application: ticketApplication, secret: config.internalSecret,
     }),
   },
@@ -214,7 +224,13 @@ const gateway: GameplayGateway = new GameplayGateway({
 });
 
 const publisher: ProjectionPublisher = new ProjectionPublisher(runtime, () => gateway.connections,
-  (connection, message) => gateway.send(connection, message), campaignSpeed);
+  (connection, message) => gateway.send(connection, message), campaignSpeed,
+  config.diagnosticsPath ? (batch, revision) => {
+    const tick = runtime.session.state.simulationTick;
+    for (const { event } of batch.countryEvents) log('debug', 'simulation_event', { tick, revision, eventData: event });
+    for (const event of batch.publicEvents) log('debug', 'simulation_event', { tick, revision, eventData: event });
+    for (const event of batch.combatEvents) log('debug', 'simulation_event', { tick, revision, eventData: event });
+  } : undefined);
 let lastPublishMilliseconds = 0;
 let maximumPublishMilliseconds = 0;
 function publishProjection(): void {
@@ -268,6 +284,20 @@ const healthTimer = setInterval(() => {
   maximumPublishMilliseconds = 0;
 }, 5_000);
 
+const rulesTimer = config.diagnosticsPath ? setInterval(() => {
+  const state = runtime.session.state;
+  for (const country of Object.values(state.countries)) {
+    if (country.controller !== 'player') continue;
+    log('debug', 'country_rules_snapshot', {
+      tick: state.simulationTick, revision: publisher.revision, countryId: country.id,
+      stockpile: country.stockpile, storage: country.stockpileCap, escrow: country.marketReserved,
+      grossIncome: country.income, upkeep: country.upkeep, netIncome: country.netIncome,
+      supplyCoverage: country.supplyCoverage, shortages: country.shortages,
+      technologies: country.technologies, research: country.researchSlots, commanderXp: country.commanderXp,
+    });
+  }
+}, 30_000).unref() : undefined;
+
 server.listen(config.port, '127.0.0.1', () => log('info', 'listening', { port: config.port, gameId: config.gameId }));
 
 let shuttingDown = false;
@@ -282,12 +312,13 @@ function shutdown(signal: string): void {
   clearInterval(weatherTimer);
   clearInterval(debugDiagnosticsTimer);
   clearInterval(healthTimer);
+  clearInterval(rulesTimer);
   gateway.closeAll();
   ticketDb.close();
   void saveGame().then(() => gamePersistence.flush()).then(() => diagnosticLog.flush()).then(() => {
     server.close(() => process.exit(0));
   }).catch((error) => {
-    log('error', 'final_game_save_failed', { message: error instanceof Error ? error.message : String(error) });
+    log('error', 'final_game_save_failed', failureFields(error));
     server.close(() => process.exit(1));
   });
   setTimeout(() => process.exit(1), 5_000).unref();
