@@ -183,15 +183,18 @@ function pumpSimulation(): void {
 mkdirSync(dirname(config.gameDataPath), { recursive: true });
 const ticketDb = new DatabaseSync(config.gameDataPath + (simpleAuth ? '.simpleauth.tickets.sqlite' : '.tickets.sqlite'));
 ticketDb.exec('PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;');
+const eliteAuthSession = simpleAuth ? undefined : (await import('../../server/eliteauth-session'))
+  .createEliteAuthSessionAuthority(config.authInternalOrigin, config.internalSecret);
 const gateway: GameplayGateway = new GameplayGateway({
   server,
   runtime,
   clientOrigin: config.clientOrigin,
   tickets: campaignTickets(config.gameId, config.ticketSecret),
   watchGameSession,
+  watchSession: eliteAuthSession?.watch,
   ticketAuthority: {
     replay: createSqliteTicketReplayStore(ticketDb),
-    isSessionActive: createGameSessionClient({
+    isSessionActive: eliteAuthSession?.isSessionActive ?? createGameSessionClient({
       origin: config.authInternalOrigin, application: ticketApplication, secret: config.internalSecret,
     }),
   },

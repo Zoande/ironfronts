@@ -7,13 +7,14 @@ import {
   type PlayerProjection, type ServerMessage, type WorldDescriptor,
 } from '@ironfronts/protocol';
 import type { SimulationSpeedTrack } from '@ironfronts/game-core';
-import type { watchGameSession, createGameTickets } from '@elitedevs-org/auth/game-ticket';
+import type { GameTicketClaims, watchGameSession, createGameTickets } from '@elitedevs-org/auth/game-ticket';
 import { z } from 'zod';
 import type { GameRuntime } from './runtime';
 import { createAuthenticatedDispatch } from './authenticated-dispatch';
 import { config } from './config';
 import type { AuthoritativeGameClock } from './game-clock';
 import { deliverBaseline } from './baseline-delivery';
+import type { SessionEndReason } from '../../server/eliteauth-session';
 
 const DEBUG_MESSAGE_TYPES = new Set([
   'devSetSimSpeed', 'devSetClock', 'devLinkClockTimezone', 'devSetWeather',
@@ -52,6 +53,7 @@ export interface GameplayGatewayOptions {
   readonly clientOrigin: string;
   readonly tickets: ReturnType<typeof createGameTickets>;
   readonly watchGameSession?: typeof watchGameSession;
+  readonly watchSession?: (claims: GameTicketClaims, onEnded: (reason: SessionEndReason) => void) => () => void;
   readonly ticketAuthority: Parameters<ReturnType<typeof createGameTickets>['accept']>[1];
   /** Deployment gate; a signed account entitlement and password are also required. */
   readonly debugControlsEnabled: boolean;
@@ -240,7 +242,7 @@ export class GameplayGateway {
         });
         socket.close(4401, 'Authentication required');
       }
-    }, 5_000);
+    }, 9_000);
 
     socket.on('message', async (data) => {
       if (closedForAbuse || socket.readyState !== WebSocket.OPEN) return;
@@ -319,15 +321,19 @@ export class GameplayGateway {
           };
           this.connections.add(connection);
           const active = connection;
-          const watch = this.options.watchGameSession ?? (await import('@elitedevs-org/auth/game-ticket')).watchGameSession;
+          const watch = this.options.watchSession ? undefined
+            : this.options.watchGameSession ?? (await import('@elitedevs-org/auth/game-ticket')).watchGameSession;
           if (socket.readyState !== WebSocket.OPEN) {
             this.connections.delete(active);
             return;
           }
-          stopWatching = watch(claims, this.options.ticketAuthority.isSessionActive, () => {
+          const endSession = (reason: SessionEndReason): void => {
             this.connections.delete(active);
-            socket.close(4401, 'Session ended');
-          });
+            this.options.log('warn', 'gameplay_session_closed', { socketId, reason });
+            socket.close(4401, reason === 'revoked' ? 'Session ended' : 'Session verification unavailable');
+          };
+          if (this.options.watchSession) stopWatching = this.options.watchSession(claims, endSession);
+          else if (watch) stopWatching = watch(claims, this.options.ticketAuthority.isSessionActive, () => endSession('revoked'));
           this.sendSocket(socket, {
             type: 'hello', gameId: config.gameId, gameVersion: config.gameVersion,
             protocolVersion: PROTOCOL_VERSION,
