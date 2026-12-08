@@ -107,7 +107,7 @@ describe('v2 continuous combat', () => {
     const support = army('support', 1, 'militia', 1);
     const target = army('target', 2, 'infantry', 10);
     const fire = () => calculateFrontageDamage([strong, support], 'attack', [target], 1, undefined,
-      (shooter) => ({ soft: shooter === strong ? 100 : 40 }));
+      (shooter) => ({ soft: shooter === strong ? 100 : 40, light: 0, heavy: 0 }));
 
     expect(fire()).toMatchObject({ frontageUsed: 1, damage: [{ amount: 100 }] });
     support.units[0].count = 2;
@@ -126,7 +126,7 @@ describe('v2 continuous combat', () => {
     tank.units[0].hp = 100;
 
     const result = calculateFrontageDamage([infantry, support], 'attack', [garrison, tank], 1, undefined,
-      (shooter) => shooter === infantry ? { soft: 100 } : { heavy: 40 });
+      (shooter) => shooter === infantry ? { soft: 100, light: 0, heavy: 0 } : { soft: 0, light: 0, heavy: 40 });
 
     expect(result.frontageUsed).toBe(2);
     expect(result.damage.reduce((sum, hit) => sum + hit.amount, 0)).toBeCloseTo(60 / Math.sqrt(2));

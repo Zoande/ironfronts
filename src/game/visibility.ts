@@ -52,6 +52,18 @@ export interface VisionSource {
   revealLevel?: number;
 }
 
+/** Share only while projecting an unchanged state. An index retained across
+ * movement or commands would omit formations that moved into view. */
+export interface ArmyVisibilityContext {
+  readonly state: GameState;
+  readonly world: WorldData;
+  readonly positions: SpatialIndex<ArmyStack>;
+}
+
+export function createArmyVisibilityContext(state: GameState, world: WorldData): ArmyVisibilityContext {
+  return { state, world, positions: new SpatialIndex(Object.values(state.armies), world.width) };
+}
+
 /** Moving eyes only: the viewer's own army stacks. Territory the viewer holds
  *  is handled separately (see `ownsGroundAt`) so it stays border-exact. */
 export function friendlyVisionSources(
@@ -130,7 +142,11 @@ export function computeArmyVisibility(
   state: GameState, world: WorldData, viewerCountryId: number,
   sources: readonly VisionSource[] = state.fogOfWar ? friendlyVisionSources(state, world, viewerCountryId) : [],
   partialGroups?: Map<string, readonly UnitGroup[]>,
+  context?: ArmyVisibilityContext,
 ): Map<string, ContactLevel> {
+  if (context && (context.state !== state || context.world !== world)) {
+    throw new Error('Visibility context belongs to a different campaign.');
+  }
   const result = new Map<string, ContactLevel>();
 
   if (!state.fogOfWar) {
@@ -138,8 +154,22 @@ export function computeArmyVisibility(
     return result;
   }
 
-  const positions = new SpatialIndex(sources, world.width);
-  const radius = Math.sqrt(Math.max(0, ...sources.map((source) => Math.max(source.outerSq, source.innerSq))));
+  // A publication needs many countries' views for diplomacy. Query each
+  // observer's local targets once instead of querying the source index for
+  // every army in the world for every recipient. Keep the ordinary path for
+  // callers without a phase-scoped index, including mutable movement phases.
+  const nearbyByArmy = new Map<string, VisionSource[]>();
+  if (context) {
+    for (const source of sources) {
+      for (const army of context.positions.query(source.x, source.z, Math.sqrt(Math.max(source.outerSq, source.innerSq)))) {
+        const nearby = nearbyByArmy.get(army.id) ?? [];
+        nearby.push(source);
+        nearbyByArmy.set(army.id, nearby);
+      }
+    }
+  }
+  const positions = context ? undefined : new SpatialIndex(sources, world.width);
+  const radius = context ? 0 : Math.sqrt(Math.max(0, ...sources.map((source) => Math.max(source.outerSq, source.innerSq))));
   const combatHours = combatTimeHours(state.clock);
   for (const army of Object.values(state.armies)) {
     if (army.ownerCountryId === viewerCountryId
@@ -147,7 +177,7 @@ export function computeArmyVisibility(
       result.set(army.id, 'visible');
       continue;
     }
-    const nearby = positions.query(army.x, army.z, radius);
+    const nearby = context ? nearbyByArmy.get(army.id) ?? [] : positions!.query(army.x, army.z, radius);
     const level = ownsGroundAt(state, world, viewerCountryId, army.x, army.z)
       ? 'visible' : pointContactLevel(nearby, army.x, army.z, world.width);
     if (level === 'hidden') { result.set(army.id, level); continue; }
@@ -178,9 +208,10 @@ export function computeArmyVisibility(
 
 export function computeArmyIntelligence(
   state: GameState, world: WorldData, viewerCountryId: number, sources?: readonly VisionSource[],
+  context?: ArmyVisibilityContext,
 ): ArmyIntelligence {
   const partialGroups = new Map<string, readonly UnitGroup[]>();
-  const contacts = computeArmyVisibility(state, world, viewerCountryId, sources, partialGroups);
+  const contacts = computeArmyVisibility(state, world, viewerCountryId, sources, partialGroups, context);
   return { contacts, partialGroups };
 }
 

@@ -8,6 +8,7 @@ import {
   type CommandPayload, type GameLobby, type PlayerProjection, type PresentationCatalogs,
 } from '@ironfronts/protocol';
 import { projectFor } from './projection';
+import { createProjectionContext, type ProjectionBatch } from './projection-context';
 import { SIMULATION_INTERVAL_MS, SIMULATION_TICK_HOURS } from './timing';
 import { config } from './config';
 
@@ -124,15 +125,21 @@ export class GameRuntime {
     });
     return { version: 2, state: this.session.snapshot(), seats };
   }
-  projection(countryId: number, simulationSpeedMultiplier = this.session.campaignMultiplier): PlayerProjection {
+  projection(
+    countryId: number, simulationSpeedMultiplier = this.session.campaignMultiplier, batch?: ProjectionBatch,
+  ): PlayerProjection {
     const gameHoursPerRealSecond = SIMULATION_TICK_HOURS * 1_000 / SIMULATION_INTERVAL_MS
       * simulationSpeedMultiplier;
+    const shared = batch ? (batch.shared ??= createProjectionContext(this.session.state, this.world)) : undefined;
     const projection = projectFor(this.session.state, this.world, this.session.graph, countryId,
-      gameHoursPerRealSecond, Date.now(),
-      simulationSpeedMultiplier === this.session.campaignMultiplier ? this.session.simulationSpeeds : undefined);
+      gameHoursPerRealSecond, batch?.sampledAtEpochMs ?? Date.now(),
+      simulationSpeedMultiplier === this.session.campaignMultiplier ? this.session.simulationSpeeds : undefined, shared);
+    // Public data is shared within a batch. Annotate a copy so a standalone
+    // projection or another viewer cannot mutate the shared snapshot.
+    projection.countries = { ...projection.countries };
     for (const [id, username] of this.usernamesByCountry) {
       const country = projection.countries[id];
-      if (country?.controller === 'player') country.username = username;
+      if (country?.controller === 'player') projection.countries[id] = { ...country, username };
     }
     return projection;
   }

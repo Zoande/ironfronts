@@ -84,13 +84,15 @@ export async function startCampaign(
   connection.addEventListener('debug-access', inspector.syncDebugAccess, attemptListener);
   connection.addEventListener('dev-sim-speed', inspector.syncSimSpeedUi, attemptListener);
 
-  // The connection reconnects on its own (1s, then every 2.5s) but did so
-  // silently — an unstable link just looked like a frozen game. Surface it, and
-  // confirm when the stream recovers.
+  // Surface both automatic recovery and failures that need a fresh sign-in.
   let connectionDropped = false;
   connection.addEventListener('connection-status', () => {
-    const disconnected = connection.status === 'disconnected'
-      || connection.status === 'closed' || connection.status === 'incompatible';
+    if (connection.status === 'closed' || connection.status === 'incompatible') {
+      pushNotification('warning', 'Connection ended', connection.failureReason
+        ?? 'Return to command and rejoin the campaign.');
+      return;
+    }
+    const disconnected = connection.status === 'disconnected';
     if (disconnected && !connectionDropped) {
       connectionDropped = true;
       pushNotification('warning', 'Connection lost', 'Reconnecting to the command server…');
@@ -159,7 +161,7 @@ export async function startCampaign(
   session.addEventListener('change', playerProfile.refresh, attemptListener);
   let loadingProfile = false;
   async function refreshCommanderProfile(): Promise<void> {
-    if (loadingProfile || document.hidden) return;
+    if (loadingProfile || document.hidden || connection.status === 'closed' || connection.status === 'incompatible') return;
     loadingProfile = true;
     try {
       const progress = await getCommanderProfile(attempt.signal);

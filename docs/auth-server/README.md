@@ -63,7 +63,7 @@ Vary: Origin
 
 `OPTIONS` accepts only the configured exact origin and advertises `GET, POST, OPTIONS` plus the `content-type` header. Non-GET/HEAD requests also require the exact `Origin`. GET/HEAD requests are allowed without an Origin so health checks and service tooling work.
 
-JSON request bodies are limited to 16 KiB. Unhandled validation/service errors are returned as `{ "error": "..." }`; messages containing `already`, `permanently`, or `claimed` map to HTTP 409, while other caught errors currently map to HTTP 400.
+JSON request bodies are limited to 16 KiB. Errors are returned as `{ "error": "..." }` with a status that identifies the failure: malformed JSON or invalid input is 400, an oversized body is 413, and an existing username or country-claim conflict is 409. Campaign dependency failures use 502, 503, or 504 as described below; unexpected internal errors return 500 with a generic public message. The browser can read the exposed `Retry-After` header when a service is temporarily unavailable.
 
 ## Public API
 
@@ -170,7 +170,9 @@ Authorization: Bearer <INTERNAL_SERVICE_SECRET>
 
 Lobby and seat calls have a five-second timeout. The reverse dependency is the private `/internal/eliteauth/game-session` endpoint on auth, used by the game servers to verify ticket admission and active sessions.
 
-Game servers send changed cumulative XP totals from durable saves to `POST /internal/v1/commander-xp`. The auth server credits only increases for each account and campaign instance, so retrying the same save does not award XP twice.
+An unavailable campaign service returns HTTP 503; an upstream timeout returns 504, and malformed upstream JSON returns 502. Unavailable/timeout responses include `Retry-After: 5`. Invalid browser input remains 400, an oversized request body is 413, and an actual country-claim conflict is 409. An internal service-credential rejection does not become a browser login failure. Unexpected internal errors return 500 with a generic public message and structured diagnostics.
+
+Game servers send changed cumulative XP totals from durable saves to `POST /internal/v1/commander-xp`. The auth server credits only increases for each account and campaign instance, so retrying the same save does not award XP twice. Each game server keeps one synchronization request in flight and coalesces newer saved totals by account. Failed requests retain their totals and retry with delays from one to thirty seconds. Unsaved progress is never submitted; after a restart the campaign save supplies the durable retry source.
 
 ## Persistence and backup
 
@@ -194,4 +196,3 @@ A full recovery requires the live auth database and both campaign saves. The uns
 - No distributed rate limiter; deployment proxy identities must be explicitly configured.
 - No CSRF token; unsafe requests rely on exact Origin validation plus SameSite cookies.
 - Session and API version remain v1 while game/lobby endpoints are v2.
-- A game-server outage is surfaced through the generic caught-error response rather than a distinct 502/503 class.

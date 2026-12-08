@@ -27,6 +27,7 @@ Run `npm run game:europe:dev` for Europe at War. Both game watchers build their 
 |---|---|---|
 | `MAP_KIND` | World at War | Set to `europe` to run Europe at War. |
 | `GAME_PORT` | `3002` (World), `3003` (Europe) | Positive TCP port for internal HTTP and gameplay WebSocket traffic. |
+| `GAME_SHUTDOWN_TIMEOUT_MS` | `15000` | Positive shutdown deadline in milliseconds. Give the process manager a longer termination grace period. |
 | `CLIENT_ORIGIN` | `http://127.0.0.1:5173` | Exact allowed WebSocket `Origin`. No list or wildcard matching is performed. |
 | `WORLD_PUBLIC_URL` | `${CLIENT_ORIGIN}/world` or `${CLIENT_ORIGIN}/europe` | Browser-visible base URL announced in `hello`; trailing slash is removed. The game server does not serve these assets. |
 | `WORLD_DIRECTORY` | `public/world` or `public/europe` | Local authoritative world package, resolved from the process working directory. |
@@ -84,19 +85,23 @@ The world asset URL in `hello` should point to the static host/CDN. Do not proxy
 }
 ```
 
-This proves that the HTTP loop is responding and the runtime was constructed. It is not a deep filesystem or timer-liveness probe.
+This proves that the HTTP loop is responding and the runtime was constructed. It is not a deep filesystem or timer-liveness probe. During shutdown, remaining requests receive `503` with `Retry-After: 1`; country claims stop before the final snapshot is taken.
 
-Application logs are newline-delimited JSON on standard output. Every normal log includes `timestamp`, `level`, `service`, and `event`. Current high-value events are:
+Application logs are newline-delimited JSON. Console output retains startup information and errors when file diagnostics are disabled. An optional `DIAGNOSTICS_PATH` records structured detail, bounded to two 50 MB segments and a 2 MB write queue. Writes are batched and important service events have reserved queue capacity. Game-service records include a `processInstanceId` so reused socket IDs can be distinguished after restart. Current high-value events are:
 
 - `listening`
+- `startup_phase_completed` and `startup_phase_failed`
 - `client_connected`
 - `country_claimed`
 - `legacy_world_identity_migrated` (includes the recoverable backup path)
 - `game_save_failed`
 - `shutdown`
 - `final_game_save_failed`
+- `shutdown_saved` and `shutdown_timeout`
 
 Structured socket events report invalid messages, authentication failures, throttling, and backpressure. Most errors are also returned to the affected client.
+
+Every five seconds, `server_health` reports publication and simulation timings, event-loop histogram percentiles/utilization, process CPU, heap/external memory, and the `persistence` and `diagnostics` queue counters. The legacy `eventLoopDelayMilliseconds` field remains the lateness of the health timer; use the new histogram fields for the distribution across that interval (20 ms sampling resolution). `campaign_saved` separates snapshot capture, serialization, queue wait, filesystem completion, and total elapsed time. See the [diagnostic investigation](../performance-diagnostics-2026-12-08.md) for the field checklist and measurement limits.
 
 ## Timers and capacity characteristics
 
@@ -104,23 +109,23 @@ Structured socket events report invalid messages, authentication failures, throt
 |---|---|
 | Authoritative simulation | 100 ms / 10 Hz |
 | Projection diff and event publication | 250 ms / 4 Hz |
-| Save snapshot | 5 seconds |
+| Request a save | Every 5 seconds and after relevant mutations; overlapping requests coalesce |
 | Visual clock synchronization | 1 second |
 
-The process is single-threaded. Simulation, projection construction, JSON serialization, HTTP, and WebSocket callbacks share the Node event loop. Projection work is deduplicated by country and debug access level per publish pass, but all connected sockets and all visible state still affect cost.
+Simulation, projection construction, JSON serialization, HTTP, and WebSocket callbacks share the Node event loop. Each publish pass shares public country/economy data and diplomacy assessments, then filters private information per viewer. Projections are deduplicated by country within that pass. All connected sockets and visible state still affect cost; caches never cross publication or command boundaries.
 
-The live campaign runs at 50× by default. Restore applies one simulation hour for each hour of downtime and clears queued presentation events after catch-up. Order waits continue to use absolute real-time timestamps. The day and night cycle follows the server's wall clock by default. An inspector clock override persists in the save.
+The campaign timeline runs at 1× by default, with the independent gameplay speed tracks listed above. Restore applies one simulation hour for each hour of downtime and clears queued presentation events after catch-up. Order waits continue to use absolute real-time timestamps. The day and night cycle follows the server's wall clock by default. An inspector clock override persists in the save.
 
 ## Graceful shutdown
 
 `SIGINT` and `SIGTERM`:
 
-1. Stop all recurring timers.
-2. Close gameplay sockets with code `1001` and reason `Server shutting down`.
-3. Queue and flush a final snapshot.
-4. Close the HTTP server and exit `0`.
+1. Stop recurring timers and accepting new HTTP requests and WebSocket upgrades.
+2. Reject any in-progress request that has not yet mutated a seat, and close gameplay sockets with code `1001` and reason `Server shutting down`.
+3. Finish the active save, if any, then capture and flush the latest campaign state. Repeated pending requests share that final capture.
+4. Attempt to synchronize durable commander XP without waiting through retry backoff, flush diagnostics, close any remaining transports, retain their final close records, and exit `0`.
 
-If the final save fails, the process logs `final_game_save_failed`, closes the server, and exits `1`. A five-second hard timeout also exits `1`. Because save writes are serialized, shutdown waits behind any already queued save.
+If the final save fails, the process records `final_game_save_failed`, flushes diagnostics, and exits `1`. A configurable deadline (`GAME_SHUTDOWN_TIMEOUT_MS`, 15 seconds by default) also exits `1` and records pending save state. Set the supervisor/container termination grace period above that value. An unavailable auth service does not invalidate a completed campaign save: its absolute XP totals are retried from that file after restart.
 
 ## Backup and restore
 
@@ -143,7 +148,9 @@ To restore, stop the process, preserve the current save and adjacent backups, de
 
 `GAME_DATA_PATH` stores an atomically replaced JSON envelope with format version 2 and runtime version 2. The contained `GameState` is version 4. It includes the authoritative epoch, elapsed game hours, fractional fixed-step remainder, simulation tick, gameplay records, permanent account seats, and ID counters. Sockets, transport revisions, command deduplication, and presentation event backlogs are process-local.
 
-The server serializes writes, writes a same-directory temporary file with restrictive permissions, then renames it over the destination. It snapshots after creation, country claims, accepted commands, every five seconds, and graceful shutdown. A crash can lose work since the last completed snapshot.
+The server keeps one active save and one pending capture request. Repeated requests replace pending work with a request for the latest state instead of retaining many full snapshots. The writer flushes the contents of a same-directory temporary file with restrictive permissions, then renames it over the destination. File-content flushing does not guarantee directory-entry durability across a power failure on every filesystem.
+
+Save requests follow creation, country claims, accepted commands, the five-second timer, and graceful shutdown. Country-claim responses wait for a save containing their mutation; gameplay acknowledgements continue to confirm authoritative execution rather than disk durability. Capture and serialization are deferred until the writer is available and the event loop has yielded. A crash can lose work since the last completed snapshot. Failed captures/writes leave the previous complete save intact, are reported to waiting callers, and do not prevent a later retry.
 
 The current state schema requires `GameState` version 4. Additive fields supported within that version receive deterministic defaults, and selected legacy fields are normalized during parsing. Older state schemas are rejected during load. Envelope and runtime versions are checked before current-state parsing, so unsupported versions receive an explicit compatibility error. Unknown versions, malformed data, game/world mismatches, and unexpected runtime validation failures all stop startup and preserve the original save. They never automatically create a new campaign.
 

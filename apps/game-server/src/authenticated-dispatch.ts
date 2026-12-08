@@ -4,6 +4,7 @@ import type { CommandResult } from '@ironfronts/game-core';
 import type { GameplayConnection, GameplayGatewayOptions } from './gameplay-gateway';
 import { deliverBaseline } from './baseline-delivery';
 import { ArmyDelayBatches } from './army-delay-batches';
+import { commandContext, diagnosticId } from './diagnostic-context';
 
 function passwordMatches(supplied: string, expected: string | undefined): boolean {
   if (!expected) return false;
@@ -139,7 +140,10 @@ export function createAuthenticatedDispatch(options: GameplayGatewayOptions, tra
     const result: CommandResult = staged ? { ok: true }
       : prepared?.kind === 'rejected' ? { ok: false, reason: prepared.reason }
       : options.runtime.command(connection.countryId, prepared?.kind === 'ready' ? prepared.command : message.command);
-    if (result.ok && !staged) { options.publishNow(); options.saveGameInBackground(); }
+    const executionMilliseconds = performance.now() - commandStarted;
+    const publishStarted = performance.now();
+    if (result.ok && !staged) options.publishNow();
+    const publishMilliseconds = performance.now() - publishStarted;
     const acknowledgement: ServerMessage = {
       type: 'commandAck', commandId: message.commandId, ok: result.ok,
       ...(result.ok && !staged ? { appliedRevision: connection.revision } : {}),
@@ -155,12 +159,17 @@ export function createAuthenticatedDispatch(options: GameplayGatewayOptions, tra
     accountCommands.set(message.commandId, acknowledgement);
     if (accountCommands.size > 256) accountCommands.delete(accountCommands.keys().next().value!);
     transport.send(connection, acknowledgement);
+    // The coordinator defers snapshot work to the next I/O turn. Preserve the
+    // existing state-before-ack ordering without cloning in the command path.
+    if (result.ok && !staged) options.saveGameInBackground();
     options.log(result.ok ? 'info' : 'warn', 'command_processed', {
       socketId, accountId: connection.accountId, countryId: connection.countryId,
-      commandId: message.commandId, commandType: message.command.type, ok: result.ok,
+      commandId: diagnosticId(message.commandId), commandType: message.command.type, ok: result.ok,
+      ...(options.clientLog ? { parameters: commandContext(message.command) } : {}),
       ...(staged ? { staged: true } : {}),
       reason: result.reason ?? null, revision: connection.revision,
       milliseconds: performance.now() - commandStarted,
+      executionMilliseconds, publishMilliseconds,
     });
   }
   return Object.assign(dispatch, { disconnect: (connection: GameplayConnection) => delayBatches.disconnect(connection) });

@@ -150,7 +150,9 @@ const stateSchema = z.object({ version: z.literal(4), aircraftBalanceVersion: z.
     lastGraphNodeId: id.nullable().optional(), suspendedOrder: order.nullable().optional(), battleFrontIds: z.array(z.string()).optional(),
     retreat: z.object({ destinationProvinceId: id, protectedUntilNodeId: id, protected: z.boolean() }).nullable().optional(),
     artillery: z.object({ targetArmyId: z.string().nullable(), manualTarget: z.boolean() }).optional(),
-    navalCrossing: z.object({ fromNodeId: id, toNodeId: id, hoursRemaining: positive,
+    // Older engines could save an embarkation timer that had passed zero.
+    navalCrossing: z.object({ fromNodeId: id, toNodeId: id,
+      hoursRemaining: number.transform(hours => Math.max(0, hours)),
       returningToAnchor: z.boolean().optional() }).nullable().default(null),
     transport: z.object({ kind: z.literal('transport'), hpScale: z.literal(10).optional(), level: id.min(1).max(8), cargo: z.array(z.object({
       cargoTypeId: unit, shipHp: z.array(number.positive()),

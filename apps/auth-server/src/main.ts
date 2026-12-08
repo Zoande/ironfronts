@@ -1,5 +1,7 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { simpleAuth } from '../../server/auth-mode';
+import { DiagnosticLog, failureFields, type DiagnosticLevel } from '../../server/diagnostic-log';
+import { observeResponse, requestRoute } from '../../server/http-diagnostics';
 import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { z } from 'zod';
@@ -9,6 +11,8 @@ import { config } from './config';
 import { clientAddress } from './client-address';
 
 import { isDebugEntitledUsername } from './debug-entitlement';
+import { HttpRequestError, publicRequestError } from './http-errors';
+import { gameServiceRequest } from './game-service-request';
 
 const { Store, RegistrationError, createRateLimiter, readSessionCookie, createGameSessionEndpoint,
   campaignTickets, ticketApplication } = simpleAuth
@@ -39,14 +43,26 @@ const campaignXpSchema = z.object({
   totals: z.array(z.tuple([z.string().min(1), z.number().int().positive()])),
 });
 
-function log(level: 'info' | 'warn' | 'error', event: string, fields: Record<string, unknown> = {}): void {
-  console.log(JSON.stringify({ timestamp: new Date().toISOString(), level, service: 'auth-server', event, ...fields }));
+const authDiagnosticsPath = process.env.AUTH_DIAGNOSTICS_PATH?.trim();
+const diagnosticLog = new DiagnosticLog(authDiagnosticsPath ? path.resolve(authDiagnosticsPath) : undefined);
+const routes = new Set([
+  '/health', '/v1/auth/register', '/v1/auth/login', '/v1/auth/logout', '/v1/auth/session',
+  '/v1/profile', '/v2/game', '/v2/game/join', '/v2/game/connect', '/internal/v1/commander-xp',
+  '/internal/eliteauth/game-session', '/internal/simpleauth/game-session',
+]);
+
+function log(level: DiagnosticLevel, event: string, fields: Record<string, unknown> = {}): void {
+  diagnosticLog.write(level, 'auth-server', event, fields);
+  if (!diagnosticLog.filePath || event === 'listening' || event === 'shutdown') {
+    console.log(JSON.stringify({ timestamp: new Date().toISOString(), level, service: 'auth-server', event, ...fields }));
+  }
 }
 
 function corsHeaders(): Record<string, string> {
   return {
     'access-control-allow-origin': config.clientOrigin,
     'access-control-allow-credentials': 'true',
+    'access-control-expose-headers': 'Retry-After',
     'vary': 'Origin',
   };
 }
@@ -59,13 +75,18 @@ function sendJson(response: ServerResponse, status: number, value: unknown, head
 async function body(request: IncomingMessage): Promise<Record<string, unknown>> {
   const chunks: Buffer[] = [];
   let size = 0;
-  for await (const chunk of request) {
+  // Preserve the response socket when rejecting an oversized streaming body.
+  for await (const chunk of request.iterator({ destroyOnReturn: false })) {
     const buffer = Buffer.from(chunk);
     size += buffer.length;
-    if (size > 16_384) throw new Error('Request body is too large.');
+    if (size > 16_384) {
+      request.resume();
+      throw new HttpRequestError(413, 'Request body is too large.');
+    }
     chunks.push(buffer);
   }
-  return JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}') as Record<string, unknown>;
+  try { return JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}') as Record<string, unknown>; }
+  catch { throw new HttpRequestError(400, 'Request body must be valid JSON.'); }
 }
 
 function cookie(token: string, maxAgeSeconds: number): string {
@@ -96,18 +117,11 @@ const issuer = new Map([GAME_ID, EUROPE_GAME_ID].map((id) => [id, campaignTicket
 function gameService(gameId: string) {
   if (gameId === GAME_ID) return { internalUrl: config.gameInternalUrl, websocketUrl: config.gamePublicWsUrl };
   if (gameId === EUROPE_GAME_ID) return { internalUrl: config.europeInternalUrl, websocketUrl: config.europePublicWsUrl };
-  throw new Error('Unknown campaign.');
+  throw new HttpRequestError(400, 'Unknown campaign.');
 }
 
 async function gameRequest<T>(gameId: string, pathname: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(`${gameService(gameId).internalUrl}${pathname}`, {
-    ...init,
-    signal: AbortSignal.timeout(5_000),
-    headers: { 'content-type': 'application/json', authorization: `Bearer ${config.internalSecret}`, ...init?.headers },
-  });
-  const value = await response.json() as T & { reason?: string; error?: string };
-  if (!response.ok) throw new Error(value.reason ?? value.error ?? 'Game server rejected the request.');
-  return value;
+  return gameServiceRequest<T>(`${gameService(gameId).internalUrl}${pathname}`, config.internalSecret, init);
 }
 
 async function assignment(
@@ -143,6 +157,9 @@ async function sessionResponse(account: { id: string; username: string } | null)
 }
 
 const server = createServer(async (request, response) => {
+  const route = requestRoute(request, routes);
+  if (diagnosticLog.filePath) observeResponse(request, response, route, (fields, completed) =>
+    log(completed ? 'info' : 'warn', 'http_request', fields));
   try {
     if (await checkGameSession(request, response)) return;
     const url = new URL(request.url ?? '/', `http://${request.headers.host ?? 'localhost'}`);
@@ -247,26 +264,25 @@ const server = createServer(async (request, response) => {
     if (error instanceof z.ZodError) {
       const message = credentialsValidationMessage(error);
       sendJson(response, 400, { error: message });
-      log('warn', 'request_failed', { path: request.url, message: error.message });
+      log('warn', 'request_failed', { route, errorType: 'ValidationError' });
       return;
     }
-    const message = error instanceof Error ? error.message : 'Unexpected server error.';
-    const conflict = /already|permanently|claimed/i.test(message);
-    sendJson(response, conflict ? 409 : 400, { error: message });
-    log('warn', 'request_failed', { path: request.url, message });
+    const { status, message } = publicRequestError(error);
+    sendJson(response, status, { error: message }, status === 503 || status === 504 ? { 'retry-after': '5' } : {});
+    log(status >= 500 ? 'error' : 'warn', 'request_failed', { route, status, ...failureFields(error) });
   }
 });
 
 const cleanupTimer = setInterval(async () => {
   try { await store.auth.cleanup(); }
-  catch { log('warn', 'session_cleanup_failed'); }
+  catch (error) { log('warn', 'session_cleanup_failed', failureFields(error)); }
 }, 60_000);
 server.listen(config.port, '127.0.0.1', () => log('info', 'listening', { port: config.port }));
 
 function shutdown(signal: string): void {
   log('info', 'shutdown', { signal });
   clearInterval(cleanupTimer);
-  server.close(() => { store.close(); process.exit(0); });
+  server.close(() => { store.close(); void diagnosticLog.flush().then(() => process.exit(0)); });
   setTimeout(() => process.exit(1), 5_000).unref();
 }
 process.on('SIGINT', () => shutdown('SIGINT'));

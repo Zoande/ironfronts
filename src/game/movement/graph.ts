@@ -349,7 +349,7 @@ export function nearestRoadPosition(
       if (errorSq < bestErrorSq && (!accept || accept(worldX, worldZ))) {
         bestErrorSq = errorSq;
         best = { edgeId: edge.id, from: edge.from, to: edge.to,
-          distanceAlongEdge: consumed + Math.sqrt(lengthSq) * t,
+          distanceAlongEdge: Math.min(edge.length, Math.max(0, consumed + Math.sqrt(lengthSq) * t)),
           x: worldX, z: worldZ, distanceToRoad: Math.sqrt(errorSq) };
       }
       consumed += Math.sqrt(lengthSq);
