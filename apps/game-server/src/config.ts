@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { simpleAuth } from '../../server/auth-mode';
-import { DEFAULT_SIMULATION_SPEEDS, uniformSimulationSpeeds } from '@ironfronts/game-core';
+import { DEFAULT_SIMULATION_SPEEDS, SIMULATION_SPEED_TRACKS, uniformSimulationSpeeds } from '@ironfronts/game-core';
 import { clampSimSpeed } from './timing';
 import { serviceSecret } from '../../server/service-secret';
 
@@ -16,6 +16,11 @@ const europe = process.env.MAP_KIND === 'europe';
 const debugPassword = process.env.IRONFRONTS_DEBUG_PASSWORD;
 const debugSpeed = debugControlsEnabled ? process.env.IRONFRONTS_DEV_SIM_SPEED?.trim() : undefined;
 const speedOverride = debugSpeed ? clampSimSpeed(Number(debugSpeed)) : undefined;
+const simulationSpeeds = { ...(speedOverride === undefined ? DEFAULT_SIMULATION_SPEEDS : uniformSimulationSpeeds(speedOverride)) };
+for (const track of SIMULATION_SPEED_TRACKS) {
+  const name = `IRONFRONTS_SIM_SPEED_${track.toUpperCase()}`;
+  if (process.env[name]?.trim()) simulationSpeeds[track] = clampSimSpeed(numberEnv(name, 1));
+}
 
 
 export const config = {
@@ -50,5 +55,5 @@ export const config = {
   debugPassword: debugPassword ?? '',
   /** The campaign timeline and each gameplay system have separate clocks. */
   simulationSpeed: speedOverride ?? 1,
-  simulationSpeeds: speedOverride === undefined ? DEFAULT_SIMULATION_SPEEDS : uniformSimulationSpeeds(speedOverride),
+  simulationSpeeds,
 } as const;

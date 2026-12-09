@@ -325,7 +325,9 @@ const rulesTimer = config.diagnosticsPath ? setInterval(() => {
   }
 }, 30_000).unref() : undefined;
 
-server.listen(config.port, '127.0.0.1', () => log('info', 'listening', { port: config.port, gameId: config.gameId }));
+server.listen(config.port, '127.0.0.1', () => log('info', 'listening', {
+  port: config.port, gameId: config.gameId, simulationSpeed: campaignSpeed(), simulationSpeeds: runtime.session.simulationSpeeds,
+}));
 
 function shutdown(signal: string): void {
   if (shuttingDown) return;
