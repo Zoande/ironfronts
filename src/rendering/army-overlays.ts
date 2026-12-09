@@ -12,6 +12,7 @@ import type { RenderCategory } from './performance-monitor';
 import type { InstanceLayer } from './renderer-types';
 import type { WorldManifest } from './types';
 import { sphereIntersectsFrustum, worldCopies } from './visibility';
+import { EMBARKATION_PIER_DISTANCE } from './shore-transfer';
 import { ARTILLERY_TARGET_VERTEX_COUNT } from '../shaders/artillery-targets';
 
 export const COMBAT_EFFECT_MAX_DISTANCE = 5_000;
@@ -22,6 +23,13 @@ type DrawCopies = (pass: GPURenderPassEncoder, count: number, instances: number,
 interface ArmyVisibility {
   frustumPlanes: Float32Array;
   chunkIntersectsView(x: number, z: number, radius: number): boolean;
+}
+
+interface SceneryBatch {
+  layer: InstanceLayer;
+  bounds: Float32Array;
+  cameraRevision: number;
+  copyMask: number;
 }
 
 interface ArmyPipelines {
@@ -62,10 +70,8 @@ export class ArmyOverlays {
   private visibleArmyModelScratch: Float32Array = new Float32Array(ArmyOverlays.ARMY_MODEL_CAPACITY * 16);
   /** Pooled world-space combat effects (see CombatEffectPool). 12 floats each. */
   private combatEffects?: InstanceLayer;
-  private fieldworks?: InstanceLayer;
-  private readonly fieldworkBounds=new Float32Array(256*3);
-  private fieldworkCameraRevision=-1;
-  private fieldworkCopyMask=0;
+  private fieldworks?: SceneryBatch;
+  private piers?: SceneryBatch;
   private static readonly COMBAT_EFFECT_CAPACITY = 384;
   /** Own-army movement/attack routes (line mode 3), one LineRecord per segment. */
   private routeLines?: InstanceLayer;
@@ -125,7 +131,12 @@ export class ArmyOverlays {
     this.artilleryTargets = createInstanceLayer(this.device,
       'artillery targets', targetRecords.buffer as ArrayBuffer, 0, 0, this.lineLayout,
     );
-    this.fieldworks=createInstanceLayer(this.device,'infantry fieldworks',new Float32Array(256*16).buffer,0,65536,this.lineLayout);
+    const scenery = (label: string): SceneryBatch => ({
+      layer: createInstanceLayer(this.device, label, new Float32Array(256 * 16).buffer, 0, 65536, this.lineLayout),
+      bounds: new Float32Array(256 * 3), cameraRevision: -1, copyMask: 0,
+    });
+    this.fieldworks = scenery('fieldworks and shore cargo');
+    this.piers = scenery('embarkation piers');
     const zeroEffects = new Float32Array(ArmyOverlays.COMBAT_EFFECT_CAPACITY * EFFECT_STRIDE);
     this.combatEffects = createInstanceLayer(this.device,
       'combat effects', zeroEffects.buffer as ArrayBuffer, 0, 0, this.lineLayout,
@@ -147,25 +158,26 @@ export class ArmyOverlays {
     layer.bindGroup = bindGroup;
   }
 
-  /**
-   * Replace the drawn combat effects. `records` is EFFECT_STRIDE floats per instance
-   * (see combatEffectShader); `count` is the used prefix. One buffer write.
-   */
-  setFieldworks(records:Float32Array,count:number):void {
-    const layer=this.fieldworks;
-    if(!layer)return;
-    layer.count=count;
-    this.fieldworkCameraRevision=-1;
-    for(let i=0;i<count;i++){
-      const offset=i*16,type=records[offset+2];
-      const half=(type===1 || type===2)?records[offset+3]*.5:0;
-      const heading=records[offset+7];
-      this.fieldworkBounds.set([records[offset]+Math.sin(heading)*half,records[offset+1]-Math.cos(heading)*half,
-        half+(type===3?Math.hypot(records[offset+8],records[offset+9]):0)+8],3*i);
+  setFieldworks(records: Float32Array, count: number, piers?: Float32Array, pierCount = 0): void {
+    this.setScenery(this.fieldworks, records, count);
+    this.setScenery(this.piers, piers ?? emptyModels, pierCount);
+  }
+
+  private setScenery(batch: SceneryBatch | undefined, records: Float32Array, count: number): void {
+    if (!batch || (!count && !batch.layer.count)) return;
+    const { layer, bounds } = batch;
+    layer.count = count;
+    batch.cameraRevision = -1;
+    for (let i = 0; i < count; i++) {
+      const offset = i * 16, type = records[offset + 2];
+      const half = (type === 1 || type === 2) ? records[offset + 3] * .5 : 0;
+      const heading = records[offset + 7];
+      bounds.set([records[offset] + Math.sin(heading) * half, records[offset + 1] - Math.cos(heading) * half,
+        half + (type === 3 ? Math.hypot(records[offset + 8], records[offset + 9]) : 0) + 8], 3 * i);
     }
-    if(count){
-      this.device.queue.writeBuffer(layer.buffer,0,records.buffer as ArrayBuffer,records.byteOffset,count*64);
-      this.device.queue.writeBuffer(layer.params,0,new Uint32Array([count,65536,0,0]));
+    if (count) {
+      this.device.queue.writeBuffer(layer.buffer, 0, records.buffer as ArrayBuffer, records.byteOffset, count * 64);
+      this.device.queue.writeBuffer(layer.params, 0, new Uint32Array([count, 65536, 0, 0]));
     }
   }
 
@@ -359,21 +371,26 @@ export class ArmyOverlays {
     return scratch;
   }
 
-  updateVisibleUnitModels(view: ArmyVisibility): void {
-    if(this.fieldworks && this.fieldworkCameraRevision!==this.camera.revision){
-      this.fieldworkCameraRevision=this.camera.revision;
-      this.fieldworkCopyMask=0;
-      for(const copy of worldCopies(this.world.wrapX)){
-        const shift=(copy-1)*this.world.width;
-        for(let i=0;i<this.fieldworks.count;i++){
-          const b=i*3;
-          if(view.chunkIntersectsView(this.fieldworkBounds[b]+shift,this.fieldworkBounds[b+1],this.fieldworkBounds[b+2])){
-            this.fieldworkCopyMask|=1<<copy;
-            break;
-          }
+  private updateSceneryVisibility(batch: SceneryBatch | undefined, view: ArmyVisibility): void {
+    if (!batch || batch.cameraRevision === this.camera.revision) return;
+    batch.cameraRevision = this.camera.revision;
+    batch.copyMask = 0;
+    for (const copy of worldCopies(this.world.wrapX)) {
+      const shift = (copy - 1) * this.world.width;
+      for (let i = 0; i < batch.layer.count; i++) {
+        const offset = i * 3;
+        const { bounds } = batch;
+        if (view.chunkIntersectsView(bounds[offset] + shift, bounds[offset + 1], bounds[offset + 2])) {
+          batch.copyMask |= 1 << copy;
+          break;
         }
       }
     }
+  }
+
+  updateVisibleUnitModels(view: ArmyVisibility): void {
+    this.updateSceneryVisibility(this.fieldworks, view);
+    this.updateSceneryVisibility(this.piers, view);
     // The procedural boxes cover every kind, so every formation on the map
     // used to be submitted whenever the camera was merely close enough
     // (camera.distance < armyModelDrawDistance), even the ones panned off
@@ -435,6 +452,16 @@ export class ArmyOverlays {
     }
   }
 
+  private drawScenery(
+    batch: SceneryBatch | undefined, distance: number, pass: GPURenderPassEncoder,
+    pipeline: GPURenderPipeline, drawCopies: DrawCopies,
+  ): void {
+    if (!batch?.layer.count || !batch.copyMask || this.camera.distance >= distance) return;
+    pass.setPipeline(pipeline);
+    pass.setBindGroup(1, batch.layer.bindGroup);
+    drawCopies(pass, 6 * 4 * 8 * 6, batch.layer.count, 'roadFurniture', batch.copyMask);
+  }
+
   drawArmies(
     pass: GPURenderPassEncoder, pipelines: ArmyPipelines, drawDistance: number, debugView: number,
     drawCopies: DrawCopies, drawIndexedCopies: DrawCopies,
@@ -449,10 +476,8 @@ export class ArmyOverlays {
       drawCopies(pass,6,this.visibleArmyModels.count,'roadFurniture');
 
     }
-    if(this.fieldworks?.count && this.fieldworkCopyMask && this.camera.distance<drawDistance){
-      pass.setPipeline(pipelines.armyModelPipeline);pass.setBindGroup(1,this.fieldworks.bindGroup);
-      drawCopies(pass,6*4*8*6,this.fieldworks.count,'roadFurniture',this.fieldworkCopyMask);
-    }
+    this.drawScenery(this.fieldworks, drawDistance, pass, pipelines.armyModelPipeline, drawCopies);
+    this.drawScenery(this.piers, EMBARKATION_PIER_DISTANCE, pass, pipelines.armyModelPipeline, drawCopies);
     for (const unit of this.landUnits) {
       if (!unit.model || !unit.layer?.count || this.camera.distance >= drawDistance) continue;
       const distance = this.quality === 'medium'

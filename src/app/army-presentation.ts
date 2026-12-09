@@ -53,6 +53,7 @@ export function createArmyPresentation(
   let armyModelScratch: Float32Array = new Float32Array(16 * 4_096);
   const docks=new Map<string,{anchor:{x:number;z:number};site:TransferSite|null;approach?:GroundPose}>();
   const lastVessels=new Map<string,VesselLeg>();
+  const embarkationPiers = new Float32Array(256 * 16);
   const shoreProps=new Float32Array(256*16);
   let meshDetails:Float32Array=new Float32Array(4096*2);
   const reactions=new Map<string,number>();
@@ -186,7 +187,7 @@ export function createArmyPresentation(
     let routeCount = 0;
     let propCount=0;
     const activeDocks=new Set<string>();
-    const visibleBerths:TransferSite[]=[];
+    let pierCount = 0;
     const prop=(values:number[])=>{
       if(propCount<256){shoreProps.fill(0,propCount*16,(propCount+1)*16);shoreProps.set(values,propCount++*16);}
     };
@@ -389,8 +390,11 @@ export function createArmyPresentation(
         const marker=shorePoint(site,site.length*.4,0);
         Object.assign(armyMotion,marker,{targetX:marker.x,targetZ:marker.z,remainingMs:0});
         if(selected && selectedArmyIds.size===1)selectedCenter=armyMotion;
-        visibleBerths.push(site);
-        prop([site.stage.x,site.stage.z,site.quay?1:2,site.length-3.1,site.height+.18,1,0,site.heading]);
+        if (phaseInfo?.kind === 'embarking' && pierCount < 256) {
+          const offset = pierCount++ * 16;
+          embarkationPiers.set([site.stage.x, site.stage.z, site.quay ? 1 : 2,
+            site.length - 3.1, site.height + .18, 1, 0, site.heading], offset);
+        }
       }
       displayedPositions.set(army.id, armyMotion);
 
@@ -903,16 +907,11 @@ export function createArmyPresentation(
     for(const id of columns.keys())if(!visibleColumns.has(id))columns.delete(id);
     for(const id of fought)if(!activeArmyIds.has(id))fought.delete(id);
     for(const id of battleFacing.keys())if(!activeArmyIds.has(id))battleFacing.delete(id);
-    for(const quay of renderer.nearbyQuays?.()??[]){
-      if(visibleBerths.some(site=>wrappedDistance(site.berth.x,site.berth.z,quay.berth.x,quay.berth.z,worldWidth)<22))continue;
-      visibleBerths.push(quay);
-      prop([quay.stage.x,quay.stage.z,1,quay.length-3.1,quay.height+.18,1,0,quay.heading]);
-    }
     const works=fieldworks.collect(renderer.unitAnimationTime,new Set(armies.filter(a=>a.contact==='visible').map(a=>a.id)),(x,z)=>renderer.isWorldPointVisible(x,z,12));
-    // The existing 256-instance scenery batch holds cover, gangways and crates.
+    // Cover and cargo share a batch; embarkation piers have their own draw range.
     const retainWorks=Math.min(works.count,256-propCount);
     if(propCount)shoreProps.set(works.records.subarray(0,retainWorks*16),propCount*16);
-    renderer.setFieldworks(propCount?shoreProps:works.records,propCount+retainWorks);
+    renderer.setFieldworks(propCount ? shoreProps : works.records, propCount + retainWorks, embarkationPiers, pierCount);
     for(const id of docks.keys())if(!activeDocks.has(id))docks.delete(id);
     for(const [id,v] of lastVessels)if(!activeArmyIds.has(id)||renderer.unitAnimationTime-v.at>2)lastVessels.delete(id);
     armyMotionInterpolator.retain(activeArmyIds);

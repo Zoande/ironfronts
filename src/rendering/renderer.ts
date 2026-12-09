@@ -162,7 +162,6 @@ export class WorldRenderer {
   private mapMarkers?: InstanceLayer;
   private mapReferences?: MapReferenceLayer;
   private fallbackPorts:ReadonlyArray<{x:number;z:number}>=[];
-  private nearbyPortQuery?:{x:number;z:number;sites:TransferSite[]};
   private readonly staticQuays=new Map<{x:number;z:number},TransferSite|null>();
   private armyOverlays?: ArmyOverlays;
   private static readonly ARMY_MODEL_RANGE_BASE = 1_900;
@@ -583,7 +582,6 @@ export class WorldRenderer {
 
   private async initializeCanvas2d(buffers: CanvasWorldAssetBuffers, report: ProgressReporter): Promise<void> {
     this.fallbackPorts=this.connectionGraph?collectMapNavigation(this.connectionGraph,this.provinceCenterById.values(),this.manifest.world).ports:[];
-    this.nearbyPortQuery=undefined;
     this.staticQuays.clear();
     report('Preparing Canvas 2D operational map', 0.78);
     const { CanvasMapRenderer } = await import('./canvas2d/renderer');
@@ -801,7 +799,6 @@ export class WorldRenderer {
     this.armyOverlays = undefined;
     this.mapReferences = undefined;
     this.staticQuays.clear();
-    this.nearbyPortQuery=undefined;
     if (!this.deviceReady) return;
     this.deviceReady = false;
     this.device.removeEventListener('uncapturederror', this.onUncapturedError);
@@ -1151,7 +1148,9 @@ export class WorldRenderer {
       'settlement markers', data.buffer as ArrayBuffer, junctions.length, 0, this.lineLayout,
     );
   }
-  setFieldworks(records:Float32Array,count:number):void {this.armyOverlays?.setFieldworks(records,count);}
+  setFieldworks(records: Float32Array, count: number, piers?: Float32Array, pierCount = 0): void {
+    this.armyOverlays?.setFieldworks(records, count, piers, pierCount);
+  }
 
   setCombatEffects(records: Float32Array, count: number): void {
     this.canvas2d?.units.setEffects(records, count);
@@ -1203,23 +1202,6 @@ export class WorldRenderer {
     },occupied,width);
     if(port && !occupied.length)this.staticQuays.set(port,site);
     return site;
-  }
-
-  nearbyQuays():TransferSite[]{
-    if(this.camera.distance>350)return [];
-    const [x,,z]=this.camera.target,width=this.manifest.world.width;
-    const cached=this.nearbyPortQuery;
-    if(cached && Math.hypot(x-cached.x,z-cached.z)<10)return cached.sites;
-    const local=(this.mapReferences?.ports??this.fallbackPorts).map(port=>{
-      const dx=port.x-x;
-      return {port,d:Math.hypot(dx-width*Math.round(dx/width),port.z-z)};
-    }).filter(p=>p.d<155).sort((a,b)=>a.d-b.d).slice(0,3);
-    const sites=local.flatMap(({port})=>{
-      const site=this.transferSite(port.x,port.z,[]);
-      return site?[site]:[];
-    });
-    this.nearbyPortQuery={x,z,sites};
-    return sites;
   }
 
   clearGroundPose(x:number, z:number, heading:number, kind:number, pad=0):boolean {

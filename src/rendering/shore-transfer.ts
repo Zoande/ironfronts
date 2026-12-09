@@ -2,6 +2,8 @@ import { wrappedDistance,wrappedDeltaX } from '../game/geometry';
 import { displayedYaw } from './exchange-pose';
 import type { GroundPose } from './ground-clearance';
 
+export const EMBARKATION_PIER_DISTANCE = 1_250;
+
 interface Point {x:number;z:number}
 export interface TransferSite {
   stage:Point; berth:Point; heading:number; length:number; height:number; quay:boolean;
