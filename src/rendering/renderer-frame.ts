@@ -12,8 +12,10 @@ export function beginWorldFrame(
   depthTexture: GPUTexture,
   clearColor: [number, number, number],
   timestampQuerySet?: GPUQuerySet,
+  beforeWorld?: (encoder: GPUCommandEncoder) => void,
 ): WorldFrame {
   const encoder = device.createCommandEncoder({ label: 'world frame' });
+  beforeWorld?.(encoder);
   const passDescriptor: GPURenderPassDescriptor = {
     label: 'world render pass',
     colorAttachments: [{
@@ -81,9 +83,10 @@ export class FrameSubmission {
     });
   }
 
-  begin(context: GPUCanvasContext, depth: GPUTexture, color: [number, number, number]): WorldFrame {
+  begin(context: GPUCanvasContext, depth: GPUTexture, color: [number, number, number],
+    beforeWorld?: (encoder: GPUCommandEncoder) => void): WorldFrame {
     const querySet = this.querySet && !this.readPending && this.countdown++ % 4 === 0 ? this.querySet : undefined;
-    return beginWorldFrame(this.device, context, depth, color, querySet);
+    return beginWorldFrame(this.device, context, depth, color, querySet, beforeWorld);
   }
 
   submit(frame: WorldFrame): void {

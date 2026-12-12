@@ -462,20 +462,10 @@ export class ArmyOverlays {
     drawCopies(pass, 6 * 4 * 8 * 6, batch.layer.count, 'roadFurniture', batch.copyMask);
   }
 
-  drawArmies(
-    pass: GPURenderPassEncoder, pipelines: ArmyPipelines, drawDistance: number, debugView: number,
-    drawCopies: DrawCopies, drawIndexedCopies: DrawCopies,
+  drawModels(
+    pass: GPURenderPassEncoder, pipelines: Pick<ArmyPipelines, 'armyModelPipeline' | 'landModelPipeline'>,
+    drawDistance: number, drawCopies: DrawCopies, drawIndexedCopies: DrawCopies,
   ): void {
-    // Army-stack markers: always on (they are gameplay, not an overlay), and
-    // visible further out than the resource overlay. The shader fades the last
-    // stretch before strategic altitude.
-    if (this.visibleArmyModels && this.visibleArmyModels.count > 0
-      && this.camera.distance < drawDistance) {
-      pass.setPipeline(pipelines.landShadowPipeline);
-      pass.setBindGroup(1,this.visibleArmyModels.bindGroup);
-      drawCopies(pass,6,this.visibleArmyModels.count,'roadFurniture');
-
-    }
     this.drawScenery(this.fieldworks, drawDistance, pass, pipelines.armyModelPipeline, drawCopies);
     this.drawScenery(this.piers, EMBARKATION_PIER_DISTANCE, pass, pipelines.armyModelPipeline, drawCopies);
     for (const unit of this.landUnits) {
@@ -496,6 +486,23 @@ export class ArmyOverlays {
       pass.setIndexBuffer(mesh.indices,mesh.indexFormat);
       drawIndexedCopies(pass,mesh.indexCount,unit.layer.count,'roadFurniture',unit.state.copyMask??0);
     }
+  }
+
+  drawArmies(
+    pass: GPURenderPassEncoder, pipelines: ArmyPipelines, drawDistance: number, debugView: number,
+    drawCopies: DrawCopies, drawIndexedCopies: DrawCopies,
+  ): void {
+    // Army-stack markers: always on (they are gameplay, not an overlay), and
+    // visible further out than the resource overlay. The shader fades the last
+    // stretch before strategic altitude.
+    if (this.visibleArmyModels && this.visibleArmyModels.count > 0
+      && this.camera.distance < drawDistance) {
+      pass.setPipeline(pipelines.landShadowPipeline);
+      pass.setBindGroup(1,this.visibleArmyModels.bindGroup);
+      drawCopies(pass,6,this.visibleArmyModels.count,'roadFurniture');
+
+    }
+    this.drawModels(pass, pipelines, drawDistance, drawCopies, drawIndexedCopies);
     // World-space combat effects (muzzle / tracer / impact / smoke / explosion /
     // battle markers). Drawn under the army markers so smoke never hides a
     // stack; the CPU pool already distance-culled the transients.

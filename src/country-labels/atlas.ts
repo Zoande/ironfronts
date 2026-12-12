@@ -15,8 +15,8 @@ export interface CountryLabelGlyph {
 export const LABEL_MEASUREMENT_SIZE = 20;
 
 const LABEL_FONT_FAMILY = '"Bitter"';
-const LABEL_FONT_WEIGHT = 800;
-const LABEL_LETTER_SPACING = 0.1;
+const LABEL_FONT_WEIGHT = 700;
+const LABEL_LETTER_SPACING = 0.17;
 const ATLAS_FONT_SIZE = 128;
 const ATLAS_WIDTH = 2048;
 const ATLAS_PADDING = 22;
@@ -105,13 +105,13 @@ export class CountryLabelAtlas {
     context.lineJoin = 'round';
     context.miterLimit = 2;
     context.font = `${LABEL_FONT_WEIGHT} ${ATLAS_FONT_SIZE}px ${LABEL_FONT_FAMILY}`;
-    context.lineWidth = ATLAS_FONT_SIZE * 0.095;
-    context.fillStyle = 'rgba(246, 243, 224, 0.97)';
-    context.strokeStyle = 'rgba(24, 27, 27, 0.94)';
-    context.shadowColor = 'rgba(4, 8, 8, 0.42)';
-    context.shadowBlur = ATLAS_FONT_SIZE * 0.025;
-    context.shadowOffsetX = ATLAS_FONT_SIZE * 0.025;
-    context.shadowOffsetY = ATLAS_FONT_SIZE * 0.035;
+    context.lineWidth = ATLAS_FONT_SIZE * 0.083;
+    context.fillStyle = 'rgba(31, 26, 22, 0.98)';
+    context.strokeStyle = 'rgba(255, 242, 199, 0.68)';
+    context.shadowColor = 'rgba(255, 241, 199, 0.87)';
+    context.shadowBlur = ATLAS_FONT_SIZE * 0.115;
+    context.shadowOffsetX = 0;
+    context.shadowOffsetY = 0;
     for (const placement of placements) {
       const centerX = placement.x + placement.width * 0.5;
       const centerY = placement.y + placement.height * 0.5;

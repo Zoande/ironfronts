@@ -1,15 +1,12 @@
-const MATERIAL_NAMES = ['grassland', 'dry-earth', 'desert-sand', 'forest-floor', 'exposed-rock', 'tundra-snow', 'urban-ground', 'shoreline'];
-const FALLBACK_COLORS = ['#718456', '#987e55', '#bba36b', '#43533a', '#77736b', '#a9aaa0', '#68665f', '#bea978'];
+const MATERIAL_NAMES = ['grassland', 'dry-earth', 'desert-sand', 'forest-floor', 'exposed-rock', 'tundra-snow', 'urban-ground', 'shoreline', 'cropland', 'weathering', 'wind-waves'];
+const FALLBACK_COLORS = ['#718456', '#987e55', '#bba36b', '#43533a', '#77736b', '#a9aaa0', '#68665f', '#bea978', '#979741', '#808080', '#808080'];
 const TREE_MATERIAL_NAMES = ['tree-leaves-light', 'tree-leaves-dark', 'tree-bark'];
 const TREE_FALLBACK_COLORS = ['#4f7d2f', '#183f2b', '#704523'];
 const clamp = (value: number, min: number, max: number): number => Math.max(min, Math.min(max, value));
 
 export async function createMaterialTexture(device: GPUDevice): Promise<GPUTexture> {
-  return createTextureArray(device, 'terrain material array', MATERIAL_NAMES, FALLBACK_COLORS, 512);
-}
-
-export async function createTreeMaterialTexture(device: GPUDevice): Promise<GPUTexture> {
-  return createTextureArray(device, 'tree material array', TREE_MATERIAL_NAMES, TREE_FALLBACK_COLORS, 256);
+  return createTextureArray(device, 'campaign material array',
+    [...MATERIAL_NAMES, ...TREE_MATERIAL_NAMES], [...FALLBACK_COLORS, ...TREE_FALLBACK_COLORS], 512);
 }
 
 async function createTextureArray(
@@ -20,18 +17,20 @@ async function createTextureArray(
   size: number,
 ): Promise<GPUTexture> {
   const mipLevelCount = Math.floor(Math.log2(size)) + 1;
+  // Detail maps store display colours and signed data encoded around 0.5.
+  const format = 'rgba8unorm';
   const texture = device.createTexture({
     label,
     size: [size, size, names.length],
-    format: 'rgba8unorm-srgb',
+    format,
     mipLevelCount,
     usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.RENDER_ATTACHMENT,
   });
 
-  for (let layer = 0; layer < names.length; layer += 1) {
+  await Promise.all(names.map(async (name, layer) => {
     let source: ImageBitmap;
     try {
-      const response = await fetch(`/textures/${names[layer]}.png`);
+      const response = await fetch(`/textures/${name}.png`);
       if (!response.ok) throw new Error(String(response.status));
       source = await createImageBitmap(await response.blob(), { resizeWidth: size, resizeHeight: size, resizeQuality: 'high' });
     } catch {
@@ -39,7 +38,7 @@ async function createTextureArray(
     }
     device.queue.copyExternalImageToTexture({ source }, { texture, origin: [0, 0, layer] }, [size, size]);
     source.close();
-  }
+  }));
   generateMipmaps(device, texture, names.length, mipLevelCount);
   return texture;
 }
@@ -67,7 +66,7 @@ function generateMipmaps(device: GPUDevice, texture: GPUTexture, layers: number,
     label: 'material mipmap pipeline',
     layout: 'auto',
     vertex: { module, entryPoint: 'vertexMain' },
-    fragment: { module, entryPoint: 'fragmentMain', targets: [{ format: 'rgba8unorm-srgb' }] },
+    fragment: { module, entryPoint: 'fragmentMain', targets: [{ format: texture.format }] },
     primitive: { topology: 'triangle-list' },
   });
   const sampler = device.createSampler({ minFilter: 'linear', magFilter: 'linear' });

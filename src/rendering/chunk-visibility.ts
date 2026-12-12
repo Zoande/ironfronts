@@ -47,7 +47,8 @@ export function buildTerrainVisibility(
         );
         const detailedShore = manifest.terrain.shorelineChunks?.[chunk] === 1
           && edgeDistance < 245 * lodScale && distance < 820 * lodScale;
-        const lod = detailedShore ? SHORELINE_TERRAIN_LOD : distance < 1_050 * lodScale ? 0
+        const detailedGround = edgeDistance < 170 * lodScale && distance < 540 * lodScale;
+        const lod = detailedShore || detailedGround ? SHORELINE_TERRAIN_LOD : distance < 1_050 * lodScale ? 0
           : distance < 2_350 * lodScale ? 1
           : distance < 5_000 * lodScale ? 2 : 3;
         lodEntries[lod].push(copy * chunksPerWorld + chunk);

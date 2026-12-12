@@ -10,7 +10,7 @@ export function createSceneGeometry(device: GPUDevice, manifest: WorldManifest, 
     roadVertexBuffer, roadIndexBuffer, hiddenConnectionVertexBuffer, hiddenConnectionIndexBuffer,
     waterwayVertexBuffer, waterwayIndexBuffer,
   } = buffers;
-  const terrainMeshes = [manifest.terrain.gridResolution, 33, 17, 9, 97]
+  const terrainMeshes = [65, 33, 17, 9, 129]
     .map((resolution) => createTerrainMesh(device, resolution, true));
   const polarCapMesh = createTerrainMesh(device, 65);
   // The finest coastal terrain grid uses the usual close-up water mesh.

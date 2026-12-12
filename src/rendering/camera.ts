@@ -1,4 +1,5 @@
 import { mat4, vec3, vec4 } from 'gl-matrix';
+import { pickTerrainPoint } from './picking';
 
 const UP = vec3.fromValues(0, 1, 0);
 
@@ -15,7 +16,7 @@ export class StrategyCamera {
   pitch = 0.78;
   minDistance = 90;
   maxDistance = 10_800;
-  // Close army inspection, with clearance above the generated terrain (< 56).
+  // The flat map and pre-load camera use an absolute clearance.
   minimumAltitude = 80;
   worldWidth = 13_562;
   worldHeight = 7_000;
@@ -25,6 +26,19 @@ export class StrategyCamera {
   revision = 0;
 
   private orthographic = false;
+  private elevation?: (x: number, z: number) => number;
+  private peak = 0;
+  /** A terrain-relative orbit lets a street and a mountain top fill the same
+   * fraction of the frame. The tested eye clearance is local to this view. */
+  useTerrain(sample: (x: number, z: number) => number, peak: number): void {
+    this.elevation = sample;
+    this.peak = peak;
+    this.minDistance = 24;
+    this.minimumAltitude = 9;
+    this.matrixState[0] = Number.NaN;
+    this.recalculateMatrices();
+  }
+
   private keys = new Set<string>();
   private dragMode: 'pan' | 'orbit' | null = null;
   /** True while the pointer is actively panning/orbiting — callers that do
@@ -53,6 +67,10 @@ export class StrategyCamera {
 
   useOrthographicMap(): void {
     this.orthographic = true;
+    this.elevation = undefined;
+    this.target[1] = 0;
+    this.minDistance = 90;
+    this.minimumAltitude = 80;
     this.matrixState[0] = Number.NaN;
     this.recalculateMatrices();
   }
@@ -121,7 +139,7 @@ export class StrategyCamera {
     if (this.keys.has('KeyD') || this.keys.has('ArrowRight')) this.move[0] += 1;
     if (vec3.squaredLength(this.move) > 0) {
       vec3.normalize(this.move, this.move);
-      const speed = clamp(this.distance * 0.48, 140, 2_900) * deltaSeconds;
+      const speed = clamp(this.distance * 0.48, 12, 2_900) * deltaSeconds;
       this.pan(this.move[0] * speed, this.move[2] * speed);
     }
     // Keyboard zoom — the universal fallback when there is no wheel or pinch
@@ -174,8 +192,26 @@ export class StrategyCamera {
     this.matrixState = nextState;
     const horizontal = Math.cos(this.pitch) * this.distance;
     this.position[0] = this.target[0] + Math.sin(this.yaw) * horizontal;
-    this.position[1] = Math.sin(this.pitch) * this.distance;
+    if (this.elevation) {
+      // Ground following tapers to zero at strategic zoom. Avoid bobbing when
+      // panning a country-sized view across individual relief features.
+      const t = clamp((this.distance - 355) / 720, 0, 1);
+      const ground = this.elevation(this.target[0], this.target[2]);
+      this.target[1] = (ground + 1.65) * (1 - t * t * (3 - 2 * t));
+    }
+    this.position[1] = this.target[1] + Math.sin(this.pitch) * this.distance;
     this.position[2] = this.target[2] + Math.cos(this.yaw) * horizontal;
+    if (this.elevation && this.distance < (this.peak + 14) * 2.45) {
+      // Raise the eye without shifting the focus or changing the requested
+      // zoom when the line of sight crosses a neighbouring hillside.
+      const dx = this.position[0] - this.target[0], dz = this.position[2] - this.target[2];
+      const steps = Math.min(48, Math.max(5, Math.ceil(horizontal / 4)));
+      for (let i = 1; i <= steps; i++) {
+        const f = i / steps;
+        const h = this.elevation(this.target[0] + dx * f, this.target[2] + dz * f);
+        this.position[1] = Math.max(this.position[1], this.target[1] + (h - this.target[1]) / f + 9 * f);
+      }
+    }
     const aspect = this.viewportWidth / this.viewportHeight;
     if (this.orthographic) {
       const vertical = this.distance * 0.53;
@@ -377,6 +413,9 @@ export class StrategyCamera {
   }
 
   groundPoint(clientX: number, clientY: number): vec3 | null {
+    if (this.elevation) {
+      return pickTerrainPoint(this, clientX, clientY, this.peak, this.worldHeight, this.elevation, this.groundPointScratch);
+    }
     const ray = this.screenRay(clientX, clientY);
     if (Math.abs(ray.direction[1]) < 0.0001) return null;
     const distance = -ray.origin[1] / ray.direction[1];

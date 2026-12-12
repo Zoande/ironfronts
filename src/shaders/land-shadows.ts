@@ -46,7 +46,7 @@ struct ShadowOut {
   let xz=center+offset+select(vec2f(0),flight.xy,aircraft);
   var output:ShadowOut;
   let seaSurface=.50+oceanWaveHeight(xz,1.0-bankAt(xz/uniforms.map.xy));
-  output.position=uniforms.viewProjection*vec4f(xz.x,select(heightAt(xz/uniforms.map.xy)+.035,seaSurface,ship),xz.y,1);
+  output.position=uniforms.viewProjection*vec4f(xz.x,select(roadSurfaceAt(xz/uniforms.map.xy)+.035,seaSurface,ship),xz.y,1);
   output.uv=select(corner,local/hull,paintedShip);
   output.alpha=select(.32,0.0,ship)*(1.0-smoothstep(1500.0,1900.0,uniforms.interaction.y))
     *(1.0-mapFog(xz));

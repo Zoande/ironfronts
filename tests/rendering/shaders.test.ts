@@ -57,7 +57,8 @@ describe('WGSL programs', () => {
   it('draws order routes as a terrain-draped line mode with move / attack / rally / retreat colours and an end chevron', () => {
     expect(lineShader).toContain('lineParams.mode == 3u');
     // draped along terrain, not floating at a fixed height
-    expect(lineShader).toMatch(/mode == 3u\)?\s*\{[\s\S]*heightAt\(uv0\) \+ 2\.1/);
+    expect(lineShader).toContain('height0 = roadSurfaceAt(uv0)');
+    expect(lineShader).toContain('height1 = roadSurfaceAt(uv1)');
     // move (default) vs attack vs rally, plus a retreat override branch
     expect(lineShader).toContain('if (line.b.x > 1.5)');
     expect(lineShader).toMatch(/line\.b\.x > 0\.5/);
@@ -69,34 +70,39 @@ describe('WGSL programs', () => {
 
   it('limits beach material to the actual shoreline mask', () => {
     expect(terrainShader).toContain('let bankField = bankFieldAt(input.mapUv)');
-    expect(terrainShader).toContain('let shoreline = bankField.g');
+    expect(terrainShader).toContain('let strand = smoothstep');
+    expect(terrainShader).toContain('bankField.g + (roughness.r');
+    expect(terrainShader).toContain('strand * 0.91');
     expect(terrainShader).not.toContain('if (elevation < 12.0)');
   });
 
   it('extends the shoreline into the seabed for depth-tested water', () => {
     expect(terrainShader).toContain('let coastalBed = mix(-1.6, SEA_LEVEL - 0.20');
     expect(terrainShader).toContain('let dryBank = ');
-    expect(waterShader.slice(waterShader.indexOf('@fragment\nfn waterFragment'))).not.toContain('discard');
+    expect(waterShader).toContain('uniforms.interaction.y > 910.0 && bank.r >= 0.5');
+    expect(terrainShader).toContain('max(ground, SEA_LEVEL + 0.12)');
   });
 
   it('keeps terrain under river surfaces when a waterway is culled or hidden', () => {
     const terrainFragment = terrainShader.slice(terrainShader.indexOf('@fragment\nfn terrainFragment'));
     expect(terrainFragment.match(/discard/g)).toHaveLength(1);
-    expect(terrainFragment).toContain('bankField.r < 0.01 && input.worldPosition.y < -1.0');
+    expect(terrainFragment).toContain('bankField.r < max(0.001, 0.5 * explicitBank)');
     expect(waterShader).toContain('mapWaterSurfaceColor(input.worldPosition, depth, bank.g, 0.0');
   });
 
   it('tightens the shallow shelf and shoreline foam at every zoom and collapses them at overview', () => {
-    expect(waterShader).toContain('let overview = smoothstep(2400.0, 6800.0, uniforms.interaction.y)');
-    expect(waterShader).toContain('smoothstep(0.0, mix(0.44, 0.12, overview), depth)');
-    expect(waterShader).toContain('color = mix(color, deep, 0.32)');
-    expect(waterShader).toContain('color = mix(color, deep, overview * 0.45)');
-    expect(waterShader).toContain('mix(0.55, 0.12, overview)');
+    expect(waterShader).toContain('let overview = smoothstep(1700.0, 5900.0, uniforms.interaction.y)');
+    expect(waterShader).toContain('mix(0.34, 0.12, overview), depth');
+    expect(waterShader).toContain('foam + breaker');
+    expect(waterShader).toContain('* (1.0 - overview)');
+    expect(waterShader).toContain('contour * mask');
+    expect(waterShader).toContain('reflect(-v, n)');
   });
 
   it('renders suppressed-road geometry as floating dotted connectors', () => {
-    expect(infrastructureShader).toContain('dotted && fract(input.roadUv.x / 6.4) > 0.40');
-    expect(infrastructureShader).toContain('vec3f(0.96, 0.73, 0.25)');
+    expect(infrastructureShader).toContain('let dotted = input.kind > 0.5 && input.kind < 1.5');
+    expect(infrastructureShader).toContain('fract(input.roadUv.x');
+    expect(infrastructureShader).toContain('if (dotDistance > 1.0) { discard; }');
     expect(infrastructureShader).not.toContain('infrastructureLevel');
     expect(infrastructureShader).not.toContain('corridorId');
   });
@@ -126,7 +132,7 @@ describe('WGSL programs', () => {
     expect(propShader).toContain('fn treePartCenter(variant: u32, part: u32)');
     expect(propShader).toContain('min(u32(record.a.w + 0.5), 4u)');
     expect(propShader).toContain('treePartVisible(variant, part)');
-    expect(propShader).toContain('textureSampleLevel(treeMaterialTexture');
+    expect(propShader).toContain('textureSampleLevel(materialTexture');
     expect(propShader).toContain('clamp(record.b.w, 0.0, 1.0)');
     expect(propShader).not.toContain('input.materialPart > 8.5');
   });
@@ -154,57 +160,45 @@ describe('WGSL programs', () => {
 
   it('uses precomputed terrain normals, faithful mipmapped albedo, prop AO, and packed navigation', () => {
     expect(terrainShader).toContain('let navigation = navigationAt(input.mapUv)');
-    expect(terrainShader).toContain('let bakedSurface = textureSample(terrainAlbedoTexture');
-    expect(terrainShader).toContain('fn surfaceTransitionAt');
-    expect(terrainShader).toContain('surfaceTransition * 0.92');
-    expect(terrainShader).toContain('baseColor *= bakedSurface.a');
-    expect(terrainShader).toContain('smoothstep(3000.0, 4500.0');
-    expect(terrainShader).not.toContain('textureSampleLevel(terrainAlbedoTexture');
+    expect(terrainShader).toContain('let bakedSurface = textureSampleLevel(terrainAlbedoTexture');
+    expect(terrainShader).toContain('let normal = terrainNormal(input.mapUv)');
+    expect(terrainShader).toContain('let coverage = coverAt');
+    expect(terrainShader).toContain('coverage.x');
+    expect(terrainShader).toContain('bakedSurface.a');
+    expect(terrainShader).toContain('let fields = detailMap');
+  });
+
+  it('samples the same filtered sun map on buildings, land, sea, bridges and actors', () => {
+    for (const program of [terrainShader, propShader, infrastructureShader, landModelShader, waterShader]) {
+      expect(program).toContain('var sunDepth: texture_depth_2d');
+      expect(program).toContain('textureSampleCompareLevel(sunDepth, sunCompare');
+      expect(program).toContain('if (sunMap.sampling.x < 0.001) { return 1.0; }');
+    }
+    expect(terrainShader).toContain('lightAt(shadeNormal, p)');
+    expect(landModelShader).toContain('lightAt(normal, input.worldPosition)');
+    expect(waterShader).toContain('sunVisibility(worldPosition');
   });
 
   it('derives political tint and country borders from mutable province ownership', () => {
-    expect(terrainShader).toContain('let politicalColor = politicalColorAt(input.mapUv)');
-    expect(terrainShader).toContain('diplomacyColor.rgb, isPlayer || hasRelationship || diplomacyMode || strategicMode');
-    expect(terrainShader).toContain('diplomacyColor.rgb * 1.08');
-    // Strategic default mode also greys foreign land so ownership reads at play zoom.
-    expect(terrainShader).toContain('let strategicMode = uniforms.interaction.z > 0.5 && uniforms.interaction.z < 1.5');
-    expect(terrainShader).toContain('if (!isPlayer && !hasRelationship && strategicMode)');
-    expect(terrainShader).toContain('overlayStrength = max(overlayStrength, 0.30)');
+    expect(terrainShader).toContain('let politicalColor = politicalColorAt(uv)');
+    expect(terrainShader).toContain('diplomacyColor.rgb, diplomacyMode || isPlayer || hasRelationship');
     expect(terrainShader).toContain('let isPlayer = diplomacyColor.a > 0.25 && diplomacyColor.a < 0.75');
-    expect(terrainShader).toContain('select(0.45, 0.85, uniforms.interaction.z > 1.5)');
-    expect(terrainShader).toContain('overlayColor * (terrainLuminance / tintLuminance)');
-    expect(terrainShader).toContain('var preservation = 1.0 - overview');
-    expect(terrainShader).toContain('let biomeRetention = 0.20 * preservation');
-    expect(terrainShader).toContain('preservation *= 0.70');
-    expect(terrainShader).toContain('preservation *= 0.45');
-    expect(terrainShader).toContain('overlayStrength = 0.85');
-    expect(terrainShader).not.toContain('let provinceId = provinceAt(input.mapUv)');
-    expect(terrainShader).toContain('smoothstep(\n        3000.0,\n        3500.0,\n        uniforms.camera.y');
-    expect(terrainShader).toContain('let balancedStrength = mix(\n        0.10,\n        0.82,\n        overview');
-    expect(terrainShader).toContain('balancedStrength,\n        0.85,\n        uniforms.interaction.z > 1.5');
-    expect(terrainShader).toContain('fog * 0.39');
-    expect(terrainShader).toContain('* select(overview * 0.82, 1.0, politicalMode || diplomacyMode)');
+    expect(terrainShader).toContain('if (hasRelationship)');
+    expect(terrainShader).toContain('strength = mix(strength, 0.82, overview)');
+    expect(terrainShader).toContain('if (politicalMode || diplomacyMode) { strength = 0.85; }');
+    expect(terrainShader).toContain('nightMapCompensation = night * legibility');
     expect(lineShader).toContain('let countryBoundary = line.b.z < 0.0 && (line.b.y > 0.5 || coreBorders)');
     expect(lineShader).toContain('(lineParams.enabled & 4u) != 0u');
-    expect(lineShader).toContain('height0 = abs(line.b.z) + 0.8');
     expect(lineShader).toContain('(lineParams.enabled & 2u) != 0u');
-    expect(lineShader).toContain('mix(0.82, 0.97, nearFactor)');
     expect(lineShader).toContain('if (riverSignal >= 0.15) { discard; }');
-    expect(lineShader).toContain('styledColor = mix(input.outerColor, input.innerColor, centerCoverage)');
-    expect(lineShader).toContain('mix(0.30, 0.10, nearFactor)');
+    expect(lineShader).toContain('if (sideAIsPlayer || sideBIsPlayer)');
   });
 
-  it('ranks national over province borders at overview zoom without touching hover or other modes', () => {
-    // The overview border-ranking block still skips hover; the reconciled
-    // shader also skips a selected province (its border must not recede at
-    // overview — in-game command UI v2), so match the stable prefix.
-    expect(lineShader).toContain('if (lineParams.mode == 0u && !hovered');
-    expect(lineShader).toContain('let overviewFade = smoothstep(3200.0, 7600.0, uniforms.interaction.y)');
-    expect(lineShader).toContain('color.a = mix(color.a, 0.92, overviewFade * 0.6)');
-    expect(lineShader).toContain('color.a *= mix(1.0, 0.22, overviewFade)');
-    // The pre-existing near-zoom weights are still the baseline the fade builds on.
-    expect(lineShader).toContain('mix(0.82, 0.97, nearFactor)');
-    expect(lineShader).toContain('mix(0.30, 0.10, nearFactor)');
+  it('fades province seams at overview, preserving active borders and pixel aspect', () => {
+    expect(lineShader).toContain('if (lineParams.mode == 0u && !hovered && !selected)');
+    expect(lineShader).toContain('color.a *= 1.0 - overviewFade');
+    expect(lineShader).toContain('(ndc1 - ndc0) * uniforms.viewport.xy');
+    expect(lineShader).toContain('fwidth(input.lineSide)');
   });
 
   it('builds purely visual periodic polar shelves with water gaps and an outer fog', () => {
@@ -288,7 +282,9 @@ describe('WGSL programs', () => {
       { binding: 6, visibility: GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT, texture: { sampleType: 'float' } },
       { binding: 7, visibility: GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT, texture: { sampleType: 'float' } },
       { binding: 8, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'float' } },
-      { binding: 9, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'float', viewDimension: '2d-array' } },
+      { binding: 9, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'depth' } },
+      { binding: 19, visibility: GPUShaderStage.FRAGMENT, sampler: { type: 'comparison' } },
+      { binding: 20, visibility: GPUShaderStage.FRAGMENT, buffer: { type: 'uniform' } },
       { binding: 10, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'float' } },
       { binding: 11, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'float' } },
       { binding: 12, visibility: GPUShaderStage.VERTEX, buffer: { type: 'read-only-storage' } },

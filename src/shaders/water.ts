@@ -41,6 +41,7 @@ fn waterFragment(input: WaterVertexOutput) -> @location(0) vec4f {
   // Solid terrain intersects this surface at the shoreline. The plane also
   // extends under river mouths so depth testing can resolve the join.
   let bank = bankFieldAt(input.mapUv);
+  if (uniforms.interaction.y > 910.0 && bank.r >= 0.5) { discard; }
   let depth = mapWaterDepth(input.mapUv, bank.r);
   let debugMode = u32(uniforms.map.w + 0.5);
   if (debugMode == 6u) {

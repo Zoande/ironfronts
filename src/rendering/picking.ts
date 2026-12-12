@@ -19,6 +19,22 @@ export function pickTerrainPoint(
   let high = Math.max(0, (-2 - ray.origin[1]) / ray.direction[1]);
   if (high < low) [low, high] = [high, low];
 
+  // The ray may cross a near ridge, a valley and a second ridge. Bracket
+  // the first crossing before refining, especially at a low orbit pitch.
+  if (ray.direction[1] > -0.85) {
+    const steps = Math.min(128, Math.max(2, Math.ceil((high - low) / 4)));
+    const step = (high - low) / steps;
+    for (let i = 1; i <= steps; i++) {
+      const t = low + i * step;
+      vec3.scaleAndAdd(result, ray.origin, ray.direction, t);
+      if (result[1] <= sampleHeight(result[0], result[2])) {
+        high = t;
+        low = t - step;
+        break;
+      }
+    }
+  }
+
   // Twelve bisections keep close-zoom orders pinned to the visible terrain
   // pixel instead of drifting several world units on steep ground.
   for (let iteration = 0; iteration < 12; iteration += 1) {

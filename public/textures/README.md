@@ -24,3 +24,11 @@ Trees use three small diffuse textures:
 - `tree-bark.png`
 
 These are deliberately small because trees occupy little screen space. Keep them seamless, neutral-lit, and free of baked directional shadows; runtime mipmaps should handle distant views.
+
+## Campaign layers
+
+Run `node scripts/art/build-landscape-materials.mjs` to recreate the three
+original 512² campaign maps. The GPU array uses unorm for these data channels
+and the display-referred palette. Layers 8, 9 and 10 (zero-based) contain
+cropland, cloud/rock noise and the two wave slopes plus crest mask. Layers
+11–13 carry the three tree materials. The world albedo remains sRGB.

@@ -224,7 +224,7 @@ fn landModelVertex(
     localNormal.x * sine + localNormal.z * cosine,
   ));
   let centerXZ = mix(model.a.xy, model.d.xy, legTravel) + vec2f(copyOffset, 0.0) + select(vec2f(0),flight.xy,aircraft);
-  var ground = heightAt(centerXZ / uniforms.map.xy);
+  var ground = roadSurfaceAt(centerXZ / uniforms.map.xy);
   if((flags&64u)!=0u && (flags&2097152u)!=0u && !aircraft && !dead){
     let packed=u32(-1.-model.b.x+.25);
     ground=mix(f32(packed%4096u),f32(packed/4096u),legTravel)/16.;
@@ -273,7 +273,7 @@ fn landModelFragment(input: LandOut) -> @location(0) vec4f {
   let roughness=select(clamp(material.g,.18,.98),.87,input.colorLayer!=0);
   let highlight=pow(max(0.0,dot(normal,halfVector)),mix(96.0,5.0,roughness));
   let specular=mix(vec3f(.04),albedo,select(material.b,0.,input.colorLayer!=0))*highlight*(1.0-roughness)*.6;
-  var color=albedo*surfaceLight(normal)+specular;
+  var color=albedo*lightAt(normal, input.worldPosition)+specular*sunVisibility(input.worldPosition, n);
   color += wetSurfaceSheen(input.normal, input.worldPosition) * texel.rgb;
   if (input.selected > 0.5) { color = mix(color, vec3f(1.0, 0.84, 0.40), 0.24); }
   return vec4f(pow(max(color,vec3f(0.0)),vec3f(1.0/2.2)), texel.a * input.alpha);

@@ -28,7 +28,12 @@ fn infrastructureVertex(input: InfrastructureInput, @builtin(instance_index) ins
   output.normal = input.normal;
   output.roadUv = input.roadUv;
   output.kind = input.kind;
-  let geometryEnd = select(2200.0, 8000.0, input.kind > 0.5);
+  // A small depth bias keeps the draped ribbon visible over a coarse
+  // terrain triangle. The actual elevation is used for lighting and actors.
+  if (input.kind < 2.5) {
+    output.position.z -= min(output.position.w * 0.000022, 0.28 / max(1.0, output.position.w));
+  }
+  let geometryEnd = select(1950.0, 6700.0, input.kind > 0.5 && input.kind < 1.5);
   output.visibility = 1.0 - smoothstep(geometryEnd - 650.0, geometryEnd, cameraDistance);
   return output;
 }
@@ -36,26 +41,61 @@ fn infrastructureVertex(input: InfrastructureInput, @builtin(instance_index) ins
 @fragment
 fn infrastructureFragment(input: InfrastructureOutput) -> @location(0) vec4f {
   if (input.visibility < 0.025) { discard; }
-  let dotted = input.kind > 0.5;
-  let mapUv = input.worldPosition.xz / uniforms.map.xy;
-  if (!dotted && landAt(mapUv) < 0.52) { discard; }
-  if (dotted && fract(input.roadUv.x / 6.4) > 0.40) { discard; }
+  let dotted = input.kind > 0.5 && input.kind < 1.5;
+  let p = input.worldPosition;
+  let mapUv = p.xz / uniforms.map.xy;
   let debugMode = u32(uniforms.map.w + 0.5);
   if (debugMode == 8u || debugMode == 9u) {
-    let worldFog = mapFog(input.worldPosition.xz);
+    let worldFog = mapFog(p.xz);
     return vec4f(select(vec3f(0.98, 0.20, 0.07), vec3f(0.96, 0.78, 0.22), dotted), input.visibility * (1.0 - worldFog));
   }
-  let grit = fract(sin(dot(floor(input.worldPosition.xz * 2.2), vec2f(12.9898, 78.233))) * 43758.5453);
-  let rutA = 1.0 - smoothstep(0.045, 0.12, abs(input.roadUv.y - 0.43));
-  let rutB = 1.0 - smoothstep(0.045, 0.12, abs(input.roadUv.y - 0.57));
-  var color = mix(vec3f(0.36, 0.285, 0.17), vec3f(0.245, 0.19, 0.115), max(rutA, rutB) * 0.55) * (0.90 + grit * 0.16);
-  if (dotted) { color = vec3f(0.96, 0.73, 0.25) * (0.94 + grit * 0.06); }
-  color = mix(color, color * vec3f(0.69, 0.75, 0.78), uniforms.weather.x * 0.44);
+  let radius = texelFootprint(p);
+  let region = smoothstep(0.36, 1.46, radius);
+  let closeUp = 1.0 - smoothstep(0.18, 0.59, radius);
+  let dirt = detailMap(p.xz, 1, 13.0, radius);
+  let grit = detailMap(p.xz, 9, 7.3, radius);
+  let worn = detailMap(p.xz, 9, 71.0, radius);
+  let crossRoad = abs(input.roadUv.y * 2.0 - 1.0);
+  let variation = (grit.y - 0.5) * 0.12 + (worn.x - 0.5) * 0.16;
   let normal = normalize(input.normal);
-  let fog = smoothstep(3500.0, 11000.0, distance(uniforms.camera.xyz, input.worldPosition));
-  let worldFog = mapFog(input.worldPosition.xz);
-  let distanceFogged = mix(color * surfaceLight(normal) + wetSurfaceSheen(normal, input.worldPosition), distanceFogColor(), fog * 0.39);
-  color = mix(applyCampaignFog(distanceFogged, input.worldPosition.xz), worldFogColor(), worldFog);
-  return vec4f(color, input.visibility * (1.0 - worldFog));
+  var color = vec3f(0.817, 0.704, 0.514);
+  var alpha = input.visibility;
+  let unitLight = lightAt(normal, p);
+  if (dotted) {
+    let dotDistance = length(vec2f((fract(input.roadUv.x / 5.25) - 0.5) * 4.8, crossRoad));
+    if (dotDistance > 1.0) { discard; }
+    alpha *= 1.0 - smoothstep(0.77, 1.0, dotDistance);
+    color = mix(vec3f(1.0, 0.836, 0.442), vec3f(0.31, 0.182, 0.089), smoothstep(0.48, 0.7, dotDistance));
+  } else if (input.kind < 1.5) {
+    if (landAt(mapUv) < 0.43 && roadAt(mapUv).r < 0.49) { discard; }
+    let verge = smoothstep(0.58, 0.98, crossRoad + variation);
+    let ruts = 1.0 - smoothstep(0.061, 0.18, abs(crossRoad - 0.448 + variation * 0.23));
+    let median = 1.0 - smoothstep(0.0, 0.35, crossRoad);
+    let dust = 0.65 + 0.35 * dirt.g + grit.b * 0.11;
+    color = mix(color, vec3f(0.90, 0.786, 0.594), worn.y) * dust;
+    color = mix(color, vec3f(0.53, 0.411, 0.276), ruts * closeUp * 0.54);
+    color = mix(color, vec3f(0.556, 0.53, 0.265), median * worn.g * closeUp * 0.6);
+    color = mix(color, vec3f(0.452, 0.385, 0.219), verge * 0.82);
+    alpha *= (1.0 - smoothstep(0.68 - region * 0.27, 1.0, crossRoad + variation * 0.52))
+      * (0.885 - 0.49 * region);
+    if (alpha < 0.038) { discard; }
+  } else {
+    let top = input.kind < 2.5;
+    let stoneUv = select(vec2f(input.roadUv.x * 1.02, p.y * 2.94), vec2f(input.roadUv.x * 2.4, input.roadUv.y * 16.0), top);
+    let row = floor(stoneUv.y);
+    let local = abs(fract(stoneUv + vec2f(row * 0.5, 0.0)) - 0.5) * 2.0;
+    let joint = smoothstep(0.81, 0.986, max(local.x, local.y));
+    let brick = noiseHash(floor(stoneUv + vec2f(row * 0.5, 0.0)));
+    color = select(vec3f(0.617, 0.543, 0.417), vec3f(0.835, 0.744, 0.597), input.kind > 3.5);
+    color *= (0.92 + brick * 0.13 - joint * 0.32 * closeUp);
+    if (input.kind > 4.5) { color *= 0.41; }
+  }
+  color *= 1.0 + variation;
+  color *= mix(vec3f(1.0), vec3f(0.66, 0.72, 0.77), uniforms.weather.x);
+  let damp = 0.37 + 1.97 * smoothstep(0.54, 0.77, grit.g * 0.29 + worn.g * 0.71);
+  let distanceFogged = atmosphere(color * unitLight + wetSurfaceSheen(normal, p) * damp, p);
+  let worldFog = mapFog(p.xz);
+  color = mix(applyCampaignFog(distanceFogged, p.xz), worldFogColor(), worldFog);
+  return vec4f(color, alpha * (1.0 - worldFog));
 }
 `;

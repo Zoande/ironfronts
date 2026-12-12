@@ -18,7 +18,9 @@ import { buildVisualRiverField } from '../world/visual-rivers.mjs';
 import { alignBordersToRivers } from '../world/border-river-alignment.mjs';
 import { carveProfileBeds, carveRiverTerrain, buildTerrainTopology, promoteRiverChannelsToTerrain } from '../world/river-overlay-terrain.mjs';
 import { solveRiverProfiles } from '../world/river-profiles.mjs';
-import { buildBakedTerrainAlbedo, buildNavigationField, buildTerrainNormals } from '../world/terrain-precompute.mjs';
+import { sculptLandscape, shelfDistance } from '../world/landscape.mjs';
+import { buildCampaignRoads } from '../world/campaign-roads.mjs';
+import { buildBakedTerrainAlbedo, buildSceneAlbedo, buildNavigationField, buildTerrainNormals } from '../world/terrain-precompute.mjs';
 import { fillProvincePolygon, readMaterialJson } from '../world/source-data.mjs';
 import { buildPoliticalPalette } from '../world/political-palette.mjs';
 import { generateCampaignMap } from './generate-campaign-map.mjs';
@@ -316,7 +318,8 @@ async function compileMap(output, hydrology) {
   const bankField = buildBankField(
     provinceIds, ID_WIDTH, ID_HEIGHT, WORLD_WIDTH, WORLD_HEIGHT, terrainTopology, riverMask,
   );
-  const oceanDistance = distanceToValue(terrainLandField, FIELD_WIDTH, FIELD_HEIGHT, 1);
+  const oceanDistance = hydrology ? shelfDistance(terrainLandField, FIELD_WIDTH, FIELD_HEIGHT)
+    : distanceToValue(terrainLandField, FIELD_WIDTH, FIELD_HEIGHT, 1);
   for (let y = 0; y < FIELD_HEIGHT; y += 1) {
     const v = y / Math.max(1, FIELD_HEIGHT - 1);
     for (let x = 0; x < FIELD_WIDTH; x += 1) {
@@ -354,6 +357,32 @@ async function compileMap(output, hydrology) {
     fieldWidth: FIELD_WIDTH, fieldHeight: FIELD_HEIGHT, roadFieldWidth: ID_WIDTH, roadFieldHeight: ID_HEIGHT,
     worldWidth: WORLD_WIDTH, worldHeight: WORLD_HEIGHT,
   });
+  if (hydrology) {
+    // Reuse the canonical coordinates even when a graded river cut has
+    // changed the renderer's local choice of which route would be visible.
+    const campaign = HYDROLOGY_ONLY ? FINAL_OUTPUT : OUTPUT;
+    const network = JSON.parse(await readFile(path.join(campaign, 'road-network.json'), 'utf8'));
+    const bytes = await readFile(path.join(campaign, 'road-centerlines.f32'));
+    const centers = new Float32Array(bytes.buffer, bytes.byteOffset, bytes.byteLength / 4);
+    const geo = {
+      heights, surface, width: FIELD_WIDTH, height: FIELD_HEIGHT, worldWidth: WORLD_WIDTH, worldHeight: WORLD_HEIGHT,
+      roads: centers, waterways: waterways.vertices,
+    };
+    sculptLandscape(geo);
+    const lanes = buildCampaignRoads({
+      ...geo, network, centers, waterwayField,
+      coastField: bankField.field, coastWidth: ID_WIDTH, coastHeight: ID_HEIGHT,
+    });
+    Object.assign(infrastructure, lanes, { roadNetwork: network, roadCenterlines: centers });
+    infrastructure.stats.hiddenRoads = network.edges.filter(edge => edge.dotted).length;
+    infrastructure.stats.emittedRoads = network.edges.length - infrastructure.stats.hiddenRoads;
+    infrastructure.stats.bridges = lanes.bridges.length;
+    infrastructure.roadReport = { ...JSON.parse(await readFile(path.join(campaign, 'world-generation-report.json'), 'utf8')).roads,
+      bridges: lanes.bridges };
+    const bridge = lanes.bridges.filter(span => span.straightness > 0.985).sort((a, b) => b.length - a.length)[0];
+    if (bridge) infrastructure.showcases.bridge = [bridge.x, bridge.z];
+    console.log(`Draped ${network.edges.length} campaign routes with ${lanes.bridges.length} masonry bridges.`);
+  }
   const placementClearance = infrastructure.roadClearance.slice();
   for (let index = 0; index < placementClearance.length; index += 1) {
     placementClearance[index] = Math.max(placementClearance[index], waterways.clearance[index], visualRivers.clearance[index]);
@@ -378,7 +407,7 @@ async function compileMap(output, hydrology) {
     heights, width: FIELD_WIDTH, height: FIELD_HEIGHT, worldWidth: WORLD_WIDTH, worldHeight: WORLD_HEIGHT,
   });
   const navigationField = buildNavigationField(infrastructure.roadField, waterwayField);
-  const terrainAlbedo = await buildBakedTerrainAlbedo({
+  const terrainAlbedo = await (hydrology ? buildSceneAlbedo : buildBakedTerrainAlbedo)({
     textureDirectory: TEXTURES, heights, surface,
     coastField: bankField.field, coastWidth: ID_WIDTH, coastHeight: ID_HEIGHT,
     width: FIELD_WIDTH, height: FIELD_HEIGHT, worldWidth: WORLD_WIDTH, worldHeight: WORLD_HEIGHT,

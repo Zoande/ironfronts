@@ -76,7 +76,10 @@ fn waterwayFragment(input: WaterwayOutput) -> @location(0) vec4f {
   let flowRipples = (flow * ripple * 0.13 + across * crossRipple * 0.08) * (1.0 - input.edgeFactor * 0.50);
   let bedDepth = clamp((input.worldPosition.y - heightAt(mapUv)) / 5.0, 0.02, 0.75);
   let depth = mix(mapWaterDepth(mapUv, bank.r), bedDepth, riverInfluence);
-  let shoreline = mix(bank.g, input.edgeFactor, riverInfluence);
+  // Overlapping node caps have radial UVs. Sample the shared bank
+  // signal to prevent a false ring of foam at each bend in a river.
+  let edge = 1.0 - smoothstep(0.2, 0.87, max(visualSignal, waterwayAt(mapUv)));
+  let shoreline = mix(bank.g, edge, riverInfluence);
   var color = mapWaterSurfaceColor(input.worldPosition, depth, shoreline, riverInfluence, flowRipples);
 
   // River political borders belong to the supplied centerline, not either

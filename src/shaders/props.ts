@@ -256,7 +256,7 @@ fn propFragment(input: PropVertexOutput) -> @location(0) vec4f {
   var albedo = input.color;
   if (input.treeMaterialLayer > -0.5) {
     let materialLod = clamp(log2(max(1.0, distance(uniforms.camera.xyz, input.worldPosition) / 360.0)), 0.0, 8.0);
-    var treeMaterial = textureSampleLevel(treeMaterialTexture, materialSampler, input.materialUv, i32(input.treeMaterialLayer + 0.5), materialLod).rgb;
+    var treeMaterial = textureSampleLevel(materialTexture, materialSampler, input.materialUv, 11 + i32(input.treeMaterialLayer + 0.5), materialLod).rgb;
     if (input.treeMaterialLayer < 0.5) {
       treeMaterial = mix(treeMaterial, vec3f(0.20, 0.38, 0.11), 0.32);
     } else if (input.treeMaterialLayer < 1.5) {
@@ -286,7 +286,7 @@ fn propFragment(input: PropVertexOutput) -> @location(0) vec4f {
   // Floor the lighting term for buildings (treeMaterialLayer < -0.5) so faces
   // turned away from the sun keep fill light. Dark roof palettes on a shaded
   // side were rendering whole cities as flat black.
-  let litShade = surfaceLight(normal);
+  let litShade = lightAt(normal, input.worldPosition);
   var shade = litShade;
   if (input.treeMaterialLayer < -0.5) {
     shade = max(litShade, vec3f(0.46));

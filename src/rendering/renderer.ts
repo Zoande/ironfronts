@@ -24,7 +24,8 @@ import { safeEdgeFogWidth } from './edge-fog';
 import { CampaignFog, type VisionCircle } from './campaign-fog';
 import { FRAME_UNIFORM_BYTES, packFrameUniforms } from './frame-uniforms';
 import { uploadMipmappedTexture, uploadTexture } from './gpu-utils';
-import { createMaterialTexture, createTreeMaterialTexture } from './material-texture';
+import { SunShadows, type SunPipelines } from './sun-shadows';
+import { createMaterialTexture } from './material-texture';
 import {
   createEmptyRenderWorkload, PerformanceMonitor,
   type PerformancePhases, type PerformanceSnapshot, type RenderCategory,
@@ -44,7 +45,7 @@ import type {
 import {
   extractFrustumPlanes, sphereIntersectsFrustum, sphereIntersectsHorizontalWorldWindow, WORLD_COPY_INDICES, worldCopies,
 } from './visibility';
-import { sampleWrappedField } from './world-sampling';
+import { sampleElevation, sampleWrappedField } from './world-sampling';
 import { collectMapNavigation } from '../graphics/map-navigation';
 import { findTransferSite, type TransferSite } from './shore-transfer';
 import { GroundClearance, contactSize } from './ground-clearance';
@@ -100,7 +101,8 @@ export class WorldRenderer {
   private countryLabelLayout!: GPUBindGroupLayout;
   private landModelLayout!: GPUBindGroupLayout;
   private combatMaterialLayout!: GPUBindGroupLayout;
-  private commonBindGroup!: GPUBindGroup;
+  private shadows!: SunShadows;
+  private sunPipelines!: SunPipelines;
   private uniformBuffer!: GPUBuffer;
   private edgeFogWidth = 0;
   private terrainPipeline!: GPURenderPipeline;
@@ -143,7 +145,6 @@ export class WorldRenderer {
   private navigationTexture!: GPUTexture;
   private terrainNormalTexture!: GPUTexture;
   private materialTexture!: GPUTexture;
-  private treeMaterialTexture!: GPUTexture;
   private provincePoliticalColorTexture!: GPUTexture;
   private diplomacyColorTexture!: GPUTexture;
   private armyMarkerPlateTexture!: GPUTexture;
@@ -397,6 +398,7 @@ export class WorldRenderer {
     if (!QUALITY_PRESETS[level] || level === this.quality) return;
     this.quality = level;
     this.armyOverlays?.setQuality(level);
+    if (this.deviceReady) this.shadows?.resize(level);
     if (this.deviceReady || this.canvas2d) {
       this.resize();
       this.camera.revision += 1;
@@ -515,9 +517,9 @@ export class WorldRenderer {
     const { heightBuffer, roadCenterlineBuffer, provinceBuffer, navigationBuffer, provinceOwnerData,
       provinceAdjacencyData, provinceLabelData } = buffers;
     this.heightData = new Float32Array(heightBuffer);
-    // Keep close inspection above the highest terrain, with a smaller clearance
-    // than the former 42-unit margin.
-    this.camera.minimumAltitude = Math.max(80,this.heightData.reduce((peak,height)=>Math.max(peak,height),0)+24);
+    if (this.deviceReady) {
+      this.camera.useTerrain((x, z) => Math.max(0.35, this.sampleHeight(x, z)), this.manifest.terrain.maxHeight);
+    }
     this.roadCenterlines = new Float32Array(roadCenterlineBuffer);
     this.provinceData = new Uint16Array(provinceBuffer);
     this.groundClearance = new GroundClearance(this.manifest.world, this.manifest.fields.coast,
@@ -678,12 +680,11 @@ export class WorldRenderer {
 
     report('Preparing terrain and tree materials', 0.49);
     [
-      this.materialTexture, this.treeMaterialTexture,
+      this.materialTexture,
       this.armyMarkerPlateTexture, this.armyRosterPlateTexture,
       this.armyUnitSilhouettesTexture,
     ] = await Promise.all([
       createMaterialTexture(this.device),
-      createTreeMaterialTexture(this.device),
       loadArmyMarkerPlateTexture(this.device),
       loadArmyRosterPlateTexture(this.device),
       loadArmyUnitSilhouettesTexture(this.device),
@@ -708,33 +709,28 @@ export class WorldRenderer {
       format: 'rgba8unorm',
       usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.RENDER_ATTACHMENT,
     });
-    this.commonBindGroup = this.device.createBindGroup({
-      label: 'world resources',
-      layout: this.commonLayout,
-      entries: [
-        { binding: 0, resource: { buffer: this.uniformBuffer } },
-        { binding: 1, resource: this.heightTexture.createView() },
-        { binding: 2, resource: this.surfaceTexture.createView() },
-        { binding: 3, resource: this.provinceTexture.createView() },
-        { binding: 4, resource: this.materialTexture.createView({ dimension: '2d-array' }) },
-        { binding: 5, resource: this.device.createSampler({ addressModeU: 'repeat', addressModeV: 'repeat', magFilter: 'linear', minFilter: 'linear', mipmapFilter: 'linear' }) },
-        { binding: 6, resource: this.coastTexture.createView() },
-        { binding: 7, resource: this.navigationTexture.createView() },
-        { binding: 8, resource: this.terrainNormalTexture.createView() },
-        { binding: 9, resource: this.treeMaterialTexture.createView({ dimension: '2d-array' }) },
-        { binding: 10, resource: this.provincePoliticalColorTexture.createView() },
-        { binding: 11, resource: this.diplomacyColorTexture.createView() },
-        { binding: 12, resource: { buffer: this.visibleTerrainBuffer } },
-        { binding: 13, resource: this.terrainAlbedoTexture.createView() },
-        { binding: 14, resource: this.armyMarkerPlateTexture.createView() },
-        { binding: 15, resource: this.device.createSampler({
-          magFilter: 'linear', minFilter: 'linear', mipmapFilter: 'linear',
-        }) },
-        { binding: 16, resource: this.armyUnitSilhouettesTexture.createView() },
-        { binding: 17, resource: this.armyRosterPlateTexture.createView() },
-        { binding: 18, resource: this.campaignFogTexture.createView() },
-      ],
-    });
+    this.shadows = new SunShadows(this.device, this.commonLayout, [
+      { binding: 0, resource: { buffer: this.uniformBuffer } },
+      { binding: 1, resource: this.heightTexture.createView() },
+      { binding: 2, resource: this.surfaceTexture.createView() },
+      { binding: 3, resource: this.provinceTexture.createView() },
+      { binding: 4, resource: this.materialTexture.createView({ dimension: '2d-array' }) },
+      { binding: 5, resource: this.device.createSampler({ addressModeU: 'repeat', addressModeV: 'repeat', magFilter: 'linear', minFilter: 'linear', mipmapFilter: 'linear' }) },
+      { binding: 6, resource: this.coastTexture.createView() },
+      { binding: 7, resource: this.navigationTexture.createView() },
+      { binding: 8, resource: this.terrainNormalTexture.createView() },
+      { binding: 10, resource: this.provincePoliticalColorTexture.createView() },
+      { binding: 11, resource: this.diplomacyColorTexture.createView() },
+      { binding: 12, resource: { buffer: this.visibleTerrainBuffer } },
+      { binding: 13, resource: this.terrainAlbedoTexture.createView() },
+      { binding: 14, resource: this.armyMarkerPlateTexture.createView() },
+      { binding: 15, resource: this.device.createSampler({
+        magFilter: 'linear', minFilter: 'linear', mipmapFilter: 'linear',
+      }) },
+      { binding: 16, resource: this.armyUnitSilhouettesTexture.createView() },
+      { binding: 17, resource: this.armyRosterPlateTexture.createView() },
+      { binding: 18, resource: this.campaignFogTexture.createView() },
+    ], this.quality);
 
     report('Compiling WebGPU pipelines', 0.62);
     this.createPipelines();
@@ -806,6 +802,7 @@ export class WorldRenderer {
     this.depthTexture?.destroy();
     this.campaignFogTexture?.destroy();
     this.campaignFogTexture = undefined;
+    this.shadows?.dispose();
     this.frameSubmission?.dispose();
     this.device.destroy();
     this.contextConfigured = false;
@@ -1056,6 +1053,7 @@ export class WorldRenderer {
       landModel: this.landModelLayout,
       combatMaterial: this.combatMaterialLayout,
     });
+    this.sunPipelines = pipelines.sun;
     this.terrainPipeline = pipelines.terrain;
     this.polarCapPipeline = pipelines.polarCaps;
     this.waterPipeline = pipelines.water;
@@ -1211,15 +1209,7 @@ export class WorldRenderer {
   vehicleGrade(x:number,z:number,heading:number,kind:number):[number,number] {
     const [width,length]=contactSize(kind);
     const s=Math.sin(heading),c=Math.cos(heading);
-    const height=(right:number,back:number)=>{
-      const field=this.manifest.fields.height, world=this.manifest.world;
-      const u=(x+right*c-back*s)*field.width/world.width-.5;
-      const v=(z+right*s+back*c)*field.height/world.height-.5;
-      const col=Math.floor(u),row=Math.floor(v),fx=u-col,fz=v-row;
-      const h=(dx:number,dz:number)=>this.heightData[
-        Math.max(0,Math.min(field.height-1,row+dz))*field.width+((col+dx)%field.width+field.width)%field.width];
-      return (h(0,0)*(1-fx)+h(1,0)*fx)*(1-fz)+(h(0,1)*(1-fx)+h(1,1)*fx)*fz;
-    };
+    const height = (right: number, back: number) => this.sampleHeight(x + right*c - back*s, z + right*s + back*c);
     const fl=height(-width,-length),fr=height(width,-length);
     const bl=height(-width,length),br=height(width,length);
     return [Math.atan((fr+br-fl-bl)/(4*width)),Math.atan((bl+br-fl-fr)/(4*length))];
@@ -1267,7 +1257,7 @@ export class WorldRenderer {
     const point = pickTerrainPoint(
       this.camera, clientX, clientY,
       this.manifest.terrain.maxHeight, this.manifest.world.height,
-      (x, z) => this.sampleHeight(x, z), this.pickPoint,
+      (x, z) => Math.max(0.35, this.sampleHeight(x, z)), this.pickPoint,
     );
     return point ? [point[0], point[2]] : null;
   }
@@ -1592,6 +1582,7 @@ export class WorldRenderer {
       ],
     });
     this.device.queue.writeBuffer(this.uniformBuffer, 0, values);
+    this.shadows.update(this.camera, values, this.debugView);
   }
 
   private render(visibleLabels: number, visibleLabelGlyphs: number): void {
@@ -1615,13 +1606,57 @@ export class WorldRenderer {
     }
     if (!this.depthTexture || !this.frameSubmission || this.deviceLost) return;
     this.frameWorkload = createEmptyRenderWorkload(visibleLabels);
-    const frame = this.frameSubmission.begin(this.context, this.depthTexture, this.environment.skyColor);
+    const frame = this.frameSubmission.begin(this.context, this.depthTexture, this.environment.skyColor,
+      encoder => this.shadows.draw(encoder, pass => this.drawSun(pass)));
     this.drawScene(frame.pass, visibleLabelGlyphs);
     this.frameSubmission.submit(frame);
   }
 
+  private drawLandscapeProps(pass: GPURenderPassEncoder, pipeline: GPURenderPipeline): void {
+    pass.setPipeline(pipeline);
+    // Graphics-quality scales prop draw + LOD distances down; low/medium
+    // drop decorative road furniture entirely.
+    const s = this.qualityPreset.propDistanceScale;
+    const d2 = (a: number, b: number): [number, number] => [a * s, b * s];
+    if (this.performanceLayers.trees) {
+      this.drawPropChunks(pass, this.trees, this.manifest.propChunks.trees, this.geometry.treeMeshes, 'trees', 3_200 * s, d2(900, 1_850));
+    }
+    if (this.performanceLayers.buildings) {
+      this.drawPropChunks(pass, this.buildings, this.manifest.propChunks.buildings, this.geometry.buildingMeshes, 'buildings', 2_600 * s, d2(850, 1_650));
+    }
+    if (this.performanceLayers.roadFurniture && this.qualityPreset.furniture) {
+      this.drawPropChunks(pass, this.lamps, this.manifest.propChunks.lamps, [[this.geometry.lampMesh]], 'roadFurniture', 1_900 * s, d2(1_900, 1_900));
+      this.drawPropChunks(pass, this.barriers, this.manifest.propChunks.barriers, [[this.geometry.barrierMesh]], 'roadFurniture', 1_900 * s, d2(1_900, 1_900));
+      this.drawPropChunks(pass, this.signs, this.manifest.propChunks.signs, [[this.geometry.signMesh]], 'roadFurniture', 1_900 * s, d2(1_900, 1_900));
+    }
+  }
+
+  private drawSun(pass: GPURenderPassEncoder): void {
+    const pipelines = this.sunPipelines;
+    if (this.performanceLayers.terrain) {
+      pass.setPipeline(pipelines.terrain);
+      for (const draw of this.terrainLodDraws) {
+        const mesh = this.geometry.terrainMeshes[draw.lod];
+        pass.setVertexBuffer(0, mesh.vertex);
+        pass.setIndexBuffer(mesh.index, 'uint16');
+        pass.drawIndexed(mesh.indexCount, draw.instanceCount, 0, 0, draw.firstInstance);
+        this.recordIndexedDraw('terrain', mesh.indexCount, draw.instanceCount);
+      }
+    }
+    if (this.showRoads) {
+      pass.setPipeline(pipelines.infrastructure);
+      pass.setVertexBuffer(0, this.geometry.roadMesh.vertex);
+      pass.setIndexBuffer(this.geometry.roadMesh.index, 'uint32');
+      this.drawChunkedInfrastructure(pass, this.manifest.infrastructureChunks.roads, 'roads');
+    }
+    if (this.showProps) this.drawLandscapeProps(pass, pipelines.props);
+    this.armyOverlays?.drawModels(pass, {
+      armyModelPipeline: pipelines.armyModels, landModelPipeline: pipelines.landModels,
+    }, this.armyModelDrawDistance, this.drawCopies, this.drawIndexedCopies);
+  }
+
   private drawScene(pass: GPURenderPassEncoder, visibleLabelGlyphs: number): void {
-    pass.setBindGroup(0, this.commonBindGroup);
+    pass.setBindGroup(0, this.shadows.world);
     if (this.manifest.world.wrapX) {
       pass.setPipeline(this.polarCapPipeline);
       pass.setVertexBuffer(0, this.geometry.polarCapMesh.vertex);
@@ -1682,22 +1717,7 @@ export class WorldRenderer {
     if (!labelsAboveProps) this.drawCountryLabels(pass, visibleLabelGlyphs);
 
     if (this.showProps) {
-      pass.setPipeline(this.propPipeline);
-      // Graphics-quality scales prop draw + LOD distances down; low/medium
-      // drop decorative road furniture entirely.
-      const s = this.qualityPreset.propDistanceScale;
-      const d2 = (a: number, b: number): [number, number] => [a * s, b * s];
-      if (this.performanceLayers.trees) {
-        this.drawPropChunks(pass, this.trees, this.manifest.propChunks.trees, this.geometry.treeMeshes, 'trees', 3_200 * s, d2(900, 1_850));
-      }
-      if (this.performanceLayers.buildings) {
-        this.drawPropChunks(pass, this.buildings, this.manifest.propChunks.buildings, this.geometry.buildingMeshes, 'buildings', 2_600 * s, d2(850, 1_650));
-      }
-      if (this.performanceLayers.roadFurniture && this.qualityPreset.furniture) {
-        this.drawPropChunks(pass, this.lamps, this.manifest.propChunks.lamps, [[this.geometry.lampMesh]], 'roadFurniture', 1_900 * s, d2(1_900, 1_900));
-        this.drawPropChunks(pass, this.barriers, this.manifest.propChunks.barriers, [[this.geometry.barrierMesh]], 'roadFurniture', 1_900 * s, d2(1_900, 1_900));
-        this.drawPropChunks(pass, this.signs, this.manifest.propChunks.signs, [[this.geometry.signMesh]], 'roadFurniture', 1_900 * s, d2(1_900, 1_900));
-      }
+      this.drawLandscapeProps(pass, this.propPipeline);
       // The shader's own opacity is strategicFade * darkness — exactly zero
       // once both twilight and night are 0, i.e. full daylight. Skip the
       // visibility rebuild and draw entirely rather than pay for an
@@ -2111,7 +2131,7 @@ export class WorldRenderer {
   }
 
   sampleHeight(worldX: number, worldZ: number): number {
-    return sampleWrappedField(
+    return sampleElevation(
       this.heightData,
       this.manifest.fields.height,
       this.manifest.world.width,

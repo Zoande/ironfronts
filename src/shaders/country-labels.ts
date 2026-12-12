@@ -53,7 +53,9 @@ fn countryLabelVertex(
     ${COUNTRY_LABEL_FADE_START_ALTITUDE.toFixed(1)},
     uniforms.camera.y
   );
-  output.fogVisibility = (1.0 - mapFog(worldXZ)) * altitudeVisibility;
+  let pixelHeight = glyph.b.y * uniforms.viewport.y / max(0.1, output.position.w);
+  let legibility = smoothstep(6.5, 12.5, pixelHeight / uniforms.viewport.z);
+  output.fogVisibility = (1.0 - mapFog(worldXZ)) * altitudeVisibility * legibility;
   output.ownerId = u32(round(glyph.c.w));
   return output;
 }
@@ -61,7 +63,7 @@ fn countryLabelVertex(
 @fragment
 fn countryLabelFragment(input: CountryLabelOutput) -> @location(0) vec4f {
   let sampled = textureSample(countryLabelAtlas, countryLabelSampler, input.uv);
-  var readableInk = mix(sampled.rgb, vec3f(0.91, 0.91, 0.83), uniforms.lighting.z * 0.42);
+  var readableInk = mix(sampled.rgb, 1.0 - sampled.rgb * vec3f(0.81, 0.84, 0.91), uniforms.lighting.z * 0.94);
   // War/allied labels borrow the same diplomacy palette used for province
   // tinting so an enemy country's name reads as clearly hostile as its land.
   let diplomacyColor = diplomacyColorFor(input.ownerId);

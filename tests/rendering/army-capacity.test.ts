@@ -20,6 +20,7 @@ function present(count: number, withRangeRings: boolean) {
   const selector = { selectedArmyIds: new Set(withRangeRings ? ['army-0'] : []), selectedProvinceId: null, targetingMode: null };
   const setArmyMarkers = vi.fn();
   const renderer = {
+    clearGroundPose: () => true, vehicleGrade: () => [0, 0], sampleHeight: () => 0,
     manifest: { world: { width: 120_000, wrapX: false } }, camera: { distance: 1000 }, setArmyMarkers,
     setOrderRoutes: vi.fn(), setSelectedArmyCenter: vi.fn(), setCampaignVision: vi.fn(), setArtilleryTargets: vi.fn(),
     provinceIdAtWorld: () => 0, unitAnimationTime: 0, isWorldPointVisible: () => true, setFieldworks: vi.fn(), expandRoadRoute: () => [],

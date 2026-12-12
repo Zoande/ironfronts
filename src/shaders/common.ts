@@ -24,7 +24,10 @@ struct Uniforms {
 @group(0) @binding(6) var coastTexture: texture_2d<f32>;
 @group(0) @binding(7) var navigationTexture: texture_2d<f32>;
 @group(0) @binding(8) var terrainNormalTexture: texture_2d<f32>;
-@group(0) @binding(9) var treeMaterialTexture: texture_2d_array<f32>;
+struct SunMap { projection: mat4x4f, sampling: vec4f };
+@group(0) @binding(9) var sunDepth: texture_depth_2d;
+@group(0) @binding(19) var sunCompare: sampler_comparison;
+@group(0) @binding(20) var<uniform> sunMap: SunMap;
 @group(0) @binding(10) var provincePoliticalColorTexture: texture_2d<f32>;
 @group(0) @binding(11) var diplomacyColorTexture: texture_2d<f32>;
 @group(0) @binding(12) var<storage, read> visibleTerrainChunks: array<u32>;
@@ -135,6 +138,13 @@ fn waterwayFieldAt(uvInput: vec2f) -> vec2f { return navigationAt(uvInput).ba; }
 fn waterwayAt(uvInput: vec2f) -> f32 { return waterwayFieldAt(uvInput).r; }
 fn visualRiverAt(uvInput: vec2f) -> f32 { return waterwayFieldAt(uvInput).g; }
 
+// The high half of the visual road channel holds clearance above a
+// riverbed or embankment. The gameplay and water heightfields stay intact.
+fn roadSurfaceAt(uv: vec2f) -> f32 {
+  let lift = max(0.0, roadAt(uv).r * 255.0 - 128.0) / 12.7;
+  return heightAt(uv) + lift;
+}
+
 fn terrainNormal(uv: vec2f) -> vec3f {
   let encoded = textureSampleLevel(terrainNormalTexture, materialSampler, wrappedUv(uv), 0.0).rg;
   let normalY = sqrt(max(0.0, 1.0 - dot(encoded, encoded)));
@@ -161,24 +171,98 @@ fn valueNoise(point: vec2f) -> f32 {
   return mix(mix(a, b, blend.x), mix(c, d, blend.x), blend.y);
 }
 
+// Display-referred palette shared with the illustration and UI. The sky is
+// the fill light on shaded surfaces. Key light warms as the sun drops.
+fn detailMap(p: vec2f, layer: i32, metres: f32, radius: f32) -> vec3f {
+  let lod = clamp(log2(max(1.0, 512.0 * radius / metres)), 0.0, 9.0);
+  return textureSampleLevel(materialTexture, materialSampler, p / metres, layer, lod).rgb;
+}
+
+fn texelFootprint(pos: vec3f) -> f32 {
+  return 0.86 * distance(uniforms.camera.xyz, pos) * uniforms.viewport.w;
+}
+
+fn windAt(pos: vec2f) -> vec2f {
+  // One prevailing west wind for smoke, tree crowns, surface and clouds.
+  return vec2f(0.94, 0.34) * (1.0 + 1.1 * uniforms.weather.x)
+    * (0.90 + 0.10 * sin(uniforms.sunTime.w * 1.3 + dot(pos, vec2f(0.013, 0.052))));
+}
+
+fn cloudLight(pos: vec3f) -> f32 {
+  let drift = vec2f(2.84, 1.06) * uniforms.sunTime.w;
+  let p = pos.xz - drift + uniforms.sunTime.xz * (150.0 - pos.y);
+  let large = textureSampleLevel(materialTexture, materialSampler, p / 1840.0, 9, 0.0).r;
+  let small = textureSampleLevel(materialTexture, materialSampler, (p - drift * 0.33) / 650.0, 9, 0.0).g;
+  return 1.0 - smoothstep(0.52, 0.78, large * 0.74 + small * 0.26) * 0.53;
+}
+
+fn sunlight(normalInput: vec3f, visibility: f32) -> vec3f {
+  let n = normalize(normalInput);
+  let rain = uniforms.weather.x;
+  let twilight = uniforms.lighting.y;
+  let incidence = max(dot(n, uniforms.sunTime.xyz), 0.0);
+  let upper = clamp(n.y * 0.70 + 0.30, 0.0, 1.0);
+  let ambient = mix(vec3f(0.42, 0.354, 0.304), vec3f(0.495, 0.565, 0.669), upper);
+  let bounce = (1.0 - abs(n.y)) * vec3f(0.049, 0.035, 0.016);
+  let key = mix(vec3f(0.79, 0.67, 0.48), vec3f(1.04, 0.44, 0.19), twilight);
+  let day = ambient + bounce + key * incidence * visibility;
+  let wet = mix(day, vec3f(0.57, 0.68, 0.755) * (0.78 + upper * 0.40), rain * 0.76);
+  let moon = max(dot(n, vec3f(-0.49, 0.68, -0.54)), 0.0);
+  let night = vec3f(0.19, 0.276, 0.442) + vec3f(0.23, 0.28, 0.39) * moon;
+  return mix(night, wet, uniforms.lighting.x)
+    + twilight * vec3f(0.136, 0.047, 0.018) * (0.4 + upper * 0.6);
+}
+
 fn surfaceLight(normalInput: vec3f) -> vec3f {
-  let normal = normalize(normalInput);
-  let daylight = uniforms.lighting.x;
-  let diffuse = max(dot(normal, normalize(uniforms.sunTime.xyz)), 0.0) * daylight;
-  let dayAmbient = vec3f(0.46 + normal.y * 0.22);
-  // Night lifted well off the old near-black so units and terrain stay visible
-  // after dark; the cool blue cast still reads as night.
-  let nightAmbient = vec3f(0.44, 0.49, 0.62) * (0.86 + normal.y * 0.12);
-  let sunsetWarmth = vec3f(0.13, 0.055, 0.015) * uniforms.lighting.y * max(0.0, normal.y);
-  return mix(nightAmbient, dayAmbient, daylight) + vec3f(diffuse * 0.62) + sunsetWarmth;
+  return sunlight(normalInput, 1.0);
+}
+
+fn sunVisibility(p: vec3f, n: vec3f) -> f32 {
+  if (sunMap.sampling.x < 0.001) { return 1.0; }
+  let texel = sunMap.sampling.y;
+  let m = sunMap.sampling.z;
+  let offset = n * (0.012 + m * 0.68);
+  let clip = sunMap.projection * vec4f(p + offset, 1.0);
+  let uv = clip.xy * vec2f(0.5, -0.5) + 0.5;
+  let fade = (1.0 - smoothstep(0.79, 0.99, max(abs(clip.x), abs(clip.y)))) * sunMap.sampling.x;
+  if (fade < 0.001 || clip.z < 0.0 || clip.z > 1.0) { return 1.0; }
+  let depth = clip.z - (0.014 + m * 0.48) * sunMap.sampling.w;
+  var lit = 0.0;
+  if (uniforms.weather.y < 1.5) {
+    lit = textureSampleCompareLevel(sunDepth, sunCompare, uv, depth);
+  } else {
+    let a = vec2f(0.49, 0.96) * texel;
+    let b = vec2f(-a.y, a.x);
+    lit = 0.25 * (textureSampleCompareLevel(sunDepth, sunCompare, uv + a, depth)
+      + textureSampleCompareLevel(sunDepth, sunCompare, uv - a, depth)
+      + textureSampleCompareLevel(sunDepth, sunCompare, uv + b, depth)
+      + textureSampleCompareLevel(sunDepth, sunCompare, uv - b, depth));
+  }
+  return mix(1.0, lit, fade);
+}
+
+fn lightAt(n: vec3f, p: vec3f) -> vec3f {
+  return sunlight(n, cloudLight(p) * sunVisibility(p, n));
 }
 
 fn distanceFogColor() -> vec3f {
-  let dayHaze = vec3f(0.58, 0.69, 0.72);
-  let nightHaze = vec3f(0.105, 0.135, 0.23);
-  let duskHaze = vec3f(0.62, 0.39, 0.29);
-  let timeHaze = mix(mix(nightHaze, dayHaze, uniforms.lighting.x), duskHaze, uniforms.lighting.y * 0.34);
-  return mix(timeHaze, uniforms.sky.rgb * 1.08, uniforms.weather.x * 0.62);
+  let dayHaze = vec3f(0.69, 0.778, 0.804);
+  let nightHaze = vec3f(0.125, 0.178, 0.306);
+  let duskHaze = vec3f(0.84, 0.52, 0.36);
+  let timeHaze = mix(mix(nightHaze, dayHaze, uniforms.lighting.x), duskHaze, uniforms.lighting.y * 0.66);
+  return mix(timeHaze, uniforms.sky.rgb * 1.14, uniforms.weather.x * 0.57);
+}
+
+// Aerial perspective depends on depth *behind* the subject, so the same
+// skyline acquires haze as the camera tilts down from the strategic view.
+fn atmosphere(color: vec3f, p: vec3f) -> vec3f {
+  let d = distance(p, uniforms.camera.xyz);
+  let range = max(120.0, uniforms.interaction.y);
+  let depth = max(0.0, d - range * 0.65);
+  let fog = 1.0 - exp(-depth / (85.0 + range * 1.5));
+  let near = 1.0 - smoothstep(400.0, 3100.0, range);
+  let amount = fog * (0.29 + near * 0.46 + uniforms.weather.x * 0.25);
+  return mix(color, distanceFogColor(), amount);
 }
 
 fn wetSurfaceSheen(normalInput: vec3f, worldPosition: vec3f) -> vec3f {
@@ -210,46 +294,58 @@ fn waterSurfaceColor(
 ) -> vec3f {
   let time = uniforms.sunTime.w;
   let world = worldPosition.xz;
-  // uniforms.interaction.y is the camera orbit distance. As the camera pulls
-  // back to regional/overview zoom the shallow shelf band and shoreline foam
-  // stop being detail and start reading as a thick cyan halo that is wider
-  // than small islands. Collapse both toward a clean deep-ocean edge with
-  // altitude; near the ground everything below is unchanged (overview == 0).
-  let overview = smoothstep(2400.0, 6800.0, uniforms.interaction.y);
-  let warp = vec2f(valueNoise(world / 175.0 + vec2f(time * 0.025, -time * 0.017)),
-    valueNoise(world / 243.0 + vec2f(-time * 0.013, time * 0.021))) - 0.5;
-  let waveA = sin(dot(world + warp * 36.0, normalize(vec2f(0.86, 0.51))) * 0.019 + time * 0.53);
-  let waveB = sin(dot(world - warp * 24.0, normalize(vec2f(-0.28, 0.96))) * 0.034 - time * 0.41);
-  let rippleNoise = valueNoise(world / 19.0 + warp * 1.7 + vec2f(time * 0.11, -time * 0.07));
-  let ripple = rippleNoise * 2.0 - 1.0;
-  let waveNormal = vec2f((waveA * 0.78 + waveB * 0.41 + ripple * 0.22) * 0.105,
-    (waveA * 0.38 - waveB * 0.82 + ripple * 0.19) * 0.09);
-  let surfaceNormal = mix(waveNormal, flowRipples, riverInfluence);
-  let normal = normalize(vec3f(surfaceNormal.x, 1.0, surfaceNormal.y));
-  let viewDirection = normalize(uniforms.camera.xyz - worldPosition);
-  let fresnel = pow(1.0 - max(dot(normal, viewDirection), 0.0), 4.5);
-  let sun = pow(max(dot(reflect(-normalize(uniforms.sunTime.xyz), normal), viewDirection), 0.0), 112.0);
-  let shelf = smoothstep(0.0, mix(0.44, 0.12, overview), depth);
-  let shallow = mix(vec3f(0.09, 0.38, 0.44), vec3f(0.09, 0.33, 0.34), riverInfluence);
-  let deep = vec3f(0.025, 0.16, 0.255);
-  var color = mix(shallow, deep, shelf);
-  // Even at ground level the shallow band + shoreline foam hug the coast too
-  // widely and read as a glowing cyan rim - worst around island clusters. Pull
-  // near-shore water toward the deep colour, calm the grazing-angle sheen, and
-  // take strength out of the foam at every zoom; the overview term then
-  // finishes collapsing them as the camera pulls back.
-  color = mix(color, deep, 0.32);
-  color = mix(color, deep, overview * 0.45);
-  color = mix(color, vec3f(0.30, 0.46, 0.50), fresnel * 0.42);
-  let foamBreak = valueNoise(world / 11.0 + warp * 2.4 + vec2f(time * 0.15, -time * 0.09));
-  let foam = shoreline * (1.0 - riverInfluence * 0.58)
-    * smoothstep(0.54, 0.82, foamBreak + waveA * 0.12) * mix(0.55, 0.12, overview);
-  color = mix(color, vec3f(0.73, 0.82, 0.77), foam * 0.52);
-  color += vec3f(1.0, 0.86, 0.61) * sun * (0.34 + ripple * 0.05) * uniforms.lighting.x;
-  color *= mix(vec3f(0.27, 0.36, 0.56), vec3f(1.0), uniforms.lighting.x);
-  color += vec3f(0.18, 0.14, 0.11) * uniforms.lighting.y * fresnel;
-  color = mix(color, color * vec3f(0.72, 0.79, 0.83), uniforms.weather.x * 0.32);
-  return color;
+  let radius = texelFootprint(worldPosition);
+  let rain = uniforms.weather.x;
+  let overview = smoothstep(1700.0, 5900.0, uniforms.interaction.y);
+  let wind = vec2f(0.94, 0.34) * time * (1.0 + rain * 0.7);
+  let swell = detailMap(world - wind * 1.9, 10, 124.0, radius).rgb - 0.5;
+  let crest = detailMap(world - wind * 0.78, 10, 22.0, radius).rgb - 0.5;
+  let chop = detailMap(world.yx + wind * 0.39, 10, 8.0, radius).rgb - 0.5;
+  let sparkle = (crest.xy * 0.34 + chop.yx * 0.21) * (1.0 + rain * 0.67);
+  let perturb = mix(swell.xy * 0.31, flowRipples, riverInfluence) + sparkle;
+  let n = normalize(vec3f(perturb.x, 1.0, perturb.y));
+  let v = normalize(uniforms.camera.xyz - worldPosition);
+  let reflection = reflect(-v, n);
+  let fresnel = 0.038 + 0.88 * pow(max(1.0 - dot(n, v), 0.0), 3.65);
+  let sunlit = sunVisibility(worldPosition, vec3f(0.0, 1.0, 0.0));
+  let light = cloudLight(worldPosition) * sunlit;
+  let reflectedSun = max(0.0, dot(reflection, uniforms.sunTime.xyz));
+  let sun = pow(reflectedSun, 228.0) * 1.3 + pow(reflectedSun, 11.0) * 0.26;
+  let shelf = smoothstep(0.005, mix(0.34, 0.12, overview), depth);
+  let shallows = mix(vec3f(0.102, 0.455, 0.465), vec3f(0.147, 0.389, 0.359), riverInfluence);
+  let deep = mix(vec3f(0.014, 0.207, 0.292), vec3f(0.019, 0.104, 0.184), smoothstep(0.09, 0.98, depth));
+  let sediment = smoothstep(0.49, 1.0, shoreline);
+  let noise = detailMap(world + swell.xy * 3.0, 9, 318.0, radius);
+  var bottom = mix(shallows, deep, shelf * 0.92 + 0.08);
+  bottom = mix(bottom, vec3f(0.32, 0.48, 0.37), sediment * riverInfluence * 0.57);
+  bottom *= 1.0 + ((noise.r - 0.5) * 0.31 + (noise.g - 0.5) * 0.14) * (1.0 - overview * 0.89);
+  bottom *= 1.0 + swell.z * 0.14 + crest.z * 0.22 + chop.z * 0.1;
+  let day = uniforms.lighting.x;
+  let twilight = uniforms.lighting.y;
+  let sky = mix(distanceFogColor(), uniforms.sky.rgb, clamp(reflection.y * 1.42, 0.0, 1.0));
+  let seaLight = mix(vec3f(0.29, 0.39, 0.56), vec3f(1.0), day) * (0.72 + light * 0.28);
+  var color = mix(bottom * seaLight, sky, min(0.87, fresnel + 0.055 * rain));
+  color += mix(vec3f(1.0, 0.90, 0.70), vec3f(1.0, 0.52, 0.19), twilight)
+    * sun * (1.0 - rain * 0.74) * day * light;
+  // Breaking swash. The 22-unit signed bank field stays anchored to the
+  // same coast even where a low-detail grid crosses a tiny island.
+  let edge = (1.0 - shoreline) * 22.0;
+  let rise = edge + crest.z * 1.27 + swell.z * 1.8 + sin(time * 1.42 + noise.g * 6.28) * 0.67;
+  let lace = smoothstep(0.43, 0.78, noise.b * 0.31 + crest.z + chop.y * 0.68 + 0.45);
+  let foam = (1.0 - smoothstep(0.97, 3.84, rise)) * (0.18 + lace * 0.73);
+  let breaker = (1.0 - smoothstep(0.024, 0.108, abs(fract(rise * 0.17 + time * 0.15) - 0.5)))
+    * (1.0 - smoothstep(2.0, 12.0, edge)) * lace;
+  color = mix(color, vec3f(0.83, 0.9, 0.84) * seaLight,
+    min(0.98, foam + breaker * 0.55) * (1.0 - riverInfluence * 0.73) * (1.0 - overview));
+  // Visible only when it reads as engraved cartography. Screen-space line
+  // thickness and the minification fade keep contours from aliasing.
+  let level = depth * 14.0;
+  let width = clamp(radius / (uniforms.map.x / f32(textureDimensions(surfaceTexture).x) * 3.0), 0.026, 0.48);
+  let contour = 1.0 - smoothstep(width * 0.12, width, abs(fract(level) - 0.5));
+  let mask = smoothstep(210.0, 840.0, uniforms.interaction.y) * (1.0 - smoothstep(0.24, 0.49, width))
+    * (1.0 - smoothstep(0.52, 0.95, depth)) * (1.0 - riverInfluence);
+  color += vec3f(0.07, 0.165, 0.156) * contour * mask * (0.42 + day * 0.58);
+  return color * (0.72 + 0.28 * sunlit);
 }
 
 fn mapWaterDepth(uv: vec2f, land: f32) -> f32 {
@@ -259,14 +355,11 @@ fn mapWaterDepth(uv: vec2f, land: f32) -> f32 {
 fn mapWaterSurfaceColor(
   worldPosition: vec3f, depth: f32, shoreline: f32, riverInfluence: f32, flowRipples: vec2f,
 ) -> vec3f {
-  let raw = waterSurfaceColor(worldPosition, depth, shoreline, riverInfluence, flowRipples);
-  let strategicWater = mix(vec3f(0.075, 0.29, 0.31), vec3f(0.025, 0.12, 0.19), smoothstep(0.0, 0.62, depth));
-  return mix(raw, strategicWater, 0.32);
+  return waterSurfaceColor(worldPosition, depth, shoreline, riverInfluence, flowRipples);
 }
 
 fn applyOceanDistanceFog(color: vec3f, worldPosition: vec3f) -> vec3f {
-  let fog = smoothstep(4000.0, 12000.0, distance(uniforms.camera.xyz, worldPosition));
-  return mix(color, distanceFogColor(), fog * 0.40);
+  return atmosphere(color, worldPosition);
 }
 
 fn applyMapWaterFog(color: vec3f, worldPosition: vec3f) -> vec3f {
