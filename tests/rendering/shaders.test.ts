@@ -44,14 +44,11 @@ describe('WGSL programs', () => {
     expect(combatEffectShader).toContain('vec2f(rotated.x,-rotated.y)');
   });
 
-  it('pulls towns and forests down to a strategic map scale', () => {
-    const footprint = Number(/BUILDING_FOOTPRINT_SCALE = ([\d.]+)/.exec(propShader)?.[1]);
-    const tree = Number(/TREE_MAP_SCALE = ([\d.]+)/.exec(propShader)?.[1]);
-    expect(footprint).toBeGreaterThan(0);
-    expect(footprint).toBeLessThanOrEqual(0.45);
-    expect(tree).toBeLessThanOrEqual(0.75);
-    // landmark buildings keep more of their bulk so a capital still reads
-    expect(propShader).toContain('archetype == 4u');
+  it('scales normals and geometry using the same plot dimensions at every zoom', () => {
+    expect(propShader).toContain('var size = vec3f(record.a.zw, record.b.x)');
+    expect(propShader).toContain('local *= size;');
+    expect(propShader).toContain('normal = normalize(normal / size);');
+    expect(propShader).toContain('let p = vec3f(centre + vec2f(copyOffset,0.0), ground).xzy + offset');
   });
 
   it('draws order routes as a terrain-draped line mode with move / attack / rally / retreat colours and an end chevron', () => {
@@ -128,34 +125,17 @@ describe('WGSL programs', () => {
     expect(lineShader).toContain('lineParams.mode == 2u');
   });
 
-  it('morphs five tree silhouettes and samples compact bark and foliage materials', () => {
-    expect(propShader).toContain('fn treePartCenter(variant: u32, part: u32)');
-    expect(propShader).toContain('min(u32(record.a.w + 0.5), 4u)');
-    expect(propShader).toContain('treePartVisible(variant, part)');
-    expect(propShader).toContain('textureSampleLevel(materialTexture');
+  it('samples distinct bark and foliage and uses a shared wind direction', () => {
+    expect(propShader).toContain('select(11, 12, needle)');
+    expect(propShader).toContain('detailMap(st, 13, 2.1, footprint)');
+    expect(propShader).toContain('let sway = windAt(centre);');
     expect(propShader).toContain('clamp(record.b.w, 0.0, 1.0)');
-    expect(propShader).not.toContain('input.materialPart > 8.5');
   });
 
-  it('thins and flattens city buildings at regional zoom while keeping the landmark archetype', () => {
-    expect(propShader).toContain('var buildingLod = 1.0;');
-    expect(propShader).toContain('let regionalLod = smoothstep(1400.0, 2800.0, uniforms.interaction.y)');
-    expect(propShader).toContain('if (archetype != 4u) {');
-    expect(propShader).toContain('local.y *= mix(1.0, 0.5, regionalLod)');
-    expect(propShader).toContain('let lodHash = noiseHash(vec2f(f32(visibleInstance % count), 7.31))');
-    expect(propShader).toContain('buildingLod = 1.0 - smoothstep(lodStart, lodStart + 0.25, regionalLod) * 0.6');
-    expect(propShader).toContain(') * buildingLod * treeCluster;');
-  });
-
-  it('clumps forests via a low-frequency noise field without a world rebuild', () => {
-    expect(propShader).toContain('var treeCluster = 1.0;');
-    expect(propShader).toContain('let clusterNoise = valueNoise(record.a.xy / 520.0)');
-    expect(propShader).toContain('treeCluster = smoothstep(0.50, 0.76, clusterNoise);');
-  });
-
-  it('floors the night canopy shade so forests do not crush to black specks', () => {
-    expect(propShader).toContain('let nightAmount = 1.0 - uniforms.lighting.x;');
-    expect(propShader).toContain('shade = max(litShade, mix(vec3f(0.0), vec3f(0.34, 0.40, 0.47), nightAmount));');
+  it('lights the actual occupied windows and keeps cool fill on night canopies', () => {
+    expect(propShader).toContain('let occupied = smoothstep');
+    expect(propShader).toContain('uniforms.lighting.z + uniforms.lighting.y * 0.41) * occupied');
+    expect(propShader).toContain('shade = max(litShade, mix(vec3f(0.34, 0.40, 0.47), vec3f(0.0), day))');
   });
 
   it('uses precomputed terrain normals, faithful mipmapped albedo, prop AO, and packed navigation', () => {

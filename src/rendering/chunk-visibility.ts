@@ -1,3 +1,4 @@
+import type { InstanceLayer } from './renderer-types';
 import type { Mesh } from './scene-meshes';
 import type { PropChunkRange, WorldManifest } from './types';
 import { worldCopies } from './visibility';
@@ -77,6 +78,7 @@ export function buildPropVisibility(
   maximumDistance: number,
   lodDistances: [number, number],
   intersectsView: (centerX: number, centerZ: number, radius: number) => boolean,
+  scenery?: InstanceLayer['scenery'],
 ): PropVisibility {
   const chunksX = manifest.propChunks.chunksX;
   const chunksY = manifest.propChunks.chunksY;
@@ -84,7 +86,13 @@ export function buildPropVisibility(
   const chunkHeight = manifest.world.height / chunksY;
   const chunkRadius = Math.hypot(chunkWidth, chunkHeight) * 0.55;
   const buckets = groupMeshes.map((meshes) => meshes.map(() => [] as number[]));
+  const strategic = lodDistances[0] === Infinity;
+  const { records, kind, hidden } = scenery ?? {};
+  const max2 = maximumDistance * maximumDistance;
+  const near2 = lodDistances[0] ** 2, mid2 = lodDistances[1] ** 2;
+  const height = manifest.terrain.maxHeight ?? 0;
   let visibleChunks = 0;
+  let total = 0;
   for (const copy of worldCopies(manifest.world.wrapX)) {
     const copyOffset = (copy - 1) * manifest.world.width;
     for (let chunkIndex = 0; chunkIndex < ranges.length; chunkIndex += 1) {
@@ -95,7 +103,8 @@ export function buildPropVisibility(
       const distance = Math.hypot(
         centerX - cameraPosition[0], centerZ - cameraPosition[2], cameraPosition[1],
       );
-      if (distance > maximumDistance + chunkRadius || !intersectsView(centerX, centerZ, chunkRadius)) continue;
+      if (distance > maximumDistance + chunkRadius + height ||
+          !intersectsView(centerX, centerZ, chunkRadius + 16)) continue;
       visibleChunks += 1;
       const lod = distance < lodDistances[0] ? 0 : distance < lodDistances[1] ? 1 : 2;
       const groups = groupMeshes.length === 1 ? [range] : range.groups;
@@ -106,12 +115,41 @@ export function buildPropVisibility(
         const meshLod = Math.min(lod, groupMeshes[meshGroup].length - 1);
         const bucket = buckets[meshGroup][meshLod];
         for (let index = 0; index < groupRange.instanceCount; index += 1) {
-          bucket.push(copy * layerCount + groupRange.firstInstance + index);
+          const id = groupRange.firstInstance + index;
+          if (hidden?.[id]) continue;
+          if (!records || strategic) {
+            bucket.push(copy * layerCount + id);
+            total++;
+            continue;
+          }
+          // A single chunk can span the whole screen. Classify each tree or
+          // plot by its own position before selecting a mesh. Larger bounds
+          // include the area where an off-screen object may cast a shadow.
+          const i = id * 8;
+          const x = records[i] + copyOffset, z = records[i + 1];
+          const dx = x - cameraPosition[0], dz = z - cameraPosition[2];
+          const dy = Math.max(0, cameraPosition[1] - Math.min(20, height));
+          const d2 = dx * dx + dy * dy + dz * dz;
+          if (d2 > max2) continue;
+          if (kind === 0) {
+            const species = records[i + 3];
+            if ((species === 12 || species === 15) && d2 > near2 * 1.65) continue;
+            if ((species === 8 || species === 9 || species === 11) && d2 > mid2 * 1.65) continue;
+            // Keep a stable subset at continent scale. Identity is independent
+            // of draw count, viewport and which wrapped copy is visible.
+            if (d2 > mid2 * 4 && ((Math.imul(id, 2654435761) >>> 0) / 4294967296) >
+              Math.max(0.27, mid2 * 4 / d2)) continue;
+          }
+          const radius = kind === 0 ? 11 : kind === 1 ? 18 : kind === 5 ? 43 : 5;
+          if (!intersectsView(x, z, radius + (d2 < near2 * 1.8 ? 8 : 0))) continue;
+          const level = Math.min(d2 < near2 ? 0 : d2 < mid2 ? 1 : 2, buckets[meshGroup].length - 1);
+          buckets[meshGroup][level].push(copy * layerCount + id);
+          total++;
         }
       }
     }
   }
-  const instances = new Uint32Array(buckets.flat(2).length);
+  const instances = new Uint32Array(total);
   const draws: PropVisibility['draws'] = [];
   let cursor = 0;
   for (let group = 0; group < buckets.length; group += 1) {

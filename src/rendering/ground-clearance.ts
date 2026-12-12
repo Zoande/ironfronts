@@ -25,8 +25,10 @@ export class GroundClearance {
     for(let i=0;i<records.length;i+=8){
       const x=records[i],z=records[i+1];
       // The tree crown can overhang the lane. Keep the trunk clear.
-      const footprint=records[i+7]===4?.739:.42;
-      const radius=isTree ? records[i+2]*.075 : Math.hypot(records[i+2],records[i+4])*footprint*.5;
+      const species = records[i+3];
+      if (isTree && (species===8 || species===9 || species===12 || species===15)) continue;
+      const radius = isTree ? (species===11 ? records[i+2]*1.36 : Math.min(.75,records[i+2]*.23))
+        : Math.hypot(records[i+2],records[i+4])*.49;
       const obstacle={x,z,radius};
       const insert=(center:number)=>{
         const left=Math.max(0,Math.floor((center-radius)/BUCKET));

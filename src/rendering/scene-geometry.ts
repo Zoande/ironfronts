@@ -1,7 +1,8 @@
-import {
-  createBarrierMesh, createBuildingArchetypeMesh, createLampMesh, createSignMesh, createTerrainMesh,
-  createTreeFamilyMesh, uploadIndexedMesh,
-} from './scene-meshes';
+import { FLORA, TOWN_MESHES } from '../../unit-art/scene/catalog';
+import { createTerrainMesh, uploadIndexedMesh, uploadMesh } from './scene-meshes';
+import { floraMesh } from './scenery/flora';
+import type { Lod } from './scenery/kit';
+import { roadsideMesh, townMesh } from './scenery/town';
 import type { WorldManifest } from './types';
 import type { WorldAssetBuffers } from './world-assets';
 
@@ -22,18 +23,23 @@ export function createSceneGeometry(device: GPUDevice, manifest: WorldManifest, 
     hiddenConnectionIndexBuffer, manifest.buffers.hiddenConnectionIndices.count);
   const waterwayMesh = uploadIndexedMesh(device, 'supplied rivers and canals', waterwayVertexBuffer,
     waterwayIndexBuffer, manifest.buffers.waterwayIndices.count);
-  const treeMeshes = (['broadleaf', 'conifer'] as const).map((family) =>
-    [0, 1, 2].map((lod) => createTreeFamilyMesh(device, family, lod as 0 | 1 | 2)));
-  // Must match the archetype bin count scripts/build/build-world.mjs's
-  // chunkInstanceRecords call for buildings uses — see
-  // tests/building-archetype-count.test.ts.
-  const buildingMeshes = Array.from({ length: 8 }, (_, archetype) =>
-    [0, 1].map((lod) => createBuildingArchetypeMesh(device, archetype, lod as 0 | 1)));
-  const lampMesh = createLampMesh(device);
-  const barrierMesh = createBarrierMesh(device);
-  const signMesh = createSignMesh(device);
+  const group = (name: string, draw: (lod: Lod) => ReturnType<typeof townMesh>) =>
+    ([0, 1, 2] as const).map((lod) => {
+      const { vertices, indices } = draw(lod);
+      return uploadMesh(device, name + ' L' + lod, vertices, indices);
+    });
+
+  // Old root packages encode just two canopy bins and eight town bins.
+  const flora = manifest.terrain.sceneryVersion ? FLORA : ['oak', 'fir'] as const;
+  const towns = manifest.terrain.sceneryVersion ? TOWN_MESHES
+    : ['cottage', 'townhouse', 'shop', 'mill', 'clockTower', 'farm', 'villa', 'warehouse'] as const;
+  const treeMeshes = flora.map(name => group(name, lod => floraMesh(name, lod)));
+  const buildingMeshes = towns.map(name => group(name, lod => townMesh(name, lod)));
+  const lampMeshes = group('road lamp', lod => roadsideMesh('lamp', lod));
+  const barrierMeshes = group('fence', lod => roadsideMesh('barrier', lod));
+  const signMeshes = group('sign', lod => roadsideMesh('sign', lod));
   return {
     terrainMeshes, polarCapMesh, waterMeshes, roadMesh, hiddenConnectionMesh, waterwayMesh,
-    treeMeshes, buildingMeshes, lampMesh, barrierMesh, signMesh,
+    treeMeshes, buildingMeshes, lampMeshes, barrierMeshes, signMeshes,
   };
 }

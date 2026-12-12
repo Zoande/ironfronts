@@ -14,6 +14,11 @@ export interface InstanceLayer {
   bindGroup: GPUBindGroup;
   count: number;
   views?: Map<string, VisibleInstanceView>;
+  scenery?: {
+    records: Float32Array;
+    kind: number;
+    hidden?: Uint8Array;
+  };
 }
 
 export interface PerformanceLayerVisibility {

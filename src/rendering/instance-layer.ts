@@ -2,12 +2,12 @@ import { align4 } from './gpu-utils';
 import type { InstanceLayer } from './renderer-types';
 
 export function createInstanceLayer(
-device: GPUDevice,
+  device: GPUDevice,
   label: string, data: ArrayBuffer, count: number, kind: number, layout: GPUBindGroupLayout, mappedInstances = false,
 ): InstanceLayer {
   const buffer = device.createBuffer({
     label: `${label} records`,
-    size: align4(data.byteLength),
+    size: Math.max(32, align4(data.byteLength)),
     usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
   });
   device.queue.writeBuffer(buffer, 0, data);
@@ -31,5 +31,6 @@ device: GPUDevice,
     layout,
     entries,
   });
-  return { buffer, params, bindGroup, count, views };
+  const scenery = mappedInstances ? { kind, records: new Float32Array(data) } : undefined;
+  return { buffer, params, bindGroup, count, views, scenery };
 }

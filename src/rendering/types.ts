@@ -81,6 +81,7 @@ export interface WorldManifest {
     gridResolution: number;
     maxHeight: number;
     shorelineChunks?: number[];
+    sceneryVersion?: number;
   };
   infrastructureChunks: {
     chunksX: number;

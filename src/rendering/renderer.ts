@@ -631,6 +631,22 @@ export class WorldRenderer {
   private async initializeWebGpu(worldBuffers: WorldAssetBuffers, report: ProgressReporter): Promise<void> {
     const { heightBuffer, surfaceBuffer, terrainNormalBuffer, terrainAlbedoBuffer, navigationBuffer, coastBuffer,
       provinceBuffer, borderBuffer, treeBuffer, buildingBuffer, lampBuffer, barrierBuffer, signBuffer } = worldBuffers;
+    if (!this.manifest.terrain.sceneryVersion) {
+      // The unversioned campaign data used arbitrary skyscraper heights.
+      // Adapt once on upload so vehicle clearance agrees with the visible mesh.
+      const lots = new Float32Array(buildingBuffer);
+      for (let i = 0; i < lots.length; i += 8) {
+        const size = Math.min(1, Math.max(0.59, (lots[i + 2] + lots[i + 4]) * 0.06));
+        lots[i + 2] = size * 6.62;
+        lots[i + 3] = size * [3.2, 6.5, 5.1, 5.8, 10.2, 3.8, 4.9, 4.7][lots[i + 7]];
+        lots[i + 4] = size * 5.72;
+      }
+      const fences = new Float32Array(barrierBuffer);
+      for (let i = 0; i < fences.length; i += 8) {
+        fences[i + 2] /= 2.51;
+        fences[i + 4] = 1;
+      }
+    }
     this.groundClearance.addObstacles(new Float32Array(buildingBuffer), false);
     this.politicalCache = new PoliticalCache(
       this.manifest, this.provinceData, this.provinceOwners, this.countryColors, borderBuffer,
@@ -1619,15 +1635,15 @@ export class WorldRenderer {
     const s = this.qualityPreset.propDistanceScale;
     const d2 = (a: number, b: number): [number, number] => [a * s, b * s];
     if (this.performanceLayers.trees) {
-      this.drawPropChunks(pass, this.trees, this.manifest.propChunks.trees, this.geometry.treeMeshes, 'trees', 3_200 * s, d2(900, 1_850));
+      this.drawPropChunks(pass, this.trees, this.manifest.propChunks.trees, this.geometry.treeMeshes, 'trees', 2_950 * s, d2(123, 364));
     }
     if (this.performanceLayers.buildings) {
-      this.drawPropChunks(pass, this.buildings, this.manifest.propChunks.buildings, this.geometry.buildingMeshes, 'buildings', 2_600 * s, d2(850, 1_650));
+      this.drawPropChunks(pass, this.buildings, this.manifest.propChunks.buildings, this.geometry.buildingMeshes, 'buildings', 3_050 * s, d2(178, 537));
     }
     if (this.performanceLayers.roadFurniture && this.qualityPreset.furniture) {
-      this.drawPropChunks(pass, this.lamps, this.manifest.propChunks.lamps, [[this.geometry.lampMesh]], 'roadFurniture', 1_900 * s, d2(1_900, 1_900));
-      this.drawPropChunks(pass, this.barriers, this.manifest.propChunks.barriers, [[this.geometry.barrierMesh]], 'roadFurniture', 1_900 * s, d2(1_900, 1_900));
-      this.drawPropChunks(pass, this.signs, this.manifest.propChunks.signs, [[this.geometry.signMesh]], 'roadFurniture', 1_900 * s, d2(1_900, 1_900));
+      this.drawPropChunks(pass, this.lamps, this.manifest.propChunks.lamps, [this.geometry.lampMeshes], 'roadFurniture', 650 * s, d2(102, 274));
+      this.drawPropChunks(pass, this.barriers, this.manifest.propChunks.barriers, [this.geometry.barrierMeshes], 'roadFurniture', 650 * s, d2(102, 274));
+      this.drawPropChunks(pass, this.signs, this.manifest.propChunks.signs, [this.geometry.signMeshes], 'roadFurniture', 650 * s, d2(102, 274));
     }
   }
 
@@ -1796,6 +1812,7 @@ export class WorldRenderer {
         Math.max(24_000, this.manifest.world.width * 1.2),
         [Number.POSITIVE_INFINITY, Number.POSITIVE_INFINITY],
         (centerX, centerZ, radius) => this.chunkIntersectsView(centerX, centerZ, radius),
+        this.buildings.scenery,
       );
       updateVisibleInstanceView(this.device.queue, view, this.camera.revision, visibility);
     }
@@ -1838,6 +1855,7 @@ export class WorldRenderer {
         maximumDistance,
         lodDistances,
         (centerX, centerZ, radius) => this.chunkIntersectsView(centerX, centerZ, radius),
+        layer.scenery,
       ), budget);
       updateVisibleInstanceView(this.device.queue, view, this.camera.revision, visibility);
     }

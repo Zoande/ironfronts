@@ -1,44 +1,45 @@
-import { readFileSync } from 'node:fs';
-import path from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { DISTRICT_KITS, FLORA, STRUCTURE_ID, TOWN_MESHES } from '../../unit-art/scene/catalog';
+import { createSceneGeometry } from '../../src/rendering/scene-geometry';
+import type { WorldManifest } from '../../src/rendering/types';
+import type { WorldAssetBuffers } from '../../src/rendering/world-assets';
 
-/**
- * The number of building archetypes must agree in three unrelated places:
- * how many meshes the renderer allocates (src/rendering/scene-geometry.ts), how many
- * archetype bins scripts/build/build-world.mjs's chunker groups building instances
- * into, and how many branches src/rendering/scene-meshes.ts actually implements. A
- * mismatch does not error — chunk-visibility.ts's buildPropVisibility clamps
- * `Math.min(group, groupMeshes.length - 1)`, so an under-sized renderer array
- * silently redraws a higher archetype's buildings using a lower archetype's
- * mesh (e.g. all the new archetypes drawn as the landmark) while the shader
- * still reads the real (higher) archetype id from the instance data, hiding
- * whichever materials that mesh happens to have. This is a cheap, GPU-free
- * regression test against exactly that mismatch.
- */
-const renderer = readFileSync(path.join(process.cwd(), 'src/rendering/scene-geometry.ts'), 'utf8');
-const buildWorld = readFileSync(path.join(process.cwd(), 'scripts/build/build-world.mjs'), 'utf8');
-const sceneMeshes = readFileSync(path.join(process.cwd(), 'src/rendering/scene-meshes.ts'), 'utf8');
+const mockDevice = {
+  createBuffer: ({ size }: { size: number }) => ({ size }),
+  queue: { writeBuffer() {} },
+} as unknown as GPUDevice;
 
-describe('building archetype count agrees across renderer, world-build chunker, and mesh generator', () => {
-  it('renderer buildingMeshes length matches build-world.mjs\'s chunker groupCount for buildings', () => {
-    const rendererMatch = renderer.match(/buildingMeshes = Array\.from\(\{ length: (\d+) \}/);
-    const chunkerMatch = buildWorld.match(/chunkInstanceRecords\(generatedInstances\.buildings,[\s\S]*?,\s*(\d+)\)/);
-    expect(rendererMatch, 'could not find buildingMeshes allocation in scene-geometry.ts').not.toBeNull();
-    expect(chunkerMatch, 'could not find the buildings chunker call in build-world.mjs').not.toBeNull();
-    expect(Number(rendererMatch![1])).toBe(Number(chunkerMatch![1]));
+function geometry(sceneryVersion?: number) {
+  vi.stubGlobal('GPUBufferUsage', { VERTEX: 1, INDEX: 2, COPY_DST: 4 });
+  const empty = { count: 0 };
+  return createSceneGeometry(mockDevice, {
+    terrain: { gridResolution: 9, sceneryVersion },
+    buffers: { roadIndices: empty, hiddenConnectionIndices: empty, waterwayIndices: empty },
+  } as WorldManifest, new Proxy({}, { get: () => new ArrayBuffer(4) }) as WorldAssetBuffers);
+}
+
+describe('scenery bin allocation', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('uses the entire compiler catalogue in order with three actual GPU buffers per family', () => {
+    const { treeMeshes, buildingMeshes } = geometry(1);
+    expect(treeMeshes).toHaveLength(FLORA.length);
+    expect(buildingMeshes).toHaveLength(TOWN_MESHES.length);
+    expect(TOWN_MESHES).toHaveLength(30);
+    expect(FLORA).toHaveLength(16);
+    for (const [i, name] of TOWN_MESHES.entries()) expect(STRUCTURE_ID[name]).toBe(i);
+    for (const meshes of [...treeMeshes, ...buildingMeshes]) {
+      expect(meshes).toHaveLength(3);
+      for (const mesh of meshes) expect(mesh.index.size).toEqual(mesh.indexCount * 2);
+    }
+    const regions = Object.values(DISTRICT_KITS);
+    expect(new Set(regions.map(kit => kit.join(','))).size).toBe(6);
+    for (const type of regions.flat()) expect(TOWN_MESHES).toContain(type);
   });
 
-  it('scene-meshes.ts implements exactly that many archetype branches (0..N-1)', () => {
-    const rendererMatch = renderer.match(/buildingMeshes = Array\.from\(\{ length: (\d+) \}/)!;
-    const archetypeCount = Number(rendererMatch[1]);
-    const fnStart = sceneMeshes.indexOf('function createBuildingArchetypeMesh');
-    const fnBody = sceneMeshes.slice(fnStart, sceneMeshes.indexOf('\n}', fnStart));
-    for (let archetype = 0; archetype < archetypeCount - 1; archetype += 1) {
-      expect(fnBody, `missing an explicit branch for archetype ${archetype}`).toContain(`archetype === ${archetype}`);
-    }
-    // The last archetype must be the final catch-all `else` branch, not an
-    // explicit check — otherwise it would fall through undetected.
-    expect(fnBody, `archetype ${archetypeCount - 1} should be the final catch-all branch, not an explicit check`)
-      .not.toContain(`archetype === ${archetypeCount - 1}`);
+  it('keeps the original eight building and two tree bins for an unversioned campaign', () => {
+    const { buildingMeshes, treeMeshes } = geometry();
+    expect(buildingMeshes).toHaveLength(8);
+    expect(treeMeshes).toHaveLength(2);
   });
 });
