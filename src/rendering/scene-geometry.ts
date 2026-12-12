@@ -1,10 +1,44 @@
 import { FLORA, TOWN_MESHES } from '../../unit-art/scene/catalog';
-import { createTerrainMesh, uploadIndexedMesh, uploadMesh } from './scene-meshes';
+import { createTerrainMesh, type Mesh, uploadIndexedMesh, uploadMesh } from './scene-meshes';
+import { facilityMesh, type FacilityDesign } from './scenery/facilities';
 import { floraMesh } from './scenery/flora';
 import type { Lod } from './scenery/kit';
 import { roadsideMesh, townMesh } from './scenery/town';
 import type { WorldManifest } from './types';
 import type { WorldAssetBuffers } from './world-assets';
+
+/**
+ * Dense districts use only a few of the designs. Tallies change with recon
+ * and construction. Upload a mesh only when a nonempty visibility bucket
+ * first needs its level of detail, and retire superseded stages promptly.
+ */
+function createFacilityLibrary(device: GPUDevice) {
+  const active = new Map<string, Array<Mesh | undefined>>();
+  return (designs: readonly FacilityDesign[]) => {
+    const live = new Set<string>();
+    const groups = designs.map(design => {
+      const key = [design.type, design.tier, design.stage].join('-');
+      live.add(key);
+      const meshes = active.get(key) ?? [];
+      active.set(key, meshes);
+      return ([0, 1, 2] as const).map(lod => () => {
+        const current = meshes[lod];
+        if (current) return current;
+        const { vertices, indices } = facilityMesh(design, lod);
+        return (meshes[lod] = uploadMesh(device, key + ' L' + lod, vertices, indices));
+      });
+    });
+    for (const [key, meshes] of active) {
+      if (live.has(key)) continue;
+      active.delete(key);
+      for (const mesh of meshes) {
+        mesh?.vertex.destroy();
+        mesh?.index.destroy();
+      }
+    }
+    return groups;
+  };
+}
 
 export function createSceneGeometry(device: GPUDevice, manifest: WorldManifest, buffers: WorldAssetBuffers) {
   const {
@@ -41,5 +75,6 @@ export function createSceneGeometry(device: GPUDevice, manifest: WorldManifest, 
   return {
     terrainMeshes, polarCapMesh, waterMeshes, roadMesh, hiddenConnectionMesh, waterwayMesh,
     treeMeshes, buildingMeshes, lampMeshes, barrierMeshes, signMeshes,
+    facilities: createFacilityLibrary(device),
   };
 }

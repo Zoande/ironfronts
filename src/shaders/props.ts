@@ -101,6 +101,28 @@ fn propVertex(input: PropVertexInput, @builtin(instance_index) index: u32) -> Pr
       let wave = sin(11.0 * local.x - uniforms.sunTime.w * 4.7 + seed * 5.3);
       local.z += wave * (0.035 + uniforms.weather.x * 0.029) / size.z;
     }
+    if (rig == 3u) {
+      let pivot = vec2f(-0.415, -0.286);
+      let v = (local.xz - pivot) * size.xz;
+      let wind = windAt(centre);
+      let angleWind = atan2(wind.y, wind.x) - angle;
+      let wave = uniforms.sunTime.w * 4.9 - v.x * 1.4 + seed * 5.3;
+      let flutter = vec2f(0.0, v.x * 0.069 * sin(wave));
+      local = vec3f(spin(v + flutter, angleWind) / size.xz + pivot,
+        local.y + v.x * (sin(wave * 0.83) * 0.04 + uniforms.weather.x * 0.084) / size.y).xzy;
+      normal = spinY(normal / size, angleWind) * size;
+    }
+    if (rig == 4u) {
+      local.x += 0.076 * sin(uniforms.sunTime.w * 0.32 + seed * 6.28);
+    }
+    if (rig >= 5u && rig <= 7u) {
+      let beat = uniforms.sunTime.w * 0.52 + 3.71 * seed;
+      let shift = sin(beat) * 1.25;
+      let sign = select(-1.0, 1.0, rig == 5u);
+      let k = select(0.0, sign * clamp(1.12 - local.y * 8.77, 0.0, 1.0), rig != 6u);
+      local.x += (shift + sin(beat * 10.0) * 0.235 * k * abs(cos(beat))) / size.x;
+      local.y += max(0.0, cos(beat * 10.0) * k * cos(beat)) * 0.114 / size.y;
+    }
   }
   local *= size;
   normal = normalize(normal / size);

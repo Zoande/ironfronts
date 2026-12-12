@@ -1,6 +1,6 @@
 /** Display-referred swatches. The material travels on each triangle so the
  * same meshes can be used in the map, the preview window and the sun pass. */
-const colors = {
+export const scenerySwatches = {
   render: 0xe9ce9d, roof: 0xad4824, trim: 0xf6e2b9, stone: 0x9b896f,
   brick: 0xad6040, slate: 0x48515a, glass: 0x20343b, shutter: 0x34615b,
   oak: 0x845431, wood: 0x5b3924, iron: 0x3f4440, copper: 0x4d8075,
@@ -17,8 +17,8 @@ const colors = {
   frond: 0x588238, clay: 0xb98c66, eave: 0x6e3522, plaster: 0xf2dbae,
   shadow: 0x605944, rubber: 0x242522, block: 0x857a66, rope: 0xcca466,
 } as const;
-export const M = Object.fromEntries(Object.keys(colors).map((name, id) => [name, id])) as Record<keyof typeof colors, number>;
-const triples = Object.values(colors).map(hex => [16, 8, 0].map(k => (((hex >> k) & 255) / 255).toFixed(4)));
+export const M = Object.fromEntries(Object.keys(scenerySwatches).map((name, id) => [name, id])) as Record<keyof typeof scenerySwatches, number>;
+const triples = Object.values(scenerySwatches).map(hex => [16, 8, 0].map(k => (((hex >> k) & 255) / 255).toFixed(4)));
 export const sceneryPalette = /* wgsl */ `
 const paint = array<vec3f, ${triples.length}>(
   ${triples.map(rgb => 'vec3f(' + rgb.join(', ') + ')').join(',\n  ')}

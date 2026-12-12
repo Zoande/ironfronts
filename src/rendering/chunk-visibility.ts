@@ -72,7 +72,7 @@ export function buildTerrainVisibility(
 export function buildPropVisibility(
   manifest: WorldManifest,
   ranges: PropChunkRange[],
-  groupMeshes: Mesh[][],
+  groupMeshes: (Mesh | (() => Mesh))[][],
   layerCount: number,
   cameraPosition: ArrayLike<number>,
   maximumDistance: number,
@@ -157,7 +157,9 @@ export function buildPropVisibility(
       const bucket = buckets[group][lod];
       if (!bucket.length) continue;
       instances.set(bucket, cursor);
-      draws.push({ mesh: groupMeshes[group][lod], firstInstance: cursor, instanceCount: bucket.length, lod });
+      const model = groupMeshes[group][lod];
+      const mesh = typeof model === 'function' ? model() : model;
+      draws.push({ mesh, firstInstance: cursor, instanceCount: bucket.length, lod });
       cursor += bucket.length;
     }
   }
