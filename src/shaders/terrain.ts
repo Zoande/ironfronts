@@ -72,13 +72,14 @@ fn farmlandUv(p: vec2f) -> vec2f {
 
 // Smooth the occupancy masks across biome boundaries. The filters for
 // colour alone cannot soften the edge of a categorical material.
-fn groundCover(uv: vec2f) -> vec2f {
+fn groundCover(uv: vec2f) -> vec3f {
   let s = surfaceAt(uv);
   let farm = (s.r == 0u || s.r == 1u) && s.g != 1u && s.g < 6u && s.a > 0u;
-  return vec2f(select(0.0, select(0.93, 0.51, s.r == 1u), farm), select(0.0, 1.0, s.r == 2u));
+  let siteAmount = select(0.0, (f32(s.b) - 128.0) / 127.0, s.a > 0u && uniforms.terrainInfo.z > 0.0);
+  return vec3f(select(0.0, select(0.93, 0.51, s.r == 1u), farm), select(0.0, 1.0, s.r == 2u), siteAmount);
 }
 
-fn coverAt(uv: vec2f) -> vec2f {
+fn coverAt(uv: vec2f) -> vec3f {
   let cell = 1.0 / vec2f(textureDimensions(surfaceTexture));
   let p = uv / cell - 0.5;
   let a = (floor(p) + 0.5) * cell;
@@ -171,7 +172,7 @@ fn terrainFragment(input: TerrainVertexOutput) -> @location(0) vec4f {
     let arable = (1.0 - smoothstep(0.065, 0.29, slope)) * (1.0 - smoothstep(18.0, 34.0, elevation))
       * (1.0 - smoothstep(0.36, 0.82, bankField.g))
       * (1.0 - smoothstep(0.22, 0.73, roadData.g));
-    let landUse = coverage.x;
+    let landUse = coverage.x * (1.0 - smoothstep(0.04, 0.56, abs(coverage.z)));
     let cover = arable * fertility * landUse * (1.0 - smoothstep(1050.0, 3500.0, uniforms.interaction.y));
     let meadow = fields * mix(vec3f(0.82, 0.97, 0.89), vec3f(1.13, 1.06, 1.03), broad.r);
     baseColor = mix(baseColor, meadow * (1.0 + stubble + (cracks.r - 0.5) * 0.18), cover);
@@ -183,6 +184,24 @@ fn terrainFragment(input: TerrainVertexOutput) -> @location(0) vec4f {
     let closeDetail = 1.0 - smoothstep(0.41, 2.42, radius);
     baseColor *= 1.0 + (grainLuma - normalization) * (0.31 + closeDetail * 0.24)
       + ((noise.r - 0.5) * 0.13 + (noise.b - 0.54) * 0.084) * closeDetail;
+  }
+  // Canopy and built-up masks follow the same plots as the instanced
+  // meshes. At atlas height retain their mass after individual roofs fade.
+  let town = smoothstep(0.16, 0.88, coverage.z + (roughness.g - 0.5) * 0.21);
+  let canopy = smoothstep(0.06, 0.76, -coverage.z);
+  let crown = mix(vec3f(0.169,0.27,0.166), vec3f(0.47,0.52,0.247), cracks.g);
+  let closeTrees = 1.0 - smoothstep(930.0, 2750.0, distanceToCamera);
+  baseColor = mix(baseColor, crown * (0.8 + roughness.b * 0.27), canopy * (0.79 - 0.13 * closeTrees));
+  if (town > 0.001) {
+    let course = vec2f(dot(p.xz, vec2f(1.09,0.52)),dot(p.xz,vec2f(-0.88,1.92)));
+    let joints = course + vec2f(floor(course.y) * 0.5, 0.0);
+    let rel = abs(fract(joints) - 0.5);
+    let gap = smoothstep(0.411, 0.492, max(rel.x,rel.y));
+    let stonework = (noiseHash(floor(joints)) * 0.089 - gap * 0.17) * (1.0 - smoothstep(0.038,0.24,radius));
+    let pavement = mix(vec3f(0.48,0.412,0.322), vec3f(0.753,0.699,0.592), roughness.g) *
+      (0.94 + stonework + (cracks.r - 0.43) * 0.26);
+    let atlasTile = mix(vec3f(0.49,0.351,0.28), vec3f(0.696,0.525,0.37), roughness.b);
+    baseColor = mix(baseColor, mix(atlasTile, pavement, closeTrees), town * 0.94);
   }
   // The actual road ribbon owns the near view. Its wider bank and an
   // antialiased ground trace continue through the transition to the atlas.

@@ -20,7 +20,10 @@ struct InfrastructureOutput {
 @vertex
 fn infrastructureVertex(input: InfrastructureInput, @builtin(instance_index) instanceIndex: u32) -> InfrastructureOutput {
   let copyOffset = f32(i32(instanceIndex) - 1) * uniforms.map.x;
-  let worldPosition = input.position + vec3f(copyOffset, 0.0, 0.0);
+  var worldPosition = input.position + vec3f(copyOffset, 0.0, 0.0);
+  // Geometric shore shelves rise to sea level + 0.38, including the
+  // verge of the final approach to a town. Keep the draped lane on top.
+  if (input.kind < 0.5) { worldPosition.y = max(worldPosition.y, SEA_LEVEL + 0.50); }
   let cameraDistance = distance(uniforms.camera.xyz, worldPosition);
   var output: InfrastructureOutput;
   output.position = uniforms.viewProjection * vec4f(worldPosition, 1.0);
@@ -76,6 +79,15 @@ fn infrastructureFragment(input: InfrastructureOutput) -> @location(0) vec4f {
     color = mix(color, vec3f(0.53, 0.411, 0.276), ruts * closeUp * 0.54);
     color = mix(color, vec3f(0.556, 0.53, 0.265), median * worn.g * closeUp * 0.6);
     color = mix(color, vec3f(0.452, 0.385, 0.219), verge * 0.82);
+    let mask = surfaceAt(mapUv);
+    let street = select(0.0, smoothstep(140.0,244.0,f32(mask.b)), mask.a > 0u && uniforms.terrainInfo.z > 0.0);
+    let bond = vec2f(input.roadUv.x * 2.73, input.roadUv.y * 6.72);
+    let row = vec2f(bond.x, bond.y + floor(bond.x) * 0.5);
+    let seams = abs(fract(row) - 0.5);
+    let blocks = 1.0 - smoothstep(0.4,0.488,max(seams.x,seams.y)) * closeUp * 0.19
+      + (noiseHash(floor(row)) - 0.5) * closeUp * 0.089;
+    let stone = vec3f(0.54,0.493,0.405) * (blocks + variation - ruts * 0.08);
+    color = mix(color, stone, street * 0.87);
     alpha *= (1.0 - smoothstep(0.68 - region * 0.27, 1.0, crossRoad + variation * 0.52))
       * (0.885 - 0.49 * region);
     if (alpha < 0.038) { discard; }

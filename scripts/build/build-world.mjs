@@ -9,6 +9,9 @@ import { blurField, clamp, distanceToValue } from '../world/raster.mjs';
 import { writeTypedArtifact } from '../world/artifact-writer.mjs';
 import { buildBorders, buildConnections, chunkInstanceRecords, chunkLineRecords } from '../world/chunk-packing.mjs';
 import { buildInstances } from '../world/instances.mjs';
+import { districts } from '../world/districts.mjs';
+import { FLORA, TOWN_MESHES } from '../../unit-art/scene/catalog.ts';
+import { SITE_STRIDE } from '../../unit-art/scene/plots.ts';
 import { generateTopography } from '../world/topography.mjs';
 import { buildBankField, findShorelineChunks } from '../world/water-fields.mjs';
 import { buildWaterways } from '../world/waterways.mjs';
@@ -357,10 +360,12 @@ async function compileMap(output, hydrology) {
     fieldWidth: FIELD_WIDTH, fieldHeight: FIELD_HEIGHT, roadFieldWidth: ID_WIDTH, roadFieldHeight: ID_HEIGHT,
     worldWidth: WORLD_WIDTH, worldHeight: WORLD_HEIGHT,
   });
+  let campaignSurface;
   if (hydrology) {
     // Reuse the canonical coordinates even when a graded river cut has
     // changed the renderer's local choice of which route would be visible.
     const campaign = HYDROLOGY_ONLY ? FINAL_OUTPUT : OUTPUT;
+    campaignSurface = await readFile(path.join(campaign, 'surface.rgba8'));
     const network = JSON.parse(await readFile(path.join(campaign, 'road-network.json'), 'utf8'));
     const bytes = await readFile(path.join(campaign, 'road-centerlines.f32'));
     const centers = new Float32Array(bytes.buffer, bytes.byteOffset, bytes.byteLength / 4);
@@ -389,15 +394,40 @@ async function compileMap(output, hydrology) {
   }
   const capitalProvinceIds = new Set(countries.map((country) => country.capitalProvinceId));
   console.log(`Marking ${capitalProvinceIds.size} capital provinces for a building-density boost.`);
-  const generatedInstances = buildInstances(
+  const provinceDetails = {
+    version: 1,
+    provinces: metadata.provinces.map((province) => ({
+      id: province.province_id,
+      center: [province.center_x, province.center_y],
+      terrainId: province.terrain_type_id,
+      visualBiome: province.visual_terrain_tag ?? '',
+      population: province.population ?? 0,
+      coastal: province.coastal_flag,
+    })),
+  };
+
+  const generatedInstances = hydrology ? districts({
+    provinces: provinceDetails.provinces, provinceIds, heights, surface, campaignSurface, coastField: bankField.field, waterwayField,
+    width: FIELD_WIDTH, height: FIELD_HEIGHT, worldWidth: WORLD_WIDTH, worldHeight: WORLD_HEIGHT,
+    coastWidth: ID_WIDTH, coastHeight: ID_HEIGHT, wrapX: !EUROPE, capitalProvinceIds,
+    network: infrastructure.roadNetwork, centers: infrastructure.roadCenterlines,
+  }) : buildInstances(
     metadata.provinces, geometryById, provinceIds, areaCounts, placementClearance, infrastructure.cityPlans, capitalProvinceIds,
   );
-  console.log(`Rejected ${generatedInstances.audit.rejectedCoastalFootprints} building footprints overlapping open water across ${generatedInstances.audit.coastalProvincesAffected} coastal provinces.`);
-  const treeChunks = chunkInstanceRecords(generatedInstances.trees, (data, offset) => data[offset + 3] === 2 ? 1 : 0, 2);
-  const buildingChunks = chunkInstanceRecords(generatedInstances.buildings, (data, offset) => Math.round(data[offset + 7]), 8);
-  const lampChunks = chunkInstanceRecords(infrastructure.lamps);
-  const barrierChunks = chunkInstanceRecords(infrastructure.barriers);
-  const signChunks = chunkInstanceRecords(infrastructure.signs);
+  if (hydrology) {
+    Object.assign(infrastructure.showcases, generatedInstances.showcases);
+    const { districts, settlements } = generatedInstances.audit;
+    console.log(`Planned ${settlements} towns, ${districts.ports} quays and ${districts.placed} construction sites.`);
+  } else console.log(`Rejected ${generatedInstances.audit.rejectedCoastalFootprints} building footprints overlapping open water across ${generatedInstances.audit.coastalProvincesAffected} coastal provinces.`);
+  const treeChunks = hydrology
+    ? chunkInstanceRecords(generatedInstances.trees, (data, offset) => data[offset + 3], FLORA.length)
+    : chunkInstanceRecords(generatedInstances.trees, (data, offset) => data[offset + 3] === 2 ? 1 : 0, 2);
+  const buildingChunks = chunkInstanceRecords(generatedInstances.buildings, (data, offset) => Math.round(data[offset + 7]),
+    hydrology ? TOWN_MESHES.length : 8);
+  const dressing = hydrology ? generatedInstances : infrastructure;
+  const lampChunks = chunkInstanceRecords(dressing.lamps);
+  const barrierChunks = chunkInstanceRecords(dressing.barriers);
+  const signChunks = chunkInstanceRecords(dressing.signs);
   const trees = treeChunks.data;
   const buildings = buildingChunks.data;
   const borderChunks = chunkLineRecords(buildBorders(riverAlignedBorderData, heights));
@@ -419,18 +449,6 @@ async function compileMap(output, hydrology) {
     name: province.name,
     terrain: province.terrain_type,
   }));
-  const provinceDetails = {
-    version: 1,
-    provinces: metadata.provinces.map((province) => ({
-      id: province.province_id,
-      center: [province.center_x, province.center_y],
-      terrainId: province.terrain_type_id,
-      visualBiome: province.visual_terrain_tag ?? '',
-      population: province.population ?? 0,
-      coastal: province.coastal_flag,
-    })),
-  };
-
   let maxHeight = 0;
   for (const height of heights) maxHeight = Math.max(maxHeight, height);
 
@@ -445,7 +463,7 @@ async function compileMap(output, hydrology) {
       landConnections: connectionData.segments.filter((segment) => segment.medium === 'land').length,
       legacyWaterCrossingFlags: suppressedLandConnections.size,
     },
-    props: {
+    props: hydrology ? generatedInstances.audit : {
       rejectedCoastalFootprints: generatedInstances.audit.rejectedCoastalFootprints,
       coastalProvincesAffected: generatedInstances.audit.coastalProvincesAffected,
     },
@@ -479,6 +497,7 @@ async function compileMap(output, hydrology) {
       waterwayVertices: { url: 'waterway-vertices.f32', count: waterways.vertices.length / 10, stride: 10 },
       waterwayIndices: { url: 'waterway-indices.u32', count: waterways.indices.length, stride: 1 },
       waterwayNetworkLines: { url: 'waterway-network-lines.f32', count: waterways.networkLines.length / 8, stride: 8, lazy: true },
+      ...(hydrology && { sites: { url: 'sites.f32', count: generatedInstances.sites.length / SITE_STRIDE, stride: SITE_STRIDE } }),
       trees: { url: 'trees.f32', count: trees.length / 8, stride: 8 },
       buildings: { url: 'buildings.f32', count: buildings.length / 8, stride: 8 },
       lamps: { url: 'lamps.f32', count: lampChunks.data.length / 8, stride: 8 },
@@ -487,7 +506,7 @@ async function compileMap(output, hydrology) {
     },
     terrain: {
       chunksX: 32, chunksY: 16, gridResolution: 49, maxHeight,
-      ...(hydrology && { shorelineChunks: findShorelineChunks(terrainTopology, riverMask, ID_WIDTH, ID_HEIGHT, 32, 16, !EUROPE) }),
+      ...(hydrology && { sceneryVersion: 1, shorelineChunks: findShorelineChunks(terrainTopology, riverMask, ID_WIDTH, ID_HEIGHT, 32, 16, !EUROPE) }),
     },
     infrastructureChunks: { ...infrastructure.chunkRanges, waterways: waterways.chunkRanges },
     borderChunks: {
@@ -548,6 +567,7 @@ async function compileMap(output, hydrology) {
     'waterway-vertices.f32': waterways.vertices,
     'waterway-indices.u32': waterways.indices,
     'waterway-network-lines.f32': waterways.networkLines,
+    ...(hydrology && { 'sites.f32': generatedInstances.sites }),
     'trees.f32': trees,
     'buildings.f32': buildings,
     'lamps.f32': lampChunks.data,

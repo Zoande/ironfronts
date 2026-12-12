@@ -3,6 +3,7 @@ import { loadArmyMarkerPlateTexture, loadArmyRosterPlateTexture, loadArmyUnitSil
 import type { CanvasMapRenderer } from './canvas2d/renderer';
 import { requestWebGpuDevice } from './gpu-device';
 import { createInstanceLayer } from './instance-layer';
+import { groundBuildings } from './scenery/foundation';
 import { createSceneGeometry } from './scene-geometry';
 import { generateRoadJunctions } from '../graphics/road-junctions';
 import type { ArmyMotionSample, ArmyPickEntry } from './army-motion';
@@ -631,23 +632,16 @@ export class WorldRenderer {
   private async initializeWebGpu(worldBuffers: WorldAssetBuffers, report: ProgressReporter): Promise<void> {
     const { heightBuffer, surfaceBuffer, terrainNormalBuffer, terrainAlbedoBuffer, navigationBuffer, coastBuffer,
       provinceBuffer, borderBuffer, treeBuffer, buildingBuffer, lampBuffer, barrierBuffer, signBuffer } = worldBuffers;
+    const foundations = groundBuildings(buildingBuffer, (x, z) => this.sampleHeight(x, z), !this.manifest.terrain.sceneryVersion);
+    this.groundClearance.addObstacles(foundations, false);
+    const fences = this.manifest.terrain.sceneryVersion ? barrierBuffer : barrierBuffer.slice(0);
     if (!this.manifest.terrain.sceneryVersion) {
-      // The unversioned campaign data used arbitrary skyscraper heights.
-      // Adapt once on upload so vehicle clearance agrees with the visible mesh.
-      const lots = new Float32Array(buildingBuffer);
-      for (let i = 0; i < lots.length; i += 8) {
-        const size = Math.min(1, Math.max(0.59, (lots[i + 2] + lots[i + 4]) * 0.06));
-        lots[i + 2] = size * 6.62;
-        lots[i + 3] = size * [3.2, 6.5, 5.1, 5.8, 10.2, 3.8, 4.9, 4.7][lots[i + 7]];
-        lots[i + 4] = size * 5.72;
-      }
-      const fences = new Float32Array(barrierBuffer);
-      for (let i = 0; i < fences.length; i += 8) {
-        fences[i + 2] /= 2.51;
-        fences[i + 4] = 1;
+      const records = new Float32Array(fences);
+      for (let i = 0; i < records.length; i += 8) {
+        records[i + 2] /= 2.51;
+        records[i + 4] = 1;
       }
     }
-    this.groundClearance.addObstacles(new Float32Array(buildingBuffer), false);
     this.politicalCache = new PoliticalCache(
       this.manifest, this.provinceData, this.provinceOwners, this.countryColors, borderBuffer,
     );
@@ -758,9 +752,9 @@ export class WorldRenderer {
 
     report('Uploading world geometry', 0.78);
     this.trees = createInstanceLayer(this.device, 'trees', treeBuffer, this.manifest.buffers.trees.count, 0, this.instanceLayout, true);
-    this.buildings = createInstanceLayer(this.device, 'buildings', buildingBuffer, this.manifest.buffers.buildings.count, 1, this.instanceLayout, true);
+    this.buildings = createInstanceLayer(this.device, 'buildings', foundations.buffer, this.manifest.buffers.buildings.count, 1, this.instanceLayout, true);
     this.lamps = createInstanceLayer(this.device, 'road lamps', lampBuffer, this.manifest.buffers.lamps.count, 2, this.instanceLayout, true);
-    this.barriers = createInstanceLayer(this.device, 'road barriers', barrierBuffer, this.manifest.buffers.barriers.count, 3, this.instanceLayout, true);
+    this.barriers = createInstanceLayer(this.device, 'road barriers', fences, this.manifest.buffers.barriers.count, 3, this.instanceLayout, true);
     this.signs = createInstanceLayer(this.device, 'road signs', signBuffer, this.manifest.buffers.signs.count, 4, this.instanceLayout, true);
     this.borders = createInstanceLayer(this.device, 'borders', borderBuffer, this.manifest.buffers.borders.count, 0, this.lineLayout);
     if (this.coreTerritoryView) this.politicalCache.setBorderOwners(this.scenarioProvinceOwners, this.device, this.borders.buffer);
@@ -1583,7 +1577,7 @@ export class WorldRenderer {
       viewport: [this.canvas.width, this.canvas.height, this.effectiveRenderScale, 1 / this.canvas.height],
       map: [this.manifest.world.width, this.manifest.world.height, this.manifest.terrain.maxHeight, this.debugView],
       interaction: [this.hoveredId, this.camera.distance, tintMode, countryBordersEnabled],
-      terrainInfo: [this.manifest.terrain.chunksX, this.manifest.terrain.chunksY, this.manifest.terrain.gridResolution, this.showWireframe ? 1 : 0],
+      terrainInfo: [this.manifest.terrain.chunksX, this.manifest.terrain.chunksY, this.manifest.terrain.sceneryVersion ?? 0, this.showWireframe ? 1 : 0],
       lighting: [lighting.daylight, lighting.twilight, lighting.night, this.environment.dayPhase],
       sky: [...skyColor, this.edgeFogWidth],
       // weather.y = quality index (0 low .. 3 ultra), weather.z = 0..1 detail

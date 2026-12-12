@@ -72,7 +72,8 @@ fn propVertex(input: PropVertexInput, @builtin(instance_index) index: u32) -> Pr
   let kind = instanceParams.kind;
   let id = u32(input.materialPart + 0.5) & 63u;
   let rig = u32(input.materialPart + 0.5) >> 6u;
-  var ground = heightAt(centre / uniforms.map.xy);
+  var ground = record.b.w;
+  if (kind != 1u && kind != 5u) { ground = max(0.7, heightAt(centre / uniforms.map.xy)); }
   var angle = record.b.y;
   var size = vec3f(record.a.zw, record.b.x);
   var local = input.position;
@@ -85,7 +86,7 @@ fn propVertex(input: PropVertexInput, @builtin(instance_index) index: u32) -> Pr
     size.y *= clamp(record.b.y, 0.75, 1.3);
     seed = clamp(record.b.w, 0.0, 1.0);
     if (isLeaf(id)) {
-      let mixColor = mix(vec3f(0.65,0.81,0.87), vec3f(1.28,1.07,0.72), seed);
+      let mixColor = mix(vec3f(0.72,0.84,0.92), vec3f(1.14,0.98,0.73), seed);
       color *= mixColor * mix(0.68,1.17, smoothstep(0.0, 6.7, local.y));
     }
   } else {
@@ -161,10 +162,12 @@ fn propFragment(input: PropVertexOutput) -> @location(0) vec4f {
     // Rotate the projection away from the crown poles.
     let foliage = detailMap(input.local.xz + input.local.y * vec2f(0.39,0.65), layer, 3.13, footprint);
     color *= clamp(0.66 + foliage.g * 0.97, 0.63, 1.4);
+    let flecks = detailMap(input.local.xy + input.local.z * vec2f(0.37,0.45), 9, 1.53, footprint);
+    color *= 0.91 + 0.39 * (flecks.b - 0.42);
     let translucent = max(0.0, dot(view, -uniforms.sunTime.xyz));
     let edge = pow(clamp(1.0 - dot(n, view), 0.0, 1.0), 2.42);
     shade = max(litShade, mix(vec3f(0.34, 0.40, 0.47), vec3f(0.0), day));
-    extra = (0.035 + 0.22 * translucent * translucent) * edge * vec3f(1.0, 0.86, 0.36) * day;
+    extra = (0.021 + 0.14 * translucent * translucent) * edge * vec3f(1.0, 0.86, 0.36) * day;
   } else {
     let wet = uniforms.weather.x;
     let brick = id == ${M.brick}u || id == ${M.block}u;

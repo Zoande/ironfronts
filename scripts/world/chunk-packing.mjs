@@ -76,7 +76,7 @@ export function chunkInstanceRecords(source, groupForRecord = () => 0, groupCoun
     const group = clamp(groupForRecord(source, offset), 0, groupCount - 1);
     buckets[chunkY * chunksX + chunkX][group].push(...source.subarray(offset, offset + stride));
   }
-  const records = [];
+  const data = new Float32Array(source.length);
   const ranges = [];
   let firstInstance = 0;
   for (const chunkGroups of buckets) {
@@ -85,10 +85,10 @@ export function chunkInstanceRecords(source, groupForRecord = () => 0, groupCoun
     for (const groupRecords of chunkGroups) {
       const instanceCount = groupRecords.length / stride;
       groups.push({ firstInstance, instanceCount });
-      records.push(...groupRecords);
+      data.set(groupRecords, firstInstance * stride);
       firstInstance += instanceCount;
     }
     ranges.push({ firstInstance: chunkFirst, instanceCount: firstInstance - chunkFirst, groups });
   }
-  return { data: new Float32Array(records), ranges };
+  return { data, ranges };
 }

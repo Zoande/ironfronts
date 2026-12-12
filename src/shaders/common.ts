@@ -142,7 +142,7 @@ fn visualRiverAt(uvInput: vec2f) -> f32 { return waterwayFieldAt(uvInput).g; }
 // riverbed or embankment. The gameplay and water heightfields stay intact.
 fn roadSurfaceAt(uv: vec2f) -> f32 {
   let lift = max(0.0, roadAt(uv).r * 255.0 - 128.0) / 12.7;
-  return heightAt(uv) + lift;
+  return max(0.73, heightAt(uv)) + lift;
 }
 
 fn terrainNormal(uv: vec2f) -> vec3f {
