@@ -1,5 +1,7 @@
 # Visual studies
 
+[Ironfronts visual overhaul proposal and six concept studies](campaign-art/README.md)
+
 [Campaign unit art and build instructions](../unit-art/README.md)
 
 [Road engagement recording](assets/engagement/road-engagement.mp4) · [Map presentation plan](map-presentation-plan.md)
