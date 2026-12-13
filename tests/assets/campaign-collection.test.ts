@@ -141,7 +141,10 @@ describe('campaign miniatures',()=>{
           triangles=m.indices.length/3;
         }
         const sizes=lods.map(m=>inspect(m,design.id));
-        if(isAirframe(family))for(const m of lods) engineClearance(m,design.id,groundPitch(family,design.level));
+        if(isAirframe(family))for(const [i,m] of lods.entries()) {
+          engineClearance(m,design.id,groundPitch(family,design.level));
+          expect(sizes[i].minY,design.id+' wheel contact').toBeCloseTo(0,5);
+        }
         const water=hullSize(design);
         if(water) {
           const margin=hullClearance(design)!;

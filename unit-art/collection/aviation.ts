@@ -147,6 +147,11 @@ export function landingGear(m:Sculpt,g:Gear) {
   m.joint((fixed?'Spat':'Gear')+'.Tail',pivot,()=>{
     m.rod(pivot,hub,tr*.284,P.iron,7);
     if(m.mid)for(const s of sides)m.beam(mix(pivot,hub,.63),plus(hub,[s*tr*.501,0,0]),.038,.033,P.steel);
+    if(side && !fixed && !angle)for(const d of sides) {
+      const base=plus(pivot,[d*.076,-.023,.337]);
+      m.rod(base,mix(pivot,hub,.762),.027,P.steel,6);
+      if(m.mid)m.rod(mix(base,hub,.139),mix(pivot,hub,.249),.019,P.steel,5);
+    }
     wheel(hub,tr,false);
   });
 }
