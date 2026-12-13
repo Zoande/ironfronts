@@ -1,4 +1,5 @@
-import { isAircraftKind } from '../rendering/army-map-presentation';
+import { airExchange, actorLoss, type AirExchange } from '../rendering/air-effects';
+import { firstActor, lossFrame, type ActorFrame } from '../rendering/visible-actor';
 import { landMuzzlePosition } from '../rendering/land-animation';
 import type { AudioManager } from '../audio/audio-manager';
 import type { RemoteGameSession } from '../client/remote-session';
@@ -20,58 +21,51 @@ export function createCombatFeedback(
     reactNear?(x:number,z:number,delayMs:number):void;
     hasVisibleShooter(armyId: string): boolean;
     landBombardmentTargets: Map<string, { target: string; at: number; air?: boolean }>;
-    lastArmyLandModels: Map<string, { records: Float32Array; designs?: Float32Array; at: number }>;
+    lastArmyLandModels: Map<string, ActorFrame>;
+    onPass?(id: string, target: { x:number; z:number }): void;
   },
 ) {
   const { buildingLabel, gameUnitLabel } = createCatalogPresentation(session);
   const { cameraDistance, hasVisibleShooter, landBombardmentTargets, lastArmyLandModels } = models;
-  // Sample the same representative and patrol orbit the player can currently see.
+  const terrain = (x:number,z:number) => renderer.sampleHeight?.(x,z) ?? .35;
+  const water = (x:number,z:number) => renderer.provinceIdAtWorld(x,z)<0;
   function visibleModel(id: string | undefined, requestedKind?: number) {
     if (!id || session.state.armies[id]?.contact !== 'visible') return;
-    const entry = lastArmyLandModels.get(id);
-    if (!entry || Date.now()-entry.at > 1_000) return;
-    const data = entry.records;
-    for (let i=0; i<data.length; i+=16) {
-      const kind=data[i+3];
-      if (requestedKind===-1 && (!isAircraftKind(kind)||!(data[i+6]&128)))continue;
-      if (requestedKind !== undefined && requestedKind>=0 && requestedKind !== kind) continue;
-      const duration=data[i+14], flags=data[i+6];
-      const t=duration>0 ? Math.min(1,Math.max(0,(Date.now()-entry.at)/(1000*duration))) : 0;
-      const orbit=renderer.unitAnimationTime*.44+data[i+9]*Math.PI*2;
-      const radius=(flags&128) && (flags&64) ? 18 : 0;
-      return { kind, aim:models.aimAtRelease?.(JSON.stringify([id,kind,0])),pitch:flags&2048?data[i+8]:0,heading:data[i+11], height:flags&128 ? 17 : .4,
-        x:data[i]+(data[i+12]-data[i])*t+Math.cos(orbit)*radius,
-        z:data[i+1]+(data[i+13]-data[i+1])*t+Math.sin(orbit)*radius };
-    }
+    return firstActor(lastArmyLandModels.get(id),renderer.unitAnimationTime,terrain,requestedKind);
   }
 
-  const pendingAir:Array<{at:number;source?:string;target?:string;spot:{x:number;z:number};flak:boolean}>=[];
+  type Release = Pick<AirExchange,'amount'|'sequence'|'type'> & {
+    at:number; source?:string; target?:string; spot:{x:number;z:number};
+  };
+  const pendingAir: Release[]=[];
   function releaseAir():void{
+    const time=renderer.unitAnimationTime;
     for(let i=pendingAir.length-1;i>=0;i--){
       const cue=pendingAir[i];
-      if(cue.at>renderer.unitAnimationTime)continue;
+      if(cue.at>time)continue;
       pendingAir.splice(i,1);
-      const source=visibleModel(cue.source,cue.flak?13:-1);
-      const target=visibleModel(cue.target,cue.flak?-1:undefined);
-      const end=target??{...cue.spot,height:cue.flak?17:.4};
-      const duration=source?(cue.flak?460:end.height>8?280:760):0;
-      const now=Date.now(),width=renderer.manifest?.world.width??0;
+      if(time-cue.at>.75 || effectDensityForDistance(cameraDistance())<=0)continue;
+      const flak=cue.type==='flak';
+      const source=visibleModel(cue.source,flak?13:-1);
+      if(!source && cue.sequence>0)continue;
+      const target=visibleModel(cue.target,flak?-1:undefined);
+      const end=target??{...cue.spot,height:flak || cue.type==='air'?17:.4};
+      const width=renderer.manifest?.world.wrapX?renderer.manifest.world.width:0;
+      let from:AirExchange['from']=source;
       if(source){
-        const heading=Math.atan2(wrappedDeltaX(source.x,end.x,width),source.z-end.z);
-        const socket=cue.flak && renderer.landWeaponSocket(source.kind);
-        const from=socket?landMuzzlePosition(source.x,source.z,source.aim??heading,socket.point,socket.scale,socket.pivot,source.heading,source.pitch):source;
-        const dx=wrappedDeltaX(from.x,end.x,width),dz=end.z-from.z;
-        const common={now,height:from.height,dir:Math.atan2(dz,dx)};
-        if(cue.flak||end.height>8)combatEffects.spawn(EFFECT_KIND.muzzleFlash,from.x,from.z,{...common,worldSize:.7,lifetimeMs:90});
-        combatEffects.spawn(end.height>8?EFFECT_KIND.tracer:EFFECT_KIND.projectile,from.x,from.z,{
-          ...common,travel:Math.hypot(dx,dz),arc:-end.height,worldSize:cue.flak?.46:.55,lifetimeMs:duration});
+        if(flak) {
+          const socket=renderer.landWeaponSocket(source.kind,0,source.design);
+          const key=JSON.stringify([cue.source,source.family,0]);
+          const heading=models.aimAtRelease?.(key)??Math.atan2(wrappedDeltaX(source.x,end.x,width),source.z-end.z);
+          if(socket)from=landMuzzlePosition(source.x,source.z,heading,socket.point,socket.scale,socket.pivot,source.heading,source.pitch);
+        } else {
+          const side=(cue.sequence%2===0?-1:1)*(cue.type==='drop'?.36:1.75)*source.size;
+          from={ x:source.x+Math.cos(source.heading)*side, z:source.z+Math.sin(source.heading)*side,
+            height:Math.max(.5,source.height-(cue.type==='drop'?.63:.04)) };
+        }
       }
-      const water=end.height<2 && renderer.provinceIdAtWorld(end.x,end.z)<0;
-      combatEffects.spawn(water?EFFECT_KIND.splash:EFFECT_KIND.explosion,end.x,end.z,{
-        now:now+duration,height:end.height,worldSize:cue.flak?2:3,lifetimeMs:550});
-      combatEffects.spawn(water?EFFECT_KIND.ripple:EFFECT_KIND.smoke,end.x,end.z,{
-        now:now+duration+60,height:end.height,worldSize:cue.flak?1.5:2.6,lifetimeMs:cue.flak?900:1800});
-      if(end.height<3)models.reactNear?.(end.x,end.z,duration);
+      const duration=airExchange(combatEffects,{...cue,now:Date.now(),width,water,from,target:end});
+      if(end.height<3 && !cue.sequence)models.reactNear?.(end.x,end.z,duration);
     }
   }
 
@@ -293,19 +287,19 @@ export function createCombatFeedback(
               if(flak && allowed && ev.armyId && ev.targetArmyId){
                 landBombardmentTargets.set(ev.armyId,{target:ev.targetArmyId,at:Date.now(),air:true});
               }
-              if(pendingAir.length>=64)pendingAir.shift();
-              pendingAir.push({at:renderer.unitAnimationTime+(flak&&allowed?.kind===13?.82:0),
-                source:allowed?ev.armyId:undefined,target:ev.targetArmyId,spot,flak});
+              const target=visibleModel(ev.targetArmyId);
+              const type=flak?'flak':target && target.flying>.35?'air':allowed?.kind===14?'ground':'drop';
+              const close=cameraDistance()<670;
+              const amount=allowed && close ? type==='drop' ? (allowed.kind===16?3:2) : type==='ground'?3:1 : 1;
+              if(!flak && allowed && type!=='air' && ev.armyId)models.onPass?.(ev.armyId,target??spot);
+              for(let sequence=0;sequence<amount;sequence++){
+                if(pendingAir.length>=64)pendingAir.shift();
+                pendingAir.push({at:renderer.unitAnimationTime+(flak&&allowed?.kind===13?.82:0)+sequence*(type==='drop'?.158:.106),
+                  source:allowed?ev.armyId:undefined,target:ev.targetArmyId,spot,type,sequence,amount});
+              }
             } else if (!visibleShooter) {
               combatEffects.spawn(EFFECT_KIND.explosion,spot.x,spot.z,{height:.4,worldSize:3,lifetimeMs:650});
               combatEffects.spawn(EFFECT_KIND.smoke,spot.x,spot.z,{height:.5,worldSize:2.5,lifetimeMs:2400});
-            }
-          } else if (ev.kind === 'destroyed') {
-            const last=lastArmyLandModels.get(ev.armyId ?? '');
-            if(last) for(let offset=0;offset<last.records.length;offset+=16) {
-              if(last.records[offset+3]===0)continue;
-              combatEffects.spawn(EFFECT_KIND.explosion,last.records[offset],last.records[offset+1],{height:1,worldSize:2.3,lifetimeMs:700});
-              combatEffects.spawn(EFFECT_KIND.smoke,last.records[offset],last.records[offset+1],{height:1,worldSize:2,lifetimeMs:4000});
             }
           }
         }
@@ -332,8 +326,13 @@ export function createCombatFeedback(
           mine ? 'A battered stack is pulling back to friendly ground.'
             : 'An enemy stack has broken off and is falling back.');
       } else if (ev.kind === 'destroyed') {
-        const last=lastArmyLandModels.get(ev.armyId ?? '');
-        if(last){renderer.showArmyDestruction(last.records,last.designs);lastArmyLandModels.delete(ev.armyId ?? '');}
+        const id=ev.armyId ?? '';
+        const last=lossFrame(lastArmyLandModels.get(id),renderer.unitAnimationTime,terrain);
+        lastArmyLandModels.delete(id);
+        if(last && session.state.armies[id]?.contact!=='contact') {
+          renderer.showArmyDestruction(last.records,last.designs,last.poses);
+          if(fxDensity>0)for(const actor of last.actors)actorLoss(combatEffects,actor,Date.now(),water,terrain);
+        }
         pushNotification('combat', mine ? 'Stack destroyed' : 'Enemy stack destroyed',
           mine ? 'One of your armies has been wiped out.' : 'You have annihilated an enemy army.');
       } else if (ev.kind === 'bombardment') {

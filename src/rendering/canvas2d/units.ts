@@ -133,6 +133,8 @@ export class UnitMap {
     this.effects = records.subarray(0, count * EFFECT_STRIDE);
   }
 
+  clearLosses() { this.losses.length=0; }
+
   showLosses(records: Float32Array, elapsed: number): void {
     for (let i = 0; i + MODEL_STRIDE <= records.length; i += MODEL_STRIDE) {
       this.losses.push({ x: records[i], z: records[i + 1], time: elapsed });
@@ -440,7 +442,7 @@ export class UnitMap {
       for (let i = 0; i < this.effects.length; i += EFFECT_STRIDE) {
         const kind = this.effects[i + 2], age = this.effects[i + 3], intensity = this.effects[i + 6];
         const direction = this.effects[i + 7];
-        const shot = kind === EFFECT_KIND.tracer || kind === EFFECT_KIND.projectile;
+        const shot = kind === EFFECT_KIND.tracer || kind === EFFECT_KIND.projectile || kind === EFFECT_KIND.falling;
         const travel = shot ? this.effects[i + 9] : kind === EFFECT_KIND.debris ? this.effects[i + 9] || 58 : 0;
         const distance = direction > -900 ? travel * age : 0;
         const worldX = normalizeX(this.effects[i] + Math.cos(direction) * distance, this.world) + offset;

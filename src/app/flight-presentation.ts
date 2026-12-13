@@ -51,7 +51,7 @@ export function projectFlight(motion: FlightMotion, army: ProjectedArmy, squadro
     ? Math.atan2(wrappedDeltaX(center.x, destination.x, width), center.z - destination.z)
     : previousHeading ?? 0;
   const plan: FlightPlan = {
-    now: renderer.unitAnimationTime, clock: clockMs / 1000, width, phase, center,
+    squadron: army.id, now: renderer.unitAnimationTime, clock: clockMs / 1000, width, phase, center,
     airborne: army.composition?.airMode === 'airborne', holding: army.status === 'idle',
     bearing: heading, mission: army.air?.mission, lot: squadron.lot,
     eta: eta ? Math.max(0, (eta.remainingMs + eta.sampledAtEpochMs - clockMs) / 1000) : undefined,

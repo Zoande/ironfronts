@@ -62,3 +62,52 @@ export function sampleFlight(renderer, scene, lot) {
   }
   renderer.elapsed = origin;
 }
+
+/** Feed a projected exchange through the same event drain, timing and
+ * camera filters as the client. Never import or mutate simulation state. */
+export function sampleExchange(r, scene, center) {
+  const { exchange, step = 0, plane = 'heavy-bomber-l7', angle = 1.57, enemy = 'medium-tank-l5' } = scene.operation;
+  const [x,z] = center;
+  const stack = (id, typeId, own, domain) => ({ id, ownerCountryId: own ? 1 : 2, ownerColor: own?'#3e82ac':'#c26738',
+    own, x,z,contact:'visible',status:'idle',moveOrder:null,moveRoute:[],battleFronts:[],
+    composition:{domain,unitCount:1,health:1,groups:[{typeId,count:1,health:1}]} });
+  const a=stack('wing',plane,true,'air');
+  a.composition.airMode='airborne'; a.status='moving';
+  const sea=exchange==='sea', gun=exchange==='flak';
+  const b=stack('formation',gun?'anti-air-l5':sea?'destroyer-l5':enemy,false,sea?'naval':'land');
+  if (gun) b.x=x-14;
+  const armies={wing:a,formation:b};
+  const session={state:{armies,relations:{'1:2':'war'},provinceOwners:{},visionCountryIds:null,
+    provinceBuildings:{},diplomacy:{treaties:[]}},pendingShortages:[],pendingCaptures:[],pendingBuildings:[],
+    pendingCompletions:[],pendingCombat:[],serverNow:()=>Date.now(),playerCountryId:1};
+  const presentation=createArmyPresentation(session,r,{
+    selectedArmyIds:new Set(),selectedProvinceId:null },{playCombatAlert:()=>{}},()=>{});
+  const time=r.elapsed,now=Date.now;
+  const dt=.05;
+  const point=d=>({x:x+d*Math.sin(angle),z:z-d*Math.cos(angle)});
+  try {
+    for(let k=-24;k<=Math.ceil(step/dt-1e-6);k++) {
+      const t=Math.min(step,k*dt);
+      r.elapsed=time-step+t;
+      Date.now=()=>1748782800000+1000*t;
+      if(k%4===0){
+        Object.assign(a,point(-12+t*9));
+        a.moveOrder=point(t>0?136:0);
+        const durationMs=(t>0?148-t*9:12-t*9)*1000/9;
+        a.air={mission:t>0?'return':'attack',radius:190};
+        a.motion={targetX:a.moveOrder.x,targetZ:a.moveOrder.z,durationMs,sampledAtEpochMs:Date.now()};
+        a.arrival={remainingMs:durationMs,sampledAtEpochMs:Date.now()};
+        presentation.syncArmyMarkers();
+      }
+      if(k===0){
+        session.pendingCombat.push(exchange==='loss'
+          ? {kind:'destroyed',armyId:a.id,x:a.x,z:a.z,attacker:2,defender:1}
+          : {kind:'bombardment',weapon:gun?'antiAir':'air',attacker:gun?2:1,defender:gun?1:2,
+            armyId:gun?b.id:a.id,targetArmyId:gun?a.id:b.id,x:gun?a.x:x,z:gun?a.z:z});
+        presentation.drainSessionEvents();
+        if(exchange==='loss') { delete armies.wing; presentation.syncArmyMarkers(); }
+      }
+      presentation.renderFrame();
+    }
+  } finally { r.elapsed=time; Date.now=now; }
+}

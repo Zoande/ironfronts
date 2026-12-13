@@ -26,7 +26,9 @@ import { SpatialIndex } from '../game/spatial-index';
 import { relationKey } from '../game/game-state';
 import { treatyHasArticle } from '../game/treaty-rules';
 import { displayedPosition, displayedYaw, turnDelta } from '../rendering/exchange-pose';
+import { firstActor, type ActorFrame } from '../rendering/visible-actor';
 import { arrangeFlights, projectFlight } from './flight-presentation';
+import { FlightTrails } from '../rendering/flight-trails';
 import { FlightMotion, writeFlightPose } from '../rendering/flight-motion';
 import { POSE_SIZE } from '../shaders/actor-support';
 import { boardingOrder, deckRepresentative, dockingLeg, lashCargo, LOOK_AHEAD, passengerLeg, transported, writeGangway } from '../rendering/shore-convoy';
@@ -46,6 +48,7 @@ export function createArmyPresentation(
   pushNotification: Notify,
 ) {
   const flightMotion = new FlightMotion();
+  const flightTrails = new FlightTrails();
   const fieldMotion=new GroundMotion();
   const columns=new Map<string,ColumnRoute>();
   const grades=new Map<string,[number,number]>();
@@ -195,6 +198,7 @@ export function createArmyPresentation(
     let routeCursor = 0;
     let routeCount = 0;
     let propCount=0;
+    const activeAirTrails = new Set<string>();
     const activeDocks=new Set<string>();
     let pierCount = 0;
     const prop=(values:number[])=>{
@@ -659,6 +663,10 @@ export function createArmyPresentation(
             x = flight.start.x; z = flight.start.z;
             targetX = flight.end.x; targetZ = flight.end.z;
             legSeconds = flight.duration;
+            if(renderer.camera.distance<380 && renderer.isWorldPointVisible(x,z,54)){
+              flightTrails.follow(modelKey,flight,group.design.index,group.health);
+              activeAirTrails.add(modelKey);
+            }
             fromHeading = flight.start.heading; modelHeading = flight.end.heading;
             traversing = Math.hypot(targetX-x,targetZ-z) > .018 || flight.end.flying > .01;
             armyPickScratch.push({ id: army.id,x,z,targetX,targetZ,remainingMs: legSeconds*1000,
@@ -817,15 +825,15 @@ export function createArmyPresentation(
             ? session.state.armies[observed.target] : undefined;
           if(flakTarget?.contact==='visible'){
             armyModelScratch[modelCursor+6] |= 8 | 2048;
-            const plane=lastArmyLandModels.get(flakTarget.id)?.records;
-            const orbit=renderer.unitAnimationTime*.44+(plane?.[9]??0)*2*Math.PI;
-            const radius=plane && (plane[6]&64)?18:0;
-            const desired=Math.atan2(wrappedDeltaX(x,flakTarget.x+radius*Math.cos(orbit),worldW),z-flakTarget.z-radius*Math.sin(orbit));
+            const plane=firstActor(lastArmyLandModels.get(flakTarget.id),renderer.unitAnimationTime,
+              (x,z)=>renderer.sampleHeight(x,z),-1);
+            const aim=plane??flakTarget;
+            const desired=Math.atan2(wrappedDeltaX(x,aim.x,worldW),z-aim.z);
             const socket=renderer.landWeaponSocket(group.kind,0,group.design.index);
             if(socket){
-              const d=wrappedDistance(x,z,flakTarget.x,flakTarget.z,worldW);
+              const d=wrappedDistance(x,z,aim.x,aim.z,worldW);
               const nominal=Math.atan2(socket.point[1]-socket.pivot[1],socket.point[2]-socket.pivot[2]);
-              const targetHeight=17+renderer.sampleHeight(flakTarget.x,flakTarget.z)-renderer.sampleHeight(x,z);
+              const targetHeight=(plane?.height??17)+Math.max(.35,renderer.sampleHeight(aim.x,aim.z))-renderer.sampleHeight(x,z);
               elevation=Math.max(-.35,Math.min(.78,Math.atan2(targetHeight-socket.pivot[1]*socket.scale,Math.max(1,d))-nominal));
             }
             const prior=turns.get(modelKey),time=renderer.unitAnimationTime;
@@ -906,7 +914,8 @@ export function createArmyPresentation(
           }
         }
         lastArmyLandModels.set(army.id,{records:armyModelScratch.slice(firstModelCursor,modelCursor),
-          designs:designs.slice(firstModelCursor/16,modelCount),at:Date.now()});
+          designs:designs.slice(firstModelCursor/16,modelCount),at:Date.now(),synced:renderer.unitAnimationTime,
+          poses:sortie || crossing || passengerDesign ? poses.slice(firstModelCursor/16*POSE_SIZE,modelCount*POSE_SIZE) : undefined });
       }
     }
     // Aim at the same visible model used by the shot effects, including across the map seam.
@@ -947,6 +956,7 @@ export function createArmyPresentation(
     }
     fieldMotion.retain(activeModelKeys);
     flightMotion.retain(activeModelKeys);
+    flightTrails.retain(activeAirTrails);
     for(const id of columns.keys())if(!visibleColumns.has(id))columns.delete(id);
     for(const id of fought)if(!activeArmyIds.has(id))fought.delete(id);
     for(const id of battleFacing.keys())if(!activeArmyIds.has(id))battleFacing.delete(id);
@@ -1085,7 +1095,7 @@ export function createArmyPresentation(
     renderer.setArtilleryTargets(artilleryTargetScratch, targetCount);
   }
   const landBombardmentTargets=new Map<string,{target:string;at:number;air?:boolean}>();
-  const lastArmyLandModels = new Map<string,{records:Float32Array;designs:Float32Array;at:number}>();
+  const lastArmyLandModels = new Map<string, ActorFrame>();
   const landCombatVisuals = new Map<string, {
     recordOffset: number; design:number; key:string; synced:number; targetKey?:string; armyId: string; kind: number; x: number; z: number; heading: number; phase: number; hullHeading:number; firing:boolean; targetArmyId?:string;
   }>();
@@ -1155,6 +1165,8 @@ export function createArmyPresentation(
 
   const feedback = createCombatFeedback(session, renderer, selection, audio, pushNotification, combatEffects, {
     cameraDistance: () => lastCombatCameraDistance,
+    onPass: (id,target) => flightMotion.onPass(id,target,renderer.unitAnimationTime,
+      renderer.manifest.world.wrapX ? renderer.manifest.world.width : 0),
     aimAtRelease:key=>{
       const turn=turns.get(key);
       return turn?displayedYaw(turn.from,turn.to,renderer.unitAnimationTime-turn.at):undefined;
@@ -1173,10 +1185,12 @@ export function createArmyPresentation(
   });
 
   function resetBaseline(): void {
+    renderer.resetActors?.();
     feedback.clear();
     combatEffects.clear();
     armyMotionInterpolator.clear();
     flightMotion.clear();
+    flightTrails.clear();
     armyPresentationCache.clear();
     previousArmyModelPositions.clear();
     previousArmyHeading.clear();
@@ -1191,6 +1205,11 @@ export function createArmyPresentation(
 
   function renderFrame(): void {
     feedback.releaseAir();
+    if(renderer.manifest && renderer.camera.distance<380) {
+      flightTrails.update(combatEffects,renderer.unitAnimationTime,
+        renderer.manifest.world.wrapX?renderer.manifest.world.width:0,
+        design=>renderer.aircraftTip?.(design),(x,z)=>renderer.sampleHeight(x,z));
+    }
     if(renderer.manifest && effectDensityForDistance(renderer.camera.distance)>0)releaseShots();
     lastCombatCameraDistance = renderer.camera.distance;
     const packed = combatEffects.collect(

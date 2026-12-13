@@ -40,6 +40,7 @@ struct ShadowOut {
     let extent=select(select(vec2f(6.6,5.1),vec2f(8.7,6.1),kind==16u),vec2f(5.35,4.52),kind==14u);
     local=corner*extent*size;
     flight.z=pose.y;
+    if((u32(unit.b.z)&144u)==144u){flight.z*=1.-travel*travel;}
   } else if(aircraft){flight=aircraftMotion(u32(unit.b.z),unit.c.y,unit.c.z);}
   var heading=actorHeading(unit);
   if (!aircraft && (u32(unit.b.z)&8u)!=0u && kind>0u && kind!=7u && kind!=5u && kind!=11u) { heading=unit.c.w; }
@@ -51,7 +52,8 @@ struct ShadowOut {
     + select(vec2f(0.),unit.anchor.y*vec2f(cos(heading),sin(heading)),attached);
   if(sortie){
     let sun=uniforms.sunTime.xyz;
-    let above=max(0.,pose.x-roadSurfaceAt(origin/uniforms.map.xy));
+    let falling=(u32(unit.b.z)&144u)==144u;
+    let above=max(0.,pose.x-max(SEA_LEVEL,roadSurfaceAt(origin/uniforms.map.xy)))*select(1.,1.-travel*travel,falling);
     flight=vec4f(-sun.xz*min(28.,above/max(.27,sun.y)),flight.zw);
   }
   let xz=center+offset+select(vec2f(0),flight.xy,aircraft);
@@ -60,7 +62,7 @@ struct ShadowOut {
   var grade=select(roadSurfaceAt(xz/uniforms.map.xy)+.035,seaSurface,ship);
   if (sortie) {
     grade=max(grade,seaSurface+.035);
-    grade=mix(max(grade,pose.x+.02),grade,smoothstep(.0,.08,flight.z));
+    if((u32(unit.b.z)&16u)==0u){grade=mix(max(grade,pose.x+.02),grade,smoothstep(.0,.08,flight.z));}
   }
   if (attached) { grade=SEA_LEVEL+oceanWaveHeight(origin,1.-bankAt(origin/uniforms.map.xy))+unit.anchor.z+.012; }
   if (crossing) { grade=crossingGrade(unit,pose)+.024-local.y*sin(pose.w); }

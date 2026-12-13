@@ -26,6 +26,7 @@ export interface FlightLeg {
 }
 
 export interface FlightPlan {
+  squadron?: string;
   /** Both clocks advance in seconds. Use the server clock only for formation
    * phase, never to age the last pose the player actually saw. */
   now: number;
@@ -48,7 +49,10 @@ export interface FlightPlan {
 }
 
 type Stage = 'park' | 'departure' | 'cruise' | 'arrival';
+interface Flyover { at: number; origin: FlightPose; bearing: number }
 interface Track {
+  squadron?: string;
+  flyover?: Flyover;
   airborne: boolean;
   stage: Stage;
   since: number;
@@ -234,6 +238,21 @@ function sample(p: FlightPlan, track: Pick<Track,'stage'|'since'|'strip'|'hold'>
 export class FlightMotion {
   private readonly tracks = new Map<string, Track>();
 
+  /** An observed exchange arrives on the same update which can already
+   * carry a return order. Continue through the scene before banking home. */
+  onPass(id: string, goal: Point, now: number, width: number) {
+    for(const track of this.tracks.values()){
+      if(track.squadron!==id || !track.airborne || track.stage!=='cruise')continue;
+      if(track.flyover && now-track.flyover.at<1.6)continue;
+      const origin=visibleFlight(track.leg,now);
+      const dx=wrappedDeltaX(origin.x,goal.x,width), dz=goal.z-origin.z;
+      const d=Math.hypot(dx,dz);
+      if(d>68 || origin.flying<.6)continue;
+      const turn=d>3?turnDelta(origin.heading,Math.atan2(dx,-dz)):0;
+      track.flyover={ at:now,origin,bearing:origin.heading+clamp(turn,-.78,.78) };
+    }
+  }
+
   /** Re-root every leg at the last interpolated sample. A change of orders or
    * an early packet cannot replay takeoff or discard an in-progress turn. */
   follow(key: string, index: number, kind: number, p: FlightPlan): FlightLeg {
@@ -271,7 +290,19 @@ export class FlightMotion {
     const start = old ? visibleFlight(old.leg, p.now) : sample(p, path, index, 0);
     // Keep shader interpolation on one copy of the world at the date line.
     start.x = p.center.x + wrappedDeltaX(p.center.x, start.x, p.width);
-    const goal = sample(p, path, index, LOOK_AHEAD);
+    let goal = sample(p, path, index, LOOK_AHEAD);
+    const flyover = stage==='cruise' && old?.flyover && p.now-old.flyover.at<2.9 ? old.flyover : undefined;
+    if(flyover){
+      const {origin,bearing}=flyover;
+      const t=p.now+LOOK_AHEAD-flyover.at;
+      const run=Math.min(1.46,t);
+      const x=origin.x+Math.sin(bearing)*run*13.4;
+      const z=origin.z-Math.cos(bearing)*run*13.4;
+      const flare=ease(.52,1.6,t);
+      const flight={ ...origin,x,z,heading:bearing,bank:turnDelta(origin.heading,bearing)*.84*(1-flare),
+        y: Math.max(p.terrain(x,z)+8.7,origin.y - 2*ease(0,.67,t) + 4.65*flare),pitch:mix(-.12,.24,flare) };
+      goal=t<1.46?flight:join(flight,goal,(t-1.46)/1.44,p.width);
+    }
     const dx = wrappedDeltaX(start.x, goal.x, p.width), dz = goal.z - start.z;
     const distance = Math.hypot(dx, dz);
     const speed = Math.max(31, (p.speed ?? 0) * 1.5);
@@ -280,7 +311,7 @@ export class FlightMotion {
     // residual would keep both skinning clips active for an entire flight.
     if (Math.abs(end.flying-goal.flying) < .001) end.flying = goal.flying;
     let heading = goal.heading;
-    const joining = stage === 'departure' && p.now - since - index * spacing > 4 ||
+    const joining = (flyover && p.now-flyover.at>1.3) || stage === 'departure' && p.now - since - index * spacing > 4 ||
       stage === 'arrival' && p.now - since - index * spacing < -2;
     if ((joining || distance > 12) && goal.flying > .75 && distance > .6) {
       const along = Math.atan2(dx,-dz);
@@ -293,7 +324,7 @@ export class FlightMotion {
     const bank = Math.abs(delta) > .27 ? clamp(delta * 1.57,-1,1) : end.bank;
     end.bank = mix(start.bank, bank, .71) * end.flying;
     const leg = { start, end, at: p.now, duration: LOOK_AHEAD };
-    this.tracks.set(key, { airborne: p.airborne, ...path, leg });
+    this.tracks.set(key, { airborne: p.airborne, squadron: p.squadron, flyover, ...path, leg });
     return leg;
   }
 

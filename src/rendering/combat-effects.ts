@@ -29,6 +29,9 @@ export const EFFECT_KIND = {
   debris: 9,
   splash: 10,
   ripple: 11,
+  falling: 12,
+  vapor: 13,
+  ash: 14,
 } as const;
 export type EffectKind = (typeof EFFECT_KIND)[keyof typeof EFFECT_KIND];
 
@@ -48,6 +51,9 @@ const DEFAULT_LIFETIME_MS: Record<number, number> = {
   [EFFECT_KIND.debris]: 900,
   [EFFECT_KIND.splash]: 650,
   [EFFECT_KIND.ripple]: 1250,
+  [EFFECT_KIND.falling]: 860,
+  [EFFECT_KIND.vapor]: 780,
+  [EFFECT_KIND.ash]: 5700,
 };
 
 interface Transient {
@@ -447,7 +453,7 @@ export class CombatEffectPool {
       if (count >= cap) break;
       const age = now - r.birth;
       if (age < 0 || age >= r.lifetime) continue;
-      const distance=(r.kind===EFFECT_KIND.tracer || r.kind===EFFECT_KIND.projectile) && Number.isFinite(r.dir)
+      const distance=(r.kind===EFFECT_KIND.tracer || r.kind===EFFECT_KIND.projectile || r.kind===EFFECT_KIND.falling) && Number.isFinite(r.dir)
         ? r.travel*age/r.lifetime : 0;
       const x=distance?r.x+Math.cos(r.dir)*distance:r.x,z=distance?r.z+Math.sin(r.dir)*distance:r.z;
       let dx=x-camera.x;

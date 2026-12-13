@@ -11,7 +11,7 @@ import { commonWgsl } from './common';
  *
  * kind: 0 muzzle flash, 1 tracer, 2 projectile, 3 impact, 4 dust, 5 smoke,
  *       6 explosion, 7 target flash, 8 battle marker (age01 = pulse phase),
- *       9 debris.
+ *       9 debris, 10 spray, 11 wake, 12 falling store, 13 wing vapor, 14 ash.
  *
  * Alpha-blended (same as every other overlay pipeline) — "heat" comes from
  * bright cores and soft edges, not additive accumulation, so an effect over
@@ -69,10 +69,12 @@ fn combatEffectVertex(
   let kind = i32(effect.a.z + 0.5);
   let age = clamp(effect.a.w, 0.0, 1.0);
   let dir = effect.b.w;
+  let drop=kind==12;
+  let moving=kind==1 || kind==2 || drop;
 
   // Projectiles / tracers travel from the spawn point along dir over their life.
   var worldXZ = vec2f(effect.a.x, effect.a.y);
-  if ((kind == 2 || kind == 1) && dir > -900.0) {
+  if (moving && dir > -900.0) {
     let travel = effect.c.y * age;
     worldXZ += vec2f(cos(dir), sin(dir)) * travel;
   }
@@ -83,29 +85,37 @@ fn combatEffectVertex(
     worldXZ += vec2f(cos(dir), sin(dir)) * travel;
   }
   let uvGround = worldXZ / uniforms.map.xy;
-  var ground = heightAt(uvGround);
+  var ground = max(SEA_LEVEL,heightAt(uvGround));
   var shotSlope=0.;
-  if((kind==1 || kind==2) && effect.c.w>0.0){
+  let vertical=select(age, age*(.16+.84*age),drop);
+  if(moving && effect.c.w>0.0){
     let end=effect.a.xy+vec2f(cos(dir),sin(dir))*effect.c.y;
     let startY=max(SEA_LEVEL,heightAt(effect.a.xy/uniforms.map.xy));
     let endY=max(SEA_LEVEL,heightAt(end/uniforms.map.xy));
-    ground=mix(startY,endY,age);
+    ground=mix(startY,endY,vertical);
     shotSlope=(endY-startY+select(.15,-effect.c.z,effect.c.z<0.)-effect.c.x+3.14159*cos(age*3.14159)*max(0.,effect.c.z))/max(.1,effect.c.y);
+    if(drop){shotSlope*=.16+1.68*age;}
   }
   if(kind==10 || kind==11){ground=SEA_LEVEL;}
   var rise = select(0.0, age * select(26.0,effect.c.w*1.3,effect.c.w>0.0), kind == 4 || kind == 5); // dust / smoke drift up
   if (kind == 9) { rise = max(0.0, sin(age * 3.14159265) * 34.0 - age * 5.0); }
+  if(kind==5){rise*=1.83;}
+  if(kind==6){rise=age*effect.c.w*.74;}
+  if(kind==10){rise=sin(age*3.14159)*effect.c.w*.71;}
   var height = effect.c.x;
-  if (kind == 1 || kind == 2) { // Air exchanges encode their end altitude in the unused negative arc range.
+  if (moving) { // Air exchanges encode their end altitude in the unused negative arc range.
     let endHeight=select(.15,-effect.c.z,effect.c.z<0.0);
-    height=mix(effect.c.x,endHeight,age)+sin(age*3.14159265)*max(0.0,effect.c.z); }
+    height=mix(effect.c.x,endHeight,vertical)+sin(age*3.14159265)*max(0.0,effect.c.z); }
   if (kind == 9 && effect.c.w > 0.0) { rise=sin(age*3.14159265)*effect.c.z; }
+  if(kind==4 || kind==5){
+    worldXZ+=vec2f(.53,-.19)*age*effect.c.w;
+  }
   let worldPos = vec3f(worldXZ.x + copyOffset, ground + height + rise, worldXZ.y);
   let clip = uniforms.viewProjection * vec4f(worldPos, 1.0);
 
   // Grow with age for the puff kinds, snap-then-shrink for the flash kinds.
   var sizeAge = 1.0;
-  if (kind == 3 || kind == 6) { sizeAge = mix(0.60, 1.35, sqrt(age)); }
+  if (kind == 3 || kind == 6) { sizeAge = mix(0.61, 1.52, sqrt(age)); }
   else if (kind == 4 || kind == 5) { sizeAge = mix(0.5, 1.5, age); }
   else if (kind == 0) { sizeAge = mix(1.2, 0.4, age); }
   else if (kind == 7) { sizeAge = mix(1.6, 0.7, age); }
@@ -122,7 +132,8 @@ fn combatEffectVertex(
   var half = effectPixelSize(kind) * max(0.15, effect.b.y) * sizeAge * effZoomScale * uniforms.viewport.z;
 
   if (effect.c.w > 0.0) {
-    let upClip=uniforms.viewProjection*vec4f(worldPos+vec3f(0.0,effect.c.w,0.0),1.0);
+    let side=normalize(vec3f(uniforms.viewProjection[0].x,uniforms.viewProjection[1].x,uniforms.viewProjection[2].x));
+    let upClip=uniforms.viewProjection*vec4f(worldPos+side*effect.c.w,1.0);
     half=length((upClip.xy/max(.001,upClip.w)-clip.xy/max(.001,clip.w))*uniforms.viewport.xy*.5)*sizeAge;
     half=clamp(half,.4,100.0);
   }
@@ -148,15 +159,27 @@ fn combatEffectVertex(
     return output;
   }
   var pixelOffset = corner * half * 2.0 / uniforms.viewport.xy;
-  if ((kind == 1 || kind == 0 || kind==2) && dir > -900.0) {
+  if(kind==11 || kind==14){
+    // Ground decals inherit the camera angle and the local surface grade.
+    let p=worldXZ+effect.c.w*corner;
+    let h=select(roadSurfaceAt(p/uniforms.map.xy)+.086,SEA_LEVEL+.14,kind==11);
+    output.position=uniforms.viewProjection*vec4f(p.x+copyOffset,h,p.y,1.);
+    return output;
+  }
+  if(kind==13){
+    let axis=vec2f(cos(dir),sin(dir));
+    let u=corner.x*.5+.5;
+    let p=worldXZ+axis*effect.c.y*u+vec2f(-axis.y,axis.x)*corner.y*effect.c.w*(1.+age*2.);
+    let h=mix(effect.c.x,effect.c.z,u)-age*.28;
+    output.position=uniforms.viewProjection*vec4f(p.x+copyOffset,h,p.y,1.);
+    return output;
+  }
+  if ((moving || kind == 0) && dir > -900.0) {
     // Orient the tracer in the actual projected world-space firing direction.
     // The previous effect was always horizontal in screen space, which made a
     // diagonal or vertical shot look detached from the combatants.
-    let aheadWorld = vec3f(
-      worldPos.x + cos(dir) * 24.0,
-      worldPos.y + shotSlope * 24.,
-      worldPos.z + sin(dir) * 24.0,
-    );
+    let planar=vec3f(cos(dir),shotSlope,sin(dir));
+    let aheadWorld=worldPos+normalize(planar)*min(3.,clip.w*.1);
     let aheadClip = uniforms.viewProjection * vec4f(aheadWorld, 1.0);
     if (aheadClip.w > 0.0001) {
       let deltaPx = (aheadClip.xy / aheadClip.w - clip.xy / clip.w) * uniforms.viewport.xy * 0.5;
@@ -170,6 +193,10 @@ fn combatEffectVertex(
           // Keep the head and a short length of its path readable at campaign zoom.
           along=clamp(half*2.7,2.4,9.)*uniforms.viewport.z;
           across=clamp(half*.56,.75,2.)*uniforms.viewport.z;
+        }
+        if(drop){
+          along=clamp(half*1.15,2.0,12.)*uniforms.viewport.z;
+          across=clamp(half*.56,1.35,5.)*uniforms.viewport.z;
         }
         let orientedPx = axis*(corner.x*along)+normal*(corner.y*across);
         pixelOffset = orientedPx * 2.0 / uniforms.viewport.xy;
@@ -209,7 +236,7 @@ fn combatEffectFragment(input: EffectOut) -> @location(0) vec4f {
   let uv = input.uv;
   let kind = i32(input.kind + 0.5);
   let r = length(uv);
-  if (r > 1.02 && kind != 1) { discard; }
+  if (r > 1.02 && kind != 1 && kind != 13) { discard; }
 
   var rgb = vec3f(0.0);
   var a = 0.0;
@@ -232,6 +259,23 @@ fn combatEffectFragment(input: EffectOut) -> @location(0) vec4f {
     let trail=(1.-smoothstep(.06,.68,abs(uv.y)))*smoothstep(-1.,.34,uv.x)*(1.-smoothstep(.34,.7,uv.x));
     a=max(hot,.78*trail);
     rgb=mix(vec3f(1.,.64,.27),vec3f(1.,.98,.83),hot);
+  } else if (kind == 12) {
+    // A compact silhouette and a glint keep each fall readable against
+    // both sunlit fields and dark water.
+    let body=length((uv-vec2f(.12,0))*vec2f(1.42,1.93));
+    a=1.-smoothstep(.85,1.12,body);
+    rgb=mix(vec3f(.086,.082,.065),vec3f(.95,.83,.66),smoothstep(.03,.54,uv.y));
+  } else if(kind==13) {
+    let edge=abs(uv.y+.22*(input.seed-.5)*input.age);
+    a=(1.-smoothstep(.0,.91,edge))*(1.-input.age)*.43;
+    rgb=vec3f(.81,.88,.94);
+  } else if(kind==14) {
+    let charNoise=valueNoise(uv*9.+input.seed*121.);
+    let rim=length(uv)+.24*charNoise;
+    a=(1.-smoothstep(.31,1.,rim))*(.44+.36*charNoise);
+    let hot=(1.-smoothstep(.0,.092,input.age))*(1.-smoothstep(.25,.97,rim));
+    rgb=mix(vec3f(.078,.062,.047),vec3f(1.,.51,.13),hot);
+    a*=.84;
   } else if (kind == 3) {                 // impact — expanding ring + spark
     a = softDisc(uv * vec2f(1.0,1.7), .05) * (0.35 + .65*turbulence(uv*6.0+input.seed*31.0));
     rgb = vec3f(0.95, 0.93, 0.86);
@@ -243,11 +287,22 @@ fn combatEffectFragment(input: EffectOut) -> @location(0) vec4f {
     a = clamp(ring(uv, 0.78, 0.05) + cross, 0.0, 1.0);
     rgb = vec3f(0.95, 0.28, 0.20);
   } else if(kind==10){
-    let plume=length(vec2f(uv.x*(2.2+input.age),uv.y+.3-input.age*.6));
-    a=softDisc(vec2f(plume,0),.15)*(1.0-input.age);
-    rgb=mix(vec3f(.43,.69,.74),vec3f(.96,.99,1),1.0-plume);
+    // A fan of spray separates into streaks, then collapses into the wake.
+    let grain=turbulence(vec2f(uv.x*19.,uv.y*5.-3.*input.age)+input.seed*13.);
+    let tip=.12+.8*grain;
+    let u=uv.x+.14*uv.y*(input.seed-.5);
+    let fan=length(vec2f(u*(1.97-.85*uv.y),uv.y-.18));
+    let mist=1.-smoothstep(tip*.68,tip+.34,fan);
+    let spray=smoothstep(.22,.62,grain)*smoothstep(-.8,.08,uv.y);
+    a=(.6*mist+spray*(1.-smoothstep(.32,.93,fan)))*(1.-input.age*.5);
+    rgb=mix(vec3f(.31,.6,.69),vec3f(.96,1.,1.),clamp(.19+grain+uv.y*.39,0.,1.));
   } else if(kind==11){
-    a=ring(uv*vec2f(1,2.4),.15+.72*input.age,.045)*(1.0-input.age);
+    let wake=valueNoise(uv*vec2f(9,12)+input.seed*21.);
+    let radial=length(uv)+.068*(wake-.5);
+    let edge=.14+.72*input.age;
+    let froth=1.-smoothstep(.021,.116,abs(radial-edge));
+    let wash=1.-smoothstep(.04,edge+.014,radial);
+    a=(froth*.67+wash*.38)*(.43+.61*wake)*(1.0-input.age);
     rgb=vec3f(.72,.89,.92);
   } else if (kind == 9) {                 // debris — a few tumbling dark fragments
     let spin = input.age * 9.0 + input.seed * 6.2831853;
@@ -283,11 +338,29 @@ fn combatEffectFragment(input: EffectOut) -> @location(0) vec4f {
     let uvB=(vec2f(frameB%4.0,floor(frameB/4.0)+bank)+local)/vec2f(4.0,8.0);
     let puff=mix(textureSampleLevel(effectAtlas,effectSampler,uvA,0.0),
                  textureSampleLevel(effectAtlas,effectSampler,uvB,0.0),fract(frame));
-    a=puff.a*select(.62,.85,kind==6);
-    rgb=select(puff.rgb*vec3f(.40,.39,.36),puff.rgb,kind==6);
-    if(kind==4){rgb=puff.rgb*vec3f(.77,.66,.48);}
+    let age=input.age;
+    let cloud=turbulence(rotated*4.7+vec2f(input.seed*171.7,-age*2.7));
+    let edge=length(uv*vec2f(.98,1.08))+.54*(.45-cloud);
+    let mass=(1.-smoothstep(.3,.89,edge))*(.36+.54*cloud);
+    let detail=clamp(dot(puff.rgb,vec3f(.38,.48,.14))*puff.a+cloud*.67,0.,1.);
+    a=clamp(.46*puff.a+.67*mass,0.,1.);
+    if(kind==6){
+      let core=1.-smoothstep(.08,.92,edge+age*.16);
+      let energy=clamp((.36+1.12*core+.58*cloud+.19*detail)*(1.-smoothstep(.07,.82,age))-.34,0.,1.);
+      let flame=mix(vec3f(.17,.135,.111),vec3f(.99,.31,.043),smoothstep(.12,.57,energy));
+      rgb=mix(flame,vec3f(1.,.97,.71),smoothstep(.61,.97,energy));
+      rgb=mix(rgb,puff.rgb,.19*puff.a);
+      a=clamp(max(a,1.54*core*(1.-smoothstep(.09,.88,age)))+.32*mass,0.,1.);
+    } else {
+      let shade=clamp(.43*detail+.36*cloud+.23*uv.y+.1,0.,1.);
+      let dust=mix(vec3f(.24,.182,.123),vec3f(.81,.72,.56),shade);
+      let smoke=mix(vec3f(.085,.085,.081),vec3f(.49,.49,.48),shade);
+      rgb=select(smoke,dust,kind==4);
+      a*=smoothstep(.0,.15,age)*select(1.13,.77,kind==4);
+    }
   }
-  let out = clamp(a * input.alpha * (0.7 + 0.3 * input.intensity), 0.0, 1.0);
+  let opacity=select(0.7 + 0.3 * input.intensity,input.intensity,kind==13 || kind==11 || kind==14);
+  let out = clamp(a * input.alpha * opacity, 0.0, 1.0);
   if (out < 0.01) { discard; }
   return vec4f(rgb, out);
 }

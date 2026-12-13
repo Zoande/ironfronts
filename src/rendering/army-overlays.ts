@@ -5,6 +5,7 @@ import type { QualityLevel } from '../graphics/quality';
 import { ArmyPicker } from '../client/army-picker';
 import type { ArmyPickEntry } from './army-motion';
 import type { StrategyCamera } from './camera';
+import { FALL_DISTANCE, FALL_SECONDS } from './air-effects';
 import { EFFECT_STRIDE } from './combat-effects';
 import { designNumber, designFor, type Design } from '../../unit-art/collection/catalog';
 import { ModelStream } from './model-stream';
@@ -84,7 +85,7 @@ export class ArmyOverlays {
   private armyModelSourceCount = 0;
   private readonly landTransitions = new Map<number,{state:number;previous:number;at:number}>();
   private armyUploadScratch: Float32Array = new Float32Array(4096*16);
-  private landGhosts: Array<{records:Float32Array;designs?:Float32Array;until:number}> = [];
+  private landGhosts: Array<{records:Float32Array;designs?:Float32Array;poses?:Float32Array;until:number}> = [];
   private armyModelSourceRevision = 0;
   private readonly visibleArmyModelState = { sourceRevision: -1, cameraRevision: -1 };
   private visibleArmyModelScratch: Float32Array = new Float32Array(ArmyOverlays.ARMY_MODEL_CAPACITY * 16);
@@ -306,6 +307,7 @@ export class ArmyOverlays {
       modelRecords=this.armyUploadScratch;
       for(const ghost of this.landGhosts){
         const count=ghost.records.length/16;
+        if(ghost.poses)this.poses.set(ghost.poses,cappedModels*POSE_SIZE);
         if(ghost.designs) this.variants.set(ghost.designs.subarray(0,count),cappedModels);
         modelRecords.set(ghost.records.subarray(0,count*16),cappedModels*16);cappedModels+=count;
       }
@@ -447,29 +449,35 @@ export class ArmyOverlays {
 
   readonly armyPicker = new ArmyPicker();
 
+  resetActors() {
+    this.landGhosts.length=0;
+    this.landTransitions.clear();
+    this.armyPicker.clear();
+  }
+
   /** Called only for an authoritative destroyed event, using the last visible models. */
-  showArmyDestruction(records: Float32Array, elapsed: number,designs?:Float32Array): void {
+  showArmyDestruction(records: Float32Array, elapsed: number,designs?:Float32Array,poses?:Float32Array): void {
     const copy=records.slice(0,64);
     for(let offset=0;offset<copy.length;offset+=16){
-      const flags=copy[offset+6];
-      const flying=isAircraftKind(copy[offset+3]) && Boolean(flags&128);
-      if(flying && (flags&64)){
-        const orbit=elapsed*.44+copy[offset+9]*Math.PI*2;
-        copy[offset]+=18*Math.cos(orbit);
-        copy[offset+1]+=18*Math.sin(orbit);
-        copy[offset+7]=orbit+Math.PI;
-        copy[offset+11]=copy[offset+7];
-      }
+      const flying=isAircraftKind(copy[offset+3]) && Boolean(copy[offset+6]&128);
       copy[offset+6]=16 | (flying ? 128 : 0);
       copy[offset+9]=elapsed;
       copy[offset+10]=elapsed;
-      copy[offset+12]=copy[offset]+(flying ? Math.sin(copy[offset+7])*12 : 0);
-      copy[offset+13]=copy[offset+1]-(flying ? Math.cos(copy[offset+7])*12 : 0);
-      copy[offset+14]=flying ? 2 : 0;
+      copy[offset+12]=copy[offset]+(flying ? Math.sin(copy[offset+7])*FALL_DISTANCE : 0);
+      copy[offset+13]=copy[offset+1]-(flying ? Math.cos(copy[offset+7])*FALL_DISTANCE : 0);
+      copy[offset+14]=flying ? FALL_SECONDS : 0;
     }
     if(this.landGhosts.length>=32)this.landGhosts.shift();
-    this.landGhosts.push({records:copy,designs:designs?.slice(0,4),until:elapsed+5});
+    this.landGhosts.push({records:copy,designs:designs?.slice(0,4),poses:poses?.slice(0,4*POSE_SIZE),until:elapsed+5});
   }
+  aircraftTip(design:number): [number,number,number] | undefined {
+    const metadata=this.stream?.loaded(design)?.metadata;
+    const point=metadata?.sockets?.['Tip.R'];
+    if(!metadata || !point)return;
+    const k=metadata.scale;
+    return [point[0]*k,point[1]*k,point[2]*k];
+  }
+
   landWeaponSocket(kind:number,mount=0,design=0){
     const model=(design?this.stream?.loaded(design):undefined) ??
       this.landUnits.find(unit=>unit.kind===kind && (!unit.design || !design))?.model;

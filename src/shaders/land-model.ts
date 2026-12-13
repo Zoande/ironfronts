@@ -89,7 +89,7 @@ fn landModelVertex(
   let attached=model.anchor.x==${SUPPORT.cargo}.;
   let crossing=model.anchor.x==${SUPPORT.ramp}.;
   let pose=mix(model.first,model.last,legTravel);
-  if(sortie){flight.z=pose.y;}
+  if(sortie){flight.z=select(pose.y,pose.y*(1.-descent*descent),falling);}
   let travelled = model.c.x + distance(model.d.xy,model.a.xy)*legTravel;
   let phase = model.c.y;
   var state = 0u;
@@ -271,6 +271,9 @@ fn landModelVertex(
     ground=max(ground,SEA_LEVEL)+mix(parked,17.0,flight.z);
   }
   if(sortie || model.anchor.x==${SUPPORT.apron}.){ground=pose.x;}
+  if(sortie && falling){
+    ground=mix(ground,max(SEA_LEVEL,roadSurfaceAt(centerXZ/uniforms.map.xy)),descent*descent);
+  }
   if(crossing){ground=crossingGrade(model,pose);}
   if(ship||attached){ground=SEA_LEVEL+oceanWaveHeight(centerXZ,1.0-bankAt(centerXZ/uniforms.map.xy));}
   let clearance=select(select(.022,.028,aircraft),0.,ship);

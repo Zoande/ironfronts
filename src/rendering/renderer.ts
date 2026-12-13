@@ -1322,12 +1322,19 @@ export class WorldRenderer {
     this.armyOverlays?.setArmyMarkers(records, count, pickList, this.elapsed, modelRecords, modelCount,details,designs,poses);
   }
 
-  showArmyDestruction(records: Float32Array, designs?:Float32Array): void {
+  resetActors(): void {
+    this.canvas2d?.units.clearLosses();
+    this.armyOverlays?.resetActors();
+  }
+
+  showArmyDestruction(records: Float32Array, designs?:Float32Array, poses?:Float32Array): void {
     this.canvas2d?.units.showLosses(records, this.elapsed);
-    this.armyOverlays?.showArmyDestruction(records, this.elapsed,designs);
+    this.armyOverlays?.showArmyDestruction(records, this.elapsed,designs,poses);
   }
 
   get unitAnimationTime(): number { return this.elapsed; }
+
+  aircraftTip(design:number) { return this.armyOverlays?.aircraftTip(design); }
 
   landWeaponSocket(kind:number,mount=0,design=0){
     if(this.canvas2d)return {point:[0,0,0],scale:1,pivot:[0,0,0],restYaw:0,mountCount:1};

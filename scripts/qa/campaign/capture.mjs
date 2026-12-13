@@ -94,12 +94,17 @@ try {
       if (scene.actors || scene.operation || window.hadActors) {
         // Each named view starts independently. Two different lineups can
         // otherwise share a phase and inherit each other's travel state.
-        if (frame === (samples > 1 ? -3 : 0)) r.setArmyMarkers(new Float32Array(), 0, [], new Float32Array(), 0);
+        if (frame === (samples > 1 ? -3 : 0)) {
+          r.resetActors();
+          r.setArmyMarkers(new Float32Array(), 0, [], new Float32Array(), 0);
+        }
+        r.setCombatEffects(new Float32Array(),0);
         const actors = scene.actors ?? [];
         window.hadActors = actors.length > 0 || !!scene.operation;
         if (scene.operation) {
-          const { sampleCrossing, sampleFlight } = await import('/scripts/qa/campaign/projection.mjs');
-          if (scene.operation.flight) sampleFlight(r, scene, lot);
+          const { sampleCrossing, sampleFlight, sampleExchange } = await import('/scripts/qa/campaign/projection.mjs');
+          if (scene.operation.exchange) sampleExchange(r,scene,reference);
+          else if (scene.operation.flight) sampleFlight(r, scene, lot);
           else sampleCrossing(r, scene, scene.anchor ?? reference, site);
         } else {
           r.setFieldworks(new Float32Array(), 0);
