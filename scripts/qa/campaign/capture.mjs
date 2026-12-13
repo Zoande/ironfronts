@@ -75,7 +75,8 @@ try {
       r.setCountryOverlayVisible(!clear);
       r.setMapMode(scene.mode ?? (clear ? 'clear' : 'balanced'));
       r.setHiddenConnectionsVisible(!clear);
-      r.focus(...coords, zoom, yaw - (lot?.yaw ?? 0), pitch);
+      const pan = scene.pan ?? [0, 0];
+      r.focus(coords[0] + pan[0] * frame, coords[1] + pan[1] * frame, zoom, yaw - (lot?.yaw ?? 0), pitch);
       r.elapsed = 14 + frame / 30;
       r.running = true;
       r.previousTime = 1000;
@@ -104,7 +105,8 @@ try {
     durations.sort((a, b) => a - b);
     const shot = report.shots[name] = { view, ...last, durations, p95: durations[Math.ceil(samples * 0.95) - 1] };
     console.log(name, shot.coords, shot.zoom, Math.round(shot.p95), 'ms', last.workload.drawCalls, 'draws', last.workload.triangles, 'tris');
-    await page.screenshot({ path: join(out, name + '.png') });
+    const jpeg = process.env.IRONFRONTS_FORMAT === 'jpg';
+    await page.screenshot({ path: join(out, name + (jpeg ? '.jpg' : '.png')), ...(jpeg ? { quality: 92 } : {}) });
   }
   await page.evaluate(() => window.renderer.dispose());
   if (report.errors.length) process.exitCode = 1;

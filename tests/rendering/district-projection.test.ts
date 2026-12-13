@@ -55,6 +55,20 @@ describe('projected campaign districts', () => {
     expect(Array.from(scene.hidden.trees)).toEqual([0, 0]);
   });
 
+  it('invalidates cached civilian views on disclosure and restoration, including the seam', () => {
+    const { scene } = fixture();
+    scene.update({ 0: { shipyard: 1 } }, {});
+    const first = Array.from(scene.changed);
+    expect(first.every(n => n > 0)).toEqual(true);
+    scene.update({ 0: { shipyard: 2 } }, {});
+    expect(Array.from(scene.changed)).toEqual(first);
+    scene.update({}, {});
+    expect(Array.from(scene.changed)).toEqual(first.map(n => n * 2));
+    const { scene: bounded } = fixture(false);
+    bounded.update({ 0: { shipyard: 1 } }, {});
+    expect(Array.from(bounded.changed)).toEqual([1, 0]);
+  });
+
   it('keeps the runway datum through upgrades and avoids GPU updates between visible stages', () => {
     const { scene } = fixture();
     const known = { 1: { airbase: 1 } };

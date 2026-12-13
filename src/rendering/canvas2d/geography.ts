@@ -4,10 +4,12 @@ import { LABEL_GLYPH_STRIDE } from '../../country-labels/layout';
 import type { PerformanceLayerVisibility } from '../renderer-types';
 import type { CanonicalRoadNetworkMetadata, PropChunkRange, WorldManifest } from '../types';
 import type { WorldAssetBuffers } from '../world-assets';
+import { Settlements } from './settlements';
+import type { CampaignDistricts } from '../scenery/districts';
 import { type MapView, unwrapMapX } from './map-view';
 
 type GeographyBuffers = Pick<WorldAssetBuffers, 'borderBuffer' | 'roadCenterlineBuffer' | 'treeBuffer'
-  | 'lampBuffer' | 'barrierBuffer' | 'signBuffer'>;
+  | 'buildingBuffer' | 'lampBuffer' | 'barrierBuffer' | 'signBuffer'>;
 type PropKind = 'trees' | 'lamps' | 'barriers' | 'signs';
 
 interface Borders {
@@ -30,6 +32,7 @@ function stroke(ctx: CanvasRenderingContext2D, path: Path2D, color: string, widt
 
 export class Geography {
   private readonly borders: Float32Array;
+  private readonly settlements: Settlements;
   private readonly borderPaths: Array<Borders | undefined>;
   private readonly boundariesByProvince = new Map<number, Path2D>();
   private readonly roads: [Map<number, Path2D>, Map<number, Path2D>] = [new Map(), new Map()];
@@ -44,7 +47,9 @@ export class Geography {
     buffers: GeographyBuffers,
     private readonly owners: Uint32Array,
     network: CanonicalRoadNetworkMetadata,
+    districts?: CampaignDistricts,
   ) {
+    this.settlements = new Settlements(manifest, buffers.buildingBuffer, districts);
     this.borders = new Float32Array(buffers.borderBuffer);
     this.borderPaths = new Array(manifest.borderChunks.ranges.length);
     this.buildRoadPaths(network, new Float32Array(buffers.roadCenterlineBuffer));
@@ -101,7 +106,7 @@ export class Geography {
         }
         if (countries) {
           stroke(ctx, paths.country, 'rgba(10,15,14,.82)', 2.05 / view.scale);
-          stroke(ctx, paths.country, 'rgba(182,180,146,.66)', 0.86 / view.scale);
+          stroke(ctx, paths.country, 'rgba(254,239,211,.81)', 1.09 / view.scale);
           stroke(ctx, paths.player, '#bca474', 1.2 / view.scale);
         }
       }
@@ -143,14 +148,21 @@ export class Geography {
       view.apply(ctx, offset);
       const chunks = this.visibleChunks(view, offset, chunksX, chunksY);
       if (roads) {
+        ctx.globalAlpha = Math.min(1, 0.24 + view.scale * 0.51);
         for (const chunk of chunks) {
           const road = this.roads[0].get(chunk);
           if (!road) continue;
           counts[0]++;
-          stroke(ctx, road, '#262824', 1.85 / view.scale);
-          stroke(ctx, road, '#8a8067', 0.82 / view.scale);
+          stroke(ctx, road, 'rgba(57,43,32,.65)', Math.max(1.7 / view.scale, 4.29));
+          stroke(ctx, road, '#c39d64', Math.max(0.82 / view.scale, 3.94));
+          if (view.scale > 0.68) {
+            stroke(ctx, road, '#d3b282', 3.12);
+            stroke(ctx, road, '#b99369', 2.19);
+            stroke(ctx, road, '#c9aa76', 1.26);
+          }
         }
       }
+      ctx.globalAlpha = 1;
       if (hidden) {
         ctx.setLineDash([1.5 / view.scale, 3 / view.scale]);
         for (const chunk of chunks) {
@@ -166,9 +178,9 @@ export class Geography {
   }
 
   drawProps(ctx: CanvasRenderingContext2D, view: MapView, layers: PerformanceLayerVisibility, quality: QualityPreset): {
-    trees: number; roadFurniture: number;
+    trees: number; buildings: number; roadFurniture: number;
   } {
-    const counts = { trees: 0, roadFurniture: 0 };
+    const counts = { trees: 0, buildings: 0, roadFurniture: 0 };
     if (view.scale < 0.20 / quality.propDistanceScale) return counts;
     const { chunksX, chunksY } = this.manifest.propChunks;
     const treeBudget = Math.min(quality.treeInstanceBudget, 8_000);
@@ -176,9 +188,13 @@ export class Geography {
       const chunks = this.visibleChunks(view, offset, chunksX, chunksY);
       ctx.save();
       view.apply(ctx, offset);
-      if (layers.trees) {
+      const cached = this.manifest.terrain.sceneryVersion && view.scale >= 1.32 && view.scale < 5.7;
+      if (cached) {
+        this.settlements.drawBlocks(ctx, view, offset, chunks, this.props.trees, layers.trees, layers.buildings, counts);
+      } else if (layers.trees) {
         counts.trees += this.drawPropKind(ctx, view, offset, 'trees', chunks, treeBudget - counts.trees);
       }
+      if (layers.buildings) counts.buildings += this.settlements.drawDistrict(ctx, view, offset, cached ? [] : chunks);
       if (layers.roadFurniture && quality.furniture && view.scale >= 0.9) {
         for (const kind of ['lamps', 'barriers', 'signs'] as const) {
           counts.roadFurniture += this.drawPropKind(ctx, view, offset, kind, chunks, 2_000);
@@ -200,7 +216,7 @@ export class Geography {
     ctx.fillStyle = '#292b24';
     ctx.lineWidth = 1.1;
     for (const offset of view.copies) {
-      for (const [x, z] of capitals) {
+      if (view.scale > 0.165) for (const [x, z] of capitals) {
         if (!view.visible(x + offset, z, 10)) continue;
         const [px, py] = view.point(x + offset, z);
         ctx.beginPath();
@@ -215,7 +231,7 @@ export class Geography {
         ctx.fillRect(px - 0.8, py - 0.8, 1.6, 1.6);
         ctx.fillStyle = '#292b24';
       }
-      if (view.scale < 0.30) continue;
+      if (view.scale < 0.51 || view.scale > 2.66) continue;
       for (const point of junctions) {
         if (!view.visible(point.x + offset, point.z)) continue;
         const [px, py] = view.point(point.x + offset, point.z);
@@ -235,16 +251,20 @@ export class Geography {
     const records = this.props[kind];
     const points = new Path2D();
     const isTree = kind === 'trees';
+    const hidden = this.settlements.districts?.hidden[kind];
     const step = Math.max(1, Math.ceil(0.7 / view.scale));
     let count = 0;
     for (const chunk of chunks) {
       const { firstInstance, instanceCount }: PropChunkRange = chunksByKind[chunk];
       for (let index = firstInstance; index < firstInstance + instanceCount && count < budget; index += step) {
+        if (hidden?.[index]) continue;
         const i = index * 8;
         const x = records[i], z = records[i + 1];
         if (!view.visible(x + offset, z, 10)) continue;
         const size = Math.max(0.68 / view.scale, records[i + 2] * (isTree ? 1.65 : 0.62));
-        if (isTree) {
+        if (isTree && this.manifest.terrain.sceneryVersion && view.scale >= 1.05) {
+          this.settlements.plant(ctx, records, i);
+        } else if (isTree) {
           points.moveTo(x + size, z);
           points.arc(x, z, size, 0, Math.PI * 2);
         } else {

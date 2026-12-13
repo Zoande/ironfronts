@@ -72,7 +72,7 @@ export class CanvasMapRenderer {
     this.base.canvas.setAttribute('aria-hidden', 'true');
     this.canvas.setAttribute('aria-hidden', 'true');
     this.terrain = new TerrainMap(manifest, buffers, provinceData, provinceOwners, countryColors);
-    this.geography = new Geography(manifest, buffers, provinceOwners, network);
+    this.geography = new Geography(manifest, buffers, provinceOwners, network, features.districts);
     this.units = new UnitMap(manifest.world);
     host.after(this.base.canvas, this.canvas);
   }
@@ -185,10 +185,10 @@ export class CanvasMapRenderer {
         : frame.mapMode === 'diplomacy' ? 'diplomacy' : 'political';
     work.visibleChunks.terrain = this.terrain.draw(ctx, view, {
       terrain: frame.layers.terrain, ocean: frame.layers.ocean, waterways: frame.waterways,
-      tint, tintAlpha: frame.mapMode === 'balanced' ? 0.30 : frame.mapMode === 'political' ? 0.73 : 0.68,
+      tint, tintAlpha: frame.mapMode === 'balanced' ? 0.12 + Math.min(0.26, 0.12 / view.scale) : frame.mapMode === 'political' ? 0.73 : 0.68,
       debug: frame.debugView,
     });
-    if (!frame.debugView || frame.wireframe) this.drawGrid(ctx, view, frame.wireframe);
+    if (frame.wireframe) this.drawGrid(ctx, view, frame.wireframe);
     if (this.camera.distance < 5_800) {
       [work.visibleChunks.roads, work.visibleChunks.hiddenLinks] = this.geography.drawRoads(
         ctx, view, frame.roads, frame.hiddenConnections,
@@ -196,7 +196,7 @@ export class CanvasMapRenderer {
     }
     if (!frame.debugView && frame.props) {
       const props = this.geography.drawProps(ctx, view, frame.layers, frame.quality);
-      work.instances += props.trees + props.roadFurniture;
+      work.instances += props.trees + props.roadFurniture + props.buildings;
     }
     work.visibleChunks.borders = this.geography.drawBorders(
       ctx, view, frame.borders, this.coreTerritoryView || (frame.countryOverlay && frame.layers.countryBorders),
@@ -223,8 +223,8 @@ export class CanvasMapRenderer {
       const edge = side < 0 ? 0 : height;
       const limit = edge + side * shelf;
       const fade = ctx.createLinearGradient(0, edge, 0, limit);
-      fade.addColorStop(0, '#25383e');
-      fade.addColorStop(0.35, '#1b2930');
+      fade.addColorStop(0, '#072136');
+      fade.addColorStop(0.35, '#0f2633');
       fade.addColorStop(1, '#0c1416');
       ctx.fillStyle = fade;
       ctx.fillRect(view.bounds.left, Math.min(edge, limit), view.bounds.right - view.bounds.left, shelf);

@@ -50,9 +50,10 @@ type DistrictBuffers = Pick<CanvasWorldAssetBuffers, 'buildingBuffer' | 'treeBuf
  * never produce a silhouette, shadow, blocker, light or cleared civilian lot. */
 export class CampaignDistricts {
   private readonly active = new Map<number, FacilityLot>();
-  private readonly covered = new Map<number, Array<[Layer, number]>>();
+  private readonly covered = new Map<number, Array<[Layer, number, number]>>();
   private readonly props: Record<Layer, Float32Array>;
   readonly hidden: Masks;
+  readonly changed: Uint32Array;
   revision = 0;
   occupancyRevision = 0;
 
@@ -62,6 +63,7 @@ export class CampaignDistricts {
     private readonly sampleHeight: (x: number, z: number) => number,
     buffers: DistrictBuffers,
   ) {
+    this.changed = new Uint32Array(manifest.propChunks.chunksX * manifest.propChunks.chunksY);
     this.props = {
       buildings: new Float32Array(buffers.buildingBuffer), trees: new Float32Array(buffers.treeBuffer),
       lamps: new Float32Array(buffers.lampBuffer), barriers: new Float32Array(buffers.barrierBuffer),
@@ -151,13 +153,16 @@ export class CampaignDistricts {
               if (Math.abs(dx * box.c + dz * box.s) > box.u + radius ||
                   Math.abs(dz * box.c - dx * box.s) > box.v + radius) continue;
             }
-            hits.push([name, id]);
+            hits.push([name, id, chunk]);
           }
         }
       }
     }
     // An overhanging crown can occupy more than one adjacent lot.
-    for (const [name, id] of hits) this.hidden[name][id] += delta;
+    for (const [name, id, chunk] of hits) {
+      this.hidden[name][id] += delta;
+      this.changed[chunk]++;
+    }
   }
 
   /** Sparse ranges preserve the exact same visible-instance index contract

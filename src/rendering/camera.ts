@@ -69,8 +69,8 @@ export class StrategyCamera {
     this.orthographic = true;
     this.elevation = undefined;
     this.target[1] = 0;
-    this.minDistance = 90;
-    this.minimumAltitude = 80;
+    this.minDistance = 35;
+    this.minimumAltitude = 20;
     this.matrixState[0] = Number.NaN;
     this.recalculateMatrices();
   }

@@ -1,18 +1,20 @@
 import type { BinaryField, WorldManifest } from '../types';
 import type { WorldAssetBuffers } from '../world-assets';
 import { TERRAIN_CLASS } from '../../game/world-data';
+import { Landscape } from './landscape';
 import { createRaster, type MapView } from './map-view';
 
 const TILE_SIZE = 256;
 const TERRAIN_CLASSES = [[102, 173, 82], [171, 148, 79], [148, 145, 140], [31, 107, 51], [135, 122, 110]];
-const OCEAN = [14, 24, 28];
+const OCEAN = [7, 33, 54];
 const NAVIGATION_BG = [8, 13, 14];
 
 function paintWaterPixel(pixels: Uint8ClampedArray, offset: number, depth: number, opacity: number): void {
-  const shelf = (1 - depth) ** 2 * 17;
-  pixels[offset] = OCEAN[0] + shelf * 0.45;
-  pixels[offset + 1] = OCEAN[1] + shelf;
-  pixels[offset + 2] = OCEAN[2] + shelf * 1.24;
+  const shelf = (1 - depth) ** 2;
+  const contour = depth < 0.60 && Math.abs(depth * 13.7 % 1 - 0.45) < 0.072 ? 5 : 0;
+  pixels[offset] = OCEAN[0] + shelf * 13 + contour;
+  pixels[offset + 1] = OCEAN[1] + shelf * 67 + contour;
+  pixels[offset + 2] = OCEAN[2] + shelf * 64 + contour;
   pixels[offset + 3] = opacity;
 }
 
@@ -60,6 +62,7 @@ export class TerrainMap {
   private readonly heights: Float32Array;
   private readonly surface: Uint8Array;
   private readonly normals: Int8Array;
+  private readonly close: Landscape;
   private readonly albedo: Uint8Array;
   private readonly navigation: Uint8Array;
   private readonly coast: Uint8Array;
@@ -91,6 +94,7 @@ export class TerrainMap {
     this.albedo = new Uint8Array(buffers.terrainAlbedoBuffer);
     this.navigation = new Uint8Array(buffers.navigationBuffer);
     this.coast = new Uint8Array(buffers.coastBuffer);
+    this.close = new Landscape(manifest, this.surface, this.albedo, this.normals, this.heights, this.coast);
     this.tileColumns = Math.ceil(this.width / TILE_SIZE);
 
     for (let y = 0; y < this.height; y += TILE_SIZE) {
@@ -145,11 +149,13 @@ export class TerrainMap {
             ctx.drawImage(tile.diagnostic, dx, dz, dw, dh);
             continue;
           }
-          if (options.ocean) {
+          const detailed = options.ocean && options.terrain && this.manifest.terrain.sceneryVersion && view.scale >= 1.65;
+          if (detailed) this.close.draw(ctx, view, offset, tile.x, tile.y, tile.width, tile.height);
+          if (!detailed && options.ocean) {
             tile.ocean ??= this.paint(tile, 'ocean');
             ctx.drawImage(tile.ocean, dx, dz, dw, dh);
           }
-          if (options.terrain) {
+          if (!detailed && options.terrain) {
             tile.terrain ??= this.paint(tile, 'terrain');
             ctx.drawImage(tile.terrain, dx, dz, dw, dh);
           }
@@ -201,16 +207,22 @@ export class TerrainMap {
         } else if (coast >= 128) {
           const index = (y * this.width + x) * 4;
           const normal = this.normalAt(x, y) * 2;
-          const shade = this.normals[normal] * 0.35 + this.normals[normal + 1] * 0.23;
-          const fog = Math.max(0, this.heights[this.heightAt(x, y)] - 29) * 0.36;
-          const coastEdge = Math.max(0, 174 - coast) * 0.22;
-          const contour = this.heights[this.heightAt(x, y)] % 8 < 0.75 ? -4 : 0;
-          const grey = this.albedo[index] * 0.28 + this.albedo[index + 1] * 0.59 + this.albedo[index + 2] * 0.13;
-          const relief = grey * 0.50 + shade + coastEdge + fog + contour;
-          const urban = this.surface[this.surfaceAt(x, y) * 4] === TERRAIN_CLASS.urban;
-          pixels[offset] = (urban ? 27 : 17) + relief + (this.albedo[index] - grey) * 0.30;
-          pixels[offset + 1] = (urban ? 28 : 22) + relief + (this.albedo[index + 1] - grey) * 0.41;
-          pixels[offset + 2] = (urban ? 29 : 17) + relief + (this.albedo[index + 2] - grey) * 0.27;
+          const shade = -this.normals[normal] * 0.72 - this.normals[normal + 1] * 0.51;
+          const altitude = this.heights[this.heightAt(x, y)];
+          const snow = Math.max(0, altitude - 37) * 0.21;
+          const coastEdge = Math.max(0, 174 - coast) * 0.41;
+          const contour = altitude > 7 && altitude % 8 < 0.75 ? -5 : 0;
+          const surface = this.surfaceAt(x, y) * 4;
+          const town = this.surface[surface] === TERRAIN_CLASS.urban;
+          const coverage = this.manifest.terrain.sceneryVersion && this.surface[surface + 3]
+            ? (this.surface[surface + 2] - 128) / 127 : 0;
+          const canopy = Math.max(0, -coverage);
+          const roof = Math.max(0, coverage) * (town ? 1 : 0.84);
+          const relief = shade + coastEdge + snow + contour;
+          const weight = (0.25 + 0.75 * this.albedo[index + 3] / 255) * (1 - 0.47 * (canopy + roof));
+          pixels[offset] = this.albedo[index] * weight + relief + 32 * canopy + 94 * roof;
+          pixels[offset + 1] = this.albedo[index + 1] * weight + relief + 47 * canopy + 65 * roof;
+          pixels[offset + 2] = this.albedo[index + 2] * weight + relief + 30 * canopy + 48 * roof;
           pixels[offset + 3] = Math.min(255, (coast - 119) * 20);
         }
       }
