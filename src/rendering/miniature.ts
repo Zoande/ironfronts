@@ -9,6 +9,8 @@ export interface MiniatureSource {
   vertices: Float32Array; // xyz, normal xyz, paint index
   indices: Uint16Array | Uint32Array;
   size: readonly [number, number, number];
+  /** Optional vertex skylight, the red channel of the GLB COLOR_0 stream. */
+  skylight?: Uint8Array;
   palette: readonly number[]; // sRGB, 0xRRGGBB
 }
 
@@ -48,6 +50,7 @@ export function paintMiniature(source: MiniatureSource, view: MiniatureView): Ui
     const sun = (-(nx * c - nz * s) * 0.53 + ny * 0.79 + (nz * c + nx * s) * 0.32) /
       Math.max(0.00001, Math.sqrt(nx * nx + ny * ny + nz * nz));
     xy[j + 3] = 0.621 + 0.53 * Math.max(0, sun) + 0.094 * Math.min(0, sun);
+    if (source.skylight) xy[j + 3] *= .35 + .69*Math.sqrt(source.skylight[4*j/7]/255);
     xy[j + 4] = cx + (u + y * shadow) * scale;
     xy[j + 5] = cyScreen + ((v - y * shadow * 0.56) * sy + aim * cy) * scale;
     xy[j + 6] = y;

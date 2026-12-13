@@ -42,3 +42,7 @@ The result is in `artifacts/collection`. The studio opens with the closest mesh 
 
 - Re-render one study or a whole family with `npm run build:cards -- infantry-l7 shipyard packed-medium-bomber-l3`.
 - Select a local executable with `BLENDER` and direct experiments to a separate directory with `IRONFRONTS_CARDS`. Scratch quality controls are `IRONFRONTS_CARD_SIZE` and `IRONFRONTS_CARD_SAMPLES`. Default production settings are 448 and 36.
+
+## Overhead motion
+
+Run `npm run build:overhead` after rebuilding the campaign GLBs. This step requires FFmpeg with libwebp. The software rasterizer takes its poses, stride length and skylight from the same GLB that drives the campaign. Each design gets a transparent WebP sheet, sampled at three times the final resolution before resolving coverage. `overhead-spans.json` stores the metre span and stride of each sheet. Walk and retreat follow distance travelled. The final carriage levels have a separate uncoupling sequence. Packed airframes, undisclosed transports and trucks each have their own view.

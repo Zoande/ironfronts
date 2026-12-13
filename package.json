@@ -19,6 +19,7 @@
     "build:world": "node scripts/build/build-world.mjs",
     "build:europe": "node scripts/build/build-europe.mjs",
     "build:cards": "node --import tsx unit-art/collection/cards.mjs",
+    "build:overhead": "node --import tsx unit-art/collection/build-overhead.mjs",
     "build:collection": "node --import tsx unit-art/collection/export.mjs",
     "build:campaign-map": "node scripts/build/generate-campaign-map.mjs",
     "build:infantry-model": "node scripts/build/build-infantry-model.mjs",
