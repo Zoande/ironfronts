@@ -3,7 +3,7 @@
  * vec4s are an attachment and two samples at the movement endpoints. */
 export const POSE_SIZE = 12;
 export const INSTANCE_SIZE = 16 + POSE_SIZE;
-export const SUPPORT = { ground: 0, apron: 1, ramp: 2, cargo: 3, flight: 4 } as const;
+export const SUPPORT = { ground: 0, apron: 1, ramp: 2, cargo: 3, flight: 4, vessel: 5 } as const;
 
 export const actorSupportWgsl = /* wgsl */ `
 struct Actor {

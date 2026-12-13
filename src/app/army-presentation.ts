@@ -1,3 +1,4 @@
+import { SeaTrails } from '../rendering/sea-trails';
 import { EFFECT_KIND } from '../rendering/combat-effects';
 import { airFacilityLevel } from '../game/air/bases';
 import { growFloat32Buffer } from '../rendering/buffer-capacity';
@@ -9,7 +10,7 @@ import { AudioManager } from '../audio/audio-manager';
 import type { WorldRenderer } from '../renderer';
 import { RemoteGameSession } from '../client/remote-session';
 import { CombatEffectPool, effectDensityForDistance } from '../rendering/combat-effects';
-import { buildArmyCompositionRows, buildArmyFormation, canPresentArtilleryFire, transportDesign } from '../rendering/army-map-presentation';
+import { buildArmyCompositionRows, buildArmyFormation, canPresentArtilleryFire, isShipKind, transportDesign } from '../rendering/army-map-presentation';
 import { ArmyMotionInterpolator, type ArmyMotionSample, type ArmyPickEntry } from '../rendering/army-motion';
 import { buildBattleAnchors, combatHuddleOffset, groupEngagedByFront } from '../rendering/combat-huddle';
 import { MISSILE_RANGE } from '../game/strike';
@@ -49,6 +50,7 @@ export function createArmyPresentation(
 ) {
   const flightMotion = new FlightMotion();
   const flightTrails = new FlightTrails();
+  const seaTrails = new SeaTrails();
   const fieldMotion=new GroundMotion();
   const columns=new Map<string,ColumnRoute>();
   const grades=new Map<string,[number,number]>();
@@ -868,15 +870,12 @@ export function createArmyPresentation(
               trailBudget--;
             }
           }
-          // World-fixed stern foam survives a turn or a stop for a few seconds.
-          if(!land && !aircraft && group.kind!==11 && modelMarching && trailBudget>0 && renderer.camera.distance<420
-            && Math.floor(previousTravel/5)!==Math.floor(travelled/5) && renderer.isWorldPointVisible(x,z,24)){
-            const stern=group.kind===9?15:group.kind===10?12:14;
-            const wx=x-Math.sin(fromHeading)*stern,wz=z+Math.cos(fromHeading)*stern;
-            if(renderer.provinceIdAtWorld(wx,wz)<0){
-              combatEffects.spawn(EFFECT_KIND.ripple,wx,wz,{height:.1,worldSize:1.55,intensity:.24,lifetimeMs:2300});
-              trailBudget--;
-            }
+          if(isShipKind(group.kind)) {
+            const firing=(armyModelScratch[modelCursor+6]&8)!==0 && group.kind!==5 && group.kind!==11;
+            seaTrails.write(poses,modelCount,modelKey,group.design,{
+              x,z,endX:targetX,endZ:targetZ,heading:fromHeading,turnTo:firing?fromHeading:modelHeading,
+              at:renderer.unitAnimationTime,duration:legSeconds,
+            },worldW,modelMarching,handling);
           }
           landTravel.set(modelKey, travelled);
           armyModelScratch[modelCursor + 8] = flakTarget?.contact==='visible'?elevation:travelled;
@@ -957,6 +956,7 @@ export function createArmyPresentation(
     fieldMotion.retain(activeModelKeys);
     flightMotion.retain(activeModelKeys);
     flightTrails.retain(activeAirTrails);
+    seaTrails.retain(activeModelKeys);
     for(const id of columns.keys())if(!visibleColumns.has(id))columns.delete(id);
     for(const id of fought)if(!activeArmyIds.has(id))fought.delete(id);
     for(const id of battleFacing.keys())if(!activeArmyIds.has(id))battleFacing.delete(id);
@@ -1191,6 +1191,7 @@ export function createArmyPresentation(
     armyMotionInterpolator.clear();
     flightMotion.clear();
     flightTrails.clear();
+    seaTrails.clear();
     armyPresentationCache.clear();
     previousArmyModelPositions.clear();
     previousArmyHeading.clear();

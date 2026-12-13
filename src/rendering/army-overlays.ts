@@ -1,3 +1,5 @@
+import { WAKE_VERTICES } from '../shaders/land-shadows';
+import { hullSize } from '../../unit-art/collection/tonnage';
 import { GANGWAY_PARTS } from '../shaders/gangway';
 import { INSTANCE_SIZE, POSE_SIZE, SUPPORT } from '../shaders/actor-support';
 import { CAMPAIGN_MODELS, isAircraftKind, isShipKind } from './army-map-presentation';
@@ -405,6 +407,16 @@ export class ArmyOverlays {
       unit.scratch[offset+5]=(flags&16)?1:this.modelDetails[i*2+1];
       unit.copyMask|=mask;
       if(flags&1) unit.selected=true;
+      if(isShipKind(kind)){
+        // Scripted replays and previews have no motion history. Use the
+        // actual hull dimensions for the straight wake on those records.
+        if(unit.scratch[offset+16]!==SUPPORT.vessel && unit.design && (flags&2)){
+          const size=hullSize(unit.design);
+          if(size)unit.scratch.set([SUPPORT.vessel,size.beam*.5,size.length*.5,.92,
+            0,3.16,0,4.26,0,3.16,0,4.26],offset+16);
+        }
+        continue;
+      }
       this.visibleArmyModelScratch=growFloat32Buffer(this.visibleArmyModelScratch,(count+1)*INSTANCE_SIZE);
       // The contact pass needs the same absolute deck / runway heights.
       this.visibleArmyModelScratch.set(unit.scratch.subarray(offset,offset+INSTANCE_SIZE),count++*INSTANCE_SIZE);
@@ -543,12 +555,19 @@ export class ArmyOverlays {
     pass: GPURenderPassEncoder, pipelines: ArmyPipelines, drawDistance: number, debugView: number,
     drawCopies: DrawCopies, drawIndexedCopies: DrawCopies,
   ): void {
-    if (this.visibleArmyModels && this.visibleArmyModels.count > 0
-      && this.camera.distance < drawDistance) {
+    if (this.camera.distance < drawDistance) {
       pass.setPipeline(pipelines.landShadowPipeline);
-      pass.setBindGroup(1,this.visibleArmyModels.bindGroup);
-      drawCopies(pass,6,this.visibleArmyModels.count,'roadFurniture');
-
+      if(this.visibleArmyModels?.count){
+        pass.setBindGroup(1,this.visibleArmyModels.bindGroup);
+        drawCopies(pass,6,this.visibleArmyModels.count,'roadFurniture');
+      }
+      // Curve and drape only the ship trails. Keep boots, wheels and
+      // aircraft on the single-quad contact pass.
+      if(this.camera.distance<655)for(const unit of this.landUnits){
+        if(!isShipKind(unit.kind) || !unit.layer.count)continue;
+        pass.setBindGroup(1,unit.layer.bindGroup);
+        drawCopies(pass,WAKE_VERTICES,unit.layer.count,'roadFurniture',unit.copyMask);
+      }
     }
     this.drawModels(pass, pipelines, drawDistance, drawCopies, drawIndexedCopies);
     // World-space combat effects (muzzle / tracer / impact / smoke / explosion /

@@ -110,6 +110,8 @@ try {
           r.setFieldworks(new Float32Array(), 0);
           const models = new Float32Array(16 * actors.length), details = new Float32Array(2 * actors.length);
           const designs = new Float32Array(actors.length);
+          const poses = scene.turn ? new Float32Array(actors.length * 12) : undefined;
+          const trails = scene.turn && new (await import('/src/rendering/sea-trails.ts')).SeaTrails();
           for (const [i, [id, x, z, yaw = 0, state = 0, color = 0x3e83ab]] of actors.entries()) {
             const design = designFor(id);
             if (!design) throw Error('Unknown design ' + id);
@@ -121,9 +123,22 @@ try {
             models.set([p.x, p.z, color, row.kind, 1, 1, flags, heading, frame / 30, (i + 1) * .164, 0, heading,
               p.x, p.z, 0, 0], 16 * i);
             designs[i] = design.index;
+            if (trails) {
+              // Reconstruct a real history, including heading changes through ±π.
+              const radius = scene.turn;
+              for (let k = -38; k <= 0; k++) {
+                const angle = heading + k * 1.5 / radius;
+                const x = p.x + (Math.cos(heading) - Math.cos(angle)) * radius;
+                const z = p.z + (Math.sin(heading) - Math.sin(angle)) * radius;
+                trails.write(poses, i, String(i), design, {
+                  x, z, endX: x + 3 * Math.sin(angle), endZ: z - 3 * Math.cos(angle),
+                  at: 14 + k * .2, duration: .4, heading: Math.atan2(Math.sin(angle), Math.cos(angle)), turnTo: angle,
+                }, r.manifest.world.width, true, false);
+              }
+            }
             details.set([deck, 1], 2 * i);
           }
-          r.setArmyMarkers(new Float32Array(), 0, [], models, actors.length, details, designs);
+          r.setArmyMarkers(new Float32Array(), 0, [], models, actors.length, details, designs, poses);
         }
         if (!canvas) {
           r.updateVisibleTerrainChunks();
