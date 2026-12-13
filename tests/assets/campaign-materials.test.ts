@@ -26,6 +26,24 @@ describe('campaign material maps', () => {
     expect(slope/n).toBeGreaterThan(0.2);
   });
 
+  it('keeps the wave slopes centered and foam independent of the crest pattern',()=>{
+    const waves=read('wind-waves');
+    const foam=read('whitewater');
+    let east=0, south=0, high=0, ridges=0;
+    for(let i=0;i<waves.length;i+=4){
+      east+=waves[i]-127.5;
+      south+=waves[i+1]-127.5;
+      if(waves[i+2]>210)high++;
+      if(foam[i]>168 && foam[i+1]<145 && foam[i+2]<50)ridges++;
+    }
+    const n=waves.length/4;
+    expect(Math.abs(east/n)).toBeLessThan(1);
+    expect(Math.abs(south/n)).toBeLessThan(1);
+    expect(high/n).toBeGreaterThan(.03);
+    expect(high/n).toBeLessThan(.12);
+    expect(ridges/n).toBeGreaterThan(.02);
+  });
+
   it('surveys every crop group and keeps hedges on the darker field edges', () => {
     const fields = read('cropland');
     const plots = read('field-divisions');

@@ -65,12 +65,12 @@ fn stars(ray:vec3f)->f32 {
   let flow=uniforms.camera.xz-drift;
   let cloud=flow+ray.xz*(150.-min(114.,uniforms.camera.y))/max(.062,alt+.069);
   let pixel=max(.38,uniforms.viewport.w*59./max(.007,(alt+.069)*(alt+.069)));
-  let mass=detailMap(cloud,9,1840.,pixel);
-  let edge=detailMap(cloud-drift*.33,9,650.,pixel);
-  let plume=detailMap(cloud+22.*(edge.xy-.5),9,184.,pixel);
-  let shred=detailMap(cloud+(edge.rg-.5)*34.,9,96.,pixel);
+  let mass=detailMap(marineUv(cloud,vec2f(1.,0.),1840.),9,1840.,pixel);
+  let edge=detailMap(marineUv(cloud-drift*.33,vec2f(1.,0.),650.),9,650.,pixel);
+  let plume=detailMap(marineUv(cloud+22.*(edge.xy-.5),vec2f(1.,0.),184.),9,184.,pixel);
+  let shred=detailMap(marineUv(cloud+(edge.rg-.5)*34.,vec2f(1.,0.),96.),9,96.,pixel);
   let density=mass.r*.54+edge.g*.238+plume.r*.139+shred.g*.083;
-  let lift=detailMap(cloud+sun.xz*33.,9,284.,pixel).g;
+  let lift=detailMap(marineUv(cloud+sun.xz*33.,vec2f(1.,0.),284.),9,284.,pixel).g;
   let roll=clamp(.28+.62*lift+plume.g*.34-.39*density,.18,1.);
   let storm=density+rain*.239;
   let cover=smoothstep(.498,.642,storm);
@@ -84,7 +84,7 @@ fn stars(ray:vec3f)->f32 {
   var bank=mix(base,silver,clamp(.03+scallop*.623+(roll-.5)*.68+(edge.r-.5)*.293,0.,1.));
   bank+=light*backlight*(.249+.26*scallop)*day;
   bank=mix(bank,vec3f(.352,.397,.448)*(.43+.61*day)*(1.26-density*.52),rain*.866);
-  let cirrus=detailMap(flow*.28+ray.xz*(121./max(.057,alt+.043))*vec2f(.4,1.86),9,1524.,pixel);
+  let cirrus=detailMap(marineUv(flow,vec2f(1.,0.),1524./.28)*.28+ray.xz*(121./max(.057,alt+.043))*vec2f(.4,1.86),9,1524.,pixel);
   let veil=smoothstep(.49,.85,cirrus.g+(plume.r-.5)*.22);
   skyColor=mix(skyColor,silver,veil*.321*smoothstep(.01,.136,alt));
   skyColor=mix(skyColor,bank,cover*smoothstep(-.01,.087,alt)*.98);

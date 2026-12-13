@@ -194,8 +194,10 @@ fn windAt(pos: vec2f) -> vec2f {
 fn cloudLight(pos: vec3f) -> f32 {
   let drift = vec2f(2.84, 1.06) * uniforms.sunTime.w;
   let p = pos.xz - drift + uniforms.sunTime.xz * (150.0 - pos.y);
-  let large = textureSampleLevel(materialTexture, materialSampler, p / 1840.0, 9, 0.0).r;
-  let small = textureSampleLevel(materialTexture, materialSampler, (p - drift * 0.33) / 650.0, 9, 0.0).g;
+  let large = textureSampleLevel(materialTexture, materialSampler,
+    marineUv(p,vec2f(1.,0.),1840.) / 1840.0, 9, 0.0).r;
+  let small = textureSampleLevel(materialTexture, materialSampler,
+    marineUv(p - drift*.33,vec2f(1.,0.),650.) / 650.0, 9, 0.0).g;
   return 1.0 - smoothstep(0.52, 0.78, large * 0.74 + small * 0.26) * 0.53;
 }
 
@@ -290,16 +292,33 @@ fn wetSurfaceSheen(normalInput: vec3f, worldPosition: vec3f) -> vec3f {
 
 const SEA_LEVEL = 0.35;
 
+/** Constant wave vectors keep headings and curvature independent of the
+ * absolute map coordinates. Each east-west frequency closes on the seam.
+ * The deck, gangway, water mesh and cast shadows all sample the same tide. */
+fn marineAxis(dir:vec2f,period:f32)->vec2f {
+  let k=dir/period;
+  return vec2f(round(k.x*uniforms.map.x)/uniforms.map.x,k.y);
+}
+
 fn oceanWaveHeight(world: vec2f, openWater: f32) -> f32 {
-  let time = uniforms.sunTime.w;
-  let windWarp = valueNoise(world / 920.0 + vec2f(time * 0.006, -time * 0.004)) - 0.5;
-  let directionA = normalize(vec2f(0.88 + windWarp * 0.42, 0.47 - windWarp * 0.28));
-  let directionB = normalize(vec2f(-0.31 + windWarp * 0.22, 0.95));
-  let packet = 0.68 + valueNoise(world / 310.0 - vec2f(time * 0.018, time * 0.011)) * 0.42;
-  return (sin(dot(world, directionA) * 0.014 + time * (0.47 + windWarp * 0.08)) * 0.42
-    + sin(dot(world, directionB) * 0.026 - time * 0.39 + windWarp * 2.1) * 0.24
-    + sin(dot(world, normalize(directionA + directionB * 0.37)) * 0.061 + time * 0.83) * 0.08)
-    * packet * smoothstep(0.04, 0.75, openWater) * mix(1.0, 1.18, uniforms.weather.x);
+  let t = uniforms.sunTime.w;
+  let main = dot(world,marineAxis(vec2f(.934,.357),158.)) * 6.2831853 - t*.92;
+  let crossed = dot(world,marineAxis(vec2f(.531,-.847),103.)) * 6.2831853 - t*1.14;
+  let low = dot(world,marineAxis(vec2f(.991,.133),274.)) * 6.2831853 - t*.56;
+  let swell = .231*sin(main+.36*sin(low)) + .099*sin(crossed) + .126*sin(low);
+  return swell * smoothstep(.024, .79, openWater) * (1. + uniforms.weather.x * .456);
+}
+
+fn marineUv(world: vec2f, direction: vec2f, width:f32)->vec2f {
+  // Lock both components to an integer number of periods around the world.
+  let axis=round(direction*uniforms.map.x/width)/uniforms.map.x;
+  return vec2f(dot(world,axis),dot(world,vec2f(-axis.y,axis.x))) * width;
+}
+
+fn waveBand(world:vec2f, direction:vec2f, period:f32, radius:f32)->vec3f {
+  let wave=detailMap(marineUv(world,direction,period),10,period,radius)-.5;
+  let normal=direction*wave.x+vec2f(-direction.y,direction.x)*wave.y;
+  return vec3f(normal,wave.z);
 }
 
 fn waterSurfaceColor(
@@ -307,49 +326,83 @@ fn waterSurfaceColor(
 ) -> vec3f {
   let time = uniforms.sunTime.w;
   let world = worldPosition.xz;
+  let v = normalize(uniforms.camera.xyz - worldPosition);
   let radius = texelFootprint(worldPosition);
   let rain = uniforms.weather.x;
-  let overview = smoothstep(1700.0, 5900.0, uniforms.interaction.y);
-  let wind = vec2f(0.94, 0.34) * time * (1.0 + rain * 0.7);
-  let swell = detailMap(world - wind * 1.9, 10, 124.0, radius).rgb - 0.5;
-  let crest = detailMap(world - wind * 0.78, 10, 22.0, radius).rgb - 0.5;
-  let chop = detailMap(world.yx + wind * 0.39, 10, 8.0, radius).rgb - 0.5;
-  let sparkle = (crest.xy * 0.34 + chop.yx * 0.21) * (1.0 + rain * 0.67);
-  let perturb = mix(swell.xy * 0.31, flowRipples, riverInfluence) + sparkle;
-  let n = normalize(vec3f(perturb.x, 1.0, perturb.y));
-  let v = normalize(uniforms.camera.xyz - worldPosition);
-  let reflection = reflect(-v, n);
-  let fresnel = 0.038 + 0.88 * pow(max(1.0 - dot(n, v), 0.0), 3.65);
-  let sunlit = sunVisibility(worldPosition, vec3f(0.0, 1.0, 0.0));
-  let light = cloudLight(worldPosition) * sunlit;
-  let reflectedSun = max(0.0, dot(reflection, uniforms.sunTime.xyz));
-  let sun = pow(reflectedSun, 228.0) * 1.3 + pow(reflectedSun, 11.0) * 0.26;
-  let shelf = smoothstep(0.005, mix(0.34, 0.12, overview), depth);
-  let shallows = mix(vec3f(0.102, 0.455, 0.465), vec3f(0.147, 0.389, 0.359), riverInfluence);
-  let deep = mix(vec3f(0.014, 0.207, 0.292), vec3f(0.019, 0.104, 0.184), smoothstep(0.09, 0.98, depth));
-  let sediment = smoothstep(0.49, 1.0, shoreline);
-  let noise = detailMap(world + swell.xy * 3.0, 9, 318.0, radius);
-  var bottom = mix(shallows, deep, shelf * 0.92 + 0.08);
-  bottom = mix(bottom, vec3f(0.32, 0.48, 0.37), sediment * riverInfluence * 0.57);
-  bottom *= 1.0 + ((noise.r - 0.5) * 0.31 + (noise.g - 0.5) * 0.14) * (1.0 - overview * 0.89);
-  bottom *= 1.0 + swell.z * 0.14 + crest.z * 0.22 + chop.z * 0.1;
   let day = uniforms.lighting.x;
   let twilight = uniforms.lighting.y;
-  let sky = mix(horizonLight(reflection), uniforms.sky.rgb, clamp(reflection.y * 1.42, 0.0, 1.0));
-  let seaLight = mix(vec3f(0.29, 0.39, 0.56), vec3f(1.0), day) * (0.72 + light * 0.28);
-  var color = mix(bottom * seaLight, sky, min(0.87, fresnel + 0.055 * rain));
-  color += mix(vec3f(1.0, 0.90, 0.70), vec3f(1.0, 0.52, 0.19), twilight)
-    * sun * (1.0 - rain * 0.74) * day * light;
-  // Breaking swash. The 22-unit signed bank field stays anchored to the
-  // same coast even where a low-detail grid crosses a tiny island.
+  let overview = smoothstep(1700.0, 5900.0, uniforms.interaction.y);
+  let wind = vec2f(0.94, 0.34) * time * (1.0 + rain * 0.53);
+  let large = marineUv(world,vec2f(.952,.306),312.);
+  let warp = detailMap(large,9,312.,radius)-.5;
+  let noise = detailMap(marineUv(world+warp.xy*9.,vec2f(.856,-.517),103.),9,103.,radius);
+  // Cross two short-crested trains with the swell. Their phase speeds
+  // decrease at shorter wavelengths. Filter the grazing specular response.
+  let wavePixel=radius*clamp(inverseSqrt(max(.014,v.y)),1.,4.);
+  let energy=(1.-riverInfluence*.51)*(1.+rain*.83);
+  let local = world + warp.xy*8.46;
+  let swell=waveBand(local-wind*1.44,vec2f(.903,.429),71.3,wavePixel);
+  let crest=waveBand(local-wind*.732+(noise.gr-.5)*1.46,vec2f(.996,-.091),17.74,wavePixel);
+  let chop=waveBand(world-wind*.347+swell.xy*.224,vec2f(.599,.801),5.41,wavePixel);
+  let capillary=(crest.xy*.28+chop.xy*.212)*energy;
+  let perturb=mix(swell.xy*.194*energy,flowRipples*.487,riverInfluence)+capillary;
+  let n=normalize(vec3f(perturb.x,1.,perturb.y));
+  let reflection=reflect(-v, n);
+  let viewDot=clamp(dot(n,v),0.,1.);
+  let fresnel=.022+.736*pow(1.-viewDot,4.27);
+  let sunlit=sunVisibility(worldPosition,vec3f(0.,1.,0.));
+  let light=cloudLight(worldPosition)*sunlit;
+  let reflectedSun=max(0.0,dot(reflection,uniforms.sunTime.xyz));
+  let hard=pow(reflectedSun,398.)*1.25;
+  let sun=(hard+pow(reflectedSun,36.)*.225+pow(reflectedSun,8.)*.047);
+  let moon=normalize(vec3f(.842,.133,-.478));
+  let silver=pow(max(0.,dot(moon,reflection)),157.)*uniforms.lighting.z*.51;
   let edge = (1.0 - shoreline) * 22.0;
-  let rise = edge + crest.z * 1.27 + swell.z * 1.8 + sin(time * 1.42 + noise.g * 6.28) * 0.67;
-  let lace = smoothstep(0.43, 0.78, noise.b * 0.31 + crest.z + chop.y * 0.68 + 0.45);
-  let foam = (1.0 - smoothstep(0.97, 3.84, rise)) * (0.18 + lace * 0.73);
-  let breaker = (1.0 - smoothstep(0.024, 0.108, abs(fract(rise * 0.17 + time * 0.15) - 0.5)))
-    * (1.0 - smoothstep(2.0, 12.0, edge)) * lace;
-  color = mix(color, vec3f(0.83, 0.9, 0.84) * seaLight,
-    min(0.98, foam + breaker * 0.55) * (1.0 - riverInfluence * 0.73) * (1.0 - overview));
+  let shelf = smoothstep(0.005, mix(0.34, 0.12, overview), depth);
+  let trench=smoothstep(.04,.74,depth);
+  let deep=mix(vec3f(.018,.19,.272),vec3f(.014,.081,.152),trench);
+  let blue=mix(vec3f(.018,.234,.29),deep,shelf);
+  let green=mix(vec3f(.059,.475,.436),vec3f(.126,.413,.363),noise.g);
+  let shoal=1.-smoothstep(.0,.148,depth+(warp.x*.036));
+  let reef=mix(blue,green,shoal*.8*(1.-overview*.61));
+  let bank=mix(vec3f(.043,.297,.326),vec3f(.318,.467,.36),shoreline);
+  let sediment=smoothstep(.624,.989,shoreline);
+  var bottom=mix(reef,bank,riverInfluence);
+  let cloudiness=1.+(warp.x*.29+(noise.g-.5)*.226)*(1.-overview*.84);
+  bottom *= cloudiness*(1.+swell.z*.189+crest.z*.225+chop.z*.102);
+  bottom=mix(bottom,vec3f(.427,.615,.499),sediment*(.46+.33*riverInfluence));
+  let upper=mix(vec3f(.037,.069,.151),vec3f(.197,.411,.588),day);
+  let sky=mix(horizonLight(reflection),mix(upper,uniforms.sky.rgb,rain*.81),
+    smoothstep(.013,.65,reflection.y));
+  let seaLight=mix(vec3f(.245,.342,.508),vec3f(1.),day)*(.671+light*.329);
+  let surface=(bottom * seaLight) * mix(vec3f(1.),vec3f(.65,.766,.874),rain);
+  let steel=vec3f(.049,.109,.138)*rain*day;
+  var color=mix(surface+steel,sky,min(.862,fresnel+.066*rain));
+  let glint=mix(vec3f(1.,.945,.794),vec3f(1.,.604,.284),twilight);
+  color += (glint*sun*day + vec3f(.63,.814,1.)*silver)*light*(1.-rain*.871);
+  // Steep open-water crests show occasional flecks, more in a squall.
+  let crestHeight=.56*swell.z+.44*crest.z+.157*chop.z;
+  let caps=smoothstep(.348-.127*rain,.6-.09*rain,crestHeight);
+  let white=vec3f(.791,.904,.889)*seaLight;
+  color=mix(color,white,caps*(.46+.43*rain)*(1.-riverInfluence)*(1.-overview));
+  // Shallow caustics and foam follow the signed bank field through the
+  // very same estuary pixels that transition to the river material.
+  if(shoreline>.084 && overview<.998) {
+    let bed=marineUv(world+crest.xy*.367+warp.xy*2.,vec2f(.934,.357),12.8);
+    let water=detailMap(bed+wind*.21,11,12.8,wavePixel);
+    let bubble=detailMap(bed*2.-wind*.268+chop.xy*.15,11,12.8,wavePixel*2.);
+    let caustic=(water.b+.54*bubble.b)*smoothstep(.15,.83,shoreline) * (.63+.42*water.g);
+    color+=vec3f(.035,.087,.078)*caustic*day*light*(1.-overview);
+    let runup=edge+swell.z*.71+crest.z*.49+(noise.g-.5)*1.45+sin(time*1.28+warp.y*5.31)*.51;
+    let lace=smoothstep(.16,.62,.49*water.r+bubble.g*.42+water.g*.37+chop.z*.29);
+    let foam=(1.-smoothstep(.29,2.52,runup))*(.123+.76*lace);
+    let curl=fract(runup*.187+time*.137+water.g*.063+noise.r*.155);
+    let breaker=(1.-smoothstep(.019,.163,abs(curl-.51))) *
+      (1.-smoothstep(1.63,10.64,edge)) * lace;
+    let wash=min(.94, foam + breaker * .535) * (1.-riverInfluence*.786) * (1.0 - overview);
+    color=mix(color,white,wash);
+  }
+
   // Visible only when it reads as engraved cartography. Screen-space line
   // thickness and the minification fade keep contours from aliasing.
   let level = depth * 14.0;

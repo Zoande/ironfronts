@@ -1,7 +1,7 @@
-/** Shared material array, immediately after wind waves. The same
+/** Shared material array, immediately after whitewater. The same
  * coverage function cuts light through branches in both render passes. */
 export const FOLIAGE_SIZE = 512;
-export const FOLIAGE_LAYER = 11;
+export const FOLIAGE_LAYER = 12;
 export const MEADOW_RADIUS = 58.8;
 export const MEADOW_RANGE = 148;
 export const MEADOW_LAYER = FOLIAGE_LAYER + 1;

@@ -17,8 +17,9 @@ direction and strength of the light come from the campaign clock.
 | 8 | cropland | Surveyed field colours, matching layer 5 |
 | 9 | weathering | Two cloud bands and erosion mask |
 | 10 | wind-waves | Two slopes and crest height |
-| 11 | generated at startup in `scenery/foliage.ts` | Leaf light, hue, wood and alpha coverage |
-| 12 | meadow in the same generator | Blade light, hue, seed or flower and alpha coverage |
+| 11 | whitewater | Foam, spray and focused light |
+| 12 | generated at startup in `scenery/foliage.ts` | Leaf light, hue, wood and alpha coverage |
+| 13 | meadow in the same generator | Blade light, hue, seed or flower and alpha coverage |
 
 Keep `grassland`, `dry-earth`, `desert-sand`, `forest-floor`, `exposed-rock`,
 `tundra-snow`, `urban-ground` and `shoreline` for the map compiler. They are

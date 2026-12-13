@@ -112,23 +112,35 @@ await generate('weathering', (u, v) => {
   return [(a - 0.5) * 1.54 + 0.5, (b - 0.5) * 1.52 + 0.5, 1 - Math.abs(rock - 0.48) * 4.1];
 });
 
-// Short-crested wind waves with the long axis across the breeze. Sample
-// opposing scrolling scales in the water shader to avoid a translating sheet.
+// The wave tile is a spectrum of traveling waves with periodic integer
+// wave vectors. Redistribute energy along the wind, keeping crossing trains.
+// A shared displacement height and its central differences keep reflected
+// clouds, whitecaps and sun glitter on the same facets.
 const wind = new Float32Array(size * size);
-for (let y = 0; y < size; y++) {
-  for (let x = 0; x < size; x++) {
-    const u = x / size, v = y / size;
-    const choppy = v + 0.038 * fractal(u, v, 13, 11, 12, 4, 0.6);
-    wind[y * size + x] = fractal(u, choppy, 17, 38, 29, 4, 0.56)
-      + 0.12 * Math.sin(tau * (choppy * 16 + u * 3))
-      + 0.08 * Math.cos(tau * (v * 34 - u * 17) + choppy * tau * 3);
+for (let i=0; i<128; i++) {
+  const scale=7+Math.pow(hash(i,43),1.71)*91;
+  const angle=(hash(i,55)+hash(i,91)-1)*1.62+(i%6===0?1.26:0);
+  const kx=Math.round(Math.cos(angle)*scale), ky=Math.round(Math.sin(angle)*scale);
+  const phase=hash(i,67)*tau;
+  const amp=Math.pow(15/scale,1.15);
+  const steps=new Float32Array(size);
+  for(let n=0; n<size; n++) steps[n]=Math.sin(phase+tau*n/size)*amp;
+  for(let y=0; y<size; y++) for(let x=0; x<size; x++) {
+    wind[y*size+x]+=steps[(x*kx+y*ky)&(size-1)];
   }
+}
+let variance=0;
+for(const w of wind)variance+=w*w;
+const rms=Math.sqrt(variance/wind.length);
+for(let i=0; i<wind.length; i++) {
+  const z=wind[i]/rms;
+  wind[i]=z+0.094*(z*z-1);
 }
 function at(x, y) { return wind[mod(y, size) * size + mod(x, size)]; }
 await generate('wind-waves', (u, v, x, y) => [
-  0.5 + (at(x - 1, y) - at(x + 1, y)) * 2.3,
-  0.5 + (at(x, y - 1) - at(x, y + 1)) * 1.62,
-  0.5 + (at(x, y) - 0.5) * 1.76,
+  0.5+(at(x-1,y)-at(x+1,y))*0.37,
+  0.5+(at(x,y-1)-at(x,y+1))*0.395,
+  0.5+at(x,y)*0.197,
 ]);
 
 // Slopes are averaged in mip space. B stores cavity and albedo, never a
@@ -228,4 +240,21 @@ await relief('strata', 4.1, (u,v,x,y) => {
   const grain=fractal(up,vp,43,59,191,4,0.68)-0.5;
   const h=joint*0.26+face+fissure*0.16+grain*0.12+shard.face*0.16;
   return [h,0.12+joint*0.19+fissure*0.11+face*0.33+grain*0.47+shard.face*0.108+(hash(x,y)-0.5)*0.073];
+});
+
+// R is the network of thinning foam membranes, G is the bubble spray,
+// B is light focused by shallow wavelets. Shared by shore and ship wakes.
+await generate('whitewater', (u,v,x,y) => {
+  const a=fractal(u,v,8,7,532,5,.65);
+  const b=fractal(u,v,7,8,431,5,.64);
+  const up=u+.1*(a-.5), vp=v+.12*(b-.5);
+  const foam=facets(up,vp,17,14,92);
+  const bubbles=facets(up,vp,53,49,421);
+  const grit=hash(x,y,153);
+  const water=facets(u+(a-.5)*.043,v+(b-.5)*.057,11,12,712);
+  return [
+    (1-smooth(foam.edge*4.5))*.69+(1-smooth(4.2*bubbles.edge))*.37+(grit-.5)*.21,
+    (bubbles.face*.39+a*.61)*1.19-.11+(grit-.5)*.32,
+    1-smooth(water.edge*5.64),
+  ];
 });
