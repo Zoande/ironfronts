@@ -1,0 +1,47 @@
+import { expect, it } from 'vitest';
+import { STRUCTURE_ID } from '../../unit-art/scene/catalog';
+import { footprint } from '../../unit-art/scene/plots';
+import { shorePoint } from '../../src/rendering/shore-transfer';
+import { civilianGates, workingBerth, type Coast } from '../../src/rendering/scenery/berths';
+import { lotPoint, type FacilityLot } from '../../src/rendering/scenery/districts';
+import { GRADE } from '../../src/rendering/scenery/grounds';
+import { WHARF_EDGE, WHARF_LANE } from '../../src/rendering/scenery/yards';
+
+const coast: Coast = { width: 200, land: (_, z) => z < 40 ? 12 : -1, fits: (_, z) => z >= 56 };
+const anchor = { x: 80, z: 42 };
+const yard: FacilityLot = { rect: footprint(80, 40, 22, 16, 0), yaw: 0, scale: 1, style: 1, tier: 5,
+  provinceId: 12, stage: 0, type: 'shipyard', elevation: 1.15 };
+const records = Float32Array.of(79, 40, 15.2, 5.3, 10.8, 0, .1, STRUCTURE_ID.quay);
+const gates = civilianGates(records, Float32Array.of(79, 40, 15.2, 5.3, 10.8, 0, .1, 1.2));
+
+it('uses the visible masonry surface and clears the entire transport', () => {
+  const quay = workingBerth(anchor, coast, [], gates)!;
+  expect(quay.source).toBe('quay');
+  expect(quay.height).toBeCloseTo(1.74);
+  expect(quay.stage.z).toBeCloseTo(45.37);
+  expect(quay.berth.z).toBeGreaterThanOrEqual(56);
+  expect(shorePoint(quay, quay.length, 0).z).toBeCloseTo(quay.berth.z);
+  expect(workingBerth(anchor, coast, [quay.berth], gates)).toBeNull();
+  expect(workingBerth(anchor, coast, [], gates, Uint8Array.of(1))).toBeNull();
+});
+
+it('opens a replacement gate only on a finished visible shipyard', () => {
+  const gate = lotPoint(yard, WHARF_LANE, WHARF_EDGE, GRADE);
+  const pier = workingBerth(anchor, coast, [], gates, Uint8Array.of(1), [yard])!;
+  expect(pier.stage).toEqual({ x: gate.x, z: gate.z });
+  expect(pier.height).toBeCloseTo(gate.y);
+  for (const stage of [1, 2, 3] as const) {
+    expect(workingBerth(anchor, coast, [], gates, Uint8Array.of(1), [{ ...yard, stage }])).toBeNull();
+  }
+  expect(workingBerth(anchor, { ...coast, fits: () => false }, [], gates, undefined, [yard])).toBeNull();
+  expect(workingBerth({ x: 80, z: 36 }, { ...coast, land: (_, z) => z < 35 ? 6 : z < 40 ? 12 : -1 },
+    [], gates, undefined, [yard])).toBeNull();
+});
+
+it('projects across the World seam only on maps that wrap', () => {
+  const gate = { ...gates[0], x: 199 };
+  const landing = { ...anchor, x: 1 };
+  expect(workingBerth(landing, coast, [], [gate])!.stage.x).toBe(-1);
+  expect(workingBerth(landing, { ...coast, width: 0 }, [], [gate])).toBeNull();
+  expect(workingBerth(landing, coast, [{ x: 198, z: 57 }], [gate])).toBeNull();
+});

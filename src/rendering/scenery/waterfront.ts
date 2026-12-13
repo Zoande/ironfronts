@@ -76,9 +76,13 @@ export function mooringPost(b: Kit, x: number, z: number, y: number): void {
   if (b.fine) for (let i = 0; i < 3; i++) b.post(x, y + 0.15 + i * 0.054, z, 0.162, 0.046, M.rope, 8);
 }
 
+// These coordinates are shared with embarking actors and gangways.
+export const QUAY = { front: 5.37, lane: .45, grade: .54 };
+export const WHARF = { front: 3.7, lane: .95, grade: .54 };
+
 export function waterfront(b: Kit, harbour: boolean): void {
-  const w = harbour ? 15.1 : 7.7, d = harbour ? 10.74 : 7.4;
-  const front = 0.5 * d, half = w / 2, h = 0.54;
+  const { front, grade: h, lane } = harbour ? QUAY : WHARF;
+  const w = harbour ? 15.1 : 7.7, d = front * 2, half = w / 2;
   b.box(0, -3.55, 0, w - 0.18, h + 3.41, d - 0.19, M.block);
   b.box(0, h - 0.19, 0, w, 0.19, d, M.stone, harbour ? M.paving : M.oak);
   if (b.medium) {
@@ -86,7 +90,7 @@ export function waterfront(b: Kit, harbour: boolean): void {
     for (let i = 0; i < n; i++) {
       const x = w * ((i + 0.5) / n - 0.5);
       b.box(x, -1.4, front + 0.02, 0.23, 1.86, 0.21, M.wood);
-      if (i % 2 === 0) mooringPost(b, x, front - 0.43, h);
+      if (Math.abs(x - lane) >= 2.45) mooringPost(b, x, front - 0.43, h);
     }
     if (b.fine) {
       for (const sign of [-1, 1]) {
@@ -96,9 +100,9 @@ export function waterfront(b: Kit, harbour: boolean): void {
       for (let i = 0; i < n * 2; i++) b.box(((i + 0.5) / (n * 2) - 0.5) * w, h, front - 0.132,
         w / (n * 2) - 0.04, 0.074, 0.27, M.chalk);
     }
-    for (let i = 0; i < (harbour ? 5 : 2); i++) {
+    for (let i = 0; i < (harbour ? 5 : 1); i++) {
       const p = i % 2;
-      const x = half - 0.89 - (i >> 1) * 1.07, z = -0.5 - p * 1.05;
+      const x = harbour ? half - 0.89 - (i >> 1) * 1.07 : -2.58, z = harbour ? -0.5 - p * 1.05 : 2.42;
       cargo(b, x, h, z);
       if (i % 3 === 1) cargo(b, x, h + 0.82, z, 0.87, 0.74, 0.66, M.canvas);
     }
@@ -108,11 +112,11 @@ export function waterfront(b: Kit, harbour: boolean): void {
     for (const z of [1.01, 3.33]) b.box(0, h, z, w - 0.67, 0.04, 0.1, M.iron);
     b.place(-4.22, h + 0.04, 2.15, -1.22, 0.96, dockCrane.bind(null, b));
   } else {
-    b.box(-1.93, h, -0.63, 2.9, 2.12, 3.96, M.wood);
-    b.roof(-1.93, h + 2.12, -0.63, 3.44, 0.85, 4.38, M.zinc);
+    b.box(-2.51, h, -0.63, 2.33, 2.12, 3.96, M.wood);
+    b.roof(-2.51, h + 2.12, -0.63, 2.68, 0.85, 4.38, M.zinc);
     if (b.medium) {
-      b.box(-1.93, h, 1.37, 1.82, 1.83, 0.12, M.coal);
-      for (const s of [-1, 1]) b.box(-1.93 + s * 0.82, h, 1.49, 0.69, 1.87, 0.095, M.shutter);
+      b.box(-2.51, h, 1.37, 1.82, 1.83, 0.12, M.coal);
+      for (const s of [-1, 1]) b.box(-2.51 + s * 0.82, h, 1.49, 0.69, 1.87, 0.095, M.shutter);
     }
   }
 }

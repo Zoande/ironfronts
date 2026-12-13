@@ -7,6 +7,8 @@ export const EMBARKATION_PIER_DISTANCE = 1_250;
 interface Point {x:number;z:number}
 export interface TransferSite {
   stage:Point; berth:Point; heading:number; length:number; height:number; quay:boolean;
+  apron?:number;
+  source?:'shipyard'|'quay'|'wharf';
 }
 interface Surfaces {
   land:(x:number,z:number)=>boolean;

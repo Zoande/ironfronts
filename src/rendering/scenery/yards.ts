@@ -8,7 +8,7 @@ import { bay } from './workshops';
 
 /** Keep the western bollards and lower quay access clear on every upgrade.
  * The service footpath and slip are aligned with the site's local z axis. */
-export const WHARF_LANE = -6.18;
+export const WHARF_LANE = -6.47;
 export const WHARF_EDGE = 7.94;
 
 export function shipyard(b: Kit, level: number): void {
@@ -54,7 +54,7 @@ export function shipyard(b: Kit, level: number): void {
       [s * 1.27, incline(front) + 0.11, front], 0.095, M.iron, 5);
   }
   b.place(0, GRADE, 0, 0, 1, () => {
-    hall(b, -8.79, 0, -5.34, 3.23, 3.04, 3.9, M.render, M.roof, 1, 0.21);
+    hall(b, -9.51, 0, -5.34, 2.35, 3.04, 3.9, M.render, M.roof, 1, 0.21);
     if (level >= 2) {
       b.box(0, 0, -4.86, 6.69, 4.36, 5.24, M.brick);
       b.place(0, 4.34, -4.86, Math.PI / 2, 1, () => b.roof(0, 0, 0, 5.74, 2.21, 7.26, M.slate, 0, M.brick));
@@ -75,8 +75,8 @@ export function shipyard(b: Kit, level: number): void {
       for (const s of [-1, 1]) b.box(s * 4.21, 0.03, 2.74, 0.16, 0.056, 9.17, M.iron);
     }
     if (b.medium) {
-      for (let i = 0; i < 5; i++) cargo(b, -9.67 + (i % 2) * 1.13, i === 4 ? 0.83 : 0, -0.28 + ((i >> 1) % 2) * 1.18);
-      b.place(-8.35, 0, 3.84, 0, 0.91, () => handcart(b));
+      for (let i = 0; i < 5; i++) cargo(b, -9.67 + (i % 2) * 0.84, i === 4 ? 0.83 : 0, -0.28 + ((i >> 1) % 2) * 1.18);
+      b.place(-9.51, 0, 3.84, 0, 0.91, () => handcart(b));
       if (level < 3) for (let i = 0; i < 3; i++) cargo(b, 6.23 + i * 1.11, 0, -1.58, 1.07, 2.39, 1.21);
       if (level < 2) fence(b, 0, -7.34, 8.44);
     }

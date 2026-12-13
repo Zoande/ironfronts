@@ -3,6 +3,7 @@ import { loadArmyMarkerPlateTexture, loadArmyRosterPlateTexture, loadArmyUnitSil
 import type { CanvasMapRenderer } from './canvas2d/renderer';
 import { requestWebGpuDevice } from './gpu-device';
 import { createInstanceLayer, releaseInstanceLayer } from './instance-layer';
+import { civilianGates, workingBerth } from './scenery/berths';
 import { CampaignDistricts } from './scenery/districts';
 import { hullClearance } from '../../unit-art/collection/tonnage';
 import type { Design } from '../../unit-art/collection/catalog';
@@ -171,6 +172,7 @@ export class WorldRenderer {
   private mapMarkers?: InstanceLayer;
   private mapReferences?: MapReferenceLayer;
   private fallbackPorts:ReadonlyArray<{x:number;z:number}>=[];
+  private gates: ReturnType<typeof civilianGates> = [];
   private readonly staticQuays=new Map<{x:number;z:number},TransferSite|null>();
   private armyOverlays?: ArmyOverlays;
   private static readonly ARMY_MODEL_RANGE_BASE = 1_900;
@@ -532,6 +534,9 @@ export class WorldRenderer {
     this.provinceData = new Uint16Array(provinceBuffer);
     this.buildingFoundations = groundBuildings(buffers.buildingBuffer, (x, z) => this.sampleHeight(x, z),
       !this.manifest.terrain.sceneryVersion);
+    if (this.manifest.terrain.sceneryVersion) {
+      this.gates = civilianGates(new Float32Array(buffers.buildingBuffer), this.buildingFoundations);
+    }
     this.navalModelWater = new NavalModelWater(
       this.manifest.world, this.manifest.fields.coast, new Uint8Array(buffers.coastBuffer),
     );
@@ -1004,9 +1009,10 @@ export class WorldRenderer {
     const revision = scene?.occupancyRevision;
     if (!scene?.update(...projection)) return;
     const { data, designs, ranges } = scene.pack();
+    // A shipyard can reopen after construction without a footprint change.
+    this.staticQuays.clear();
     if (revision !== scene.occupancyRevision) {
       this.groundClearance.setFacilities(data);
-      this.staticQuays.clear();
       if (this.deviceReady) {
         for (const layer of [this.trees, this.buildings, this.lamps, this.barriers, this.signs]) {
           for (const view of layer.views?.values() ?? []) view.revision = -1;
@@ -1247,18 +1253,24 @@ export class WorldRenderer {
     this.armyOverlays?.setArtilleryTargets(records, count);
   }
 
+  get sceneryRevision() { return this.districts?.revision ?? 0; }
+
   transferSite(x:number,z:number,occupied:readonly {x:number;z:number}[]){
-    const width=this.manifest.world.width;
+    const width=this.manifest.world.wrapX ? this.manifest.world.width : 0;
     let nearest=18,port:{x:number;z:number}|undefined;
     for(const p of this.mapReferences?.ports??this.fallbackPorts){
-      const dx=p.x-x,d=Math.hypot(dx-width*Math.round(dx/width),p.z-z);
+      const dx=p.x-x,d=Math.hypot(width ? dx-width*Math.round(dx/width) : dx,p.z-z);
       if(d<nearest){nearest=d;port=p;}
     }
     if(port && !occupied.length && this.staticQuays.has(port))return this.staticQuays.get(port)??null;
-    const site=findTransferSite(port??{x,z},!!port,{
+    const anchor = port ?? { x, z };
+    const fits = (x: number, z: number) => this.navalModelWater.fitsHull(x, z, 14.5);
+    const site = workingBerth(anchor, { width, fits, land: (x, z) => this.provinceIdAtWorld(x, z) },
+      occupied, this.gates, this.districts?.hidden.buildings, this.districts?.lots)
+      ?? findTransferSite(anchor,!!port,{
       land:(x,z)=>this.provinceIdAtWorld(x,z)>=0,
       clear:(x,z,h,k)=>this.clearGroundPose(x,z,h,k),
-      water:(x,z)=>this.navalModelWater.fitsHull(x,z,this.armyOverlays?.navalHullRadius(5)??12),
+      water:fits,
       height:(x,z)=>this.sampleHeight(x,z),
     },occupied,width);
     if(port && !occupied.length)this.staticQuays.set(port,site);

@@ -47,6 +47,7 @@ try {
   await page.goto(url);
   report.startup = await page.evaluate(async ({ quality, map, canvas, samples }) => {
     const { WorldRenderer } = await import('/src/rendering/renderer.ts');
+    const { shorePoint } = await import('/src/rendering/shore-transfer.ts');
     const { lotPoint } = await import('/src/rendering/scenery/districts.ts');
     const { designFor } = await import('/unit-art/collection/catalog.ts');
     const { buildArmyFormation } = await import('/src/rendering/army-map-presentation.ts');
@@ -79,13 +80,16 @@ try {
       r.setMapMode(scene.mode ?? (clear ? 'clear' : 'balanced'));
       r.setHiddenConnectionsVisible(!clear);
       const reference = coords;
-      const place = (x, z) => lot ? lotPoint(lot, x, z, .225) : { x: reference[0] + x, z: reference[1] + z };
+      const site = scene.landing && r.transferSite(...(scene.anchor ?? coords), []);
+      if (scene.landing && !site) throw new Error('No safe berth at ' + coords);
+      const orientation = site ? site.heading - Math.PI : lot?.yaw ?? 0;
+      const place = (x, z) => site ? { ...shorePoint(site, z, -x), y: site.height } : lot ? lotPoint(lot, x, z, .225) : { x: reference[0] + x, z: reference[1] + z };
       if (scene.center) {
         const center = place(...scene.center);
         coords = [center.x, center.z];
       }
       const pan = scene.pan ?? [0, 0];
-      r.focus(coords[0] + pan[0] * frame, coords[1] + pan[1] * frame, zoom, yaw - (lot?.yaw ?? 0), pitch);
+      r.focus(coords[0] + pan[0] * frame, coords[1] + pan[1] * frame, zoom, yaw - orientation, pitch);
       r.elapsed = 14 + frame / 30;
       if (scene.actors || window.hadActors) {
         // Each named view starts independently. Two different lineups can
@@ -100,7 +104,7 @@ try {
           if (!design) throw Error('Unknown design ' + id);
           const [row] = buildArmyFormation([{ typeId: id.replace(/^packed-/, ''), truck: design.packed, count: 1, health: 1 }]);
           const p = place(x, z);
-          const heading = yaw + (lot?.yaw ?? 0);
+          const heading = yaw + orientation;
           const flags = state | (lot ? (row.kind >= 14 && row.kind !== 17 ? 0 : 64) | (1 << 21) : 0);
           const deck = lot ? -1 - Math.round(p.y * 16) * 4097 : heading;
           models.set([p.x, p.z, color, row.kind, 1, 1, flags, heading, frame / 30, (i + 1) * .164, 0, heading,
@@ -133,7 +137,7 @@ try {
       const models = r.armyOverlays?.landUnits.filter(u => u.layer.count)
         .map(u => ({ design: u.family, count: u.layer.count, detail: u.model?.lods.length ?? 0 }));
       return { coords, zoom: r.camera.distance, ms, workload: r.frameWorkload, models, library: r.armyOverlays?.modelStatistics,
-        ...(lot ? { lot, yaw: r.camera.yaw } : {}) };
+        ...(site ? { site } : {}), ...(lot ? { lot, yaw: r.camera.yaw } : {}) };
     };
     return { ms: performance.now() - start, backend: r.backend, showcases: r.manifest.showcases };
   }, { quality, map, canvas, samples });

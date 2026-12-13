@@ -51,7 +51,7 @@ export function createArmyPresentation(
 
   let armyMarkerScratch: Float32Array = new Float32Array(28 * 1_024);
   let armyModelScratch: Float32Array = new Float32Array(16 * 4_096);
-  const docks=new Map<string,{anchor:{x:number;z:number};site:TransferSite|null;approach?:GroundPose}>();
+  const docks=new Map<string,{revision:number;anchor:{x:number;z:number};site:TransferSite|null;approach?:GroundPose}>();
   const lastVessels=new Map<string,VesselLeg>();
   const embarkationPiers = new Float32Array(256 * 16);
   const shoreProps=new Float32Array(256*16);
@@ -316,13 +316,13 @@ export function createArmyPresentation(
     transfers.sort((a,b)=>Math.round(started(a)/1000)-Math.round(started(b)/1000)||a.id.localeCompare(b.id));
     for(const army of transfers){
       const existing=docks.get(army.id);
-      if(existing && wrappedDistance(existing.anchor.x,existing.anchor.z,army.x,army.z,worldWidth)<=10)continue;
+      if(existing && existing.revision===renderer.sceneryRevision && wrappedDistance(existing.anchor.x,existing.anchor.z,army.x,army.z,worldWidth)<=10)continue;
       const occupied=Array.from(docks.entries()).flatMap(([id,d])=>id!==army.id&&d.site?[d.site.berth]:[]);
       const site=renderer.transferSite(army.x,army.z,occupied);
       const underway=lastVessels.get(army.id);
       const approach=army.navalPhase?.kind==='disembarking' && underway && renderer.unitAnimationTime-underway.at<1.6
         ? displayedVessel(underway,renderer.unitAnimationTime,worldWidth):undefined;
-      docks.set(army.id,{anchor:{x:army.x,z:army.z},site,approach});
+      docks.set(army.id,{revision:renderer.sceneryRevision,anchor:{x:army.x,z:army.z},site,approach});
     }
     const treaties = session.state.diplomacy?.treaties ?? [];
     const treatyColors = activeTreatyColors(treaties, session.playerCountryId);
