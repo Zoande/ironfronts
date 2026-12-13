@@ -291,12 +291,15 @@ function bakePalettes(glb: ParsedGlb, authoredMuzzle: readonly number[]): { matr
         mountNodes.forEach(([t,,m],index)=>{
           const mount=extraMounts[index],base=global[t],tip=global[m];
           mount.pivot=[base[12],base[13],base[14]];
-          mount.point=[tip[12],tip[13],tip[14]];
           mount.restYaw=tip[14]<base[14]?Math.PI:0;
         });
       }
       if(stateIndex===0 && frame===0 && turretNode>=0){const pivot=global[turretNode];turretPivot.splice(0,3,pivot[12],pivot[13],pivot[14]);}
       if (stateIndex === 3 && frame === Math.round(state.frames * .14) && muzzleNode >= 0) {
+        mountNodes.forEach(([,,m],index)=>{
+          const tip=global[m];
+          extraMounts[index].point=[tip[12],tip[13],tip[14]];
+        });
         const socket = global[muzzleNode];
         fireMuzzle.splice(0, 3, socket[12], socket[13], socket[14]);
       }

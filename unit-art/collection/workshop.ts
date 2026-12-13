@@ -1,6 +1,7 @@
 import type { Design } from './catalog';
 import { Sculpt, type Detail } from './sculpt';
 import { transport } from './convoys';
+import { fleet } from './fleet';
 import { submarine } from './boats';
 import { carriage } from './carriages';
 import { infantry } from './infantry';
@@ -10,6 +11,7 @@ import { scout } from './scouts';
 export function carve(design: Design, lod: Detail) {
   const m = new Sculpt(lod);
   switch(design.family) {
+    case 'destroyer':case 'cruiser':case 'battleship': fleet(m,design.family,design.level); break;
     case 'submarine': submarine(m,design.level); break;
     case 'artillery':case 'anti-air': carriage(m,design.level,design.family==='anti-air'); break;
     case 'infantry': case 'militia': infantry(m,design.level,design.family==='militia'); break;

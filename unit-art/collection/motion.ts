@@ -91,7 +91,11 @@ export function animate(model: Carving, design: Design): Take[] {
         const bank=name==='BankRight' ? -1 : name==='BankLeft' ? 1 : 0;
         pose.turn(i,t=>[.008*wave(t),0,bank*.54]);
       }
-      if(part.startsWith('Gun') && name==='Fire') pose.move(i,t=>[0,0,-.116*recoil(t)],24);
+      if(part.startsWith('Gun') && name==='Fire') {
+        const tip=model.bones.find(b=>b.name==='Muzzle'+part.slice(3));
+        const aft=tip && tip.at[2]<model.bones[i].at[2];
+        pose.move(i,t=>[0,0,(aft?.116:-.116)*recoil(t)],24);
+      }
       if(part==='Turret' && name==='Idle') pose.turn(i,t=>[0,.045*wave(t),0]);
     });
     if(!pose.tracks.length) pose.move(0,()=>[0,0,0],1);

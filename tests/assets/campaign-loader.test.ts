@@ -72,6 +72,22 @@ describe('campaign delivery format',()=>{
       expect(contact,design.id+' floor contact').toBeLessThan(.0001);
       expect(slip,design.id+' planted stance').toBeLessThan(.0001);
     }
+    const {family}=design;
+    if(family==='destroyer'||family==='cruiser'||family==='battleship') {
+      const mounts=streamed.palettes.extraMounts;
+      expect(mounts.length).toBe({destroyer:1,cruiser:2,battleship:3}[family]);
+      const points=[streamed.palettes.fireMuzzle,...mounts.map(m=>m.point)];
+      const frame=metadata[12]+Math.round(metadata[13]*.14);
+      for(const [i,point] of points.entries()) {
+        const node=streamed.joints.indexOf('Muzzle'+(i||''));
+        const rest=simplified.bones[node].at;
+        const offset=(frame*metadata[32]+node)*16;
+        const tip=vec3.transformMat4(vec3.create(),rest,matrices.subarray(offset,offset+16));
+        expect(vec3.distance(tip,point as V)).toBeLessThan(.0001);
+        expect(Math.abs(rest[2])-Math.abs(tip[2])).toBeGreaterThan(.012);
+        if(i>0) expect(mounts[i-1].restYaw).toBe(rest[2]<0?Math.PI:0);
+      }
+    }
     if(simplified.sockets.Drawbar) {
       // Check the physical hitch in the baked animation, not just the two
       // coordinates advertised in the metadata.
