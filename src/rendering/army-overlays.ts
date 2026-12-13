@@ -4,7 +4,7 @@ import { ArmyPicker } from '../client/army-picker';
 import type { ArmyPickEntry } from './army-motion';
 import type { StrategyCamera } from './camera';
 import { EFFECT_STRIDE } from './combat-effects';
-import { designNumber, designFor, type Design } from '../../unit-art/collection/catalog';
+import { designNumber, designFor, available, type Design } from '../../unit-art/collection/catalog';
 import { ModelStream } from './model-stream';
 import { createInstanceLayer, releaseInstanceLayer } from './instance-layer';
 import { growFloat32Buffer } from './buffer-capacity';
@@ -333,7 +333,7 @@ export class ArmyOverlays {
 
   private batch(kind:number, variant:number):UnitBatch {
     const visible=designNumber(variant) ?? defaults[kind];
-    const design=visible && (visible.family==='armored-car'||visible.family==='transport') ? visible : undefined;
+    const design=visible && available(visible) ? visible : undefined;
     const key=design?.index ?? -kind-1;
     let unit=this.batches.get(key);
     if(!unit) {

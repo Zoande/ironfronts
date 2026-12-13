@@ -5,7 +5,13 @@ export type V = [number, number, number];
 export type Detail = 0 | 1 | 2;
 export type Slice = [station: number, width: number, depth: number, cut?: number, offset?: number, side?: number];
 export interface Bone { name: string; at: V; parent: number }
+export interface Belt {
+  links: number;
+  advance: number;
+  sample: (link: number) => {point:V; pitch:number};
+}
 export interface Carving {
+  belt?: Belt;
   vertices: Float32Array; // xyz / smooth or face normal / enamel swatch
   indices: Uint16Array | Uint32Array;
   weights: Uint8Array; // one rigid bone per vertex
@@ -44,6 +50,7 @@ export class Sculpt {
   readonly mid: boolean;
   readonly far: boolean;
   stride = 1;
+  belt?: Belt;
   constructor(readonly lod: Detail) {
     this.fine = lod === 0;
     this.mid = lod !== 2;
@@ -188,7 +195,7 @@ export class Sculpt {
 
   finish(): Carving {
     const indices = this.weights.length >= 65536 ? Uint32Array.from(this.indices) : Uint16Array.from(this.indices);
-    return { vertices: Float32Array.from(this.vertices), indices, weights: Uint8Array.from(this.weights),
+    return { belt:this.belt, vertices: Float32Array.from(this.vertices), indices, weights: Uint8Array.from(this.weights),
       bones: this.bones, stride: this.stride, sockets: this.sockets, palette: pigment, size: [1,1,1] };
   }
 }

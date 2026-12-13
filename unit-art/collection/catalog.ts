@@ -7,6 +7,9 @@ export const levelCounts = {
   'light-fighter': 8, 'medium-bomber': 4, 'heavy-bomber': 8, 'naval-bomber': 8,
 } as const;
 export type Family = keyof typeof levelCounts;
+// Ship whole families together while the collection is being rolled out.
+export const published: Family[] = ['armored-car','transport','light-tank','medium-tank','heavy-tank'];
+export function available(d: Design) { return d.family !== 'airplane-truck' && !d.packed && published.includes(d.family); }
 export const airframes = ['light-fighter', 'medium-bomber', 'heavy-bomber', 'naval-bomber'] as const;
 export type Airframe = typeof airframes[number];
 export function isAirframe(id: string): id is Airframe {

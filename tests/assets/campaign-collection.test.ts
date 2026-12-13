@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { collection, designNumber, designFor, levelCounts, isAirframe, type Family } from '../../unit-art/collection/catalog';
+import { collection, designNumber, designFor, levelCounts, isAirframe, published } from '../../unit-art/collection/catalog';
 import type { Carving } from '../../unit-art/collection/sculpt';
 import { transportSize, STOW_X } from '../../unit-art/collection/berths';
 import { carve } from '../../unit-art/collection/workshop';
@@ -46,8 +46,6 @@ function difference(a: Uint8ClampedArray[], b: Uint8ClampedArray[]) {
   return changed / sum;
 }
 
-const families: Family[] = ['armored-car','transport'];
-
 describe('campaign miniatures',()=>{
   it('covers the live catalog, stowed airframes, convoys and neutral states with stable keys',()=>{
     expect(collection.length).toBe(139);
@@ -86,7 +84,7 @@ describe('campaign miniatures',()=>{
     }
   });
 
-  for (const family of families) {
+  for (const family of published) {
     it(family+' has distinct geometry and compatible distance meshes at every step',()=>{
       const roster = collection.filter(m=>m.family===family && !m.packed && m.level>0);
       expect(roster).toHaveLength(levelCounts[family]);

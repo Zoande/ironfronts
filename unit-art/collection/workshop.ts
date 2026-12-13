@@ -1,12 +1,14 @@
 import type { Design } from './catalog';
 import { Sculpt, type Detail } from './sculpt';
 import { transport } from './convoys';
+import { armour } from './armour';
 import { scout } from './scouts';
 
 export function carve(design: Design, lod: Detail) {
   const m = new Sculpt(lod);
   switch(design.family) {
     case 'armored-car': scout(m,design.level); break;
+    case 'light-tank':case 'medium-tank':case 'heavy-tank': armour(m,design.family,design.level); break;
     case 'transport': transport(m,design.level); break;
     default: throw Error('Missing design ' + design.id);
   }

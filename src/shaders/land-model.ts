@@ -14,8 +14,8 @@ struct LandAnimationParams {
   clips: array<vec4u, 8>,
   jointCount: u32,
   campaign: u32,
-  pad1: u32,
-  pad2: u32,
+  firstLink: u32,
+  pastLinks: u32,
   sizing: vec4f,
   turret: vec4f,
   mounts:array<Mount,3>,
@@ -29,7 +29,7 @@ fn landSkin(state: u32, phase: f32, joints: vec4u, weights: vec4f) -> mat4x4f {
   let clip = animationParams.clips[state];
   let continuous = select(fract(phase)*f32(clip.y),clamp(phase,0.0,.9999)*f32(clip.y-1u),state==6u||state==5u);
   let frame = u32(floor(continuous));
-  let next = (frame + 1u) % clip.y;
+  let next = (frame + 1u) % (clip.y+clip.w);
   let a = (clip.x + frame) * animationParams.jointCount;
   let b = (clip.x + next) * animationParams.jointCount;
   if(weights.x>.9995){return animationFrames[a+joints.x]*(1.0-fract(continuous))+animationFrames[b+joints.x]*fract(continuous);}
@@ -132,7 +132,8 @@ fn landModelVertex(
       let bank=landSkin(select(1u,2u,steering>0.0),airClock,joints,weights);
       skin=skin*(1.0-abs(steering))+bank*abs(steering);
     }
-  } else if(!dead && blend<1.0){
+  } else if(!dead && blend<1.0 && !(joints.x>=animationParams.firstLink && joints.x<animationParams.pastLinks)){
+    // Do not crossfade a belt link with a different point on its path.
     let previous=(flags>>8u)&7u;
     var previousClock=uniforms.sunTime.w/2.0+phase;
     if(previous==1u||previous==2u){previousClock=travelled/max(.01,animationParams.sizing.x*animationParams.sizing.y)+phase;}

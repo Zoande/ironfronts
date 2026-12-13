@@ -55,12 +55,23 @@ export function animate(model: Carving, design: Design): Take[] {
         if(name==='Death') {
           pose.turn(i,t=>[t*t*.085,0,t*t*.19]);
           pose.move(i,t=>[0,-t*t*.224,0]);
-        } else if(!flying) {
+        } else if(!flying && !model.belt) {
           const bounce=moving ? .018 : .0021;
           pose.move(i,t=>[0,bounce*(1-Math.cos(TAU*2*t)),0]);
         }
       }
+      if(part==='Suspension' && moving) {
+        pose.move(i,t=>[0,.014*(1-Math.cos(TAU*2*t)),0]);
+        pose.turn(i,t=>[.009*wave(t),0,.005*wave(2*t+.2)]);
+      }
       if(part.startsWith('Axle.') && moving) pose.turn(i,t=>[direction*TAU*t,0,0],8);
+      if(part.startsWith('Link.') && moving && model.belt) {
+        const first=Number(part.slice(5)), belt=model.belt;
+        const bind=belt.sample(first);
+        const travel=(t:number)=>belt.sample(first+direction*belt.advance*t);
+        pose.turn(i,t=>[travel(t).pitch-bind.pitch,0,0],30);
+        pose.move(i,t=>sub(travel(t).point,bind.point),30);
+      }
       if(part.startsWith('Propeller') && (moving || flying))
         pose.turn(i,t=>[0,0,direction*TAU*t*(flying?3:2)],flying?16:12);
       if(part.startsWith('Pennant')) pose.turn(i,t=>[.031*wave(t),.223*wave(t*3),0],18);

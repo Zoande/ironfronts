@@ -1,14 +1,15 @@
 import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
-import { collection } from '../../unit-art/collection/catalog';
+import { vec3 } from 'gl-matrix';
+import { collection, available } from '../../unit-art/collection/catalog';
 import { carve } from '../../unit-art/collection/workshop';
 import { decodeCampaignModel, proxySource } from '../../src/rendering/land-model';
 
 const read = (id: string) => Uint8Array.from(readFileSync('public/models/campaign/'+id+'.glb.gz')).buffer;
 
 describe('campaign delivery format',()=>{
-  const roster=collection.filter(d=>d.family==='armored-car'||d.family==='transport');
+  const roster=collection.filter(available);
   it('accepts raw or transparently decompressed responses and rejects a different design',async()=>{
     const bytes=read('armored-car');
     const decoded=Uint8Array.from(gunzipSync(new Uint8Array(bytes))).buffer;
@@ -18,7 +19,8 @@ describe('campaign delivery format',()=>{
   });
   for (const design of roster) it(design.id+' has matching local and streamed geometry, animation and sockets',async()=>{
     const streamed=await decodeCampaignModel(read(design.id),design.id);
-    const proxy=proxySource(carve(design,2));
+    const simplified=carve(design,2);
+    const proxy=proxySource(simplified);
     expect(streamed.metadata.sockets).toEqual(proxy.metadata.sockets);
     expect(streamed.metadata.stride).toEqual(proxy.metadata.stride);
     expect(streamed.joints).toEqual(proxy.joints);
@@ -38,7 +40,31 @@ describe('campaign delivery format',()=>{
     expect(metadata[32]).toBe(streamed.joints.length);
     for(let i=0;i<32;i+=4) {
       expect(metadata[i+1]).toBeGreaterThan(0);
-      expect((metadata[i]+metadata[i+1])*16*metadata[32]).toBeLessThanOrEqual(matrices.length);
+      expect((metadata[i]+metadata[i+1]+metadata[i+3])*16*metadata[32]).toBeLessThanOrEqual(matrices.length);
+    }
+    const belt=simplified.belt;
+    if(belt) {
+      expect(metadata[35]-metadata[34]).toBe(belt.links);
+      for(const clip of [1,2,7]) {
+        const [start,frames,,extra]=metadata.subarray(clip*4,clip*4+4);
+        const delta=belt.advance*(clip===2?-1:1);
+        expect(extra).toBe(1);
+        let err=0;
+        for(let i=0;i<belt.links;i++){
+          const joint=metadata[34]+i;
+          const bind=belt.sample(i);
+          expect(streamed.joints[joint]).toBe('Link.'+i);
+          for(let frame=0;frame<=frames;frame++){
+            const offset=((start+frame)*metadata[32]+joint)*16;
+            const matrix=matrices.subarray(offset,offset+16);
+            const actual=vec3.transformMat4(vec3.create(),bind.point,matrix);
+            const goal=belt.sample(i+delta*frame/frames);
+            err=Math.max(err,vec3.distance(actual,goal.point),
+              Math.abs(matrix[5]-Math.cos(goal.pitch-bind.pitch)),Math.abs(matrix[6]-Math.sin(goal.pitch-bind.pitch)));
+          }
+        }
+        expect(err,design.id+' link motion').toBeLessThan(.0001);
+      }
     }
   });
 });

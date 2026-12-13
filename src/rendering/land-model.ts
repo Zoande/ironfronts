@@ -208,14 +208,20 @@ function bakePalettes(glb: ParsedGlb, authoredMuzzle: readonly number[]): { matr
   if (meshNode < 0) throw new Error('Land asset has no skinned mesh node');
   const flight = glb.json.animations.some(action => action.name === 'Cruise');
   const clips = flight ? ['Cruise','BankLeft','BankRight','Cruise','Cruise','Cruise','Cruise','Cruise'] : LAND_CLIPS;
+  const firstLink=skin.joints.findIndex(id=>glb.json.nodes[id].name?.startsWith('Link.'));
+  const firstOther=firstLink<0?-1:skin.joints.findIndex((id,i)=>i>firstLink&&!glb.json.nodes[id].name?.startsWith('Link.'));
   const states = clips.map((name) => {
     const candidates = name === 'Reverse' ? ['Retreat','Reverse'] : name === 'Run' ? ['Run','HurriedWalk'] : [name];
     const available = candidates.find(n => glb.json.animations.some(a => a.name === n));
     const clip = animationClip(glb, available ?? 'Idle');
-    return { clip, frames: Math.max(1, Math.ceil(clip.duration * ANIMATION_FPS)) };
+    // One animation cycle advances an integer number of shoes. The final
+    // geometry repeats but a given shoe now occupies a different place.
+    // Preserve the terminal sample for interpolation across that last step.
+    const extra = firstLink>=0 && ['Walk','Reverse','Run'].includes(name) ? 1 : 0;
+    return { clip, frames: Math.max(1, Math.ceil(clip.duration * ANIMATION_FPS)), extra };
   });
   // Fallback states share their sampled clip on the GPU, including the static airfield.
-  const unique = new Map(states.map(state => [state.clip.name, state.frames]));
+  const unique = new Map(states.map(state => [state.clip.name, state.frames + state.extra]));
   const totalFrames = [...unique.values()].reduce((sum, frames) => sum + frames, 0);
   const clipOffsets = new Map<string,number>();
   const matrices = new Float32Array(totalFrames * jointCount * 16);
@@ -255,9 +261,10 @@ function bakePalettes(glb: ParsedGlb, authoredMuzzle: readonly number[]): { matr
     metadata[stateIndex * 4] = cached ?? frameOffset;
     metadata[stateIndex * 4 + 1] = state.frames;
     metadata[stateIndex * 4 + 2] = ANIMATION_FPS;
+    metadata[stateIndex * 4 + 3] = state.extra;
     if (cached !== undefined) continue;
     clipOffsets.set(state.clip.name, frameOffset);
-    for (let frame = 0; frame < state.frames; frame += 1) {
+    for (let frame = 0; frame < state.frames+state.extra; frame += 1) {
       translations.forEach((value, index) => vec3.copy(value, baseTranslations[index] as ReadonlyVec3));
       rotations.forEach((value, index) => quat.copy(value, baseRotations[index]));
       scales.forEach((value, index) => vec3.copy(value, baseScales[index] as ReadonlyVec3));
@@ -297,6 +304,10 @@ function bakePalettes(glb: ParsedGlb, authoredMuzzle: readonly number[]): { matr
     }
   }
   metadata[32] = jointCount;
+  if(firstLink>=0) {
+    metadata[34] = firstLink;
+    metadata[35] = firstOther<0?jointCount:firstOther;
+  }
   return { matrices, metadata, fireMuzzle, turretPivot, extraMounts };
 }
 
