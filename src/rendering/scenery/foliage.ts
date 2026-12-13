@@ -17,9 +17,13 @@ export function sprayUv(code:number) {
   return { u:(packed&1)*.5 + ((packed>>2)&15)/30, v:((packed>>1)&1)*.5 + ((packed>>6)&15)/30 };
 }
 
-let atlas: Uint8Array<ArrayBuffer> | undefined;
-export function foliageAtlas(): Uint8Array<ArrayBuffer> {
-  if(atlas)return atlas;
+const atlases: Uint8Array<ArrayBuffer>[] = [];
+export function foliageAtlas(meadow=false): Uint8Array<ArrayBuffer> {
+  const index=Number(meadow);
+  return atlases[index] ??= paintFoliage(meadow);
+}
+
+function paintFoliage(meadow: boolean) {
   const pixels=new Uint8Array(FOLIAGE_SIZE*FOLIAGE_SIZE*4);
   const half=FOLIAGE_SIZE/2;
   let seed=119801;
@@ -51,6 +55,45 @@ export function foliageAtlas(): Uint8Array<ArrayBuffer> {
       }
     }
   };
+
+
+  // A second atlas of small plants. Tangled grass, ripe wheat, poppies
+  // and a bushy field boundary, all rooted along the lower edge. The blue
+  // channel is the flower or ear so that petals can change by meadow.
+  if (meadow) {
+    for (const tile of [0,1,2,3] as const) {
+      style=tile;
+      const bush=tile===3, cereal=tile===1;
+      for(let i=0;i<(bush?42:cereal?38:29);i++){
+        const x=23+random()*210;
+        const l=222*(1-Math.pow(Math.abs(x-128)/129,2)*.74);
+        const y=l*(cereal?.34+.66*random():.19+.78*random());
+        const drift=(random()-.5)*(cereal?21:76);
+        const y1=y*.67;
+        const hue=.04+random()*.91;
+        const lift=.12+random()*.46;
+        const w=cereal?1.32:1.25+random()*1.5;
+        stroke(x,4,x+drift*.29,y1,w,lift*.76,hue);
+        stroke(x+drift*.29,y1,x+drift,y,w*.75,lift+.13,hue);
+        for(let j=0;j<(bush?11:2);j++){
+          const side=(j%2?1:-1), t=.21+random()*(bush?.78:.5);
+          const sx=x+t*t*drift, sy=t*y;
+          stroke(sx,sy,sx+side*(4+random()*17),sy+(bush?4+random()*17:8+random()*31),
+            bush?3.62+random()*3.43:2.17,lift+t*.28,hue);
+        }
+        if(cereal){
+          stroke(x+drift*.92,y-18,x+drift*1.14,y+3,2.4,.51+random()*.44,hue,true);
+        } else if(tile===2 && random()<.16){
+          for(let petal=0;petal<5;petal++){
+            const angle=petal*1.25664;
+            stroke(x+drift,y,x+drift+Math.cos(angle)*9,y+Math.sin(angle)*7,4.4,.77,hue,true);
+          }
+          stroke(x+drift-1,y,x+drift+1,y+1,2.8,.19,hue,true);
+        }
+      }
+    }
+    return pixels;
+  }
 
   function branch(x:number,y:number,length:number,angle:number,depth:number,scale:number) {
     const endX=x+length*Math.sin(angle),endY=y+length*Math.cos(angle);
@@ -130,6 +173,5 @@ export function foliageAtlas(): Uint8Array<ArrayBuffer> {
       }
     }
   }
-  atlas=pixels;
   return pixels;
 }

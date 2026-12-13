@@ -2,6 +2,9 @@
  * coverage function cuts light through branches in both render passes. */
 export const FOLIAGE_SIZE = 512;
 export const FOLIAGE_LAYER = 11;
+export const MEADOW_RADIUS = 58.8;
+export const MEADOW_RANGE = 148;
+export const MEADOW_LAYER = FOLIAGE_LAYER + 1;
 export const SPRAY_FLAG = 512;
 
 export const foliageWgsl = /* wgsl */ `

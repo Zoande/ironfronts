@@ -1,4 +1,4 @@
-import { FOLIAGE_LAYER, FOLIAGE_SIZE } from '../shaders/foliage';
+import { FOLIAGE_LAYER, FOLIAGE_SIZE, MEADOW_LAYER } from '../shaders/foliage';
 import { foliageAtlas } from './scenery/foliage';
 
 // Keep data maps neutral on a failed transfer. RG is signed slope, B is
@@ -27,7 +27,7 @@ async function createTextureArray(
   const format = 'rgba8unorm';
   const texture = device.createTexture({
     label,
-    size: [size, size, names.length + 1],
+    size: [size, size, MEADOW_LAYER + 1],
     format,
     mipLevelCount,
     usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.RENDER_ATTACHMENT,
@@ -47,7 +47,9 @@ async function createTextureArray(
   }));
   device.queue.writeTexture({ texture, origin:[0,0,FOLIAGE_LAYER] },foliageAtlas(),
     { bytesPerRow:size*4 }, [size,size]);
-  generateMipmaps(device, texture, names.length + 1, mipLevelCount);
+  device.queue.writeTexture({ texture, origin:[0,0,MEADOW_LAYER] },foliageAtlas(true),
+    { bytesPerRow:size*4 }, [size,size]);
+  generateMipmaps(device, texture, MEADOW_LAYER + 1, mipLevelCount);
   return texture;
 }
 

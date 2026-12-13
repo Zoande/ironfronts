@@ -1,3 +1,4 @@
+import { Meadow } from './scenery/meadow';
 import { ArmyOverlays, COMBAT_EFFECT_MAX_DISTANCE } from './army-overlays';
 import { loadArmyMarkerPlateTexture, loadArmyRosterPlateTexture, loadArmyUnitSilhouettesTexture } from './army-textures';
 import type { CanvasMapRenderer } from './canvas2d/renderer';
@@ -114,6 +115,8 @@ export class WorldRenderer {
   private sunPipelines!: SunPipelines;
   private uniformBuffer!: GPUBuffer;
   private edgeFogWidth = 0;
+  private meadow?: Meadow;
+  private meadowPipeline!: GPURenderPipeline;
   private terrainPipeline!: GPURenderPipeline;
   private polarCapPipeline!: GPURenderPipeline;
   private waterPipeline!: GPURenderPipeline;
@@ -566,6 +569,8 @@ export class WorldRenderer {
     }
     this.groundClearance = new GroundClearance(this.manifest.world, this.manifest.fields.coast,
       new Uint8Array(buffers.coastBuffer), new Float32Array(buffers.treeBuffer), this.buildingFoundations, this.districts?.hidden);
+    if (this.deviceReady) this.meadow = new Meadow(this.manifest.world,
+      (x,z) => this.groundClearance.clear(x,z,0,0,-.21), (x,z) => this.sampleHeight(x,z));
     this.roadNetwork = network;
     this.connectionGraph = connections ? new Float32Array(connections) : undefined;
     // Keep junction markers clear of the major settlements.
@@ -1024,6 +1029,7 @@ export class WorldRenderer {
     this.staticQuays.clear();
     if (revision !== scene.occupancyRevision) {
       this.groundClearance.setFacilities(data);
+      this.meadow?.invalidate();
       if (this.deviceReady) {
         for (const layer of [this.trees, this.buildings, this.lamps, this.barriers, this.signs]) {
           for (const view of layer.views?.values() ?? []) view.revision = -1;
@@ -1135,6 +1141,7 @@ export class WorldRenderer {
     });
     this.sunPipelines = pipelines.sun;
     this.terrainPipeline = pipelines.terrain;
+    this.meadowPipeline = pipelines.meadow;
     this.polarCapPipeline = pipelines.polarCaps;
     this.waterPipeline = pipelines.water;
     this.waterwayPipeline = pipelines.waterways;
@@ -1843,6 +1850,12 @@ export class WorldRenderer {
 
     if (this.showProps) {
       this.drawLandscapeProps(pass, this.propPipeline);
+      if (this.meadow && this.performanceLayers.trees && !this.debugView) {
+        const {target,distance}=this.camera;
+        const stems=this.meadow.draw(this.device,pass,this.meadowPipeline,target[0],target[2],distance,
+          this.quality,this.frustumPlanes,this.camera.revision);
+        if(stems) this.recordTriangleDraw('trees',4*stems,stems);
+      }
       // The shader's own opacity is strategicFade * darkness — exactly zero
       // once both twilight and night are 0, i.e. full daylight. Skip the
       // visibility rebuild and draw entirely rather than pay for an

@@ -5,7 +5,7 @@ import { artilleryTargetShader } from '../shaders/artillery-targets';
 import { mapReferenceMarkerShader } from '../shaders/map-reference-markers';
 import {
   armyMarkerShader, armyModelShader, cityLightShader, combatEffectShader, countryLabelShader, landModelShader, infrastructureShader,
-  lineShader, mapMarkerShader, polarCapShader, propShader, rainShader, terrainShader, waterShader, waterwayShader,
+  lineShader, mapMarkerShader, meadowShader, polarCapShader, propShader, rainShader, terrainShader, waterShader, waterwayShader,
 } from '../shaders';
 
 export interface RendererLayouts {
@@ -20,6 +20,7 @@ export interface RendererLayouts {
 export interface RendererPipelines {
   sun: SunPipelines;
   terrain: GPURenderPipeline;
+  meadow: GPURenderPipeline;
   polarCaps: GPURenderPipeline;
   water: GPURenderPipeline;
   waterways: GPURenderPipeline;
@@ -49,11 +50,11 @@ export function createRendererLayouts(device: GPUDevice): RendererLayouts {
       { binding: 1, visibility: GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT, texture: { sampleType: 'unfilterable-float' } },
       { binding: 2, visibility: GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT, texture: { sampleType: 'uint' } },
       { binding: 3, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'uint' } },
-      { binding: 4, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'float', viewDimension: '2d-array' } },
+      { binding: 4, visibility: GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT, texture: { sampleType: 'float', viewDimension: '2d-array' } },
       { binding: 5, visibility: GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT, sampler: { type: 'filtering' } },
       { binding: 6, visibility: GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT, texture: { sampleType: 'float' } },
       { binding: 7, visibility: GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT, texture: { sampleType: 'float' } },
-      { binding: 8, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'float' } },
+      { binding: 8, visibility: GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT, texture: { sampleType: 'float' } },
       { binding: 9, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'depth' } },
       { binding: 19, visibility: GPUShaderStage.FRAGMENT, sampler: { type: 'comparison' } },
       { binding: 20, visibility: GPUShaderStage.FRAGMENT, buffer: { type: 'uniform' } },
@@ -184,6 +185,14 @@ export function createRendererPipelines(
     fragment: { module: infrastructureModule, entryPoint: 'infrastructureFragment', targets: [{ format, blend: alphaBlend }] },
     primitive: { topology: 'triangle-list', cullMode: 'none' }, depthStencil,
   }, `@fragment fn shadow(@location(3) @interpolate(flat) kind: f32) { if (kind < 1.5) { discard; } }`);
+  const grass = device.createShaderModule({ label:'meadow shader', code:meadowShader });
+  const meadow = device.createRenderPipeline({
+    label: 'grass, crops and field edges', layout:commonLayout,
+    vertex:{module:grass,entryPoint:'growth',buffers:[{arrayStride:16,stepMode:'instance',
+      attributes:[{shaderLocation:0,offset:0,format:'float32x4'}]}]},
+    fragment:{module:grass,entryPoint:'blade',targets:[{format, blend:alphaBlend}]},
+    primitive:{topology:'triangle-list',cullMode:'none'},depthStencil,
+  });
   const props = withSun('props', {
     label: 'world props pipeline', layout: device.createPipelineLayout({ bindGroupLayouts: [layouts.common, layouts.instances] }),
     vertex: { module: propModule, entryPoint: 'propVertex', buffers: [{ arrayStride: 28, attributes: [
@@ -319,7 +328,7 @@ export function createRendererPipelines(
     depthStencil: { format: 'depth24plus', depthWriteEnabled: false, depthCompare: 'less-equal' },
   });
   return {
-    sun: casters, terrain, polarCaps, water, waterways, infrastructure, props, cityLights, rain, lines, artilleryTargets, mapMarkers, mapReferences, armyMarkers,
+    sun: casters, terrain, meadow, polarCaps, water, waterways, infrastructure, props, cityLights, rain, lines, artilleryTargets, mapMarkers, mapReferences, armyMarkers,
     armyComposition, armyModels, landModels, landShadows, armyKindCounts, combatEffects,
     countryLabels,
   };
