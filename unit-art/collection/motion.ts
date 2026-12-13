@@ -1,0 +1,78 @@
+import { quat } from 'gl-matrix';
+import { isAirframe, type Design } from './catalog';
+import { sub, plus, type V, type Carving, TAU } from './sculpt';
+
+export interface Track {
+  node: number;
+  path: 'translation' | 'rotation' | 'scale';
+  times: number[];
+  values: number[];
+}
+export interface Take { name: string; tracks: Track[] }
+export const landTakes = ['Idle','Walk','Reverse','Fire','Reload','Deploy','Death','Run'] as const;
+export const airTakes = ['Cruise','BankLeft','BankRight'] as const;
+
+/** Local bind-space channels shared by glTF export and campaign review. */
+export class Pose {
+  tracks: Track[] = [];
+  constructor(readonly model: Carving, readonly duration: number) {}
+  turn(node: number, sample: (t:number)=>V, steps=12) {
+    this.add(node,'rotation',t=>{
+      const [rx,ry,rz]=sample(t);
+      const q=quat.create();
+      quat.rotateY(q,q,ry);
+      quat.rotateX(q,q,rx);
+      quat.rotateZ(q,q,rz);
+      return Array.from(q);
+    },steps);
+  }
+  move(node: number, sample: (t:number)=>V, steps=12) {
+    const {at,parent}=this.model.bones[node];
+    const rest=parent<0?at:sub(at,this.model.bones[parent].at);
+    this.add(node,'translation',t=>plus(rest,sample(t)),steps);
+  }
+  add(node: number, path: Track['path'], sample: (t:number)=>number[], steps=12) {
+    const times=[], values=[];
+    for (let i=0;i<=steps;i++) {
+      times.push(i*this.duration/steps);
+      values.push(...sample(i/steps));
+    }
+    this.tracks.push({node,path,times,values});
+  }
+}
+
+export function animate(model: Carving, design: Design): Take[] {
+  const flying = isAirframe(design.family) && !design.packed;
+  const names = flying ? airTakes : landTakes;
+  return names.map(name=>{
+    const moving=name==='Walk' || name==='Reverse' || name==='Run';
+    const direction=name==='Reverse' ? -1 : 1;
+    const pose=new Pose(model,flying ? .4 : name==='Idle'?2:1);
+    const wave=(t:number)=>Math.sin(TAU*t);
+    const recoil=(t:number)=>Math.exp(-((t-.186)**2)/.0027);
+    model.bones.forEach(({name:part},i)=>{
+      if(part==='Root') {
+        if(name==='Death') {
+          pose.turn(i,t=>[t*t*.085,0,t*t*.19]);
+          pose.move(i,t=>[0,-t*t*.224,0]);
+        } else if(!flying) {
+          const bounce=moving ? .018 : .0021;
+          pose.move(i,t=>[0,bounce*(1-Math.cos(TAU*2*t)),0]);
+        }
+      }
+      if(part.startsWith('Axle.') && moving) pose.turn(i,t=>[direction*TAU*t,0,0],8);
+      if(part.startsWith('Propeller') && (moving || flying))
+        pose.turn(i,t=>[0,0,direction*TAU*t*(flying?3:2)],flying?16:12);
+      if(part.startsWith('Pennant')) pose.turn(i,t=>[.031*wave(t),.223*wave(t*3),0],18);
+      if(part.startsWith('Derrick') && !moving) pose.turn(i,t=>[.017*wave(t),0,0]);
+      if(part==='Airframe') {
+        const bank=name==='BankRight' ? -1 : name==='BankLeft' ? 1 : 0;
+        pose.turn(i,t=>[.008*wave(t),0,bank*.54]);
+      }
+      if(part.startsWith('Gun') && name==='Fire') pose.move(i,t=>[0,0,-.116*recoil(t)],24);
+      if(part==='Turret' && name==='Idle') pose.turn(i,t=>[0,.045*wave(t),0]);
+    });
+    if(!pose.tracks.length) pose.move(0,()=>[0,0,0],1);
+    return {name,tracks:pose.tracks};
+  });
+}

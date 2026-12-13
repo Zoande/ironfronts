@@ -18,6 +18,7 @@
     "game:europe:dev": "node scripts/dev/run-europe-game.mjs",
     "build:world": "node scripts/build/build-world.mjs",
     "build:europe": "node scripts/build/build-europe.mjs",
+    "build:collection": "node --import tsx unit-art/collection/export.mjs",
     "build:campaign-map": "node scripts/build/generate-campaign-map.mjs",
     "build:infantry-model": "node scripts/build/build-infantry-model.mjs",
     "build:tank-model": "node scripts/build/build-tank-model.mjs",

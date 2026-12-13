@@ -308,6 +308,7 @@ function longScout(m: Sculpt, wedge: boolean) {
       m.box([x,1.414,.009],[.291,.115,.808],P.darkOlive,.022);
       for (const z of [-.254,.258]) m.box([x,1.416,z],[.319,.148,.043],P.belt);
       const guard: V = [s*.746,1.379,nose-.144];
+      m.beam(guard,[s*.746,1.207,nose-.144],.045,.061,P.iron);
       m.beam(guard,[s*.694,1.447,nose-.244],.043,.049,P.worn);
       m.beam([s*.694,1.447,nose-.244],[s*.646,1.456,nose-.693],.043,.049,P.worn);
       m.beam([s*.646,1.456,nose-.693],[s*.658,1.318,nose-.736],.04,.046,P.worn);
