@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { collection, designNumber, designFor, levelCounts, isAirframe, published } from '../../unit-art/collection/catalog';
 import type { Carving } from '../../unit-art/collection/sculpt';
+import { hullSize,hullClearance } from '../../unit-art/collection/tonnage';
 import { transportSize, STOW_X } from '../../unit-art/collection/berths';
 import { carve } from '../../unit-art/collection/workshop';
 import { UNIT_TYPES } from '../../src/game/units/unit-catalog';
@@ -99,6 +100,21 @@ describe('campaign miniatures',()=>{
           triangles=m.indices.length/3;
         }
         const sizes=lods.map(m=>inspect(m,design.id));
+        const water=hullSize(design);
+        if(water) {
+          const margin=hullClearance(design)!;
+          for(const [i,m] of lods.entries()){
+            const {vertices:v}=m;
+            let surface=0;
+            for(let j=0;j<v.length;j+=7) if(v[j+1]<.5)
+              surface=Math.max(surface,Math.hypot(v[j],v[j+2]));
+            expect(surface,design.id).toBeLessThan(margin);
+            expect(sizes[i].minY).toBeLessThan(0);
+            expect(m.sockets.Bow[2]-m.sockets.Stern[2]).toBeCloseTo(water.length,4);
+            expect(m.sockets['Wake.L'][0]).toBeLessThan(0);
+            expect(m.sockets['Wake.R'][0]).toBeGreaterThan(0);
+          }
+        }
         return {lods,sizes,design};
       });
       // Fixed cameras across the family. Compare only occupied pixels.

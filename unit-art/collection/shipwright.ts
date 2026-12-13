@@ -13,11 +13,13 @@ export interface Hull {
   bluff?: number;
   opening?: number;
   rake?: number;
+  forecastle?: number;
 }
 
 const ramp = (t: number,a: number,b: number) => Math.min(1,Math.max(0,(t-a)/(b-a)));
 export function freeboard(h: Hull, u: number) {
-  return h.deck + h.bow * ramp(u,.475,.936)**1.11 + h.stern * ramp(-u,.79,.987);
+  const step=(h.forecastle??0)*ramp(u,.327,.414);
+  return h.deck + step + h.bow * ramp(u,.475,.936)**1.11 + h.stern * ramp(-u,.79,.987);
 }
 export function waist(h: Hull,u: number) {
   const stern = Math.sqrt(1-.866*ramp(-u,.61,1)**2);
@@ -52,6 +54,13 @@ export function launch(m: Sculpt, h: Hull) {
     .08,.16,.25,.33,.4,.47,.54,.61,.68,.735,.79,.835,.89,.928,.969,1] :
     m.mid ? [-1,-.97,-.9,-.8,-.675,-.5,-.28,0,.25,.47,.6,.722,.834,.94,1] :
       [-1,-.91,-.76,-.38,0,.472,.705,.891,1];
+  if(h.forecastle) {
+    if(m.fine)stations.splice(stations.indexOf(.33),2,.327,.414);
+    else {
+      stations.push(.327,.414);
+      stations.sort((a,b)=>a-b);
+    }
+  }
   if(gap) {
     for(const s of sides) {
       const match = stations.findIndex(t=>Math.abs(t-s*gap)<.025);

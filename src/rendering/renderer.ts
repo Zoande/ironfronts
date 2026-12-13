@@ -4,6 +4,8 @@ import type { CanvasMapRenderer } from './canvas2d/renderer';
 import { requestWebGpuDevice } from './gpu-device';
 import { createInstanceLayer, releaseInstanceLayer } from './instance-layer';
 import { CampaignDistricts } from './scenery/districts';
+import { hullClearance } from '../../unit-art/collection/tonnage';
+import { available, type Design } from '../../unit-art/collection/catalog';
 import type { Facility } from '../../unit-art/scene/plots';
 import { groundBuildings } from './scenery/foundation';
 import { createSceneGeometry } from './scene-geometry';
@@ -1277,9 +1279,12 @@ export class WorldRenderer {
   }
 
   placeNavalModel(
-    kind: number, preferred: NavalModelLeg, anchor: NavalModelLeg, forward: { x: number; z: number },
+    kind: number, preferred: NavalModelLeg, anchor: NavalModelLeg, forward: { x: number; z: number }, design?:Design,
   ): NavalModelLeg | null {
-    return this.navalModelWater.place(preferred, anchor, forward, this.armyOverlays?.navalHullRadius(kind) ?? 12);
+    // The radius belongs to this hull. Never let a nearby ship at a different
+    // level, or completion of a detail download, move a vessel sideways.
+    const clearance=design && available(design) ? hullClearance(design) : undefined;
+    return this.navalModelWater.place(preferred, anchor, forward, clearance ?? this.armyOverlays?.navalHullRadius(kind) ?? 12);
   }
 
   setSelectedArmyCenter(sample: ArmyMotionSample | undefined): void {

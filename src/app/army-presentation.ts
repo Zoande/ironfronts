@@ -647,7 +647,7 @@ export function createArmyPresentation(
                     heading:dampAngle(approach.heading,site!.heading+Math.PI/2,f)};
                 };
                 const current=tween(progress*phaseInfo.durationMs),end=tween(progress*phaseInfo.durationMs+460);
-                const safe=renderer.placeNavalModel(5,{start:current,end},{start:berth,end:berth},{x:forwardX,z:forwardZ});
+                const safe=renderer.placeNavalModel(5,{start:current,end},{start:berth,end:berth},{x:forwardX,z:forwardZ},group.design);
                 if(safe){
                   x=safe.start.x;z=safe.start.z;targetX=safe.end.x;targetZ=safe.end.z;legSeconds=.46;
                   fromHeading=current.heading;modelHeading=end.heading;
@@ -735,7 +735,7 @@ export function createArmyPresentation(
             const placement = renderer.placeNavalModel(group.kind,
               { start: { x, z }, end: { x: targetX, z: targetZ } },
               { start: armyMotion, end: motionTarget },
-              { x: forwardX, z: forwardZ });
+              { x: forwardX, z: forwardZ }, group.design);
             if (!placement) continue;
             ({ x, z } = placement.start);
             ({ x: targetX, z: targetZ } = placement.end);
@@ -748,7 +748,7 @@ export function createArmyPresentation(
               const speed=legSeconds>.01?wrappedDistance(x,z,targetX,targetZ,worldW)/legSeconds:0;
               const fraction=Math.min(1,.46*Math.max(14,speed*1.35+d*.6)/Math.max(.001,d));
               const next={x:start.x+wrappedDeltaX(start.x,targetX,worldW)*fraction,z:start.z+(targetZ-start.z)*fraction};
-              const safe=renderer.placeNavalModel(5,{start,end:next},{start,end:start},{x:forwardX,z:forwardZ});
+              const safe=renderer.placeNavalModel(5,{start,end:next},{start,end:start},{x:forwardX,z:forwardZ},group.design);
               if(safe){
                 x=safe.start.x;z=safe.start.z;targetX=safe.end.x;targetZ=safe.end.z;legSeconds=.46;
                 fromHeading=start.heading;
