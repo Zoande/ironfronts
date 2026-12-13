@@ -101,3 +101,9 @@ The blunt nose gives way to a glasshouse, while the thick wings narrow into a ro
 ![Eight high-wing, twin-fin and long-range airframes](heavy-bomber.jpg)
 
 Watch the cabin grow longer, the tail split into two, and the single pair of engines become four. The last two designs have a raised spine, a single broad fin and an aluminum finish.
+
+## Naval bombers
+
+![Eight flying boats from a single raised engine to a long-hulled aircraft with a high tail](naval-bomber.jpg)
+
+The first pair has an engine on struts over the high wing. Compare the development of the hull and the shape of the floats. The final plane raises its tailplane almost to the crown of the fin.
