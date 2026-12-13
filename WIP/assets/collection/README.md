@@ -47,3 +47,15 @@ The first two share a long hem and leather satchel. The field pack sits high on 
 ![Four militia figures in rolled sleeves, a beret, a knit cap and a blue field coat](militia.jpg)
 
 The local uniforms carry a flash of red at the collar, on the beret or in a scarf. The alternating weight of the hips, head turns and pack movement are tied to the figure's stride. Hands and boots are checked against the exported motion curves.
+
+## Artillery
+
+![Six field carriages with walking crews and a short tow cab](artillery.jpg)
+
+A light spoked carriage grows a wider front and a second crew member. The low deck, widely spaced axles and seats distinguish the late designs.
+
+## Anti-air
+
+![Six blue and teal carriages with a low platform, open rail and stepped bridge](anti-air.jpg)
+
+The raised circular rail frames the crew's position. In both series the final design couples to its tow cab for travel. The crew rides with the carriage while the cab clears the front and parks alongside.
