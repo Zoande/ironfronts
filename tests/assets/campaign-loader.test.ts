@@ -4,14 +4,13 @@ import { describe, expect, it } from 'vitest';
 import { vec3 } from 'gl-matrix';
 import { foot, hand, sideName, ankleHeight } from '../../unit-art/collection/anatomy';
 import { sides, plus, type V } from '../../unit-art/collection/sculpt';
-import { collection, available, isAirframe } from '../../unit-art/collection/catalog';
+import { collection, isAirframe } from '../../unit-art/collection/catalog';
 import { carve } from '../../unit-art/collection/workshop';
 import { decodeCampaignModel, proxySource } from '../../src/rendering/land-model';
 
 const read = (id: string) => Uint8Array.from(readFileSync('public/models/campaign/'+id+'.glb.gz')).buffer;
 
 describe('campaign delivery format',()=>{
-  const roster=collection.filter(available);
   it('accepts raw or transparently decompressed responses and rejects a different design',async()=>{
     const bytes=read('armored-car');
     const decoded=Uint8Array.from(gunzipSync(new Uint8Array(bytes))).buffer;
@@ -19,7 +18,7 @@ describe('campaign delivery format',()=>{
     const car=await decodeCampaignModel(decoded,'armored-car');
     expect(car.joints).toContain('Axle.2');
   });
-  for (const design of roster) it(design.id+' has matching local and streamed geometry, animation and sockets',async()=>{
+  for (const design of collection) it(design.id+' has matching local and streamed geometry, animation and sockets',async()=>{
     const streamed=await decodeCampaignModel(read(design.id),design.id);
     const simplified=carve(design,2);
     const proxy=proxySource(simplified);

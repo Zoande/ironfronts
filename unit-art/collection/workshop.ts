@@ -1,6 +1,7 @@
 import type { Design } from './catalog';
 import { Sculpt, type Detail } from './sculpt';
 import { transport } from './convoys';
+import { cargoTruck } from './air-transport';
 import { patrol } from './patrol';
 import { bomber } from './bombers';
 import { fighter } from './fighters';
@@ -13,7 +14,8 @@ import { scout } from './scouts';
 
 export function carve(design: Design, lod: Detail) {
   const m = new Sculpt(lod);
-  switch(design.family) {
+  if(design.packed) cargoTruck(m,design);
+  else switch(design.family) {
     case 'naval-bomber': patrol(m,design.level); break;
     case 'medium-bomber':case 'heavy-bomber': bomber(m,design.level,design.family==='heavy-bomber'); break;
     case 'light-fighter': fighter(m,design.level); break;

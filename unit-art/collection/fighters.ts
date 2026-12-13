@@ -94,7 +94,7 @@ function airframe(m:Sculpt,p:Pattern,packed:boolean) {
   const canopyW=open?r*.743:high?r*.687:bubble?r*.791:r*.701;
   const canopyH=open?.238:high?.352:bubble?.452:.371;
   cockpit(m,[0,canopyY,z],[canopyW,canopyH,open?.38:high?.583:bubble?.741:.656],
-    open?'open':high?'touring':bubble?'bubble':'coupe',fast?P.cadet:paint);
+    open?'open':high?'touring':bubble?'bubble':'coupe',fast?P.cadet:paint,!packed);
   m.place([0,tailY-.062,finAt],[0,0,0],()=>{
     fin(m,[.092,tail,L*(n<3?.163:n<6?.179:.192)],n,base,P.owner);
   });

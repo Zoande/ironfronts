@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { collection, designNumber, designFor, levelCounts, isAirframe, published } from '../../unit-art/collection/catalog';
+import { collection, designNumber, designFor, levelCounts, isAirframe, type Family } from '../../unit-art/collection/catalog';
 import type { Carving } from '../../unit-art/collection/sculpt';
 import { groundPitch } from '../../unit-art/collection/attitude';
 import { hullSize,hullClearance } from '../../unit-art/collection/tonnage';
@@ -126,9 +126,9 @@ describe('campaign miniatures',()=>{
     }
   });
 
-  for (const family of published) {
-    it(family+' has distinct geometry and compatible distance meshes at every step',()=>{
-      const roster = collection.filter(m=>m.family===family && !m.packed && m.level>0);
+  for (const family of Object.keys(levelCounts) as Family[]) for(const packed of isAirframe(family)?[false,true]:[false]) {
+    it((packed?'packed ':'')+family+' has distinct geometry and compatible distance meshes at every step',()=>{
+      const roster = collection.filter(m=>m.family===family && m.packed===packed && m.level>0);
       expect(roster).toHaveLength(levelCounts[family]);
       const meshes = roster.map(design=>{
         const lods = ([0,1,2] as const).map(lod=>carve(design,lod));
@@ -141,9 +141,20 @@ describe('campaign miniatures',()=>{
           triangles=m.indices.length/3;
         }
         const sizes=lods.map(m=>inspect(m,design.id));
-        if(isAirframe(family))for(const [i,m] of lods.entries()) {
+        if(isAirframe(family)&&!packed)for(const [i,m] of lods.entries()) {
           engineClearance(m,design.id,groundPitch(family,design.level));
           expect(sizes[i].minY,design.id+' wheel contact').toBeCloseTo(0,5);
+        }
+        if(packed)for(const m of lods) {
+          expect(m.sockets.Cradle).toBeDefined();
+          expect(m.sockets.Cockpit).toBeDefined();
+          let halfLength=0,halfWidth=0;
+          for(let i=0;i<m.vertices.length;i+=7) {
+            halfLength=Math.max(halfLength,Math.abs(m.vertices[i+2]));
+            halfWidth=Math.max(halfWidth,Math.abs(m.vertices[i]));
+          }
+          expect(halfLength).toBeLessThan(3.5);
+          expect(halfWidth).toBeLessThan(1.8);
         }
         const water=hullSize(design);
         if(water) {

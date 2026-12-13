@@ -5,7 +5,7 @@ import { requestWebGpuDevice } from './gpu-device';
 import { createInstanceLayer, releaseInstanceLayer } from './instance-layer';
 import { CampaignDistricts } from './scenery/districts';
 import { hullClearance } from '../../unit-art/collection/tonnage';
-import { available, type Design } from '../../unit-art/collection/catalog';
+import type { Design } from '../../unit-art/collection/catalog';
 import type { Facility } from '../../unit-art/scene/plots';
 import { groundBuildings } from './scenery/foundation';
 import { createSceneGeometry } from './scene-geometry';
@@ -1283,7 +1283,7 @@ export class WorldRenderer {
   ): NavalModelLeg | null {
     // The radius belongs to this hull. Never let a nearby ship at a different
     // level, or completion of a detail download, move a vessel sideways.
-    const clearance=design && available(design) ? hullClearance(design) : undefined;
+    const clearance=design ? hullClearance(design) : undefined;
     return this.navalModelWater.place(preferred, anchor, forward, clearance ?? this.armyOverlays?.navalHullRadius(kind) ?? 12);
   }
 

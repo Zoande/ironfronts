@@ -35,7 +35,7 @@ bpy.ops.wm.read_factory_settings(use_empty=True)
 scene = bpy.context.scene
 sea = args.family in ("transport", "battleship", "destroyer", "cruiser", "submarine")
 person = args.family in ("infantry", "militia")
-flyer = args.family.endswith("bomber") or args.family.endswith("fighter")
+flyer = not args.family.startswith("packed-") and args.family.endswith(("bomber", "fighter"))
 eye = Vector((1, -.363 if sea else -.684, .292 if sea else .638))
 if person:
     eye = Vector((.64, -1, .224))

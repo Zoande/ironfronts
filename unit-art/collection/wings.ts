@@ -13,7 +13,6 @@ export interface Wing {
   patch?:number;
   lights?:boolean;
   ribs?:boolean;
-  fair?:number;
 }
 type Key=[station:number,width:number,offset:number,rise:number];
 const shapes:Record<Wing['style'],Key[]>={
@@ -66,15 +65,16 @@ function roundel(m:Sculpt,w:Wing,s:number) {
   });
 }
 
-export function wing(m:Sculpt,w:Wing,marked=true) {
+export function wing(m:Sculpt,w:Wing,marked=true,folded=false) {
   const coords=shapes[w.style].map(k=>k[0]);
   const cuts=m.fine ? [0,.068,.168,.321,.476,.643,.764,.89,.967,1]
     : m.mid ? [0,.168,.431,.703,.913,1] : [0,.232,.669,.95,1];
-  const positions=[...coords.slice(1).reverse().map(x=>-x),...coords];
+  const positions=folded?coords:[...coords.slice(1).reverse().map(x=>-x),...coords];
   m.skin(positions.map(u=>[
     ...cuts.map(t=>point(w,u,t)), ...cuts.slice(1,-1).reverse().map(t=>point(w,u,t,false)),
   ]),w.color,true);
   for(const s of sides) {
+    if(folded&&s<0)continue;
     for(let i=1;i<coords.length;i++) {
       const a=s*coords[i-1],b=s*coords[i];
       if(!m.far) {

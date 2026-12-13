@@ -1,22 +1,24 @@
 import { Sculpt, type V, plus, mix, sides, TAU, type Slice } from './sculpt';
 import { P } from './paints';
 
-export function cockpit(m:Sculpt,pos:V,size:V,style:'open'|'touring'|'coupe'|'bubble'|'bridge'|'glass',paint:number) {
+export function cockpit(m:Sculpt,pos:V,size:V,style:'open'|'touring'|'coupe'|'bubble'|'bridge'|'glass',paint:number,pilot=true) {
   const [w,h,d]=size;
   m.place(pos,[0,0,0],()=>{
     const bubble=style==='bubble',long=style==='glass'||style==='bridge';
     if(style==='open') {
       m.oval([[-.21,w*.79,d*.91],[.036,w,d],[.081,w*.997,d*.997],[.111,w*.87,d*.959]],P.boot,'y');
       m.oval([[.099,w*.815,d*.919],[.119,w*.793,d*.902]],P.soot,'y');
-      m.ball([0,.121,-.091],[.196,.107,.116],P.hide);
-      m.ball([0,.231,-.101],[.136,.16,.148],P.boot);
-      m.ball([0,.197,-.024],[.093,.096,.091],P.skin);
-      m.rod([0,.088,-.078],[0,.161,-.069],.113,P.linen,10);
-      if(m.mid)for(const s of sides) {
-        m.ball([s*.127,.225,-.113],[.037,.078,.075],P.hide);
-        m.ball([s*.061,.254,.052],[.066,.051,.035],P.worn);
-        m.ball([s*.062,.256,.068],[.053,.038,.029],P.sky);
-        m.box([s*.052,.164,.042],[.054,.031,.059],P.belt);
+      if(pilot) {
+        m.ball([0,.121,-.091],[.196,.107,.116],P.hide);
+        m.ball([0,.231,-.101],[.136,.16,.148],P.boot);
+        m.ball([0,.197,-.024],[.093,.096,.091],P.skin);
+        m.rod([0,.088,-.078],[0,.161,-.069],.113,P.linen,10);
+        if(m.mid)for(const s of sides) {
+          m.ball([s*.127,.225,-.113],[.037,.078,.075],P.hide);
+          m.ball([s*.061,.254,.052],[.066,.051,.035],P.worn);
+          m.ball([s*.062,.256,.068],[.053,.038,.029],P.sky);
+          m.box([s*.052,.164,.042],[.054,.031,.059],P.belt);
+        }
       }
     }
     const rows=style==='open' ? [[.517,.566,.209],[.666,.818,.861],[.856,.707,.667],[.983,.294,.21]]
