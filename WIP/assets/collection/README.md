@@ -59,3 +59,9 @@ A light spoked carriage grows a wider front and a second crew member. The low de
 ![Six blue and teal carriages with a low platform, open rail and stepped bridge](anti-air.jpg)
 
 The raised circular rail frames the crew's position. In both series the final design couples to its tow cab for travel. The crew rides with the carriage while the cab clears the front and parks alongside.
+
+## Submarines
+
+![Eight hulls with changes in casing, sail, bow and length](submarine.jpg)
+
+The first generation has a timber walkway over a narrow hull. The fourth extends the casing behind the sail. The last three progressively smooth away these surfaces. On the final boat the sail blends into the hull.
