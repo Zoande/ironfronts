@@ -10,7 +10,8 @@ const args = process.argv.slice(2);
 const editable = args.includes('--editable');
 const output = process.env.IRONFRONTS_MODELS ?? (editable ? 'artifacts/editable' : 'public/models/campaign');
 const names = args.filter(value => !value.startsWith('--'));
-const chosen = collection.filter(d => !names.length || names.includes(d.family) || names.includes(d.id));
+const chosen = collection.filter(d => (!names.length || names.includes(d.family) || names.includes(d.id))
+  && !(args.includes('--deployed') && d.packed) && !(args.includes('--packed') && !d.packed));
 if (!chosen.length || names.some(name => !chosen.some(d => d.family === name || d.id === name))) {
   throw Error('Unknown campaign design filter ' + names.join(', '));
 }

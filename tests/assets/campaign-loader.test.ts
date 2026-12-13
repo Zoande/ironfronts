@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { vec3 } from 'gl-matrix';
 import { foot, hand, sideName, ankleHeight } from '../../unit-art/collection/anatomy';
 import { sides, plus, type V } from '../../unit-art/collection/sculpt';
-import { collection, available } from '../../unit-art/collection/catalog';
+import { collection, available, isAirframe } from '../../unit-art/collection/catalog';
 import { carve } from '../../unit-art/collection/workshop';
 import { decodeCampaignModel, proxySource } from '../../src/rendering/land-model';
 
@@ -73,6 +73,42 @@ describe('campaign delivery format',()=>{
       expect(slip,design.id+' planted stance').toBeLessThan(.0001);
     }
     const {family}=design;
+    if(isAirframe(family)&&!design.packed) {
+      const joints=streamed.joints;
+      const frame=(clip:number,node:number,f=0)=>{
+        const offset=((metadata[clip*4]+f)*metadata[32]+node)*16;
+        return matrices.subarray(offset,offset+16);
+      };
+      const pilot=joints.indexOf('Airframe');
+      const engines=joints.filter(name=>name?.startsWith('Propeller'));
+      expect(engines.length).toBeGreaterThan(0);
+      expect(frame(1,pilot)[1]).toBeGreaterThan(.45);
+      expect(frame(2,pilot)[1]).toBeLessThan(-.45);
+      for(const prop of engines) {
+        const node=joints.indexOf(prop);
+        const hub=simplified.bones[node].at;
+        // A rotating prop must stay attached to the nacelle even when the
+        // engine axis on the flight line is different from the one aloft.
+        for(const clip of [0,1,2,4])for(let f=0;f<metadata[clip*4+1];f++) {
+          const at=(joint:number)=>vec3.transformMat4(vec3.create(),hub,frame(clip,joint,f));
+          expect(vec3.distance(at(pilot),at(node))).toBeLessThan(.0001);
+        }
+      }
+      const gear=joints.filter(name=>name?.startsWith('Gear.'));
+      expect(metadata[35]-metadata[34]).toBe(gear.length);
+      expect(metadata[23]).toBe(1);
+      const points=simplified.sockets;
+      for(const wheel of ['Wheel.L','Wheel.R','Wheel.Tail']) {
+        expect(points[wheel][1]).toBeCloseTo(0,5);
+      }
+      for(const joint of gear) {
+        const node=joints.indexOf(joint);
+        const pivot=simplified.bones[node].at;
+        const p=points['Wheel.'+joint!.split('.').at(-1)];
+        const at=vec3.transformMat4(vec3.create(),p,frame(5,node,metadata[21]));
+        expect(vec3.distance(pivot,at)).toBeLessThan(.034);
+      }
+    }
     if(family==='destroyer'||family==='cruiser'||family==='battleship') {
       const mounts=streamed.palettes.extraMounts;
       expect(mounts.length).toBe({destroyer:1,cruiser:2,battleship:3}[family]);

@@ -45,7 +45,7 @@ try {
   await page.route(url, route => route.fulfill({ contentType: 'text/html',
     body: '<style>*{margin:0}canvas{position:absolute;inset:0;width:100vw;height:100vh;display:block}</style><canvas id="game"></canvas><canvas id="labels"></canvas>' }));
   await page.goto(url);
-  report.startup = await page.evaluate(async ({ quality, map, canvas }) => {
+  report.startup = await page.evaluate(async ({ quality, map, canvas, samples }) => {
     const { WorldRenderer } = await import('/src/rendering/renderer.ts');
     const { lotPoint } = await import('/src/rendering/scenery/districts.ts');
     const { designFor } = await import('/unit-art/collection/catalog.ts');
@@ -88,6 +88,9 @@ try {
       r.focus(coords[0] + pan[0] * frame, coords[1] + pan[1] * frame, zoom, yaw - (lot?.yaw ?? 0), pitch);
       r.elapsed = 14 + frame / 30;
       if (scene.actors || window.hadActors) {
+        // Each named view starts independently. Two different lineups can
+        // otherwise share a phase and inherit each other's travel state.
+        if (frame === (samples > 1 ? -3 : 0)) r.setArmyMarkers(new Float32Array(), 0, [], new Float32Array(), 0);
         const actors = scene.actors ?? [];
         window.hadActors = actors.length > 0;
         const models = new Float32Array(16 * actors.length), details = new Float32Array(2 * actors.length);
@@ -95,10 +98,10 @@ try {
         for (const [i, [id, x, z, yaw = 0, state = 0, color = 0x3e83ab]] of actors.entries()) {
           const design = designFor(id);
           if (!design) throw Error('Unknown design ' + id);
-          const [row] = buildArmyFormation([{ typeId: id, count: 1, health: 1 }]);
+          const [row] = buildArmyFormation([{ typeId: id.replace(/^packed-/, ''), truck: design.packed, count: 1, health: 1 }]);
           const p = place(x, z);
           const heading = yaw + (lot?.yaw ?? 0);
-          const flags = state | (lot ? 64 | (1 << 21) : 0);
+          const flags = state | (lot ? (row.kind >= 14 && row.kind !== 17 ? 0 : 64) | (1 << 21) : 0);
           const deck = lot ? -1 - Math.round(p.y * 16) * 4097 : heading;
           models.set([p.x, p.z, color, row.kind, 1, 1, flags, heading, frame / 30, (i + 1) * .164, 0, heading,
             p.x, p.z, 0, 0], 16 * i);
@@ -133,7 +136,7 @@ try {
         ...(lot ? { lot, yaw: r.camera.yaw } : {}) };
     };
     return { ms: performance.now() - start, backend: r.backend, showcases: r.manifest.showcases };
-  }, { quality, map, canvas });
+  }, { quality, map, canvas, samples });
   console.log(report.startup);
   for (const name of names.length ? names : Object.keys(views)) {
     const view = views[name];

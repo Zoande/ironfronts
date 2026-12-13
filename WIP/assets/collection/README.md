@@ -83,3 +83,9 @@ Look for the change in forecastle height, the stepped bridge and the arrangement
 ![Six capital ships with broad timber decks, angular dazzle panels and tall signal masts](battleship.jpg)
 
 The tallest ships have a stack of cantilevered galleries and a separate aft lookout. Each model carries a stern pennant, signal flags and a matching set of ship's boats.
+
+## Light fighters
+
+![Eight fighters in rows, from a fabric biplane to a silver monoplane](light-fighter.jpg)
+
+A pilot in leather goggles sits behind the top wing of the first design. The wing drops to the belly on the fourth, the wheels tuck away in flight on the fifth and the pilot gains a bubble canopy on the seventh. Look for the ivory tail bands and blue roundels.

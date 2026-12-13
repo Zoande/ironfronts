@@ -207,9 +207,13 @@ function bakePalettes(glb: ParsedGlb, authoredMuzzle: readonly number[]): { matr
   const meshNode = glb.json.nodes.findIndex((node) => node.mesh !== undefined && node.skin !== undefined);
   if (meshNode < 0) throw new Error('Land asset has no skinned mesh node');
   const flight = glb.json.animations.some(action => action.name === 'Cruise');
-  const clips = flight ? ['Cruise','BankLeft','BankRight','Cruise','Cruise','Cruise','Cruise','Cruise'] : LAND_CLIPS;
-  const firstLink=skin.joints.findIndex(id=>glb.json.nodes[id].name?.startsWith('Link.'));
-  const firstOther=firstLink<0?-1:skin.joints.findIndex((id,i)=>i>firstLink&&!glb.json.nodes[id].name?.startsWith('Link.'));
+  const wheels = glb.json.animations.some(action => action.name === 'Retract');
+  const clips = flight ? ['Cruise','BankLeft','BankRight','Cruise',wheels?'Taxi':'Cruise',
+    wheels?'Retract':'Cruise','Cruise','Cruise'] : LAND_CLIPS;
+  // Only moving track shoes or retractable wheels need a separate blend.
+  const part=flight?'Gear.':'Link.';
+  const firstLink=skin.joints.findIndex(id=>glb.json.nodes[id].name?.startsWith(part));
+  const firstOther=firstLink<0?-1:skin.joints.findIndex((id,i)=>i>firstLink&&!glb.json.nodes[id].name?.startsWith(part));
   const states = clips.map((name) => {
     const candidates = name === 'Reverse' ? ['Retreat','Reverse'] : name === 'Run' ? ['Run','HurriedWalk'] : [name];
     const available = candidates.find(n => glb.json.animations.some(a => a.name === n));
@@ -217,7 +221,7 @@ function bakePalettes(glb: ParsedGlb, authoredMuzzle: readonly number[]): { matr
     // One animation cycle advances an integer number of shoes. The final
     // geometry repeats but a given shoe now occupies a different place.
     // Preserve the terminal sample for interpolation across that last step.
-    const extra = firstLink>=0 && ['Walk','Reverse','Run'].includes(name) ? 1 : 0;
+    const extra = name==='Retract'||(firstLink>=0 && ['Walk','Reverse','Run'].includes(name)) ? 1 : 0;
     return { clip, frames: Math.max(1, Math.ceil(clip.duration * ANIMATION_FPS)), extra };
   });
   // Fallback states share their sampled clip on the GPU, including the static airfield.

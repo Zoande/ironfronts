@@ -27,7 +27,7 @@ struct LandAnimationParams {
 
 fn landSkin(state: u32, phase: f32, joints: vec4u, weights: vec4f) -> mat4x4f {
   let clip = animationParams.clips[state];
-  let continuous = select(fract(phase)*f32(clip.y),clamp(phase,0.0,.9999)*f32(clip.y-1u),state==6u||state==5u);
+  let continuous = select(fract(phase)*f32(clip.y),clamp(phase,0.0,.9999)*f32(clip.y+clip.w-1u),state==6u||state==5u);
   let frame = u32(floor(continuous));
   let next = (frame + 1u) % (clip.y+clip.w);
   let a = (clip.x + frame) * animationParams.jointCount;
@@ -130,13 +130,22 @@ fn landModelVertex(
     let cruise=animationParams.clips[0];
     let airClock=uniforms.sunTime.w*f32(cruise.z)/f32(cruise.y)+phase;
     skin=landSkin(0u,airClock,joints,weights);
-    if(flight.z<1.0){skin=landSkin(0u,0.0,joints,weights)*(1.0-flight.z)+skin*flight.z;}
+    if(flight.z<1.0){
+      let taxiClock=select(0.,airClock,moving || flight.z>.001);
+      let parked=landSkin(4u,taxiClock,joints,weights);
+      skin=parked*(1.0-flight.z)+skin*flight.z;
+    }
     let delta=model.b.w-model.c.w;
     let turn=delta-round(delta/6.2831853)*6.2831853;
     let steering=mix(clamp(turn*1.6,-1.0,1.0),1.0,flight.w)*flight.z;
     if(abs(steering)>.001){
       let bank=landSkin(select(1u,2u,steering>0.0),airClock,joints,weights);
       skin=skin*(1.0-abs(steering))+bank*abs(steering);
+    }
+    if(joints.x>=animationParams.firstLink && joints.x<animationParams.pastLinks) {
+      // The bank is inherited from the airframe. Only these joints also
+      // fold into their bays, leaving the early fixed-gear shapes intact.
+      skin=skin*landSkin(5u,smoothstep(.15,.83,flight.z),joints,weights);
     }
   } else if(shift && progress<1.0){
     // Use the authored uncoupling path in both directions. A direct
@@ -239,13 +248,14 @@ fn landModelVertex(
   ));
   let centerXZ = mix(model.a.xy, model.d.xy, legTravel) + vec2f(copyOffset, 0.0) + select(vec2f(0),flight.xy,aircraft);
   var ground = roadSurfaceAt(centerXZ / uniforms.map.xy);
-  if((flags&64u)!=0u && (flags&2097152u)!=0u && !aircraft && !dead){
+  if((aircraft||(flags&64u)!=0u) && (flags&2097152u)!=0u && !dead){
     let packed=u32(-1.-model.b.x+.25);
     ground=mix(f32(packed%4096u),f32(packed/4096u),legTravel)/16.;
   }
   if(aircraft){
     let clearance=array<f32,3>(1.55,1.98,2.35);
-    ground=max(ground,SEA_LEVEL)+mix(select(clearance[min(2u,kind-14u)],1.76,kind==19u)*scale,17.0,flight.z);
+    let parked=select(select(clearance[min(2u,kind-14u)],1.76,kind==19u)*scale,-.092,animationParams.campaign==1u);
+    ground=max(ground,SEA_LEVEL)+mix(parked,17.0,flight.z);
   }
   if(ship){ground=SEA_LEVEL+oceanWaveHeight(centerXZ,1.0-bankAt(centerXZ/uniforms.map.xy));}
   let worldPosition = vec3f(centerXZ.x + rotated.x, ground + rotated.y + 0.12, centerXZ.y + rotated.z);
