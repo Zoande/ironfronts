@@ -87,3 +87,35 @@ it('reconstructs the lift, hull and ramp from a landing snapshot after reconnect
   expect(rejoin.pier).toEqual(during.pier);
   expect(rejoin.actors.every(a=>a.alpha===1)).toBe(true);
 });
+
+it('continues a road leg at the exact displayed point while the ship is docking',async()=>{
+  const {GroundMotion}=await import('../../src/rendering/ground-clearance');
+  const {passengerLeg}=await import('../../src/rendering/shore-convoy');
+  const {buildArmyFormation}=await import('../../src/rendering/army-map-presentation');
+  const [group]=buildArmyFormation([{typeId:'armored-car-l3',count:1,health:1}]);
+  const motion=new GroundMotion();
+  const approach={motion,group,width:180,key:'car',clear:()=>true};
+  motion.rebase('car',{x:80,z:94,heading:-.9},21,{x:78,z:92,heading:-.2});
+  const crossing={site,level:0,duration:18000,progress:0,unloading:false,now:21.23};
+  const queue={x:62,z:77,heading:.4};
+  const first=passengerLeg(crossing,queue,0,1,false,.3,()=>1,approach);
+  expect(first.start.x).toBeCloseTo(79);
+  expect(first.start.z).toBeCloseTo(93);
+  expect(first.start.heading).toBeCloseTo(motion.current('car',21.23)!.heading);
+  const next=passengerLeg({...crossing,now:21.46,progress:.23/18},queue,0,1,false,.3,()=>1,approach);
+  expect(next.start.x).toBeCloseTo((first.start.x+first.end.x)/2);
+  expect(next.start.z).toBeCloseTo((first.start.z+first.end.z)/2);
+});
+
+it('carries deck cargo on the fitted incoming vessel until the quay takes the load',async()=>{
+  const {fittedDock,mooredCargo}=await import('../../src/rendering/shore-convoy');
+  const crossing={site,level:3,duration:18000,progress:0,unloading:true,now:56};
+  const approach={x:45,z:36,heading:.971};
+  const vessel=fittedDock(crossing,approach,180,leg=>({start:{x:46,z:35},end:leg.end}));
+  expect(vessel.start.x).toBe(46);
+  expect(vessel.start.heading).toBeCloseTo(approach.heading);
+  expect(mooredCargo(crossing,vessel)).toBe(true);
+  expect(mooredCargo({...crossing,progress:.8},vessel)).toBe(false);
+  const resumed=fittedDock(crossing,undefined,180,leg=>leg);
+  expect(mooredCargo(crossing,resumed)).toBe(false);
+});

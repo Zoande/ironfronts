@@ -91,20 +91,36 @@ export interface CrossingPose extends GroundPose {
   crate: boolean;
 }
 
+export function passageWindow(index: number, count: number, foot: boolean,
+  durationMs: number, unloading: boolean, ramp: number) {
+  const { first, last } = crossingClock(0, durationMs, unloading);
+  const available = last - first;
+  const duration = Math.min((foot ? 9200 : 7800) + Math.max(0, ramp - 15) * 145,
+    available / (1 + (count - 1) * .69));
+  const order = unloading ? count - 1 - index : index;
+  const position = count === 1 ? (unloading ? .16 : .7) : order / (count - 1);
+  const begin = first + position * (available - duration);
+  return { begin, duration };
+}
+
+// Accelerate once on the apron and coast through the slope. The last part
+// of the run eases into a tight turn instead of racing over the hinge.
+function roll(t: number) {
+  const edge=.235;
+  const x=clamp(t), a=Math.min(x,1-x);
+  const d=(a<edge ? .5*a*a/edge : a-edge*.5)/(1-edge);
+  return x>.5 ? 1-d : d;
+}
+
 /** The largest representative goes on last and stays in the painted bay.
  * Other representatives descend on the lift, below the opaque cargo deck.
  * On arrival the outside lane is cleared first, with a separate inward turn. */
 export function transferActor(site: TransferSite, queue: Point, index: number, count: number, foot: boolean,
   progress: number, durationMs: number, unloading: boolean, phase: number, level = 0): CrossingPose {
   const { ramp, parking, deck, shore } = boardingLane(site, level);
-  const { first, last, elapsed } = crossingClock(progress, durationMs, unloading);
-  const available = last - first;
-  const duration = Math.min((foot ? 9200 : 7800) + Math.max(0, ramp - 15) * 145,
-    available / (1 + (count - 1) * .69));
   const lead = index === count - 1;
-  const order = unloading ? count - 1 - index : index;
-  const position = count === 1 ? (unloading ? .16 : .7) : order / (count - 1);
-  const begin = first + position * (available - duration);
+  const elapsed = progress * durationMs;
+  const { begin, duration } = passageWindow(index,count,foot,durationMs,unloading,ramp);
   const t = clamp((elapsed - begin) / duration);
   const apron = site.apron ?? 0;
   const gate = shorePoint(site, -apron, 0);
@@ -117,16 +133,16 @@ export function transferActor(site: TransferSite, queue: Point, index: number, c
   if (!unloading) {
     // Bleed off lateral approach before entering the narrow lane. Allow
     // wheelbase for the quarter turn as the front wheels reach the deck.
-    road = ease(t / .24);
-    along = -apron + (parking + apron) * ease((t - .19) / .64);
+    road = ease(t / .257);
+    along = -apron + (parking + apron) * roll((t - .153) / .677);
     const steering = ease((along - ramp + 2.85) / (parking - ramp + 2.85));
     heading = turn(turn(approach, site.heading, ease((t - .06) / .17)), parked, steering);
     side = -(.34 + .14 * phase) * Math.sin(Math.PI * steering);
     if (!lead) drop = ease((t - .83) / .17);
   } else {
     if (!lead) drop = 1 - ease(t / .17);
-    const roll = ease((t - (lead ? 0 : .15)) / (lead ? .77 : .62));
-    along = parking - (parking + apron) * roll;
+    const inward = roll((t - (lead ? 0 : .15)) / (lead ? .801 : .651));
+    along = parking - (parking + apron) * inward;
     const steering = ease((parking - along) / (parking - ramp + 3.8));
     side = (.49 + .08 * phase) * Math.sin(Math.PI * steering);
     road = 1 - ease((t - .72) / .28);

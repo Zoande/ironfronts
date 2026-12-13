@@ -5,8 +5,8 @@ import { POSE_SIZE, SUPPORT } from '../shaders/actor-support';
 import type { ArmyFormationGroup, ProjectedTroopGroup } from './army-map-presentation';
 import { isFoot } from './engagement-motion';
 import { turnDelta } from './exchange-pose';
-import type { GroundPose } from './ground-clearance';
-import { boardingLane, crossingClock, shorePoint, transferActor, type TransferSite } from './shore-transfer';
+import type { ClearPose, GroundMotion, GroundPose } from './ground-clearance';
+import { boardingLane, crossingClock, passageWindow, shorePoint, transferActor, type TransferSite } from './shore-transfer';
 
 /** The sea projection knows the manifest but no longer sets 'truck'. Never
  * unpack an airframe on a merchant ship or draw an escort as cargo. */
@@ -43,6 +43,8 @@ export interface Crossing {
 }
 
 export const LOOK_AHEAD = .46;
+export const crossingLegSeconds = (c: Crossing) =>
+  Math.max(.001,Math.min(LOOK_AHEAD,(1-c.progress)*c.duration/1000));
 const later = (crossing: Crossing) => Math.min(1, crossing.progress + LOOK_AHEAD * 1000 / Math.max(1, crossing.duration));
 
 export function writeGangway(records: Float32Array, index: number, crossing: Crossing) {
@@ -74,11 +76,55 @@ export function dockingLeg(crossing: Crossing, approach: GroundPose | undefined,
   return { start: dock(progress), end: dock(later(crossing)) };
 }
 
+type Point = { x: number; z: number };
+type HullLeg = {start: Point; end: Point};
+export function fittedDock(crossing: Crossing, approach: GroundPose | undefined, width: number,
+  fit: (leg: HullLeg, fallback: HullLeg, forward: Point) => HullLeg | null) {
+  const { berth }=crossing.site;
+  const { start, end }=dockingLeg(crossing,approach,width);
+  const fallback={start:berth,end:berth};
+  const solved=fit({start,end},fallback,{x:Math.sin(start.heading),z:-Math.cos(start.heading)}) ?? fallback;
+  return {start:{...solved.start,heading:start.heading},end:{...solved.end,heading:end.heading}};
+}
+
+/** Keep the lead attached to the solved ship all the way through docking,
+ * even when a headland forced it off the nominal approach. */
+export function mooredCargo(crossing: Crossing, vessel: ReturnType<typeof fittedDock>) {
+  const {progress,duration,unloading}=crossing;
+  return unloading && progress*duration < crossingClock(progress,duration,true).dock
+    && (wrappedDistance(vessel.start.x,vessel.start.z,vessel.end.x,vessel.end.z,0)>.001 ||
+      Math.abs(turnDelta(vessel.start.heading,vessel.end.heading))>.001);
+}
+
 export function passengerLeg(crossing: Crossing, queue: GroundPose, index: number, count: number,
-  foot: boolean, phase: number, height: (x: number, z: number) => number) {
+  foot: boolean, phase: number, height: (x: number, z: number) => number,
+  approach?: { motion: GroundMotion; key: string; width: number; group: ArmyFormationGroup; clear: ClearPose }) {
   const { site, level, progress, duration, unloading } = crossing;
   const sample = (t: number) => transferActor(site, queue, index, count, foot, t, duration, unloading, phase, level);
   const start = sample(progress), end = sample(later(crossing));
+  // A freshly observed operation starts at its projected progress. For a
+  // column already on screen keep its exact pose while making for the queue.
+  if (!unloading && approach && start.onLand) {
+    const {motion,key,width,group,clear}=approach;
+    const previous=motion.current(key,crossing.now);
+    const lane=boardingLane(site,level);
+    const { begin }=passageWindow(index,count,foot,duration,unloading,lane.ramp);
+    const remaining=(begin-progress*duration)/1000;
+    if (previous && remaining>0 && wrappedDistance(previous.x,previous.z,queue.x,queue.z,width)<118) {
+      const d=wrappedDistance(previous.x,previous.z,queue.x,queue.z,width);
+      if (remaining>1.18) {
+        const speed=Math.max(foot?4.6:6.4,Math.min(22,d*1.72/remaining));
+        const leg=motion.follow(key,previous,start,crossing.now,width,speed,group.kind,clear,group.design);
+        if(leg) { Object.assign(start,leg.start); Object.assign(end,leg.end); }
+      } else {
+        const f=Math.min(1,LOOK_AHEAD/remaining);
+        Object.assign(start,previous);
+        end.x=previous.x+wrappedDeltaX(previous.x,end.x,width)*f;
+        end.z=previous.z+(end.z-previous.z)*f;
+        end.heading=previous.heading+turnDelta(previous.heading,end.heading)*f;
+      }
+    }
+  }
   const grade = (at: typeof start) => {
     if (!at.onLand) return at.deck;
     const gate = shorePoint(site, -(site.apron ?? 0), 0);

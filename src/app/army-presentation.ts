@@ -32,7 +32,7 @@ import { arrangeFlights, projectFlight } from './flight-presentation';
 import { FlightTrails } from '../rendering/flight-trails';
 import { FlightMotion, writeFlightPose } from '../rendering/flight-motion';
 import { POSE_SIZE } from '../shaders/actor-support';
-import { boardingOrder, deckRepresentative, dockingLeg, lashCargo, LOOK_AHEAD, passengerLeg, transported, writeGangway } from '../rendering/shore-convoy';
+import { boardingOrder, crossingLegSeconds, deckRepresentative, fittedDock, lashCargo, mooredCargo, passengerLeg, transported, writeGangway } from '../rendering/shore-convoy';
 import { displayedVessel,type VesselLeg, transferProgress, shorePoint, type TransferSite } from '../rendering/shore-transfer';
 import { MarchingColumn, representativeKeys } from '../rendering/marching-column';
 import { Suspension } from '../rendering/running-gear';
@@ -623,6 +623,9 @@ export function createArmyPresentation(
           session.state.provinceOwners[province]===army.ownerCountryId ? renderer.provinceCenter(province) : null;
         const capacity = modelCount + formation.length + (passengerDesign ? 1 : 0);
         const passengers = crossing ? formation.filter(g=>g.kind!==5 && !isEscort(g.kind)).length : 0;
+        const ferry=crossing && formation.find(g=>g.kind===5);
+        const vessel=crossing && ferry ? fittedDock(crossing,arrival,routeWidth,
+          (leg,anchor,direction)=>renderer.placeNavalModel(5,leg,anchor,direction,ferry.design)) : undefined;
         let passenger=0;
         armyModelScratch = growFloat32Buffer(armyModelScratch, capacity * 16);
         meshDetails=growFloat32Buffer(meshDetails,2*capacity);
@@ -675,16 +678,16 @@ export function createArmyPresentation(
               y: flight.start.y + flight.start.size, targetY: flight.end.y + flight.end.size });
           } else if(crossing && handling){
             const { site, now } = crossing;
-            legSeconds = LOOK_AHEAD;
-            if(group.kind===5){
-              const { start, end } = dockingLeg(crossing, arrival, routeWidth);
-              const berth = site.berth;
-              const desired = renderer.placeNavalModel(5, { start, end }, { start: berth, end: berth },
-                { x: Math.sin(start.heading), z: -Math.cos(start.heading) }, group.design);
-              x = desired?.start.x ?? berth.x; z = desired?.start.z ?? berth.z;
-              targetX = desired?.end.x ?? berth.x; targetZ = desired?.end.z ?? berth.z;
-              fromHeading = start.heading; modelHeading = end.heading;
-              lastVessels.set(army.id, { x, z, endX: targetX, endZ: targetZ, heading: fromHeading,
+            legSeconds = crossingLegSeconds(crossing);
+            const tied=!!vessel && group.kind!==5 && passenger===passengers-1 && mooredCargo(crossing,vessel);
+            if(vessel && (group.kind===5 || tied)){
+              const { start, end }=vessel;
+              x=start.x;z=start.z;targetX=end.x;targetZ=end.z;
+              fromHeading=start.heading;modelHeading=end.heading;
+              if(tied) {
+                passenger++;
+                lashCargo(poses,modelCount,crossing.level);
+              } else lastVessels.set(army.id, { x, z, endX: targetX, endZ: targetZ, heading: fromHeading,
                 turnTo: modelHeading, at: now, duration: legSeconds });
             } else {
               const apron = site.apron ?? 0;
@@ -700,13 +703,14 @@ export function createArmyPresentation(
                 ?? { ...gate, heading };
               assigned.push({ ...legal, radius });
               const leg = passengerLeg(crossing, legal, passenger++, passengers, isFoot(group.kind), phase,
-                (x,z)=>renderer.sampleHeight(x,z));
+                (x,z)=>renderer.sampleHeight(x,z),{motion:fieldMotion,key:modelKey,width:routeWidth,group,
+                  clear:(qx,qz,h,pad)=>renderer.clearGroundPose(qx,qz,h,group.kind,pad,group.design)});
               const { start, end } = leg;
               if(!start.visible && !end.visible) continue;
               poses.set(leg.pose,modelCount*POSE_SIZE);
               x=start.x;z=start.z;targetX=end.x;targetZ=end.z;
-              if(start.onLand && renderer.clearGroundPose(x,z,start.heading,group.kind,0,group.design)){
-                fieldMotion.rebase(modelKey,start,now);
+              if(end.onLand && renderer.clearGroundPose(end.x,end.z,end.heading,group.kind,0,group.design)){
+                fieldMotion.rebase(modelKey,start,now,end,legSeconds);
               }
               modelHeading=end.heading;fromHeading=start.heading;
               if(start.crate || end.crate){
@@ -714,7 +718,7 @@ export function createArmyPresentation(
                   start.wave,end.wave,end.heading,site.berth.x,site.berth.z]);
               }
             }
-            traversing=Math.hypot(targetX-x,targetZ-z)>.025;
+            traversing=!tied && Math.hypot(targetX-x,targetZ-z)>.025;
           } else if(land){
             const center=rally?{x:rally[0],z:rally[1]}:armyMotion;
             const lookahead=Math.min(1,.46/Math.max(.001,legSeconds));

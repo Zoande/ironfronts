@@ -211,8 +211,8 @@ export class GroundMotion {
     }
     return poseAt(leg,age);
   }
-  rebase(key:string,pose:GroundPose,now:number,end=pose):void{
-    this.legs.set(key,{start:pose,end,at:now,duration:LEG_SECONDS});
+  rebase(key:string,pose:GroundPose,now:number,end=pose,duration=LEG_SECONDS):void{
+    this.legs.set(key,{start:pose,end,at:now,duration});
     this.detours.delete(key);
   }
   beginSync():void {this.searches=0;}
