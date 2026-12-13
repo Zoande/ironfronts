@@ -89,3 +89,15 @@ The tallest ships have a stack of cantilevered galleries and a separate aft look
 ![Eight fighters in rows, from a fabric biplane to a silver monoplane](light-fighter.jpg)
 
 A pilot in leather goggles sits behind the top wing of the first design. The wing drops to the belly on the fourth, the wheels tuck away in flight on the fifth and the pilot gains a bubble canopy on the seventh. Look for the ivory tail bands and blue roundels.
+
+## Medium bombers
+
+![Four bombers with different noses, cabins, engine fairings and wings](medium-bomber.jpg)
+
+The blunt nose gives way to a glasshouse, while the thick wings narrow into a rounded, swept pair.
+
+## Heavy bombers
+
+![Eight high-wing, twin-fin and long-range airframes](heavy-bomber.jpg)
+
+Watch the cabin grow longer, the tail split into two, and the single pair of engines become four. The last two designs have a raised spine, a single broad fin and an aluminum finish.
