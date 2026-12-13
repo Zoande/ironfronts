@@ -107,3 +107,27 @@ Watch the cabin grow longer, the tail split into two, and the single pair of eng
 ![Eight flying boats from a single raised engine to a long-hulled aircraft with a high tail](naval-bomber.jpg)
 
 The first pair has an engine on struts over the high wing. Compare the development of the hull and the shape of the floats. The final plane raises its tailplane almost to the crown of the fin.
+
+## Road transport
+
+The cradle, axles and bed change with the load. The panels keep their original section, roundels and colors. Each fuselage is compressed to fit its carrier and the convoy deck. A covered truck is available when the projection does not disclose an aircraft.
+
+### Fighters
+
+![Eight packed fighter levels, with four panels on the first two trucks](packed-light-fighter.jpg)
+
+### Medium bombers
+
+![Four packed medium bombers](packed-medium-bomber.jpg)
+
+### Heavy bombers
+
+![Eight packed heavy bombers, including the detached twin fins](packed-heavy-bomber.jpg)
+
+### Naval bombers
+
+![Eight packed flying boats on teal carriers](packed-naval-bomber.jpg)
+
+### Unidentified cargo
+
+![Neutral covered truck](airplane-truck.jpg)

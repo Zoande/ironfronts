@@ -1,17 +1,20 @@
 # The campaign miniature workshop
 
-[Design list](../../WIP/campaign-art/roster.md) · [In-game captures](../../WIP/assets/campaign/README.md)
+[All studio lineups](../../WIP/assets/collection/README.md) · [Design list](../../WIP/campaign-art/roster.md) · [In-game captures](../../WIP/assets/campaign/README.md)
 
 The editable source is the TypeScript in this directory. The delivery files in `public/models/campaign` are standard glTF 2.0 binaries compressed with gzip. Each file contains three mesh scenes, one armature, actions, a shared material and named sockets. All three scenes are at the same origin. Use one at a time in Blender.
 
+The collection contains 104 researched unit models, five transport levels, 28 packed airframes, a neutral ship and a covered truck. The 139 GLBs provide 417 distance meshes. The maps share the entire set. Only visible designs need the detailed download.
+
 ## Rebuild or inspect a design
 
-From the repository root, after installing the project's dependencies, run the following for the first two families.
+Run `npm run build:collection` to regenerate the complete set from the repository root. The optional filters select families or individual IDs. A bare air family includes its packed and flying models. Use `--packed` or `--deployed` to limit the selection.
 
 ```sh
 npm run build:collection -- armored-car transport
+npm run build:collection -- --packed naval-bomber
 npm run build:collection -- --editable armored-car-l5 transport-l4
-node_modules/.bin/vitest run tests/assets/campaign-collection.test.ts
+node_modules/.bin/vitest run tests/assets/campaign-*.test.ts
 ```
 
 The editable command writes uncompressed GLBs with their material sheets in `artifacts/editable`. Keep the texture files next to the GLBs when importing. Run the following to assemble a self-contained .blend file for editing, with actions, texture images, an orthographic camera, contact sheet and empty objects for the named sockets. Replace the family with a different one or add `--level 3` for one model. Omit `--render` to skip Cycles.
