@@ -314,7 +314,9 @@ export class ArmyOverlays {
       if (cappedModels > 0) this.armyModelSource.set(modelRecords.subarray(0, cappedModels * 16));
       this.armyModelSourceRevision += 1;
     }
-    this.armyPicker.update(pickList ?? [], elapsed);
+    this.armyPicker.update(pickList ?? [],elapsed,{
+      records:this.armyModelSource,designs:this.variants,poses:this.poses,details:this.modelDetails,at:0,synced:elapsed,
+    });
   }
 
   private batch(kind:number, variant:number):UnitBatch {

@@ -199,9 +199,18 @@ try {
         }
       }
       const ms = performance.now() - begin;
+      const hits=[];
+      for(const [x,y,target] of scene.picks??[]) {
+        const picked=r.pickArmyAt(x,y);
+        const ids=r.pickArmiesAt(x,y);
+        if(picked!==target || (target && !ids.includes(target))) {
+          throw Error('Expected '+target+' at '+x+','+y+' but found '+ids);
+        }
+        hits.push(picked);
+      }
       const models = r.armyOverlays?.landUnits.filter(u => u.layer.count)
         .map(u => ({ design: u.family, count: u.layer.count, detail: u.model?.lods.length ?? 0 }));
-      return { coords, ...(scene.follow?{aim:Array.from(r.camera.target)}:{}), zoom: r.camera.distance, ms, workload: r.frameWorkload, models, library: r.armyOverlays?.modelStatistics,
+      return { coords, ...(hits.length?{hits}:{}), ...(scene.follow?{aim:Array.from(r.camera.target)}:{}), zoom: r.camera.distance, ms, workload: r.frameWorkload, models, library: r.armyOverlays?.modelStatistics,
         ...(site ? { site } : {}), ...(lot ? { lot, yaw: r.camera.yaw } : {}) };
     };
     return { ms: performance.now() - start, backend: r.backend, showcases: r.manifest.showcases };

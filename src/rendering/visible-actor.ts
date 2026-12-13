@@ -1,6 +1,6 @@
 import { designNumber } from '../../unit-art/collection/catalog';
 import { POSE_SIZE, SUPPORT } from '../shaders/actor-support';
-import { isAircraftKind } from './army-map-presentation';
+import { isAircraftKind, isShipKind } from './army-map-presentation';
 import { displayedPosition, displayedYaw, turnDelta } from './exchange-pose';
 
 export interface ActorFrame {
@@ -68,7 +68,7 @@ export function sampleActor(frame: ActorFrame, index: number, now: number,
   } else if((flags&8) && (!(flags&2) || (flags&2048) || (kind>=9 && kind<=12)) && ![0,5,7,11].includes(kind)){
     heading=records[i+11];
   }
-  const ground=Math.max(.35,terrain(point.x,point.z));
+  const ground=isShipKind(kind) ? .35 : Math.max(.35,terrain(point.x,point.z));
   const root=support===SUPPORT.cargo ? .35+poses![offset+2]
     : support===SUPPORT.flight || support===SUPPORT.ramp || support===SUPPORT.apron
     ? channel(0) : support===SUPPORT.chassis ? Math.max(.73,ground)+channel(2) : ground + flying*17;

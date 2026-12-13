@@ -5,6 +5,7 @@ import { levelCounts } from '../../../unit-art/collection/catalog.ts';
 export function sampleCounters(renderer, visualKindForUnit, [cx,cz], spacing=101) {
   const designs = [...Object.keys(levelCounts),'airplane-truck'];
   const records = new Float32Array(24*28);
+  const picks=[];
   const counts = [1,8,98,76,45,11,101,236,4,0,9,65,112,3,7,9,31,42];
   const colors = [0x318bd8,0xda4541,0x259c6a,0xd78c36,0x868c97,0x398aa6];
   for(let i=0;i<24;i++) {
@@ -19,6 +20,8 @@ export function sampleCounters(renderer, visualKindForUnit, [cx,cz], spacing=101
     records.set(values,28*i+8);
     records.set(list.map(k=>visualKindForUnit(designs[k])),28*i+16);
     records.set([x,z,0,0],28*i+24);
+    picks.push({id:'counter-'+i,x,z,targetX:x,targetZ:z,remainingMs:0,
+      counter:{selected:!!(flags&1),contact:hidden,rows:list.length,firstModel:0,modelCount:0}});
   }
-  renderer.setArmyMarkers(records,24,[],new Float32Array(),0);
+  renderer.setArmyMarkers(records,24,picks,new Float32Array(),0);
 }

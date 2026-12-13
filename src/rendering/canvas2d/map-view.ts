@@ -12,6 +12,7 @@ export class MapView {
   readonly bounds: MapBounds;
   readonly copies: number[];
   readonly scale: number;
+  readonly distance: number;
   private readonly a: number;
   private readonly b: number;
   private readonly c: number;
@@ -34,6 +35,7 @@ export class MapView {
     this.d = -m[9] * halfHeight;
     this.e = (m[12] + 1) * halfWidth;
     this.f = (1 - m[13]) * halfHeight;
+    this.distance = camera.distance;
     this.scale = Math.hypot(this.a, this.c);
     const determinant = this.a * this.d - this.b * this.c;
     const halfX = (Math.abs(this.d) * halfWidth + Math.abs(this.c) * halfHeight) / Math.abs(determinant);
@@ -56,6 +58,12 @@ export class MapView {
 
   apply(ctx: CanvasRenderingContext2D, offset = 0): void {
     ctx.transform(this.a, this.b, this.c, this.d, this.e + this.a * offset, this.f + this.b * offset);
+  }
+
+  ground(x:number,y:number):[number,number] {
+    const det=this.a*this.d-this.b*this.c;
+    const dx=x-this.e,dy=y-this.f;
+    return [(dx*this.d-dy*this.c)/det,(dy*this.a-dx*this.b)/det];
   }
 
   point(x: number, z: number): [number, number] {

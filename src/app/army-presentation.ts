@@ -511,8 +511,9 @@ export function createArmyPresentation(
       armyMarkerScratch[cursor + 27] = 0;
       cursor += 28;
       count += 1;
+      const counter={selected,contact:!identified,rows:Math.min(6,compositionRows.length),firstModel:modelCount,modelCount:0};
       armyPickScratch.push({
-        id: army.id, x: armyMotion.x, z: armyMotion.z,
+        id: army.id, x: armyMotion.x, z: armyMotion.z,counter,
         targetX: armyMotion.targetX, targetZ: armyMotion.targetZ,
         remainingMs: armyMotion.remainingMs,
       });
@@ -688,8 +689,6 @@ export function createArmyPresentation(
             }
             fromHeading = flight.start.heading; modelHeading = flight.end.heading;
             traversing = Math.hypot(targetX-x,targetZ-z) > .018 || flight.end.flying > .01;
-            armyPickScratch.push({ id: army.id,x,z,targetX,targetZ,remainingMs: legSeconds*1000,
-              y: flight.start.y + flight.start.size, targetY: flight.end.y + flight.end.size });
           } else if(crossing && handling){
             const { site, now } = crossing;
             legSeconds = crossingLegSeconds(crossing);
@@ -820,9 +819,6 @@ export function createArmyPresentation(
           designs[modelCount]=group.design.index;
           meshDetails[modelCount*2]=isFoot(group.kind)?(reactions.get(modelKey)??-1)+1:fromHeading;
           meshDetails[modelCount*2+1]=1;
-          if(handling || (group.kind===5 && passengerDesign)){
-            armyPickScratch.push({id:army.id,x,z,targetX,targetZ,remainingMs:legSeconds*1000});
-          }
           const previous = previousArmyModelPositions.get(modelKey) ?? { x, z };
           let previousX = previous.x;
           const worldWidth = renderer.manifest.world.width;
@@ -930,6 +926,7 @@ export function createArmyPresentation(
             modelCount++;
           }
         }
+        counter.modelCount=modelCount-counter.firstModel;
         lastArmyLandModels.set(army.id,{records:armyModelScratch.slice(firstModelCursor,modelCursor),
           designs:designs.slice(firstModelCursor/16,modelCount),at:Date.now(),synced:renderer.unitAnimationTime,
           poses:poses.slice(firstModelCursor/16*POSE_SIZE,modelCount*POSE_SIZE) });

@@ -57,8 +57,13 @@ for (const design of collection) {
   const model=carve(design,0);
   if(model.weights.length!==lods[0].pos.length/3) throw Error('Rebuild collection first: '+id);
   const poses=frames.map(([clip,t])=>pose(model,palettes,clip,t));
-  let radius=0;
+  let radius=0, halfWidth=0, halfLength=0, top=0;
   for(const v of poses) for(let j=0;j<v.length;j+=7) {
+    if(v[j+1]>=-.08) {
+      halfWidth=Math.max(halfWidth,Math.abs(v[j]));
+      halfLength=Math.max(halfLength,Math.abs(v[j+2]));
+      top=Math.max(top,v[j+1]);
+    }
     radius=Math.max(radius,Math.abs(v[j]),Math.abs(v[j+2]*Math.sin(pitch)-v[j+1]*Math.cos(pitch)));
   }
   const span=Math.ceil(radius*2.12*1000)/1000;
@@ -71,7 +76,7 @@ for (const design of collection) {
     '-s',width+'x'+height,'-i','pipe:0','-frames:v','1','-c:v','libwebp','-quality','94',
     '-compression_level','5',out+id+'.webp'],{input:image});
   if(result.status!==0) throw result.error ?? Error(result.stderr.toString());
-  sheets[id]=[span,Number(metadata.stride.toFixed(5))];
+  sheets[id]=[span,Number(metadata.stride.toFixed(5)), ...[halfWidth,halfLength,top].map(v=>Math.ceil(v*100)/100)];
   console.log(id, width+'x'+height, frames.length+' frames');
 }
 writeFileSync(new URL('overhead-spans.json',import.meta.url),'{\n'+Object.entries(sheets).map(

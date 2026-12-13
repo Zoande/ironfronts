@@ -1,3 +1,4 @@
+import { displayedHit, includeStackMates, type HitView } from '../army-hits';
 import { ActorTransitions } from '../land-animation';
 import { growFloat32Buffer } from '../buffer-capacity';
 import { orderVisibility, ROUTE_FOLLOW_HIDE } from '../../shaders/order-style';
@@ -94,9 +95,26 @@ export class UnitMap {
   }
 
   pick(view: MapView, x: number, y: number, elapsed: number): string[] {
+    if(view.distance>=ARMY_COUNTER_DISTANCE || !this.picks.length)return [];
     const ms = (elapsed - this.markerTime) * 1000;
+    const [u,v]=view.ground(x,y);
+    const frame={ records:this.models, designs:this.designs, poses:this.poses, details:this.modelDetails, at:0,synced:this.markerTime };
+    const screen:HitView={
+      zoom:view.distance,now:elapsed,terrain:this.terrain,copies:view.extendedCopies(this.world,95/view.scale+30),
+      width:this.world.wrapX ? this.world.width : 0,flat:true,
+      ray:{origin:[u,10000,v],direction:[0,-1,0]},
+      relative:(a,_h,b)=>{
+        const [px,py]=view.point(a,b);
+        return [x-px,y-py,view.scale];
+      },
+    };
     const hits: Array<{ id: string; distance: number }> = [];
     for (const entry of this.picks) {
+      if(entry.counter) {
+        const distance=displayedHit(entry,ms,screen,frame);
+        if(distance<1)hits.push({id:entry.id,distance});
+        continue;
+      }
       const point = presentedArmyPosition(entry, ms);
       for (const offset of view.copies) {
         const [px, py] = view.point(normalizeX(point.x, this.world) + offset, point.z);
@@ -107,7 +125,8 @@ export class UnitMap {
         }
       }
     }
-    return [...new Set(hits.sort((a, b) => a.distance - b.distance).map((hit) => hit.id))];
+    const ids=[...new Set(hits.sort((a,b)=>a.distance-b.distance).map(hit=>hit.id))];
+    return includeStackMates(ids,this.picks,ms,screen);
   }
 
   draw(ctx: CanvasRenderingContext2D, view: MapView, distance: number, elapsed: number, beauty: boolean, following = false): number {

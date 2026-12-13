@@ -146,7 +146,16 @@ export class ArmyMotionInterpolator {
   clear(): void { this.tracks.clear(); }
 }
 
+export interface CounterTarget {
+  readonly selected:boolean;
+  readonly contact:boolean;
+  readonly rows:number;
+  readonly firstModel:number;
+  modelCount:number;
+}
+
 export interface ArmyPickEntry extends ArmyMotionSample {
+  readonly counter?:CounterTarget;
   readonly id: string;
   /** Optional absolute heights for a model above its ground-plane marker. */
   readonly y?: number;

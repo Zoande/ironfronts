@@ -1,3 +1,4 @@
+import { perspectivePointer } from './army-hits';
 import { sceneryRange, terrainRange } from '../shaders/horizon';
 import { Meadow } from './scenery/meadow';
 import { ArmyOverlays, COMBAT_EFFECT_MAX_DISTANCE } from './army-overlays';
@@ -1422,15 +1423,16 @@ export class WorldRenderer {
     return [ground[0],ground[1],wrapX ? width : 0];
   }
 
-  /** Army stack marker under a screen coordinate (nearest within a
-   *  zoom-scaled world radius), or null. */
+  /** A counter or projected model under the pointer. Older preview
+   * records without a counter use a small ground or flight target. */
   pickArmyAt(clientX: number, clientY: number): string | null {
     if (this.canvas2d) return this.canvas2d.pickArmies(clientX, clientY, this.elapsed)[0] ?? null;
     if (this.camera.distance >= 5_000) return null;
     const [x,z,width] = this.armyPickPoint(clientX,clientY);
     const radius = Math.max(28, this.camera.distance * 0.045);
-    return this.armyOverlays?.armyPicker.pick(x,z,radius,width,this.elapsed,
-      this.camera.screenRay(clientX,clientY)) ?? null;
+    const view=perspectivePointer(this.camera,this.canvas.getBoundingClientRect(),clientX,clientY,width,
+      this.elapsed,(u,v)=>this.sampleHeight(u,v),(u,v)=>this.sampleRoadHeight(u,v));
+    return this.armyOverlays?.armyPicker.pick(x,z,radius,width,this.elapsed,view.ray,view) ?? null;
   }
 
   /** Every stack under a screen coordinate, nearest first — e.g. both sides
@@ -1440,8 +1442,9 @@ export class WorldRenderer {
     if (this.camera.distance >= 5_000) return [];
     const [x,z,width] = this.armyPickPoint(clientX,clientY);
     const radius = Math.max(28, this.camera.distance * 0.045);
-    return this.armyOverlays?.armyPicker.pickAll(x,z,radius,width,this.elapsed,
-      this.camera.screenRay(clientX,clientY)) ?? [];
+    const view=perspectivePointer(this.camera,this.canvas.getBoundingClientRect(),clientX,clientY,width,
+      this.elapsed,(u,v)=>this.sampleHeight(u,v),(u,v)=>this.sampleRoadHeight(u,v));
+    return this.armyOverlays?.armyPicker.pickAll(x,z,radius,width,this.elapsed,view.ray,view) ?? [];
   }
 
   /**

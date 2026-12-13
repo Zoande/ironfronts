@@ -19,8 +19,10 @@ it('packs each overhead design into one alpha sheet at its own metre scale', () 
     expect(file[20]&16,id).toBe(16);
     expect(file.readUIntLE(24,3)+1,id).toBe(columns*tile);
     expect(file.readUIntLE(27,3)+1,id).toBe(Math.ceil(frames.length/columns)*tile);
-    const [span,stride]=sheets[id as keyof typeof sheets];
+    const [span,stride,...size]=sheets[id as keyof typeof sheets];
     expect(span,id).toBeGreaterThan(0);
+    expect(size,id).toHaveLength(3);
+    for(const extent of size)expect(extent,id).toBeGreaterThan(0);
     expect(stride,id).toBeGreaterThan(0);
     hashes.add(createHash('sha256').update(file).digest('hex'));
   }

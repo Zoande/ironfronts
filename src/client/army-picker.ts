@@ -1,3 +1,4 @@
+import { displayedHit, includeStackMates, type HitFrame, type HitView } from '../rendering/army-hits';
 import { presentedArmyPosition, type ArmyPickEntry } from '../rendering/army-motion';
 
 type PickRay = { origin: ArrayLike<number>; direction: ArrayLike<number> };
@@ -30,18 +31,21 @@ function pickDistance(entry: ArmyPickEntry, elapsedMs: number, x: number, z: num
 export class ArmyPicker {
   private entries: ReadonlyArray<ArmyPickEntry> = [];
   private sampledAtSeconds = 0;
+  private frame?: HitFrame;
 
-  update(entries: ReadonlyArray<ArmyPickEntry>, sampledAtSeconds: number): void {
+  update(entries: ReadonlyArray<ArmyPickEntry>, sampledAtSeconds: number, frame?: HitFrame): void {
+    this.frame=frame;
     this.entries = entries.map((entry) => ({ ...entry }));
     this.sampledAtSeconds = sampledAtSeconds;
   }
 
-  pick(x: number, z: number, radius: number, worldWidth: number, nowSeconds: number, ray?: PickRay): string | null {
+  pick(x: number, z: number, radius: number, worldWidth: number, nowSeconds: number, ray?: PickRay, view?: HitView): string | null {
     let best: string | null = null;
     let bestSq = radius * radius;
     const elapsedMs = Math.max(0, nowSeconds - this.sampledAtSeconds) * 1_000;
     for (const entry of this.entries) {
-      const distanceSq = pickDistance(entry, elapsedMs, x, z, worldWidth, radius, ray);
+      const distanceSq = view && entry.counter ? displayedHit(entry,elapsedMs,view,this.frame)*radius*radius
+        : pickDistance(entry,elapsedMs,x,z,worldWidth,radius,ray);
       if (distanceSq < bestSq) { bestSq = distanceSq; best = entry.id; }
     }
     return best;
@@ -50,16 +54,18 @@ export class ArmyPicker {
   /** Every stack within `radius`, nearest first — lets the caller cycle
    *  through co-located stacks (e.g. the two sides of a battle) instead of
    *  only ever reaching whichever one `pick` ranks first. */
-  pickAll(x: number, z: number, radius: number, worldWidth: number, nowSeconds: number, ray?: PickRay): string[] {
+  pickAll(x: number, z: number, radius: number, worldWidth: number, nowSeconds: number, ray?: PickRay, view?: HitView): string[] {
     const radiusSq = radius * radius;
     const elapsedMs = Math.max(0, nowSeconds - this.sampledAtSeconds) * 1_000;
     const hits: Array<{ id: string; distanceSq: number }> = [];
     for (const entry of this.entries) {
-      const distanceSq = pickDistance(entry, elapsedMs, x, z, worldWidth, radius, ray);
+      const distanceSq = view && entry.counter ? displayedHit(entry,elapsedMs,view,this.frame)*radius*radius
+        : pickDistance(entry,elapsedMs,x,z,worldWidth,radius,ray);
       if (distanceSq < radiusSq) hits.push({ id: entry.id, distanceSq });
     }
-    return [...new Set(hits.sort((a, b) => a.distanceSq - b.distanceSq).map((hit) => hit.id))];
+    const ids=[...new Set(hits.sort((a,b)=>a.distanceSq-b.distanceSq).map(hit=>hit.id))];
+    return view ? includeStackMates(ids,this.entries,elapsedMs,view) : ids;
   }
 
-  clear(): void { this.entries = []; }
+  clear(): void { this.entries = []; this.frame=undefined; }
 }
