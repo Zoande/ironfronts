@@ -15,3 +15,23 @@ The ivory fender flash runs through all five levels. The first pair share a long
 ![Five transports, from a coaster to a broad ocean-going freighter](transport.jpg)
 
 The buff funnel, ivory deckhouse and red waterline carry across all five hulls. The opening facing the camera is the loading bay. The models leave it clear for the actual cargo representative. A separate plain lighter covers transitions when the viewer has no authorized transport level.
+
+## Light tanks
+
+![Six light designs from riveted drum to open tracks](light-tank.jpg)
+
+A narrow ivory stripe runs down the fender. Notice the length of the back deck, the offset rounded roof on the fourth design and the open tracks on the last one.
+
+## Medium tanks
+
+![Seven medium designs with an evolving roofline and side skirts](medium-tank.jpg)
+
+Read the progression in the long slope at the front, rising rear deck and rounded fifth design. The sixth gets short side panels. The last sits low across both tracks.
+
+## Heavy tanks
+
+![Seven heavy designs from a high-sided body to the broad slab-sided seventh design](heavy-tank.jpg)
+
+The heavy series carries a scalloped observation crown and steps along its shoulders. A wide gallery wraps around the cast roof on the fifth and sixth designs. The seventh pulls these shapes into one broad silhouette.
+
+Each tracked model has its own articulated belt. On the closest mesh the individual shoes travel around the wheels in both directions. The suspension moves the body independently of the wheel contacts.
