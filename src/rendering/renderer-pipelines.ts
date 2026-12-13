@@ -332,7 +332,7 @@ export function createRendererPipelines(
     vertex: { module: countryLabelModule, entryPoint: 'countryLabelVertex' },
     fragment: { module: countryLabelModule, entryPoint: 'countryLabelFragment', targets: [{ format, blend: alphaBlend }] },
     primitive: { topology: 'triangle-list', cullMode: 'none' },
-    depthStencil: { format: 'depth24plus', depthWriteEnabled: false, depthCompare: 'less-equal' },
+    depthStencil: { format: 'depth24plus', depthWriteEnabled: false, depthCompare: 'always' },
   });
   return {
     sun: casters, terrain, sky, meadow, polarCaps, water, waterways, infrastructure, props, cityLights, rain, lines, artilleryTargets, mapMarkers, mapReferences, armyMarkers,

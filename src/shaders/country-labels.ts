@@ -1,7 +1,7 @@
 import { commonWgsl } from './common';
 
 /**
- * Country names are camera-independent world geometry, so zooming in makes them
+ * Country names follow pre-fitted curves on the map, so zooming in makes them
  * grow on screen. They read as strategic-overview furniture — full strength only
  * at the pulled-back altitudes, fading out as the player drops toward regional
  * and province zoom (playtest F1: at one notch in they still dominated the
@@ -9,6 +9,7 @@ import { commonWgsl } from './common';
  * pass is skipped entirely (see renderer.ts).
  */
 export const COUNTRY_LABEL_FADE_START_ALTITUDE = 1100;
+export const INK_RADIUS = 18;
 export const COUNTRY_LABEL_FADE_END_ALTITUDE = 430;
 
 export const countryLabelShader = commonWgsl + /* wgsl */ `
@@ -39,7 +40,11 @@ fn countryLabelVertex(
     vec2f(-0.5, 0.5), vec2f(0.5, -0.5), vec2f(0.5, 0.5),
   );
   let corner = corners[vertexIndex];
-  let local = corner * glyph.b.xy;
+  // At the last couple of strategic zoom steps, use the cell's inner
+  // padding for a slightly larger engraved face. Baselines stay fixed.
+  let center=uniforms.viewProjection*vec4f(glyph.a.x+f32(i32(copyIndex)-1)*uniforms.map.x,glyph.c.z,glyph.a.y,1.);
+  let zoomedOut=1.-smoothstep(12.,24.,glyph.b.y*uniforms.viewport.y/max(.1,center.w)/uniforms.viewport.z);
+  let local = corner * glyph.b.xy * (1.+.117*zoomedOut);
   let tangent = glyph.a.zw;
   let crossAxis = vec2f(-tangent.y, tangent.x);
   let copyOffset = f32(i32(copyIndex) - 1) * uniforms.map.x;
@@ -54,7 +59,7 @@ fn countryLabelVertex(
     uniforms.camera.y
   );
   let pixelHeight = glyph.b.y * uniforms.viewport.y / max(0.1, output.position.w);
-  let legibility = smoothstep(6.5, 12.5, pixelHeight / uniforms.viewport.z);
+  let legibility = smoothstep(8.7, 14.8, pixelHeight / uniforms.viewport.z);
   output.fogVisibility = (1.0 - mapFog(worldXZ)) * altitudeVisibility * legibility;
   output.ownerId = u32(round(glyph.c.w));
   return output;
@@ -62,15 +67,23 @@ fn countryLabelVertex(
 
 @fragment
 fn countryLabelFragment(input: CountryLabelOutput) -> @location(0) vec4f {
-  let sampled = textureSample(countryLabelAtlas, countryLabelSampler, input.uv);
-  var readableInk = mix(sampled.rgb, 1.0 - sampled.rgb * vec3f(0.81, 0.84, 0.91), uniforms.lighting.z * 0.94);
-  // War/allied labels borrow the same diplomacy palette used for province
-  // tinting so an enemy country's name reads as clearly hostile as its land.
-  let diplomacyColor = diplomacyColorFor(input.ownerId);
-  if (diplomacyColor.a > 0.75) {
-    readableInk = mix(readableInk, min(diplomacyColor.rgb * 1.35, vec3f(1.0)), 0.75);
+  let texel = input.uv * vec2f(textureDimensions(countryLabelAtlas));
+  let footprint = max(.5, max(length(dpdx(texel)),length(dpdy(texel))));
+  let sdf = (textureSampleLevel(countryLabelAtlas,countryLabelSampler,input.uv,0.).r-.5)*${INK_RADIUS*2}.;
+  let small = smoothstep(4.,14.,footprint);
+  let edge = sdf/footprint + .045 + .158*small;
+  let ink = smoothstep(-.58,.44,edge);
+  let gold = smoothstep(-1.68,-.31,edge);
+  let night = smoothstep(.34,.91,uniforms.lighting.z);
+  var face = mix(vec3f(.101,.078,.067),vec3f(.975,.879,.689),night);
+  let rim = mix(vec3f(1.,.912,.706),vec3f(.036,.054,.072),night);
+  let diplomacy = diplomacyColorFor(input.ownerId);
+  if(diplomacy.a>.75){
+    face=mix(face,diplomacy.rgb*mix(.56,1.14,night),.72);
   }
-  let color = vec4f(readableInk, sampled.a * input.fogVisibility);
+  let halo=(.84-.18*small)*gold;
+  let alpha=ink+halo*(1.-ink);
+  let color=vec4f(mix(rim,face,ink/max(.001,alpha)),alpha*input.fogVisibility);
   if (color.a < 0.01) { discard; }
   return color;
 }

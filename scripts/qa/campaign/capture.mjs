@@ -44,7 +44,7 @@ try {
     if (['error', 'warning', 'info'].includes(m.type())) console.log(m.text());
   });
   await page.route(url, route => route.fulfill({ contentType: 'text/html',
-    body: '<style>*{margin:0}canvas{position:absolute;inset:0;width:100vw;height:100vh;display:block}</style><canvas id="game"></canvas><canvas id="labels"></canvas>' }));
+    body: '<link rel="stylesheet" href="/node_modules/@fontsource/bitter/700.css"><style>*{margin:0}canvas{position:absolute;inset:0;width:100vw;height:100vh;display:block}</style><canvas id="game"></canvas><canvas id="labels"></canvas>' }));
   await page.goto(url);
   report.startup = await page.evaluate(async ({ quality, map, canvas, samples }) => {
     const { WorldRenderer } = await import('/src/rendering/renderer.ts');

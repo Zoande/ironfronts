@@ -133,14 +133,15 @@ export class CanvasMapRenderer {
   render(frame: CanvasFrame, environment: EnvironmentController, labels?: CountryLabelLayer, fog?: HTMLCanvasElement): RenderWorkload {
     const view = this.mapView();
     const scaleX = this.canvas.width / view.width, scaleY = this.canvas.height / view.height;
-    const baseKey = [
+    const night=environment.lighting.night>.52;
+    const baseKey = [night,
       this.camera.revision, this.features.districts?.revision, frame.quality.renderScale, frame.mapMode, frame.countryOverlay, frame.borders,
       frame.roads, frame.hiddenConnections, frame.waterways, frame.props, frame.connections, frame.waterwayNetwork,
       frame.wireframe, frame.debugView, labels?.renderRevision, ...Object.values(frame.layers),
     ].join('|');
     if (baseKey !== this.baseKey) {
       this.base.setTransform(scaleX, 0, 0, scaleY, 0, 0);
-      this.staticWorkload = this.paintBase(this.base, view, frame, labels);
+      this.staticWorkload = this.paintBase(this.base, view, frame, labels,night);
       this.baseKey = baseKey;
     }
 
@@ -175,7 +176,7 @@ export class CanvasMapRenderer {
   }
 
   private paintBase(
-    ctx: CanvasRenderingContext2D, view: MapView, frame: CanvasFrame, labels: CountryLabelLayer | undefined,
+    ctx: CanvasRenderingContext2D, view: MapView, frame: CanvasFrame, labels: CountryLabelLayer | undefined, night:boolean,
   ): RenderWorkload {
     const work = createEmptyRenderWorkload();
     ctx.fillStyle = '#0c1416';
@@ -207,7 +208,7 @@ export class CanvasMapRenderer {
       this.geography.drawSettlements(ctx, view, this.features.junctions, this.features.capitals);
     }
     if (frame.countryOverlay && frame.layers.countryLabels && !frame.debugView && this.camera.distance > 850) {
-      work.labels = drawCountryLabels(ctx, view, labels);
+      work.labels = drawCountryLabels(ctx, view, labels,night);
     }
     if (!frame.debugView && this.features.fadeWidth > 0) this.drawEdgeFog(ctx, view, this.features.fadeWidth);
     work.drawCalls = work.visibleChunks.terrain + work.visibleChunks.roads + work.visibleChunks.hiddenLinks

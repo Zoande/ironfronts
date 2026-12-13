@@ -1,4 +1,5 @@
 import '../styles.css';
+import '@fontsource/bitter/700.css';
 import '@fontsource/bitter/latin-ext-800.css';
 import '@fontsource/special-elite/latin-ext-400.css';
 import '@fontsource/cinzel-decorative/latin-ext-700.css';

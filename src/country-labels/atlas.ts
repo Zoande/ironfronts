@@ -1,3 +1,4 @@
+import { inkField } from './ink';
 import type { CountryRecord } from '../rendering/types';
 
 export interface CountryLabelGlyph {
@@ -16,14 +17,14 @@ export const LABEL_MEASUREMENT_SIZE = 20;
 
 const LABEL_FONT_FAMILY = '"Bitter"';
 const LABEL_FONT_WEIGHT = 700;
-const LABEL_LETTER_SPACING = 0.17;
+const LABEL_LETTER_SPACING = 0.21;
 const ATLAS_FONT_SIZE = 128;
 const ATLAS_WIDTH = 2048;
 const ATLAS_PADDING = 22;
 
 export async function loadCountryLabelFont(): Promise<void> {
   if (!document.fonts) return;
-  await document.fonts.load(`${LABEL_FONT_WEIGHT} ${ATLAS_FONT_SIZE}px ${LABEL_FONT_FAMILY}`);
+  await document.fonts.load(`${LABEL_FONT_WEIGHT} ${ATLAS_FONT_SIZE}px ${LABEL_FONT_FAMILY}`, 'AŁÉ');
   await document.fonts.ready;
 }
 
@@ -43,6 +44,21 @@ export class CountryLabelAtlas {
     this.lineHeightAtMeasurementSize = (ATLAS_FONT_SIZE * 1.35 + ATLAS_PADDING * 2)
       * LABEL_MEASUREMENT_SIZE / ATLAS_FONT_SIZE;
     this.build(countries);
+  }
+
+  /** Build a monochrome field only for WebGPU clients. Canvas retains
+   * the two-tone atlas for ordinary drawImage compositing. */
+  distanceField() {
+    const {width,height}=this.canvas;
+    const mask=document.createElement('canvas');
+    mask.width=width;mask.height=height;
+    const ctx=mask.getContext('2d',{alpha:true,willReadFrequently:true})!;
+    ctx.textAlign='center';
+    ctx.textBaseline='middle';
+    ctx.font=`${LABEL_FONT_WEIGHT} ${ATLAS_FONT_SIZE}px ${LABEL_FONT_FAMILY}`;
+    for(const [letter,glyph] of this.glyphs)
+      ctx.fillText(letter,(glyph.u0+glyph.u1)*width*.5,(glyph.v0+glyph.v1)*height*.5);
+    return inkField(ctx.getImageData(0,0,width,height).data,width,height);
   }
 
   getGlyph(character: string): CountryLabelGlyph | undefined {

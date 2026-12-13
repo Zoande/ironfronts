@@ -337,23 +337,24 @@ export class Geography {
   }
 }
 
-export function drawCountryLabels(ctx: CanvasRenderingContext2D, view: MapView, labels: CountryLabelLayer | undefined): number {
+export function drawCountryLabels(ctx: CanvasRenderingContext2D, view: MapView, labels: CountryLabelLayer | undefined, night=false): number {
   if (!labels?.visibleLabelCount) return 0;
-  const atlas = labels.atlasCanvas;
+  const atlas = night ? labels.nightAtlas : labels.atlasCanvas;
   const data = labels.renderData;
   const countries = new Set<number>();
   for (const offset of view.copies) {
     ctx.save();
     view.apply(ctx, offset);
+    ctx.imageSmoothingQuality='high';
     for (let i = 0; i < data.length; i += LABEL_GLYPH_STRIDE) {
       const x = data[i], z = data[i + 1], width = data[i + 4], height = data[i + 5];
-      if (height * view.scale < 6 || !view.visible(x + offset, z, width)) continue;
+      if (height * view.scale < 10 || !view.visible(x + offset, z, width)) continue;
       const sx = data[i + 6] * atlas.width, sy = data[i + 7] * atlas.height;
       const sw = (data[i + 8] - data[i + 6]) * atlas.width, sh = (data[i + 9] - data[i + 7]) * atlas.height;
       ctx.save();
       ctx.translate(x, z);
       ctx.rotate(Math.atan2(data[i + 3], data[i + 2]));
-      ctx.globalAlpha = Math.min(0.88, Math.max(0, (height * view.scale - 6) / 8));
+      ctx.globalAlpha = Math.min(.98, Math.max(0, (height * view.scale - 10) / 8));
       ctx.drawImage(atlas, sx, sy, sw, sh, -width / 2, -height / 2, width, height);
       ctx.restore();
       countries.add(data[i + 11]);

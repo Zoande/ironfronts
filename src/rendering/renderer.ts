@@ -66,8 +66,6 @@ import { NavalModelWater, type NavalModelLeg } from './naval-model-placement';
 import { defaultWorldAssetReader, type CanvasWorldAssetBuffers, type WorldAssetBuffers, type WorldAssetReader } from './world-assets';
 import { getVisibleInstanceView, updateVisibleInstanceView } from './visible-instance-cache';
 
-const LABELS_ABOVE_PROPS_DISTANCE = 2_500;
-
 /** Player-start camera: north-up, near top-down (~83°; a true 90° breaks picking). */
 const PLAYER_START_YAW = 0;
 const PLAYER_START_PITCH = 1.45;
@@ -1174,16 +1172,13 @@ export class WorldRenderer {
     });
     const atlas = this.countryLabels.atlasCanvas;
     const atlasTexture = this.device.createTexture({
-      label: 'country label atlas',
-      size: [atlas.width, atlas.height],
-      format: 'rgba8unorm',
-      usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.RENDER_ATTACHMENT,
+      label: 'country name distance field',
+      size: [atlas.width,atlas.height],
+      format: 'r8unorm',
+      usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
     });
-    this.device.queue.copyExternalImageToTexture(
-      { source: atlas },
-      { texture: atlasTexture },
-      [atlas.width, atlas.height],
-    );
+    this.device.queue.writeTexture({texture:atlasTexture},this.countryLabels.distanceField(),
+      {bytesPerRow:atlas.width},[atlas.width,atlas.height]);
     this.countryLabelBindGroup = this.device.createBindGroup({
       label: 'country label bind group',
       layout: this.countryLabelLayout,
@@ -1618,6 +1613,7 @@ export class WorldRenderer {
     phaseStarted = performance.now();
     this.countryLabels?.setVisible(this.showCountryOverlay && this.performanceLayers.countryLabels && this.debugView === 0);
     const labelsAboveFadeEnd = this.camera.position[1] > COUNTRY_LABEL_FADE_END_ALTITUDE;
+    if(labelsAboveFadeEnd)this.countryLabels?.orient(this.camera.viewProjection);
     const visibleLabels = labelsAboveFadeEnd ? this.countryLabels?.visibleLabelCount ?? 0 : 0;
     const visibleLabelGlyphs = labelsAboveFadeEnd ? this.countryLabels?.visibleGlyphCount ?? 0 : 0;
     if (this.deviceReady && this.countryLabels
@@ -1727,7 +1723,7 @@ export class WorldRenderer {
     const target = this.resolve.prepare(mode, this.depthTexture);
     const frame = this.frameSubmission.begin(this.context, this.depthTexture, this.environment.skyColor,
       encoder => this.shadows.draw(encoder, pass => this.drawSun(pass)), target);
-    this.drawScene(frame.pass, visibleLabelGlyphs);
+    this.drawScene(frame.pass);
     const passes = this.resolve.finish(mode, frame, this.context);
     for(let i=0;i<passes;i++) this.recordTriangleDraw('resolve', 1, 1);
     this.drawAnnotations(frame.pass, visibleLabelGlyphs);
@@ -1785,7 +1781,7 @@ export class WorldRenderer {
     }, this.armyModelDrawDistance, this.drawCopies, this.drawIndexedCopies);
   }
 
-  private drawScene(pass: GPURenderPassEncoder, visibleLabelGlyphs: number): void {
+  private drawScene(pass: GPURenderPassEncoder): void {
     pass.setBindGroup(0, this.shadows.world);
     if (this.manifest.world.wrapX) {
       const { width, height }=this.manifest.world;
@@ -1860,9 +1856,6 @@ export class WorldRenderer {
       this.drawChunkedInfrastructure(pass, this.manifest.infrastructureChunks.hiddenConnections, 'hiddenLinks', 8_000);
     }
 
-    const labelsAboveProps = this.camera.distance >= LABELS_ABOVE_PROPS_DISTANCE;
-    if (!labelsAboveProps) this.drawCountryLabels(pass, visibleLabelGlyphs);
-
     if (this.showProps) {
       this.drawLandscapeProps(pass, this.propPipeline);
       if (this.meadow && this.performanceLayers.trees && !this.debugView) {
@@ -1889,7 +1882,6 @@ export class WorldRenderer {
 
   private drawAnnotations(pass: GPURenderPassEncoder, visibleLabelGlyphs: number): void {
     pass.setBindGroup(0, this.shadows.world);
-    if (this.camera.distance >= LABELS_ABOVE_PROPS_DISTANCE) this.drawCountryLabels(pass, visibleLabelGlyphs);
 
     pass.setPipeline(this.linePipeline);
     if (this.showBorders || this.showCountryBorders) {
@@ -1902,6 +1894,10 @@ export class WorldRenderer {
     if (this.showWaterwayNetwork && this.waterwayNetwork) {
       pass.setBindGroup(1, this.waterwayNetwork.bindGroup);
       this.drawWorldCopies(pass, 6, this.waterwayNetwork.count, 'debugLines');
+    }
+    if(visibleLabelGlyphs) {
+      this.drawCountryLabels(pass,visibleLabelGlyphs);
+      pass.setPipeline(this.linePipeline);
     }
     this.armyOverlays?.drawRoutes(pass, this.drawCopies);
 
