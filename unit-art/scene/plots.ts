@@ -16,6 +16,7 @@ export const FACILITY_SIZE = {
 } as const;
 export type Facility = keyof typeof FACILITY_SIZE;
 export const FACILITY_ORDER = Object.keys(FACILITY_SIZE) as Facility[];
+export function maxFacilityTier(type: Facility): number { return type === 'airbase' ? 3 : 5; }
 export const SITE_STRIDE = 5; // x, z, rotation in radians, scale, region + color variation
 
 export function siteOffset(provinceId: number, facility: Facility) {

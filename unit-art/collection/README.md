@@ -35,3 +35,10 @@ The result is in `artifacts/collection`. The studio opens with the closest mesh 
 - `Sculpt` authors closed solids and lofted sections. A bone pivot is bound in model coordinates. A child animation channel uses the offset from its parent. The exporter writes inverse bind matrices and normalized integer UVs, colors and weights.
 - The boarding side of a freighter faces +X. The center bay stays free of rigging. Crew, vehicles and their shadows belong to the projected scene.
 - Keep generated files in sync with their source. When changing a common paint, rig or geometry routine, rebuild every affected family. Changes made to an exported Blender file alone will be replaced by the next source build.
+
+## Portraits
+
+`npm run build:cards` runs a small Cycles light stage in Blender 4.3. Rebuild the campaign GLBs first if a unit has changed. Blender imports the highest-detail mesh, including its material sheets. For buildings the exporter sends the same completed geometry and palette used in districts. The 448 px transparent WebP studies in `public/models/cards` are loaded individually in the HUD. They do not require Blender or a 3D context at runtime.
+
+- Re-render one study or a whole family with `npm run build:cards -- infantry-l7 shipyard packed-medium-bomber-l3`.
+- Select a local executable with `BLENDER` and direct experiments to a separate directory with `IRONFRONTS_CARDS`. Scratch quality controls are `IRONFRONTS_CARD_SIZE` and `IRONFRONTS_CARD_SAMPLES`. Default production settings are 448 and 36.

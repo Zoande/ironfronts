@@ -1,4 +1,4 @@
-import { FACILITY_SIZE, type Facility } from '../../../unit-art/scene/plots';
+import { FACILITY_SIZE, maxFacilityTier, type Facility } from '../../../unit-art/scene/plots';
 import { M } from '../../shaders/scenery-materials';
 import { airbase, aircraftFactory } from './airfields';
 import { cargo } from './architecture';
@@ -90,7 +90,7 @@ function buildingWorks(b: Kit, { type, stage, tier }: FacilityDesign): void {
   });
 }
 
-export function maxFacilityTier(type: Facility): number { return type === 'airbase' ? 3 : 5; }
+export { maxFacilityTier };
 
 export function facilityMesh(design: FacilityDesign, lod: Lod) {
   const { type, tier, stage } = design;
