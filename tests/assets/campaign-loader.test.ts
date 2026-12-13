@@ -2,6 +2,8 @@ import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import { vec3 } from 'gl-matrix';
+import { foot, hand, sideName, ankleHeight } from '../../unit-art/collection/anatomy';
+import { sides, plus, type V } from '../../unit-art/collection/sculpt';
 import { collection, available } from '../../unit-art/collection/catalog';
 import { carve } from '../../unit-art/collection/workshop';
 import { decodeCampaignModel, proxySource } from '../../src/rendering/land-model';
@@ -41,6 +43,34 @@ describe('campaign delivery format',()=>{
     for(let i=0;i<32;i+=4) {
       expect(metadata[i+1]).toBeGreaterThan(0);
       expect((metadata[i]+metadata[i+1]+metadata[i+3])*16*metadata[32]).toBeLessThanOrEqual(matrices.length);
+    }
+    if(design.family==='infantry'||design.family==='militia') {
+      let slip=0,dist=0,contact=0;
+      for(let clip=0;clip<8;clip++) {
+        const [start,frames]=metadata.subarray(clip*4,clip*4+2);
+        for(let i=0;i<frames;i++) {
+          const at=(joint:string,pt:V) => {
+            const offset=((start+i)*metadata[32]+streamed.joints.indexOf(joint))*16;
+            return vec3.transformMat4(vec3.create(),pt,matrices.subarray(offset,offset+16));
+          };
+          let floor=Infinity;
+          for(const s of sides) {
+            const side=sideName(s);
+            const palm=hand(s);
+            dist=Math.max(dist,vec3.distance(at('Forearm'+side,palm),at('Grip',palm)));
+            if(clip!==1 && clip!==2) continue;
+            const bottom=(z:number)=>at('Boot'+side,plus(foot(s),[0,-ankleHeight,z]));
+            floor=Math.min(floor,bottom(.211)[1],bottom(-.083)[1]);
+            const phase=((clip===2?1-i/frames:i/frames)+(s<0?.5:0))%1;
+            if(phase>.14 && phase<.38) slip=Math.max(slip,
+              Math.abs(bottom(0)[2]-(.263-phase)*streamed.metadata.stride));
+          }
+          if(Number.isFinite(floor)) contact=Math.max(contact,Math.abs(floor));
+        }
+      }
+      expect(dist,design.id+' wrist separation').toBeLessThan(.0001);
+      expect(contact,design.id+' floor contact').toBeLessThan(.0001);
+      expect(slip,design.id+' planted stance').toBeLessThan(.0001);
     }
     const belt=simplified.belt;
     if(belt) {

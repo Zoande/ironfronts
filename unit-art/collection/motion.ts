@@ -1,3 +1,4 @@
+import { animatePerson } from './footfall';
 import { quat } from 'gl-matrix';
 import { isAirframe, type Design } from './catalog';
 import { sub, plus, type V, type Carving, TAU } from './sculpt';
@@ -48,6 +49,10 @@ export function animate(model: Carving, design: Design): Take[] {
     const moving=name==='Walk' || name==='Reverse' || name==='Run';
     const direction=name==='Reverse' ? -1 : 1;
     const pose=new Pose(model,flying ? .4 : name==='Idle'?2:1);
+    if(design.family==='infantry'||design.family==='militia') {
+      animatePerson(pose,name,design.family==='militia');
+      return {name,tracks:pose.tracks};
+    }
     const wave=(t:number)=>Math.sin(TAU*t);
     const recoil=(t:number)=>Math.exp(-((t-.186)**2)/.0027);
     model.bones.forEach(({name:part},i)=>{
