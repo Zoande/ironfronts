@@ -118,7 +118,13 @@ fn landModelVertex(
     }
   }
   var skin=landSkin(state,clock,joints,weights);
-  let blend=smoothstep(0.0,.3,uniforms.sunTime.w-model.c.z);
+  let previous=(flags>>8u)&7u;
+  let wasTravelling=previous==1u||previous==2u;
+  let tow=animationParams.campaign==1u && (kind==3u||kind==13u) && animationParams.turret.w>=0.0;
+  let shift=tow && !dead && wasTravelling!=moving;
+  let duration=select(.3,select(1.27,.55,engaged),shift);
+  let progress=clamp((uniforms.sunTime.w-model.c.z)/duration,0.,1.);
+  let blend=smoothstep(0.0,1.0,progress);
   if(aircraft){
     // Grounded props stop. In flight, sample each authored clip at its native rate.
     let cruise=animationParams.clips[0];
@@ -132,9 +138,14 @@ fn landModelVertex(
       let bank=landSkin(select(1u,2u,steering>0.0),airClock,joints,weights);
       skin=skin*(1.0-abs(steering))+bank*abs(steering);
     }
+  } else if(shift && progress<1.0){
+    // Use the authored uncoupling path in both directions. A direct
+    // interpolation would drive the cab straight through the crew.
+    let park=landSkin(5u,select(progress,1.-progress,moving),joints,weights);
+    let arrive=smoothstep(.83,1.,progress);
+    skin=park*(1.-arrive)+skin*arrive;
   } else if(!dead && blend<1.0 && !(joints.x>=animationParams.firstLink && joints.x<animationParams.pastLinks)){
     // Do not crossfade a belt link with a different point on its path.
-    let previous=(flags>>8u)&7u;
     var previousClock=uniforms.sunTime.w/2.0+phase;
     if(previous==1u||previous==2u){previousClock=travelled/max(.01,animationParams.sizing.x*animationParams.sizing.y)+phase;}
     skin=landSkin(previous,previousClock,joints,weights)*(1.0-blend)+skin*blend;

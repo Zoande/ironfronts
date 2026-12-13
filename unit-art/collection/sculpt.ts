@@ -91,6 +91,26 @@ export class Sculpt {
     return id;
   }
 
+  /** Combine a reusable detail mesh or sub-rig in the current transform.
+   * Authored sub-rigs have bind translations in the parent's basis. */
+  include(model:Carving,prefix:string) {
+    const first=this.weights.length, firstJoint=this.bones.length;
+    const saved=this.bone;
+    if(firstJoint+model.bones.length>256) throw Error('Exceeded the rigid joint budget');
+    for(const bone of model.bones) this.bones.push({
+      name:prefix+bone.name, at:vec(this.matrix,bone.at,1), parent:bone.parent<0?saved:firstJoint+bone.parent,
+    });
+    const v=model.vertices;
+    for(let i=0;i<model.weights.length;i++){
+      const j=i*7;
+      this.bone=firstJoint+model.weights[i];
+      this.vertex([v[j],v[j+1],v[j+2]],[v[j+3],v[j+4],v[j+5]],v[j+6]);
+    }
+    for(const i of model.indices)this.indices.push(first+i);
+    for(const [name,at] of Object.entries(model.sockets)) this.socket(prefix+name,at);
+    this.bone=saved;
+  }
+
   /** A convex leaf. Supply an exterior point direction to orient mirrored
    * parts such as wings and panels without duplicating their back faces. */
   face(points: V[], paint: number, out?: V) {

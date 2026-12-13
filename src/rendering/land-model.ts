@@ -406,7 +406,7 @@ function uploadModel(device: GPUDevice, layout: GPUBindGroupLayout, texture: GPU
   new Uint32Array(params).set(palettes.metadata);
   new Uint32Array(params)[33] = campaign ? 1 : 0;
   new Float32Array(params).set([metadata.scale,metadata.stride,joints.indexOf('Turret'),joints.indexOf('Gun')],36);
-  new Float32Array(params).set([...palettes.turretPivot,joints.indexOf('Undercarriage')],40);
+  new Float32Array(params).set([...palettes.turretPivot,Math.max(joints.indexOf('Hauler'),joints.indexOf('Undercarriage'))],40);
   const mountParams=new Float32Array(params,176);
   mountParams.fill(-1);
   palettes.extraMounts.forEach((mount,i)=>mountParams.set([...mount.pivot,mount.restYaw,mount.turret,mount.gun,i+1,0],i*8));

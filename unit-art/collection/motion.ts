@@ -1,4 +1,6 @@
-import { animatePerson } from './footfall';
+import { towMotion } from './haulers';
+import { porterScale } from './workers';
+import { animateCrew, animatePerson } from './footfall';
 import { quat } from 'gl-matrix';
 import { isAirframe, type Design } from './catalog';
 import { sub, plus, type V, type Carving, TAU } from './sculpt';
@@ -53,6 +55,10 @@ export function animate(model: Carving, design: Design): Take[] {
       animatePerson(pose,name,design.family==='militia');
       return {name,tracks:pose.tracks};
     }
+    if(design.family==='artillery'||design.family==='anti-air') {
+      animateCrew(pose,name,design.level===6,porterScale);
+      if(design.level===6) towMotion(pose,name,moving,design.family==='anti-air');
+    }
     const wave=(t:number)=>Math.sin(TAU*t);
     const recoil=(t:number)=>Math.exp(-((t-.186)**2)/.0027);
     model.bones.forEach(({name:part},i)=>{
@@ -60,7 +66,7 @@ export function animate(model: Carving, design: Design): Take[] {
         if(name==='Death') {
           pose.turn(i,t=>[t*t*.085,0,t*t*.19]);
           pose.move(i,t=>[0,-t*t*.224,0]);
-        } else if(!flying && !model.belt) {
+        } else if(!flying && !model.belt && design.family!=='artillery' && design.family!=='anti-air') {
           const bounce=moving ? .018 : .0021;
           pose.move(i,t=>[0,bounce*(1-Math.cos(TAU*2*t)),0]);
         }
@@ -69,7 +75,7 @@ export function animate(model: Carving, design: Design): Take[] {
         pose.move(i,t=>[0,.014*(1-Math.cos(TAU*2*t)),0]);
         pose.turn(i,t=>[.009*wave(t),0,.005*wave(2*t+.2)]);
       }
-      if(part.startsWith('Axle.') && moving) pose.turn(i,t=>[direction*TAU*t,0,0],8);
+      if((part.startsWith('Axle.')||part.startsWith('Tow.Axle.')) && moving) pose.turn(i,t=>[direction*TAU*t,0,0],8);
       if(part.startsWith('Link.') && moving && model.belt) {
         const first=Number(part.slice(5)), belt=model.belt;
         const bind=belt.sample(first);

@@ -138,3 +138,35 @@ export function animatePerson(pose:Pose,name:string,militia:boolean) {
     if(frames[0].turn[part]) pose.add(id,'rotation',t=>Array.from(frames[Math.round(t*n)].turn[part]),n);
   });
 }
+
+/** A turn of the wheels fits a whole number of steps. Give the pair a
+ * different lead foot. The hands stay on the rail as their weight shifts. */
+export function animateCrew(pose:Pose,name:string,seated:boolean,size:number) {
+  const marching=!seated&&(name==='Walk'||name==='Run'||name==='Reverse');
+  const strides=Math.max(2,Math.round(pose.model.stride/(1.242*size)));
+  const stride=pose.model.stride/size/strides;
+  const n=marching?30:12;
+  for(const [side,delay] of [['Lead.',0],['Mate.',.428]] as const) {
+    const phases=Array.from({length:n+1},(_,i)=>(i/n*strides+delay)%1);
+    const legs=marching?phases.map(t=>figure(t,name,stride,false,0)):[];
+    pose.model.bones.forEach((b,id)=>{
+      if(!b.name.startsWith(side))return;
+      const part=b.name.slice(side.length);
+      const frame=(t:number)=>legs[Math.round(t*n)];
+      if(marching && part!=='Head' && part!=='Body') {
+        if(legs[0].move[part]) pose.move(id,t=>{
+          const [x,y,z]=frame(t).move[part];
+          return [x*size,y*size,z*size];
+        },n);
+        if(legs[0].turn[part]) pose.add(id,'rotation',t=>Array.from(frame(t).turn[part]),n);
+      }
+      const beat=(t:number)=>Math.sin((t*(marching?strides:1)+delay)*TAU);
+      const duck=(t:number)=>name==='Fire'?pulse(t,.067,.168,.192,.527):0;
+      if(part==='Body') {
+        pose.turn(id,t=>[.153*duck(t)+(marching?.046:.011)*beat(t),0,-.013*beat(t)],n);
+        pose.move(id,t=>[0,(marching?frame(t).move.Body[1]*.65:0)-.044*duck(t),0],n);
+      }
+      if(part==='Head')pose.turn(id,t=>[.078*duck(t),-.182*beat(t)+(delay-.24)*.655,.023*beat(t)],n);
+    });
+  }
+}

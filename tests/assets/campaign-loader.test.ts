@@ -72,6 +72,29 @@ describe('campaign delivery format',()=>{
       expect(contact,design.id+' floor contact').toBeLessThan(.0001);
       expect(slip,design.id+' planted stance').toBeLessThan(.0001);
     }
+    if(simplified.sockets.Drawbar) {
+      // Check the physical hitch in the baked animation, not just the two
+      // coordinates advertised in the metadata.
+      const id=(part:string)=>streamed.joints.indexOf(part);
+      const center=(part:string)=>simplified.bones[id(part)].at;
+      const at=(part:string,p:V,frame:number)=>{
+        const offset=(frame*metadata[32]+id(part))*16;
+        return vec3.transformMat4(vec3.create(),p,matrices.subarray(offset,offset+16));
+      };
+      for(const clip of [1,2,7]) for(let i=0;i<metadata[clip*4+1];i++) {
+        const frame=metadata[clip*4]+i;
+        const eye=at('Drawbar',plus(center('Carriage'),[0,.542,1.769]),frame);
+        const pin=at('Hauler',plus(center('Hauler'),[0,.542,-1.746]),frame);
+        expect(vec3.distance(eye,pin)).toBeLessThan(.0001);
+      }
+      for(let i=0;i<metadata[21];i++) {
+        const cab=at('Hauler',center('Hauler'),metadata[20]+i);
+        const rig=at('Carriage',center('Carriage'),metadata[20]+i);
+        // Let the front clear by at least the two half lengths until the
+        // centres are separated by a full cab and platform half width.
+        expect(Math.abs(cab[0]-rig[0])>2.33 || cab[2]-rig[2]>3.22).toBe(true);
+      }
+    }
     const belt=simplified.belt;
     if(belt) {
       expect(metadata[35]-metadata[34]).toBe(belt.links);
