@@ -1,0 +1,44 @@
+import { readFileSync } from 'node:fs';
+import { gunzipSync } from 'node:zlib';
+import { describe, expect, it } from 'vitest';
+import { collection } from '../../unit-art/collection/catalog';
+import { carve } from '../../unit-art/collection/workshop';
+import { decodeCampaignModel, proxySource } from '../../src/rendering/land-model';
+
+const read = (id: string) => Uint8Array.from(readFileSync('public/models/campaign/'+id+'.glb.gz')).buffer;
+
+describe('campaign delivery format',()=>{
+  const roster=collection.filter(d=>d.family==='armored-car'||d.family==='transport');
+  it('accepts raw or transparently decompressed responses and rejects a different design',async()=>{
+    const bytes=read('armored-car');
+    const decoded=Uint8Array.from(gunzipSync(new Uint8Array(bytes))).buffer;
+    await expect(decodeCampaignModel(decoded,'armored-car-l3')).rejects.toThrow('Incorrect campaign asset');
+    const car=await decodeCampaignModel(decoded,'armored-car');
+    expect(car.joints).toContain('Axle.2');
+  });
+  for (const design of roster) it(design.id+' has matching local and streamed geometry, animation and sockets',async()=>{
+    const streamed=await decodeCampaignModel(read(design.id),design.id);
+    const proxy=proxySource(carve(design,2));
+    expect(streamed.metadata.sockets).toEqual(proxy.metadata.sockets);
+    expect(streamed.metadata.stride).toEqual(proxy.metadata.stride);
+    expect(streamed.joints).toEqual(proxy.joints);
+    expect(streamed.lods).toHaveLength(3);
+    const far=streamed.lods[2],low=proxy.lods[0];
+    expect(Buffer.compare(Buffer.from(far.pos.buffer,far.pos.byteOffset,far.pos.byteLength),
+      Buffer.from(low.pos.buffer,low.pos.byteOffset,low.pos.byteLength))).toBe(0);
+    expect(far.indices.length).toBe(low.indices.length);
+    for(const mesh of streamed.lods){
+      expect(mesh.shade.some(n=>n<200)).toBe(true);
+      expect(mesh.joints.every(j=>j<streamed.joints.length)).toBe(true);
+      expect(mesh.indices.every(n=>n*3<mesh.pos.length)).toBe(true);
+      expect(mesh.weights.every((n,i)=>n===(i%4===0?255:0))).toBe(true);
+    }
+    const { matrices, metadata }=streamed.palettes;
+    expect(matrices.every(Number.isFinite)).toBe(true);
+    expect(metadata[32]).toBe(streamed.joints.length);
+    for(let i=0;i<32;i+=4) {
+      expect(metadata[i+1]).toBeGreaterThan(0);
+      expect((metadata[i]+metadata[i+1])*16*metadata[32]).toBeLessThanOrEqual(matrices.length);
+    }
+  });
+});

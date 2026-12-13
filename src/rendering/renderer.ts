@@ -822,6 +822,7 @@ export class WorldRenderer {
   }
 
   private releaseGpu(): void {
+    this.armyOverlays?.dispose();
     this.armyOverlays = undefined;
     this.facilityLayer = undefined;
     this.mapReferences = undefined;
@@ -1287,22 +1288,22 @@ export class WorldRenderer {
 
   setArmyMarkers(
     records: Float32Array, count: number, pickList?: ReadonlyArray<ArmyPickEntry>,
-    modelRecords?: Float32Array, modelCount?: number, details?:Float32Array,
+    modelRecords?: Float32Array, modelCount?: number, details?:Float32Array, designs?:Float32Array,
   ): void {
-    this.canvas2d?.units.setMarkers(records, count, pickList, this.elapsed, modelRecords, modelCount,details);
-    this.armyOverlays?.setArmyMarkers(records, count, pickList, this.elapsed, modelRecords, modelCount,details);
+    this.canvas2d?.units.setMarkers(records, count, pickList, this.elapsed, modelRecords, modelCount,details,designs);
+    this.armyOverlays?.setArmyMarkers(records, count, pickList, this.elapsed, modelRecords, modelCount,details,designs);
   }
 
-  showArmyDestruction(records: Float32Array): void {
+  showArmyDestruction(records: Float32Array, designs?:Float32Array): void {
     this.canvas2d?.units.showLosses(records, this.elapsed);
-    this.armyOverlays?.showArmyDestruction(records, this.elapsed);
+    this.armyOverlays?.showArmyDestruction(records, this.elapsed,designs);
   }
 
   get unitAnimationTime(): number { return this.elapsed; }
 
-  landWeaponSocket(kind:number,mount=0){
+  landWeaponSocket(kind:number,mount=0,design=0){
     if(this.canvas2d)return {point:[0,0,0],scale:1,pivot:[0,0,0],restYaw:0,mountCount:1};
-    return this.armyOverlays?.landWeaponSocket(kind,mount);
+    return this.armyOverlays?.landWeaponSocket(kind,mount,design);
 
   }
 
@@ -1550,7 +1551,7 @@ export class WorldRenderer {
     // synchronously flush layout during animations; avoid that hot-path read.
     if (this.deviceReady) {
       this.updateVisibleTerrainChunks();
-      this.armyOverlays?.updateVisibleUnitModels(this.armyVisibility);
+      this.armyOverlays?.updateVisibleUnitModels(this.armyVisibility,this.armyModelDrawDistance);
     }
     const cameraMs = performance.now() - phaseStarted;
 

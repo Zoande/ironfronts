@@ -13,7 +13,7 @@ struct Mount {pivot:vec4f, joints:vec4f};
 struct LandAnimationParams {
   clips: array<vec4u, 8>,
   jointCount: u32,
-  pad0: u32,
+  campaign: u32,
   pad1: u32,
   pad2: u32,
   sizing: vec4f,
@@ -54,6 +54,7 @@ struct LandOut {
   @location(4) @interpolate(flat) selected: f32,
   @location(5) worldPosition: vec3f,
   @location(6) @interpolate(flat) colorLayer: i32,
+  @location(7) occlusion: f32,
 };
 
 @vertex
@@ -63,6 +64,7 @@ fn landModelVertex(
   @location(2) uv: vec2f,
   @location(3) joints: vec4u,
   @location(4) weights: vec4f,
+  @location(5) sky: vec4f,
   @builtin(instance_index) instanceIndex: u32,
 ) -> LandOut {
   let copyIndex = instanceIndex / armyModelParams.count;
@@ -246,6 +248,8 @@ fn landModelVertex(
   output.selected = f32(flags & 1u);
   output.worldPosition = worldPosition;
   output.colorLayer=select(select(select(0,3,kind==0u),4,kind==7u),5,kind==19u);
+  if (animationParams.campaign==1u) {output.colorLayer=6;}
+  output.occlusion=sky.r;
   return output;
 }
 
@@ -254,12 +258,17 @@ fn landModelFragment(input: LandOut) -> @location(0) vec4f {
   let texel = textureSample(landMaterials, landSampler, input.uv, 0);
   if (texel.a < 0.1 || input.alpha < 0.01) { discard; }
   // Only the deliberately authored insignia tile takes faction colour.
-  let insignia = f32(input.colorLayer==0)*step(.75,input.uv.x)*(1.0-step(.25,input.uv.y));
+  let campaign = input.colorLayer==6;
+  let tile=floor(input.uv*8.);
+  let insignia=select(f32(input.colorLayer==0)*step(.75,input.uv.x)*(1.0-step(.25,input.uv.y)),
+    f32(tile.y*8.+tile.x==28.),campaign);
+  let simple=input.colorLayer!=0 && !campaign;
   let linearColor=pow(texel.rgb,vec3f(2.2));
-  let albedo = mix(linearColor,linearColor*input.ownerColor*1.4,insignia);
-  let material = textureSample(landMaterials,landSampler,input.uv,select(1,0,input.colorLayer!=0));
-  let atlasDetail = textureSample(landMaterials,landSampler,input.uv,select(2,0,input.colorLayer!=0)).xyz*2.0-1.0;
-  let detail=select(atlasDetail,vec3f(0,0,1),input.colorLayer!=0);
+  let badge=select(linearColor*input.ownerColor*1.4,pow(mix(input.ownerColor,vec3f(1.),.094),vec3f(2.2)),campaign);
+  let albedo = mix(linearColor,badge,insignia)*input.occlusion;
+  let material = textureSample(landMaterials,landSampler,input.uv,select(1,0,simple));
+  let atlasDetail = textureSample(landMaterials,landSampler,input.uv,select(2,0,simple)).xyz*2.0-1.0;
+  let detail=select(atlasDetail,vec3f(0,0,1),simple);
   // Derivative tangent frame avoids another per-vertex stream on every LOD.
   let px=dpdx(input.worldPosition); let py=dpdy(input.worldPosition);
   let tx=dpdx(input.uv); let ty=dpdy(input.uv);
@@ -270,9 +279,9 @@ fn landModelFragment(input: LandOut) -> @location(0) vec4f {
   let light=normalize(uniforms.sunTime.xyz);
   let view=normalize(uniforms.camera.xyz-input.worldPosition);
   let halfVector=normalize(light+view);
-  let roughness=select(clamp(material.g,.18,.98),.87,input.colorLayer!=0);
+  let roughness=select(clamp(material.g,.18,.98),.87,simple);
   let highlight=pow(max(0.0,dot(normal,halfVector)),mix(96.0,5.0,roughness));
-  let specular=mix(vec3f(.04),albedo,select(material.b,0.,input.colorLayer!=0))*highlight*(1.0-roughness)*.6;
+  let specular=mix(vec3f(.04),albedo,select(material.b,0.,simple))*highlight*(1.0-roughness)*.6;
   var color=albedo*lightAt(normal, input.worldPosition)+specular*sunVisibility(input.worldPosition, n);
   color += wetSurfaceSheen(input.normal, input.worldPosition) * texel.rgb;
   if (input.selected > 0.5) { color = mix(color, vec3f(1.0, 0.84, 0.40), 0.24); }

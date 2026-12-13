@@ -20,7 +20,7 @@ export function createCombatFeedback(
     reactNear?(x:number,z:number,delayMs:number):void;
     hasVisibleShooter(armyId: string): boolean;
     landBombardmentTargets: Map<string, { target: string; at: number; air?: boolean }>;
-    lastArmyLandModels: Map<string, { records: Float32Array; at: number }>;
+    lastArmyLandModels: Map<string, { records: Float32Array; designs?: Float32Array; at: number }>;
   },
 ) {
   const { buildingLabel, gameUnitLabel } = createCatalogPresentation(session);
@@ -333,7 +333,7 @@ export function createCombatFeedback(
             : 'An enemy stack has broken off and is falling back.');
       } else if (ev.kind === 'destroyed') {
         const last=lastArmyLandModels.get(ev.armyId ?? '');
-        if(last){renderer.showArmyDestruction(last.records);lastArmyLandModels.delete(ev.armyId ?? '');}
+        if(last){renderer.showArmyDestruction(last.records,last.designs);lastArmyLandModels.delete(ev.armyId ?? '');}
         pushNotification('combat', mine ? 'Stack destroyed' : 'Enemy stack destroyed',
           mine ? 'One of your armies has been wiped out.' : 'You have annihilated an enemy army.');
       } else if (ev.kind === 'bombardment') {

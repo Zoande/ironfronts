@@ -32,7 +32,8 @@ function present(count: number, withRangeRings: boolean) {
 
 describe('growing army presentation capacity', () => {
   it('keeps more than 1,024 armies selectable and more than 4,096 models visible', () => {
-    const [markers, count, picks, models, modelCount] = present(5_000, false);
+    const [markers, count, picks, models, modelCount, , designs] = present(5_000, false);
+    expect(designs[4999]).toBe(1);
     expect(count).toBe(5_000);
     expect(modelCount).toBe(5_000);
     expect(picks).toHaveLength(5_000);
@@ -63,7 +64,7 @@ describe('growing army presentation capacity', () => {
         expect(offset + (size ?? data.byteLength - dataOffset)).toBeLessThanOrEqual(buffer.size);
       }) },
     };
-    const camera = { revision: 1 };
+    const camera = { revision: 1, distance: 100 };
     const overlays = new ArmyOverlays(device as never, {} as never, camera as never, { width: 120_000, wrapX: false } as never, 'low');
     overlays.initialize();
     const [markers, count, picks, models, modelCount] = present(5_000, false);

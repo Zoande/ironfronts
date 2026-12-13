@@ -9,7 +9,7 @@ import { AudioManager } from '../audio/audio-manager';
 import type { WorldRenderer } from '../renderer';
 import { RemoteGameSession } from '../client/remote-session';
 import { CombatEffectPool, effectDensityForDistance } from '../rendering/combat-effects';
-import { buildArmyCompositionRows, buildArmyFormation, canPresentArtilleryFire } from '../rendering/army-map-presentation';
+import { buildArmyCompositionRows, buildArmyFormation, canPresentArtilleryFire, transportDesign } from '../rendering/army-map-presentation';
 import { ArmyMotionInterpolator, type ArmyMotionSample, type ArmyPickEntry } from '../rendering/army-motion';
 import { buildBattleAnchors, combatHuddleOffset, groupEngagedByFront } from '../rendering/combat-huddle';
 import { MISSILE_RANGE } from '../game/strike';
@@ -55,6 +55,7 @@ export function createArmyPresentation(
   const lastVessels=new Map<string,VesselLeg>();
   const embarkationPiers = new Float32Array(256 * 16);
   const shoreProps=new Float32Array(256*16);
+  let designs:Float32Array=new Float32Array(4096);
   let meshDetails:Float32Array=new Float32Array(4096*2);
   const reactions=new Map<string,number>();
   const armyMotionInterpolator = new ArmyMotionInterpolator();
@@ -71,9 +72,9 @@ export function createArmyPresentation(
     formation: ReturnType<typeof buildArmyFormation>;
     compositionRows: ReturnType<typeof buildArmyCompositionRows>;
   }>();
-  function armyCompositionKey(groups: readonly { typeId: string; count: number; health: number }[]): string {
+  function armyCompositionKey(groups: readonly { typeId: string; count: number; health: number; truck?: boolean }[]): string {
     let key = '';
-    for (const group of groups) key += `${group.typeId}:${group.count}:${group.health.toFixed(3)}|`;
+    for (const group of groups) key += `${group.truck?"packed-":""}${group.typeId}:${group.count}:${group.health.toFixed(3)}|`;
     return key;
   }
   /** LineRecord (8 f32) per own-army route segment — see renderer.setOrderRoutes. */
@@ -426,9 +427,8 @@ export function createArmyPresentation(
         const comp = army.composition;
         const convoy = army.status === 'atSea' ? comp?.transport : undefined;
         const cargo = new Set(convoy?.cargo.map(group => group.typeId));
-        const groups = (comp?.groups ?? []).filter(group => !cargo.has(group.typeId)).map(group =>
-          group.truck ? { ...group, typeId: 'airplane-truck' } : group);
-        if (convoy) groups.push({ typeId: 'transport', count: convoy.shipCount, health: convoy.health });
+        const groups = (comp?.groups ?? []).filter(group => !cargo.has(group.typeId));
+        if (convoy) groups.push({ typeId: transportDesign(convoy.level).id, count: convoy.shipCount, health: convoy.health });
         const key = armyCompositionKey(groups);
         const cached = armyPresentationCache.get(army.id);
         if (cached && cached.key === key) {
@@ -445,7 +445,7 @@ export function createArmyPresentation(
           formation=formation.filter((g,i)=>g.kind!==5 || i===lead);
         }
         if(site && formation.length && phaseInfo){
-          formation=[...formation,{kind:5,count:1,health:army.composition?.health??1}];
+          formation=[...formation,{kind:5,design:transportDesign(comp?.transport?.level),count:1,health:army.composition?.health??1}];
         }
       }
       armyMarkerScratch.fill(0, cursor, cursor + 28);
@@ -590,17 +590,19 @@ export function createArmyPresentation(
         const assigned:Array<{x:number;z:number;radius:number}>=[];
         const jitterR = marching ? 0.9 : 1.9;
         const jitterF = marching ? 2.8 : 2.2;
-        const familyCounts=new Map<number,number>();
+        const familyCounts=new Map<string,number>();
         const province=renderer.provinceIdAtWorld(armyMotion.x,armyMotion.z);
         const rally=land && !closeCombat && !marching && fought.has(army.id) &&
           session.state.provinceOwners[province]===army.ownerCountryId ? renderer.provinceCenter(province) : null;
         armyModelScratch = growFloat32Buffer(armyModelScratch, modelCursor + formation.length * 16);
         meshDetails=growFloat32Buffer(meshDetails,2*(modelCount+formation.length));
+        designs=growFloat32Buffer(designs,modelCount+formation.length);
         for (let index = 0; index < formation.length; index += 1) {
           const group = formation[index];
-          const ordinal=familyCounts.get(group.kind)??0;
-          familyCounts.set(group.kind,ordinal+1);
-          const modelKey=JSON.stringify([army.id,group.kind,ordinal]);
+          const family=group.design.family;
+          const ordinal=familyCounts.get(family)??0;
+          familyCounts.set(family,ordinal+1);
+          const modelKey=JSON.stringify([army.id,family,ordinal]);
           const phase=hashUnit(modelKey);
           if(index)along-=land ? Math.max(9,contactSize(formation[index-1].kind)[1]+contactSize(group.kind)[1]+2) : 9;
           const [restR,restF]=restSlots[index%restSlots.length];
@@ -757,6 +759,7 @@ export function createArmyPresentation(
           }
           const modelMarching = handling ? traversing : land ? !waiting && traversing && !placing && (!closeCombat || Math.hypot(targetX-x,targetZ-z)>1.4) : marching;
           activeModelKeys.add(modelKey);
+          designs[modelCount]=group.design.index;
           meshDetails[modelCount*2]=isFoot(group.kind)?(reactions.get(modelKey)??-1)+1:fromHeading;
           meshDetails[modelCount*2+1]=transferAlpha===endAlpha?transferAlpha:
             -1-(Math.round(transferAlpha*255)|(Math.round(endAlpha*255)<<8));
@@ -794,7 +797,7 @@ export function createArmyPresentation(
             const orbit=renderer.unitAnimationTime*.44+(plane?.[9]??0)*2*Math.PI;
             const radius=plane && (plane[6]&64)?18:0;
             const desired=Math.atan2(wrappedDeltaX(x,flakTarget.x+radius*Math.cos(orbit),worldW),z-flakTarget.z-radius*Math.sin(orbit));
-            const socket=renderer.landWeaponSocket(group.kind);
+            const socket=renderer.landWeaponSocket(group.kind,0,group.design.index);
             if(socket){
               const d=wrappedDistance(x,z,flakTarget.x,flakTarget.z,worldW);
               const nominal=Math.atan2(socket.point[1]-socket.pivot[1],socket.point[2]-socket.pivot[2]);
@@ -847,7 +850,7 @@ export function createArmyPresentation(
           armyModelScratch[modelCursor + 8] = flakTarget?.contact==='visible'?elevation:travelled;
           armyModelScratch[modelCursor + 9] = phase;
           if (!aircraft && group.kind !== 5) {
-            landCombatVisuals.set(modelKey, { recordOffset: modelCursor, key:modelKey, synced:renderer.unitAnimationTime, armyId: army.id, kind: group.kind, x, z, heading:modelHeading, phase,
+            landCombatVisuals.set(modelKey, { recordOffset: modelCursor, key:modelKey, synced:renderer.unitAnimationTime, armyId: army.id, kind: group.kind, design:group.design.index, x, z, heading:modelHeading, phase,
               hullHeading:fromHeading,
               firing:group.kind!==17 && !placing && (!modelMarching || !!navalPulse) && (army.status==='engaged'||(!!opponent)),targetArmyId:opponent?.id });
           }
@@ -864,7 +867,8 @@ export function createArmyPresentation(
           modelCursor += 16;
           modelCount += 1;
         }
-        lastArmyLandModels.set(army.id,{records:armyModelScratch.slice(firstModelCursor,modelCursor),at:Date.now()});
+        lastArmyLandModels.set(army.id,{records:armyModelScratch.slice(firstModelCursor,modelCursor),
+          designs:designs.slice(firstModelCursor/16,modelCount),at:Date.now()});
       }
     }
     // Aim at the same visible model used by the shot effects, including across the map seam.
@@ -1005,12 +1009,14 @@ export function createArmyPresentation(
       meshDetails=growFloat32Buffer(meshDetails,2*(modelCount+1));
       armyModelScratch.set([x, z, packRgb('#a3a99c'), 18, 0, 1, 0, 0.6,
         0, hashUnit(`airbase:${id}`), 0, 0.6, x, z, 0, 0], modelCursor);
+      designs=growFloat32Buffer(designs,modelCount+1);
+      designs[modelCount]=0;
       meshDetails[modelCount*2]=0;meshDetails[modelCount*2+1]=1;
       modelCursor += 16;
       modelCount += 1;
     }
     renderer.setCampaignVision(visionCountries, visionCircles);
-    renderer.setArmyMarkers(armyMarkerScratch, count, armyPickScratch, armyModelScratch, modelCount,meshDetails);
+    renderer.setArmyMarkers(armyMarkerScratch, count, armyPickScratch, armyModelScratch, modelCount,meshDetails,designs);
     renderer.setSelectedArmyCenter(selectedCenter);
     renderer.setOrderRoutes(routeScratch, routeCount);
     let targetCount = 0;
@@ -1038,9 +1044,9 @@ export function createArmyPresentation(
     renderer.setArtilleryTargets(artilleryTargetScratch, targetCount);
   }
   const landBombardmentTargets=new Map<string,{target:string;at:number;air?:boolean}>();
-  const lastArmyLandModels = new Map<string,{records:Float32Array;at:number}>();
+  const lastArmyLandModels = new Map<string,{records:Float32Array;designs:Float32Array;at:number}>();
   const landCombatVisuals = new Map<string, {
-    recordOffset: number; key:string; synced:number; targetKey?:string; armyId: string; kind: number; x: number; z: number; heading: number; phase: number; hullHeading:number; firing:boolean; targetArmyId?:string;
+    recordOffset: number; design:number; key:string; synced:number; targetKey?:string; armyId: string; kind: number; x: number; z: number; heading: number; phase: number; hullHeading:number; firing:boolean; targetArmyId?:string;
   }>();
   const scheduledLandShots = new Map<string, number[]>();
   const landTravel = new Map<string, number>();
@@ -1074,7 +1080,7 @@ export function createArmyPresentation(
     for(const [key,visual] of landCombatVisuals){
       const target=visual.targetKey && landCombatVisuals.get(visual.targetKey);
       if(!visual.firing || !target || !renderer.isWorldPointVisible(visual.x,visual.z,40))continue;
-      const primary=renderer.landWeaponSocket(visual.kind),turn=turns.get(key);
+      const primary=renderer.landWeaponSocket(visual.kind,0,visual.design),turn=turns.get(key);
       if(!primary || !turn)continue;
       const aim=displayedYaw(turn.from,turn.to,nowSeconds-turn.at);
       const source=displayedPosition(armyModelScratch,visual.recordOffset,nowSeconds-visual.synced);
@@ -1087,7 +1093,7 @@ export function createArmyPresentation(
         const clock=nowSeconds-mount*.20;
         const shot=nextLandShot(clock-.12,visual.phase,visual.kind);
         if(shot.at>clock || released[mount]===shot.cycle)continue;
-        const socket=mount===0?primary:renderer.landWeaponSocket(visual.kind,mount);
+        const socket=mount===0?primary:renderer.landWeaponSocket(visual.kind,mount,visual.design);
         if(!socket)continue;
         const rest=socket.restYaw??0;
         if(visual.kind>=9 && visual.kind<=12 && Math.abs(turnDelta(visual.hullHeading+rest,aim))>2.62)continue;

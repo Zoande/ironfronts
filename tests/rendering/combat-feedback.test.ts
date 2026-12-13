@@ -56,7 +56,7 @@ describe('attack-order feedback', () => {
     const block = feedback.slice(feedback.indexOf('const fxDensity = effectDensityForDistance'),
       feedback.indexOf('for (const cap of session.pendingCaptures'));
     expect(block).not.toContain("combatEffects.spawnVolley(");
-    expect(block).toContain('showArmyDestruction(last.records)');
+    expect(block).toContain('showArmyDestruction(last.records,last.designs)');
     expect(block).toContain('EFFECT_KIND.explosion');
     expect(block).toContain("ev.kind === 'bombardment'");
     // markers reconcile off engaged armies, not per event

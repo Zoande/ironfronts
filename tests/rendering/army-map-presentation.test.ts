@@ -77,13 +77,40 @@ describe('army map presentation LOD data', () => {
       { typeId: 'medium-tank', count: 1, health: 0.5 },
       { typeId: 'armored-car', count: 5, health: 0.8 },
     ]);
-    expect(formation).toEqual([
+    expect(formation.map(row=>row.design.id)).toEqual(['infantry','armored-car','medium-tank','militia','light-tank']);
+    expect(formation.map(({kind,count,health})=>({kind,count,health}))).toEqual([
       { kind: 0, count: 3, health: 1 },
       { kind: 1, count: 5, health: .8 },
       { kind: 2, count: 1, health: .5 },
       { kind: 7, count: 1, health: .5 },
       { kind: 8, count: 2, health: .75 },
     ]);
+  });
+
+  it('preserves adjacent designs before adding repeats and never copies a singleton',()=>{
+    const mixed=buildArmyFormation([
+      {typeId:'infantry-l7',count:160,health:.8},
+      {typeId:'infantry',count:1,health:.4},
+      {typeId:'medium-tank-l5',count:1,health:1},
+      {typeId:'infantry-l2',count:2,health:.95},
+    ]);
+    expect(mixed.map(m=>m.design.id).sort()).toEqual(['infantry','infantry-l2','infantry-l7','medium-tank-l5']);
+    expect(mixed.find(m=>m.design.id==='infantry')?.health).toBe(.4);
+    const pair=buildArmyFormation([{typeId:'heavy-tank',count:1,health:.95},{typeId:'militia',count:2,health:.67}]);
+    expect(pair.map(m=>m.design.id)).toEqual(['heavy-tank','militia','militia']);
+  });
+
+  it('retains the packed aircraft identity and distinguishes a convoy from hidden technology',()=>{
+    const mixed=buildArmyFormation([
+      {typeId:'light-fighter-l8',count:1,health:1,truck:true},
+      {typeId:'medium-bomber-l3',count:1,health:1,truck:true},
+    ]);
+    expect(mixed.map(m=>m.kind)).toEqual([17,17]);
+    expect(mixed.map(m=>m.design.id)).toEqual(['packed-light-fighter-l8','packed-medium-bomber-l3']);
+    const convoy=buildArmyFormation([{typeId:'transport-l5',count:1,health:1}]);
+    expect(convoy[0]).toMatchObject({kind:5,design:{family:'transport',level:5}});
+    expect(buildArmyFormation([{typeId:'transport-unknown',count:1,health:1}])[0].design.level).toBe(0);
+    expect(buildArmyFormation([{typeId:'unidentified',count:2,health:1}])).toEqual([]);
   });
 
   it('represents every distinct family and respects tiny armies', () => {

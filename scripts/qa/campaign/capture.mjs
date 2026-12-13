@@ -47,6 +47,9 @@ try {
   await page.goto(url);
   report.startup = await page.evaluate(async ({ quality, map, canvas }) => {
     const { WorldRenderer } = await import('/src/rendering/renderer.ts');
+    const { lotPoint } = await import('/src/rendering/scenery/districts.ts');
+    const { designFor } = await import('/unit-art/collection/catalog.ts');
+    const { buildArmyFormation } = await import('/src/rendering/army-map-presentation.ts');
     const { createWorldAssetReader } = await import('/src/rendering/world-assets.ts');
     const r = new WorldRenderer(document.querySelector('#game'), document.querySelector('#labels'),
       quality, createWorldAssetReader('/' + map));
@@ -65,7 +68,7 @@ try {
       }
       const lot = scene.lot && r.facilityLot(province, facility);
       if (scene.lot && !lot) throw new Error('No visible site at ' + scene.lot);
-      const coords = lot ? [lot.rect.x, lot.rect.z] : point === 'center' ? [r.manifest.world.width / 2, r.manifest.world.height / 2]
+      let coords = lot ? [lot.rect.x, lot.rect.z] : point === 'center' ? [r.manifest.world.width / 2, r.manifest.world.height / 2]
         : typeof point === 'string' ? r.manifest.showcases[point] : point;
       if (!coords) throw new Error('Missing showcase ' + point);
       r.setTimeOfDay(time);
@@ -75,9 +78,46 @@ try {
       r.setCountryOverlayVisible(!clear);
       r.setMapMode(scene.mode ?? (clear ? 'clear' : 'balanced'));
       r.setHiddenConnectionsVisible(!clear);
+      const reference = coords;
+      const place = (x, z) => lot ? lotPoint(lot, x, z, .225) : { x: reference[0] + x, z: reference[1] + z };
+      if (scene.center) {
+        const center = place(...scene.center);
+        coords = [center.x, center.z];
+      }
       const pan = scene.pan ?? [0, 0];
       r.focus(coords[0] + pan[0] * frame, coords[1] + pan[1] * frame, zoom, yaw - (lot?.yaw ?? 0), pitch);
       r.elapsed = 14 + frame / 30;
+      if (scene.actors || window.hadActors) {
+        const actors = scene.actors ?? [];
+        window.hadActors = actors.length > 0;
+        const models = new Float32Array(16 * actors.length), details = new Float32Array(2 * actors.length);
+        const designs = new Float32Array(actors.length);
+        for (const [i, [id, x, z, yaw = 0, state = 0, color = 0x3e83ab]] of actors.entries()) {
+          const design = designFor(id);
+          if (!design) throw Error('Unknown design ' + id);
+          const [row] = buildArmyFormation([{ typeId: id, count: 1, health: 1 }]);
+          const p = place(x, z);
+          const heading = yaw + (lot?.yaw ?? 0);
+          const flags = state | (lot ? 64 | (1 << 21) : 0);
+          const deck = lot ? -1 - Math.round(p.y * 16) * 4097 : heading;
+          models.set([p.x, p.z, color, row.kind, 1, 1, flags, heading, frame / 30, (i + 1) * .164, 0, heading,
+            p.x, p.z, 0, 0], 16 * i);
+          designs[i] = design.index;
+          details.set([deck, 1], 2 * i);
+        }
+        r.setArmyMarkers(new Float32Array(), 0, [], models, actors.length, details, designs);
+        if (!canvas) {
+          r.updateVisibleTerrainChunks();
+          const start = performance.now();
+          for (;;) {
+            r.armyOverlays.updateVisibleUnitModels(r.armyVisibility);
+            const stats = r.armyOverlays.modelStatistics;
+            if (scene.preview || (!stats.decoding && !stats.upload)) break;
+            if (performance.now() - start > 20_000) throw Error('Model load timed out');
+            await new Promise(resolve => requestAnimationFrame(resolve));
+          }
+        }
+      }
       r.running = true;
       r.previousTime = 1000;
       r.framePacer.reset();
@@ -87,7 +127,9 @@ try {
       r.running = false;
       if (r.deviceReady) await r.device.queue.onSubmittedWorkDone();
       const ms = performance.now() - begin;
-      return { coords, zoom: r.camera.distance, ms, workload: r.frameWorkload,
+      const models = r.armyOverlays?.landUnits.filter(u => u.layer.count)
+        .map(u => ({ design: u.family, count: u.layer.count, detail: u.model?.lods.length ?? 0 }));
+      return { coords, zoom: r.camera.distance, ms, workload: r.frameWorkload, models, library: r.armyOverlays?.modelStatistics,
         ...(lot ? { lot, yaw: r.camera.yaw } : {}) };
     };
     return { ms: performance.now() - start, backend: r.backend, showcases: r.manifest.showcases };
