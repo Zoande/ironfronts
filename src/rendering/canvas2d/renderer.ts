@@ -1,3 +1,4 @@
+import type { CampaignDistricts } from '../scenery/districts';
 import type { QualityPreset } from '../../graphics/quality';
 import type { StrategyCamera } from '../camera';
 import type { CountryLabelLayer } from '../country-overlay';
@@ -13,6 +14,7 @@ import { TerrainMap } from './terrain';
 import { ARMY_COUNTER_DISTANCE, UnitMap } from './units';
 
 interface MapFeatures {
+  districts?: CampaignDistricts;
   fadeWidth: number;
   junctions: ReadonlyArray<{ x: number; z: number; town: boolean }>;
   capitals: ReadonlyArray<readonly [number, number]>;
@@ -131,7 +133,7 @@ export class CanvasMapRenderer {
     const view = this.mapView();
     const scaleX = this.canvas.width / view.width, scaleY = this.canvas.height / view.height;
     const baseKey = [
-      this.camera.revision, frame.quality.renderScale, frame.mapMode, frame.countryOverlay, frame.borders,
+      this.camera.revision, this.features.districts?.revision, frame.quality.renderScale, frame.mapMode, frame.countryOverlay, frame.borders,
       frame.roads, frame.hiddenConnections, frame.waterways, frame.props, frame.connections, frame.waterwayNetwork,
       frame.wireframe, frame.debugView, labels?.renderRevision, ...Object.values(frame.layers),
     ].join('|');

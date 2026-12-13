@@ -58,7 +58,14 @@ try {
     window.renderer = r;
     window.paint = async (scene, frame) => {
       const { point, zoom, pitch = 0.81, yaw = -0.44, time = 15, rain = false, clear = false } = scene;
-      const coords = point === 'center' ? [r.manifest.world.width / 2, r.manifest.world.height / 2]
+      const [province, facility, tier] = scene.lot ?? [];
+      if (scene.lot || scene.plots || scene.construction) {
+        const plots = scene.plots ?? { [province]: { [facility]: tier } };
+        r.setProvinceBuildings(plots, scene.construction ?? {});
+      }
+      const lot = scene.lot && r.facilityLot(province, facility);
+      if (scene.lot && !lot) throw new Error('No visible site at ' + scene.lot);
+      const coords = lot ? [lot.rect.x, lot.rect.z] : point === 'center' ? [r.manifest.world.width / 2, r.manifest.world.height / 2]
         : typeof point === 'string' ? r.manifest.showcases[point] : point;
       if (!coords) throw new Error('Missing showcase ' + point);
       r.setTimeOfDay(time);
@@ -68,7 +75,7 @@ try {
       r.setCountryOverlayVisible(!clear);
       r.setMapMode(scene.mode ?? (clear ? 'clear' : 'balanced'));
       r.setHiddenConnectionsVisible(!clear);
-      r.focus(...coords, zoom, yaw, pitch);
+      r.focus(...coords, zoom, yaw - (lot?.yaw ?? 0), pitch);
       r.elapsed = 14 + frame / 30;
       r.running = true;
       r.previousTime = 1000;
@@ -79,7 +86,8 @@ try {
       r.running = false;
       if (r.deviceReady) await r.device.queue.onSubmittedWorkDone();
       const ms = performance.now() - begin;
-      return { coords, zoom: r.camera.distance, ms, workload: r.frameWorkload };
+      return { coords, zoom: r.camera.distance, ms, workload: r.frameWorkload,
+        ...(lot ? { lot, yaw: r.camera.yaw } : {}) };
     };
     return { ms: performance.now() - start, backend: r.backend, showcases: r.manifest.showcases };
   }, { quality, map, canvas });

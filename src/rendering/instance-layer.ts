@@ -16,14 +16,9 @@ export function createInstanceLayer(
   const entries: GPUBindGroupEntry[] = [{ binding: 0, resource: { buffer } }, { binding: 1, resource: { buffer: params } }];
   let views: InstanceLayer['views'];
   if (mappedInstances) {
-    const identityBuffer = device.createBuffer({
-      label: `${label} identity instances`, size: Math.max(4, count * 3 * 4),
-      usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
-    });
-    const identity = new Uint32Array(count * 3);
-    for (let index = 0; index < identity.length; index += 1) identity[index] = index;
-    device.queue.writeBuffer(identityBuffer, 0, identity);
-    entries.push({ binding: 2, resource: { buffer: identityBuffer } });
+    // Mapped layers draw exclusively through getVisibleInstanceView. Keep
+    // the otherwise unused binding valid without three copies of every id.
+    entries.push({ binding: 2, resource: { buffer } });
     views = new Map();
   }
   const bindGroup = device.createBindGroup({
@@ -33,4 +28,10 @@ export function createInstanceLayer(
   });
   const scenery = mappedInstances ? { kind, records: new Float32Array(data) } : undefined;
   return { buffer, params, bindGroup, count, views, scenery };
+}
+
+export function releaseInstanceLayer(layer: InstanceLayer): void {
+  for (const view of layer.views?.values() ?? []) view.buffer.destroy();
+  layer.buffer.destroy();
+  layer.params.destroy();
 }

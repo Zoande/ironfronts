@@ -1,3 +1,4 @@
+import { footprint, overlaps } from '../../unit-art/scene/plots';
 import { wrappedDeltaX } from '../game/geometry';
 import type { GroundPoint } from './engagement-motion';
 
@@ -8,42 +9,59 @@ const CONTACTS: Readonly<Record<number, readonly [number,number]>> = {
 };
 export const contactSize=(kind:number)=>CONTACTS[kind] ?? CONTACTS[0];
 
-interface Obstacle extends GroundPoint { radius:number }
-const BUCKET=32;
+// Buckets store offsets into shared instance arrays. Avoid a second object
+// with copied coordinates for every tree in a whole campaign.
+interface ObstacleBatch {
+  records: Float32Array;
+  trees: boolean;
+  hidden?: Uint8Array;
+  cells: Map<number, number[]>;
+}
+const BUCKET = 32;
 export class GroundClearance {
-  private obstacles=new Map<number,Obstacle[]>();
-  private columns:number;
-  constructor(private world:{width:number;height:number;wrapX:boolean},
-    private field:{width:number;height:number},private coast:Uint8Array,
-    trees:Float32Array,buildings:Float32Array){
-    this.columns=Math.ceil(world.width/BUCKET);
-    this.addObstacles(trees,true);
-    this.addObstacles(buildings,false);
+  private batches: ObstacleBatch[] = [];
+  private facilityBatch?: ObstacleBatch;
+  private columns: number;
+  constructor(private world: { width: number; height: number; wrapX: boolean },
+    private field: { width: number; height: number }, private coast: Uint8Array,
+    trees: Float32Array, buildings: Float32Array, hidden?: { trees: Uint8Array; buildings: Uint8Array }) {
+    this.columns = Math.ceil(world.width / BUCKET);
+    this.addObstacles(trees, true, hidden?.trees);
+    this.addObstacles(buildings, false, hidden?.buildings);
   }
 
-  addObstacles(records:Float32Array,isTree:boolean):void {
-    for(let i=0;i<records.length;i+=8){
-      const x=records[i],z=records[i+1];
-      // The tree crown can overhang the lane. Keep the trunk clear.
-      const species = records[i+3];
-      if (isTree && (species===8 || species===9 || species===12 || species===15)) continue;
-      const radius = isTree ? (species===11 ? records[i+2]*1.36 : Math.min(.75,records[i+2]*.23))
-        : Math.hypot(records[i+2],records[i+4])*.49;
-      const obstacle={x,z,radius};
-      const insert=(center:number)=>{
-        const left=Math.max(0,Math.floor((center-radius)/BUCKET));
-        const right=Math.min(this.columns-1,Math.floor((center+radius)/BUCKET));
-        for(let iz=Math.floor((z-radius)/BUCKET);iz<=Math.floor((z+radius)/BUCKET);iz++){
-          for(let ix=left;ix<=right;ix++){
-            const key=iz*this.columns+ix,bucket=this.obstacles.get(key);
-            if(bucket)bucket.push(obstacle);else this.obstacles.set(key,[obstacle]);
-          }
+  setFacilities(records: Float32Array): void {
+    if (this.facilityBatch) this.batches = this.batches.filter(batch => batch !== this.facilityBatch);
+    this.facilityBatch = this.addObstacles(records, false);
+  }
+
+  addObstacles(records: Float32Array, trees: boolean, hidden?: Uint8Array): ObstacleBatch {
+    const cells = new Map<number, number[]>();
+    const batch = { records, trees, hidden, cells };
+    this.batches.push(batch);
+    const insert = (i: number, x: number, z: number, rx: number, rz: number) => {
+      const left = Math.max(0, Math.floor((x - rx) / BUCKET));
+      const right = Math.min(this.columns - 1, Math.floor((x + rx) / BUCKET));
+      for (let iz = Math.floor((z - rz) / BUCKET); iz <= Math.floor((z + rz) / BUCKET); iz++) {
+        for (let ix = left; ix <= right; ix++) {
+          const key = iz * this.columns + ix, bucket = cells.get(key);
+          if (bucket) bucket.push(i);
+          else cells.set(key, [i]);
         }
-      };
-      insert(x);
-      if(this.world.wrapX && x-radius<0)insert(x+this.world.width);
-      if(this.world.wrapX && x+radius>=this.world.width)insert(x-this.world.width);
+      }
+    };
+    for (let i = 0; i < records.length; i += 8) {
+      const x = records[i], z = records[i + 1];
+      const species = records[i + 3];
+      if (trees && (species === 8 || species === 9 || species === 12 || species === 15)) continue;
+      const building = trees ? undefined : footprint(x, z, records[i + 2], records[i + 4], records[i + 5]);
+      const radius = trunkRadius(records, i);
+      const rx = building?.rx ?? radius, rz = building?.rz ?? radius;
+      insert(i, x, z, rx, rz);
+      if (this.world.wrapX && x - rx < 0) insert(i, x + this.world.width, z, rx, rz);
+      if (this.world.wrapX && x + rx >= this.world.width) insert(i, x - this.world.width, z, rx, rz);
     }
+    return batch;
   }
 
   clear(x:number,z:number,heading:number,kind:number,pad=0):boolean{
@@ -63,21 +81,40 @@ export class GroundClearance {
            Math.abs(dx*s-dz*c)<=b+(pw*Math.abs(s)+ph*Math.abs(c))*.5)return false;
       }
     }
-    // Query wrapped bounds separately since the final bucket can be narrower.
-    for(const shift of [0,x-rx<0?world.width:x+rx>=world.width?-world.width:0]){
-      for(let j=Math.floor((z-rz)/BUCKET);j<=Math.floor((z+rz)/BUCKET);j++){
-        for(let i=Math.max(0,Math.floor((x+shift-rx)/BUCKET));i<=Math.min(this.columns-1,Math.floor((x+shift+rx)/BUCKET));i++){
-          for(const obstacle of this.obstacles.get(j*this.columns+i) ?? []){
-            const dx=world.wrapX?wrappedDeltaX(x,obstacle.x,world.width):obstacle.x-x,dz=obstacle.z-z;
-            const right=Math.max(0,Math.abs(dx*c+dz*s)-a),forward=Math.max(0,Math.abs(dx*s-dz*c)-b);
-            if(right*right+forward*forward<=obstacle.radius*obstacle.radius)return false;
+    // Query wrapped bounds separately since the last bucket can be narrower.
+    const unit = footprint(x, z, a * 2, b * 2, heading);
+    const shift = x - rx < 0 ? world.width : x + rx >= world.width ? -world.width : 0;
+    for (let k = 0; k < (world.wrapX && shift ? 2 : 1); k++) {
+      const center = x + k * shift;
+      const left = Math.max(0, Math.floor((center - rx) / BUCKET));
+      const right = Math.min(this.columns - 1, Math.floor((center + rx) / BUCKET));
+      for (let j = Math.floor((z - rz) / BUCKET); j <= Math.floor((z + rz) / BUCKET); j++) {
+        for (let i = left; i <= right; i++) {
+          for (const batch of this.batches) {
+            const bucket = batch.cells.get(j * this.columns + i);
+            if (!bucket) continue;
+            const r = batch.records;
+            for (const n of bucket) {
+              if (batch.hidden?.[n / 8]) continue;
+              const dx = world.wrapX ? wrappedDeltaX(x, r[n], world.width) : r[n] - x;
+              const dz = r[n + 1] - z;
+              if (batch.trees) {
+                const side = Math.max(0, Math.abs(dx * c + dz * s) - a);
+                const fore = Math.max(0, Math.abs(dz * c - dx * s) - b);
+                const radius = trunkRadius(r, n);
+                if (side * side + fore * fore <= radius * radius) return false;
+              } else if (overlaps(unit, footprint(r[n], r[n + 1], r[n + 2], r[n + 4], r[n + 5]), 0, dx, dz)) return false;
+            }
           }
         }
       }
-      if(shift===0 && x-rx>=0 && x+rx<world.width)break;
     }
     return true;
   }
+}
+
+function trunkRadius(records: Float32Array, i: number): number {
+  return records[i + 3] === 11 ? records[i + 2] * 1.36 : Math.min(0.75, records[i + 2] * 0.23);
 }
 
 export type ClearPose=(x:number,z:number,heading:number,pad:number)=>boolean;

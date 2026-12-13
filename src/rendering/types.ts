@@ -71,6 +71,7 @@ export interface WorldManifest {
     waterwayNetworkLines: BinaryBufferDescriptor;
     trees: BinaryBufferDescriptor;
     buildings: BinaryBufferDescriptor;
+    sites?: BinaryBufferDescriptor;
     lamps: BinaryBufferDescriptor;
     barriers: BinaryBufferDescriptor;
     signs: BinaryBufferDescriptor;

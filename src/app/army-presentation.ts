@@ -995,7 +995,8 @@ export function createArmyPresentation(
         writeRangeRing(center[0], center[1], MISSILE_RANGE, undefined, true);
       }
     }
-    for (const [id, buildings] of Object.entries(session.state.provinceBuildings)) {
+    // Compatibility with old unversioned maps without district sites.
+    if (!renderer.hasDistrictSites) for (const [id, buildings] of Object.entries(session.state.provinceBuildings)) {
       if (!airFacilityLevel(buildings) || !session.ownsProvince(Number(id))) continue;
       const center = renderer.provinceCenter(Number(id));
       if (!center) continue;

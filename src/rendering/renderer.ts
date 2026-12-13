@@ -2,7 +2,9 @@ import { ArmyOverlays, COMBAT_EFFECT_MAX_DISTANCE } from './army-overlays';
 import { loadArmyMarkerPlateTexture, loadArmyRosterPlateTexture, loadArmyUnitSilhouettesTexture } from './army-textures';
 import type { CanvasMapRenderer } from './canvas2d/renderer';
 import { requestWebGpuDevice } from './gpu-device';
-import { createInstanceLayer } from './instance-layer';
+import { createInstanceLayer, releaseInstanceLayer } from './instance-layer';
+import { CampaignDistricts } from './scenery/districts';
+import type { Facility } from '../../unit-art/scene/plots';
 import { groundBuildings } from './scenery/foundation';
 import { createSceneGeometry } from './scene-geometry';
 import { generateRoadJunctions } from '../graphics/road-junctions';
@@ -132,6 +134,9 @@ export class WorldRenderer {
   private geometry!: ReturnType<typeof createSceneGeometry>;
   private trees!: InstanceLayer;
   private buildings!: InstanceLayer;
+  private districts?: CampaignDistricts;
+  private facilityLayer?: { layer: InstanceLayer; ranges: PropChunkRange[]; meshes: (() => Mesh)[][] };
+  private buildingFoundations!: Float32Array<ArrayBuffer>;
   private lamps!: InstanceLayer;
   private barriers!: InstanceLayer;
   private signs!: InstanceLayer;
@@ -523,19 +528,29 @@ export class WorldRenderer {
     }
     this.roadCenterlines = new Float32Array(roadCenterlineBuffer);
     this.provinceData = new Uint16Array(provinceBuffer);
-    this.groundClearance = new GroundClearance(this.manifest.world, this.manifest.fields.coast,
-      new Uint8Array(buffers.coastBuffer), new Float32Array(buffers.treeBuffer), new Float32Array());
+    this.buildingFoundations = groundBuildings(buffers.buildingBuffer, (x, z) => this.sampleHeight(x, z),
+      !this.manifest.terrain.sceneryVersion);
     this.navalModelWater = new NavalModelWater(
       this.manifest.world, this.manifest.fields.coast, new Uint8Array(buffers.coastBuffer),
     );
-    const [network, connections, details] = await Promise.all([
+    const siteFile = this.manifest.buffers.sites;
+    const [network, connections, details, sites] = await Promise.all([
       this.assets.fetchWorldJson<CanonicalRoadNetworkMetadata>(this.manifest.sidecars.roadNetwork.url),
       this.assets.fetchWorldBinary(this.manifest.buffers.connections.url).catch(() => undefined),
       this.assets.fetchWorldJson<{
         provinces: Array<{ id: number; center: [number, number]; population: number }>;
       }>(this.manifest.sidecars.provinceDetails.url),
+      siteFile ? this.assets.fetchWorldBinary(siteFile.url) : undefined,
     ]);
     this.ensureLive();
+    if (siteFile && sites) {
+      if (siteFile.stride !== 5 || sites.byteLength !== siteFile.count * siteFile.stride * 4) {
+        throw new Error('Invalid district layout');
+      }
+      this.districts = new CampaignDistricts(this.manifest, new Float32Array(sites), (x, z) => this.sampleHeight(x, z), buffers);
+    }
+    this.groundClearance = new GroundClearance(this.manifest.world, this.manifest.fields.coast,
+      new Uint8Array(buffers.coastBuffer), new Float32Array(buffers.treeBuffer), this.buildingFoundations, this.districts?.hidden);
     this.roadNetwork = network;
     this.connectionGraph = connections ? new Float32Array(connections) : undefined;
     // Keep junction markers clear of the major settlements.
@@ -593,6 +608,7 @@ export class WorldRenderer {
       this.canvas, this.camera, this.manifest, buffers, this.provinceData, this.provinceOwners,
       this.countryColors, this.roadNetwork!, {
         fadeWidth: this.edgeFogWidth,
+        districts: this.districts,
         junctions: this.strategicJunctions(),
         capitals: this.manifest.politics.countries
           .map((country) => this.provinceCenterById.get(country.capitalProvinceId))
@@ -631,9 +647,8 @@ export class WorldRenderer {
 
   private async initializeWebGpu(worldBuffers: WorldAssetBuffers, report: ProgressReporter): Promise<void> {
     const { heightBuffer, surfaceBuffer, terrainNormalBuffer, terrainAlbedoBuffer, navigationBuffer, coastBuffer,
-      provinceBuffer, borderBuffer, treeBuffer, buildingBuffer, lampBuffer, barrierBuffer, signBuffer } = worldBuffers;
-    const foundations = groundBuildings(buildingBuffer, (x, z) => this.sampleHeight(x, z), !this.manifest.terrain.sceneryVersion);
-    this.groundClearance.addObstacles(foundations, false);
+      provinceBuffer, borderBuffer, treeBuffer, lampBuffer, barrierBuffer, signBuffer } = worldBuffers;
+    const foundations = this.buildingFoundations;
     const fences = this.manifest.terrain.sceneryVersion ? barrierBuffer : barrierBuffer.slice(0);
     if (!this.manifest.terrain.sceneryVersion) {
       const records = new Float32Array(fences);
@@ -756,6 +771,11 @@ export class WorldRenderer {
     this.lamps = createInstanceLayer(this.device, 'road lamps', lampBuffer, this.manifest.buffers.lamps.count, 2, this.instanceLayout, true);
     this.barriers = createInstanceLayer(this.device, 'road barriers', fences, this.manifest.buffers.barriers.count, 3, this.instanceLayout, true);
     this.signs = createInstanceLayer(this.device, 'road signs', signBuffer, this.manifest.buffers.signs.count, 4, this.instanceLayout, true);
+    if (this.districts) {
+      for (const name of ['trees', 'buildings', 'lamps', 'barriers', 'signs'] as const) {
+        this[name].scenery!.hidden = this.districts.hidden[name];
+      }
+    }
     this.borders = createInstanceLayer(this.device, 'borders', borderBuffer, this.manifest.buffers.borders.count, 0, this.lineLayout);
     if (this.coreTerritoryView) this.politicalCache.setBorderOwners(this.scenarioProvinceOwners, this.device, this.borders.buffer);
     this.createStrategicMarkerLayer();
@@ -803,6 +823,7 @@ export class WorldRenderer {
 
   private releaseGpu(): void {
     this.armyOverlays = undefined;
+    this.facilityLayer = undefined;
     this.mapReferences = undefined;
     this.staticQuays.clear();
     if (!this.deviceReady) return;
@@ -967,6 +988,35 @@ export class WorldRenderer {
     }
     this.countryLabels?.refreshOwnership(ownershipChanges);
     if (this.hoveredId) this.updateHover(this.hoveredId, true);
+  }
+
+  get hasDistrictSites(): boolean { return this.districts !== undefined; }
+
+  facilityLot(provinceId: number, type: Facility) {
+    return this.districts?.lot(provinceId, type);
+  }
+
+  setProvinceBuildings(...projection: Parameters<CampaignDistricts['update']>): void {
+    const scene = this.districts;
+    const revision = scene?.occupancyRevision;
+    if (!scene?.update(...projection)) return;
+    const { data, designs, ranges } = scene.pack();
+    if (revision !== scene.occupancyRevision) {
+      this.groundClearance.setFacilities(data);
+      this.staticQuays.clear();
+      if (this.deviceReady) {
+        for (const layer of [this.trees, this.buildings, this.lamps, this.barriers, this.signs]) {
+          for (const view of layer.views?.values() ?? []) view.revision = -1;
+        }
+      }
+    }
+    if (!this.deviceReady) return;
+    const meshes = this.geometry.facilities(designs);
+    if (this.facilityLayer) releaseInstanceLayer(this.facilityLayer.layer);
+    this.facilityLayer = scene.size ? {
+      layer: createInstanceLayer(this.device, 'districts', data.buffer, scene.size, 5, this.instanceLayout, true),
+      ranges, meshes,
+    } : undefined;
   }
 
   setCampaignVision(countryIds: readonly number[] | null | undefined, circles: readonly VisionCircle[]): void {
@@ -1633,6 +1683,9 @@ export class WorldRenderer {
     }
     if (this.performanceLayers.buildings) {
       this.drawPropChunks(pass, this.buildings, this.manifest.propChunks.buildings, this.geometry.buildingMeshes, 'buildings', 3_050 * s, d2(178, 537));
+      const facilities = this.facilityLayer;
+      if (facilities) this.drawPropChunks(pass, facilities.layer, facilities.ranges, facilities.meshes,
+        'buildings', 3_050 * s, d2(129, 469));
     }
     if (this.performanceLayers.roadFurniture && this.qualityPreset.furniture) {
       this.drawPropChunks(pass, this.lamps, this.manifest.propChunks.lamps, [this.geometry.lampMeshes], 'roadFurniture', 650 * s, d2(102, 274));
@@ -1826,7 +1879,7 @@ export class WorldRenderer {
     pass: GPURenderPassEncoder,
     layer: InstanceLayer,
     ranges: PropChunkRange[],
-    groupMeshes: Mesh[][],
+    groupMeshes: (Mesh | (() => Mesh))[][],
     category: RenderCategory,
     maximumDistance: number,
     lodDistances: [number, number],
