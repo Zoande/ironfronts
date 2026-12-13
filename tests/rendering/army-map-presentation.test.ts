@@ -49,6 +49,22 @@ describe('army map presentation LOD data', () => {
       .toEqual([[50, 100], [50, 100]]);
     expect(orderRoutePoints(from, undefined, 1_000)).toEqual([]);
   });
+  it('anchors animation to the remaining distance through bends, seam and shortening paths', () => {
+    function draw(x: number) {
+      const records: number[][] = [];
+      drawOrderRoute([{x,z:10},{x:30,z:10},{x:30,z:350}],1000,true,(...r) => records.push(r));
+      return records;
+    }
+    const a=draw(990), b=draw(998);
+    expect(a[0][5]).toBe(380);
+    expect(b[0][5]).toBe(372);
+    expect(a.slice(1)).toEqual(b.slice(1));
+    expect(a.filter(r=>r[4]===1)).toHaveLength(2);
+    for(let i=0;i<a.length-2;i++){
+      const [x,z,u,v,,remaining]=a[i];
+      expect(remaining-Math.hypot(u-x,v-z)).toBeCloseTo(a[i+1][5]);
+    }
+  });
   it('stops presenting bombardment when its source moves or its target leaves range/domain', () => {
     const source={x:990,z:0,status:'idle',artillery:{range:140}};
     const target={x:10,z:0,status:'idle',composition:{domain:'land'}};

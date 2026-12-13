@@ -161,7 +161,7 @@ export class CanvasMapRenderer {
     if (frame.borders || frame.countryOverlay && frame.layers.countryBorders) {
       this.geography.drawHighlights(ctx, view, frame.hovered, frame.selected);
     }
-    const units = this.units.draw(ctx, view, this.camera.distance, frame.elapsed, frame.debugView === 0);
+    const units = this.units.draw(ctx, view, this.camera.distance, frame.elapsed, frame.debugView === 0, !!this.camera.follow.id);
     return { ...this.staticWorkload, instances: this.staticWorkload.instances + units };
   }
 

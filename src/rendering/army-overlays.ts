@@ -1,3 +1,4 @@
+import { ROUTE_DETAIL_LIMIT, ROUTE_FACETS, ROUTE_FOLLOW_HIDE, ROUTE_NEAR } from '../shaders/order-style';
 import { WAKE_VERTICES } from '../shaders/land-shadows';
 import { hullSize } from '../../unit-art/collection/tonnage';
 import { GANGWAY_PARTS } from '../shaders/gangway';
@@ -234,9 +235,8 @@ export class ArmyOverlays {
   }
   /**
    * Replace the drawn order-route polylines. `records` is 8 floats per segment
-   * (LineRecord: a = x0,z0,x1,z1; b = colorFlag, dim, retreatFlag, 0), where
-   * colorFlag 0 = move / 1 = attack, dim > 0.5 = a non-selected army's route,
-   * retreatFlag > 0.5 = withdrawal. One buffer write, no pipeline churn.
+   * a = x0,z0,x1,z1. b = color, remaining world distance, withdrawal, flags.
+   * Flags mark wings (1) and dimmed orders (2). Negative distance is queued.
    */
   setOrderRoutes(records: Float32Array, count: number): void {
     if (!this.routeLines) return;
@@ -507,9 +507,12 @@ export class ArmyOverlays {
   }
 
   drawRoutes(pass: GPURenderPassEncoder, drawCopies: DrawCopies): void {
+    const distance = this.camera.distance;
+    if (distance <= ROUTE_NEAR || (this.camera.follow.id && distance < ROUTE_FOLLOW_HIDE)) return;
     if (this.routeLines && this.routeLines.count > 0) {
       pass.setBindGroup(1, this.routeLines.bindGroup);
-      drawCopies(pass, 6, this.routeLines.count, 'debugLines');
+      const facets = distance < ROUTE_DETAIL_LIMIT ? ROUTE_FACETS : 1;
+      drawCopies(pass, 6 * facets, this.routeLines.count, 'debugLines');
     }
   }
 

@@ -1,3 +1,4 @@
+import { orderVisibility, ROUTE_FOLLOW_HIDE } from '../../shaders/order-style';
 import { isAircraftKind } from '../army-map-presentation';
 import { armyMarkerOpacity } from '../../shaders/army-marker-visibility';
 import { presentedArmyPosition, type ArmyPickEntry } from '../army-motion';
@@ -158,9 +159,10 @@ export class UnitMap {
     return [...new Set(hits.sort((a, b) => a.distance - b.distance).map((hit) => hit.id))];
   }
 
-  draw(ctx: CanvasRenderingContext2D, view: MapView, distance: number, elapsed: number, beauty: boolean): number {
+  draw(ctx: CanvasRenderingContext2D, view: MapView, distance: number, elapsed: number, beauty: boolean, following = false): number {
     let count = 0;
-    if (distance < 6_400) this.drawRoutes(ctx, view, elapsed);
+    const routes = following && distance < ROUTE_FOLLOW_HIDE ? 0 : orderVisibility(distance);
+    if (routes > 0 && distance < 6_400) this.drawRoutes(ctx, view, elapsed, routes);
     if (beauty && distance < 7_200) this.drawArtilleryTargets(ctx, view, distance);
     if (distance >= ARMY_COUNTER_DISTANCE) return count;
     if (beauty) {
@@ -331,7 +333,7 @@ export class UnitMap {
     return [ax, ay, bx, by];
   }
 
-  private drawRoutes(ctx: CanvasRenderingContext2D, view: MapView, elapsed: number): void {
+  private drawRoutes(ctx: CanvasRenderingContext2D, view: MapView, elapsed: number, opacity: number): void {
     ctx.save();
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
@@ -340,24 +342,39 @@ export class UnitMap {
         const segment = this.screenSegment(this.routes, i, view, offset);
         if (!segment) continue;
         const [ax, ay, bx, by] = segment;
-        // The shared route writer supplies the shaft and both chevron wings.
-        const flags = this.routes[i + 7];
-        const wing = (flags & 1) !== 0;
+        const flags = this.routes[i+7], distance = this.routes[i+5];
+        const queued = distance < 0;
+        const wing = (flags & 1) !== 0 && !queued;
         const dimmed = (flags & 2) !== 0;
-        const fraction = this.routes[i + 5];
-        const pulse = (Math.cos((fraction * 9 - elapsed * 0.6) * Math.PI * 2) + 1) / 2;
-        const width = (dimmed ? 1.65 : 2.8) * (wing ? 0.8 : 1);
-        ctx.globalAlpha = (0.62 + fraction * 0.19 + pulse * 0.1) * (dimmed ? 0.58 : 1);
+        const px = Math.max(.001, Math.hypot(bx-ax, by-ay));
+        const dx = (bx-ax)/px, dy = (by-ay)/px;
+        const phase = distance * view.scale + elapsed * 22;
+        const width = (dimmed ? 1.65 : 2.4) * (wing ? 1.15 : 1);
+        ctx.globalAlpha = opacity * (dimmed ? .57 : .94);
         ctx.beginPath();
-        ctx.moveTo(ax, ay);
+        if (wing) ctx.moveTo(bx-dx*12, by-dy*12);
+        else ctx.moveTo(ax, ay);
         ctx.lineTo(bx, by);
-        ctx.strokeStyle = '#21160f';
-        ctx.lineWidth = width + 1.45;
+        if (dimmed && !wing) {
+          ctx.setLineDash(queued ? [3,9] : [10,10]);
+          ctx.lineDashOffset = -phase;
+        } else if (!wing) {
+          // The shaft shares its phase with the previous leg at every bend.
+          for (let t = ((phase-20)%40+40)%40; t < px; t += 40) {
+            const x = ax+dx*t, y = ay+dy*t;
+            ctx.moveTo(x-5*dx+3.45*dy,y-5*dy-3.45*dx);
+            ctx.lineTo(x,y);
+            ctx.lineTo(x-5*dx-3.45*dy,y-5*dy+3.45*dx);
+          }
+        }
+        ctx.strokeStyle = '#211b12';
+        ctx.lineWidth = width + 2.16;
         ctx.stroke();
-        ctx.strokeStyle = this.routes[i + 6] > 0.5 ? '#d2a36f'
-          : ['#ebd5a5', '#f0826a', '#8db7d2'][Math.round(this.routes[i + 4])] ?? '#ebd5a5';
+        ctx.strokeStyle = this.routes[i+6] > .5 ? '#f49a54'
+          : ['#ffe19a','#ff5e43','#85cdfa'][Math.round(this.routes[i+4])] ?? '#ffe19a';
         ctx.lineWidth = width;
         ctx.stroke();
+        if (dimmed && !wing) ctx.setLineDash([]);
       }
     }
     ctx.restore();

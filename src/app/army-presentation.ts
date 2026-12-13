@@ -427,9 +427,9 @@ export function createArmyPresentation(
         const retreat = army.status === 'retreating' ? 1 : 0;
         const dimmed = !selected || !army.moveOrder;
         const points = orderRoutePoints(armyMotion, moveRoute, routeWidth);
-        drawOrderRoute(points, routeWidth, !dimmed, (ax, az, bx, bz, arrow, fraction) => {
+        drawOrderRoute(points, routeWidth, !dimmed, (ax, az, bx, bz, arrow, remaining) => {
           if (routeCount >= 4_096) return;
-          routeScratch.set([ax, az, bx, bz, color, fraction, retreat, arrow + (dimmed ? 2 : 0)], routeCursor);
+          routeScratch.set([ax, az, bx, bz, color, remaining, retreat, arrow + (dimmed ? 2 : 0)], routeCursor);
           routeCursor += 8;
           routeCount += 1;
         });
@@ -437,7 +437,7 @@ export function createArmyPresentation(
       if (selected) {
         for (const line of queuedRouteSegments(army, session.state.armies, worldWidth)) {
           if (routeCount >= 4096) break;
-          routeScratch.set([line.from.x,line.from.z,line.to.x,line.to.z,line.attack ? 1 : 0,0.45,0,3],routeCursor);
+          routeScratch.set([line.from.x,line.from.z,line.to.x,line.to.z,line.attack ? 1 : 0,-1,0,3],routeCursor);
           routeCursor += 8; routeCount++;
         }
       }
@@ -996,55 +996,22 @@ export function createArmyPresentation(
       const rally = session.rallyPoint(selectedProvinceId);
       const rroute = rally?.route;
       if (rroute && rroute.length >= 2) {
-        const worldW = renderer.manifest?.world.width ?? 0;
-        const emitRally = (ax: number, az: number, bx: number, bz: number, arrow: number): void => {
+        drawOrderRoute(rroute, routeWidth, true, (ax, az, bx, bz, arrow, remaining) => {
           if (routeCount >= 4_096) return;
-          routeScratch[routeCursor] = ax;
-          routeScratch[routeCursor + 1] = az;
-          routeScratch[routeCursor + 2] = bx;
-          routeScratch[routeCursor + 3] = bz;
-          routeScratch[routeCursor + 4] = 2; // rally colour flag
-          routeScratch[routeCursor + 5] = 0;
-          routeScratch[routeCursor + 6] = 0;
-          routeScratch[routeCursor + 7] = arrow;
+          routeScratch.set([ax, az, bx, bz, 2, remaining, 0, arrow], routeCursor);
           routeCursor += 8;
-          routeCount += 1;
-        };
-        for (let i = 0; i + 1 < rroute.length; i += 1) {
-          emitRally(rroute[i].x, rroute[i].z, rroute[i + 1].x, rroute[i + 1].z, 0);
-        }
-        const tip = rroute[rroute.length - 1];
-        const prev = rroute[rroute.length - 2];
-        let tdx = tip.x - prev.x;
-        if (worldW) {
-          if (tdx > worldW / 2) tdx -= worldW;
-          else if (tdx < -worldW / 2) tdx += worldW;
-        }
-        const tdz = tip.z - prev.z;
-        const tl = Math.hypot(tdx, tdz) || 1;
-        const rx = tdx / tl;
-        const rz = tdz / tl;
-        // Rally point itself is a constant-px screen-space marker (army-marker
-        // layer, type 4) so it keeps size and contrast against terrain at full
-        // strategic zoom (F15c). A short world-space chevron just short of it
-        // keeps the incoming route direction.
-        {
-          armyMarkerScratch = growFloat32Buffer(armyMarkerScratch, cursor + 28);
-          armyMarkerScratch.fill(0, cursor, cursor + 28);
-          armyMarkerScratch[cursor] = tip.x;
-          armyMarkerScratch[cursor + 1] = tip.z;
-          armyMarkerScratch[cursor + 2] = packRgb('#e9d3aa');
-          armyMarkerScratch[cursor + 3] = 4; // rally marker
-          cursor += 28;
-          count += 1;
-        }
-        const C = Math.cos(2.5);
-        const S = Math.sin(2.5);
-        const cbx = tip.x - rx * 26;
-        const cbz = tip.z - rz * 26;
-        const CW = 14;
-        emitRally(cbx + CW * (rx * C - rz * S), cbz + CW * (rx * S + rz * C), cbx, cbz, 1);
-        emitRally(cbx + CW * (rx * C + rz * S), cbz + CW * (-rx * S + rz * C), cbx, cbz, 1);
+          routeCount++;
+        });
+        const tip = rroute[rroute.length-1];
+        // The flag is pinned to the very same location as the last arrow.
+        armyMarkerScratch = growFloat32Buffer(armyMarkerScratch, cursor + 28);
+        armyMarkerScratch.fill(0, cursor, cursor + 28);
+        armyMarkerScratch[cursor] = tip.x;
+        armyMarkerScratch[cursor + 1] = tip.z;
+        armyMarkerScratch[cursor + 2] = packRgb('#e9d3aa');
+        armyMarkerScratch[cursor + 3] = 4; // rally marker
+        cursor += 28;
+        count += 1;
       }
     }
     // Missile Site range ring(s) — reuses the exact selected-artillery range-ring

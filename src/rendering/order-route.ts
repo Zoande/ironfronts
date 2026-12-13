@@ -1,7 +1,7 @@
 import { wrapX, wrappedDeltaX } from '../game/geometry';
 
 type Point = { x: number; z: number };
-type RouteWriter = (ax: number, az: number, bx: number, bz: number, arrow: number, fraction: number) => void;
+type RouteWriter = (ax: number, az: number, bx: number, bz: number, arrow: number, remaining: number) => void;
 
 /** Use the remaining planned polyline, starting at the displayed army position. */
 export function orderRoutePoints(
@@ -35,44 +35,36 @@ export function orderRoutePoints(
   return points;
 }
 
-/** Write the path and its chevrons using short segments and the nearest wrapped copy. */
+/**
+ * The visible distance to the destination anchors the moving chevrons. It
+ * stays constant at a bend as the lead unit advances. Only the two terminal
+ * wings are separate segments. They are resized in the projection.
+ */
 export function drawOrderRoute(points: readonly Point[], width: number, selected: boolean, write: RouteWriter): void {
-  const wings = (x: number, z: number, dx: number, dz: number, size: number, fraction: number): void => {
-    const back = Math.cos(2.5) * size;
-    const spread = Math.sin(2.5) * size;
-    write(x + dx * back - dz * spread, z + dz * back + dx * spread, x, z, 1, fraction);
-    write(x + dx * back + dz * spread, z + dz * back - dx * spread, x, z, 1, fraction);
-  };
-  const spacing = 46;
-  const maxSegmentLength = 140;
-  let untilChevron = spacing * 0.5;
-  for (let i = 1; i < points.length; i += 1) {
-    const from = points[i - 1];
-    const to = points[i];
+  const delta = (a: Point, b: Point) => width ? wrappedDeltaX(wrapX(a.x, width), wrapX(b.x, width), width) : b.x-a.x;
+  let remaining = 0;
+  for (let i=1; i<points.length; i++) {
+    remaining += Math.hypot(delta(points[i-1],points[i]), points[i].z-points[i-1].z);
+  }
+  for (let i=1; i<points.length; i++) {
+    const from = points[i-1], to = points[i];
     const startX = width ? wrapX(from.x, width) : from.x;
-    const dx = width ? wrappedDeltaX(startX, wrapX(to.x, width), width) : to.x - startX;
-    const dz = to.z - from.z;
-    const length = Math.hypot(dx, dz);
-    if (length <= 0.01) continue;
-    const parts = Math.ceil(length / maxSegmentLength);
-    const fraction = (i - 0.5) / (points.length - 1);
-    for (let part = 0; part < parts; part += 1) {
-      const a = part / parts;
-      const b = (part + 1) / parts;
-      const ax = startX + dx * a;
-      const wrapped = width ? wrapX(ax, width) : ax;
-      write(wrapped, from.z + dz * a, wrapped + dx * (b - a), from.z + dz * b, 0, fraction);
+    const dx = delta(from,to), dz = to.z-from.z;
+    const length = Math.hypot(dx,dz);
+    if (length <= .01) continue;
+    const parts = Math.ceil(length / (selected ? 140 : 175));
+    for (let part=0; part<parts; part++) {
+      const t = part / parts;
+      const ax = startX + dx*t;
+      const x = width ? wrapX(ax, width) : ax;
+      write(x, from.z+dz*t, x+dx/parts, from.z+dz*(t+1/parts), 0, remaining-length*t);
     }
-    if (selected) {
-      for (let offset = untilChevron; offset < length; offset += spacing) {
-        const ratio = offset / length;
-        const x = startX + dx * ratio;
-        wings(width ? wrapX(x, width) : x, from.z + dz * ratio, dx / length, dz / length, 6, fraction);
-      }
-      untilChevron = ((untilChevron - length) % spacing + spacing) % spacing;
-    }
-    if (i === points.length - 1) {
-      wings(width ? wrapX(to.x, width) : to.x, to.z, dx / length, dz / length, 10, 1);
+    remaining -= length;
+    if (remaining > .01) continue;
+    const x = width ? wrapX(to.x,width) : to.x;
+    for (const sign of [-1,1]) {
+      const back = Math.cos(2.5)*10/length, spread = sign*Math.sin(2.5)*10/length;
+      write(x+dx*back-dz*spread, to.z+dz*back+dx*spread, x, to.z, 1, 0);
     }
   }
 }
