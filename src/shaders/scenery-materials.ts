@@ -7,14 +7,14 @@ export const scenerySwatches = {
   brass: 0xe7a834, red: 0xad3524, coal: 0x282926, ivory: 0xf0e3c9,
   window: 0x25363b, tile: 0xbf552e, fence: 0xb19a71, straw: 0xd5a657,
   zinc: 0x818e8d, concrete: 0xa39e8d, canvas: 0x807d4b, paving: 0xbba888,
-  leaves: 0x557438, needle: 0x345941, lightLeaf: 0x788e40, bluePine: 0x3b6754,
+  leaves: 0x4c6731, needle: 0x375844, lightLeaf: 0x77873b, bluePine: 0x406951,
   olive: 0x78844b, yellowLeaf: 0xb49536, moss: 0x6a783a, bark: 0x674832,
   chalk: 0xc3b89e, granite: 0x716b64, undergrowth: 0x506134, flower: 0xe36e65,
   sand: 0xdbc187, dirt: 0xa58355, turf: 0x92944c, road: 0x545450,
   lamp: 0xffc267, clock: 0xf3e7c2, deepGlass: 0x304550, water: 0x378384,
   ochre: 0xd68d1d, line: 0xf2dda0, sunbleached: 0xc9bb94, tar: 0x30353b,
   pennant: 0xc33c28, cable: 0x343a3a, seat: 0x543b32, khaki: 0x8a8550,
-  frond: 0x588238, clay: 0xb98c66, eave: 0x6e3522, plaster: 0xf2dbae,
+  frond: 0x42633c, clay: 0xb98c66, eave: 0x6e3522, plaster: 0xf2dbae,
   shadow: 0x605944, rubber: 0x242522, block: 0x857a66, rope: 0xcca466,
 } as const;
 export const M = Object.fromEntries(Object.keys(scenerySwatches).map((name, id) => [name, id])) as Record<keyof typeof scenerySwatches, number>;

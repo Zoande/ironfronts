@@ -1,4 +1,5 @@
 import type { SunPipelines } from './sun-shadows';
+import { foliageCasterWgsl } from '../shaders/foliage';
 import { landShadowShader } from '../shaders/land-shadows';
 import { artilleryTargetShader } from '../shaders/artillery-targets';
 import { mapReferenceMarkerShader } from '../shaders/map-reference-markers';
@@ -191,7 +192,7 @@ export function createRendererPipelines(
     ] }] },
     fragment: { module: propModule, entryPoint: 'propFragment', targets: [{ format, blend: alphaBlend }] },
     primitive: { topology: 'triangle-list', cullMode: 'back' }, depthStencil,
-  }, `@fragment fn shadow(@location(3) visibility: f32, @location(4) opacity: f32) { if (visibility * opacity < 0.25) { discard; } }`);
+  }, foliageCasterWgsl);
   const cityLights = device.createRenderPipeline({
     label: 'strategic city lights pipeline',
     layout: device.createPipelineLayout({ bindGroupLayouts: [layouts.common, layouts.instances] }),

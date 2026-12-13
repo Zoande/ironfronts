@@ -1,3 +1,6 @@
+import { FOLIAGE_LAYER, FOLIAGE_SIZE } from '../shaders/foliage';
+import { foliageAtlas } from './scenery/foliage';
+
 const MATERIAL_NAMES = ['grassland', 'dry-earth', 'desert-sand', 'forest-floor', 'exposed-rock', 'tundra-snow', 'urban-ground', 'shoreline', 'cropland', 'weathering', 'wind-waves'];
 const FALLBACK_COLORS = ['#718456', '#987e55', '#bba36b', '#43533a', '#77736b', '#a9aaa0', '#68665f', '#bea978', '#979741', '#808080', '#808080'];
 const TREE_MATERIAL_NAMES = ['tree-leaves-light', 'tree-leaves-dark', 'tree-bark'];
@@ -6,7 +9,7 @@ const clamp = (value: number, min: number, max: number): number => Math.max(min,
 
 export async function createMaterialTexture(device: GPUDevice): Promise<GPUTexture> {
   return createTextureArray(device, 'campaign material array',
-    [...MATERIAL_NAMES, ...TREE_MATERIAL_NAMES], [...FALLBACK_COLORS, ...TREE_FALLBACK_COLORS], 512);
+    [...MATERIAL_NAMES, ...TREE_MATERIAL_NAMES], [...FALLBACK_COLORS, ...TREE_FALLBACK_COLORS], FOLIAGE_SIZE);
 }
 
 async function createTextureArray(
@@ -16,12 +19,13 @@ async function createTextureArray(
   fallbackColors: string[],
   size: number,
 ): Promise<GPUTexture> {
+  if (names.length !== FOLIAGE_LAYER) throw new Error('Canopy and material bindings disagree');
   const mipLevelCount = Math.floor(Math.log2(size)) + 1;
   // Detail maps store display colours and signed data encoded around 0.5.
   const format = 'rgba8unorm';
   const texture = device.createTexture({
     label,
-    size: [size, size, names.length],
+    size: [size, size, names.length + 1],
     format,
     mipLevelCount,
     usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.RENDER_ATTACHMENT,
@@ -39,7 +43,9 @@ async function createTextureArray(
     device.queue.copyExternalImageToTexture({ source }, { texture, origin: [0, 0, layer] }, [size, size]);
     source.close();
   }));
-  generateMipmaps(device, texture, names.length, mipLevelCount);
+  device.queue.writeTexture({ texture, origin:[0,0,FOLIAGE_LAYER] },foliageAtlas(),
+    { bytesPerRow:size*4 }, [size,size]);
+  generateMipmaps(device, texture, names.length + 1, mipLevelCount);
   return texture;
 }
 

@@ -1,3 +1,6 @@
+import { FOLIAGE_SIZE, SPRAY_FLAG } from '../shaders/foliage';
+import { foliageAtlas, sprayUv } from './scenery/foliage';
+
 /** Orthographic stamps for the flat map and the model viewer. Keep the
  * actual triangles, palette and anchor rather than redrawing silhouettes.
  * No GL context required. A small depth buffer handles bridges and roofs
@@ -48,7 +51,10 @@ export function paintMiniature(source: MiniatureSource, view: MiniatureView): Ui
   }
   for (let i = 0; i < indices.length; i += 3) {
     const ia = indices[i] * 7, ib = indices[i + 1] * 7, ic = indices[i + 2] * 7;
-    const color = palette[vertices[ia + 6]];
+    const code = vertices[ia+6];
+    const spray = code>=SPRAY_FLAG ? [ia,ib,ic].map(k=>sprayUv(vertices[k+6])) : undefined;
+    const atlas = spray && foliageAtlas();
+    const color = palette[spray ? code&63 : code];
     const r = color >> 16 & 255, g = color >> 8 & 255, b = color & 255;
     for (let pass = shadow ? 4 : 0; pass >= 0; pass -= 4) {
       const a = ia + pass, u = ib + pass, v = ic + pass;
@@ -72,6 +78,14 @@ export function paintMiniature(source: MiniatureSource, view: MiniatureView): Ui
           if (t < -0.0001 || f < -0.0001 || k < -0.0001) continue;
           const h = xy[ia + 6] * t + xy[ib + 6] * f + xy[ic + 6] * k;
           if (h < ground) continue;
+          let light = 1;
+          if (spray && atlas) {
+            const u=Math.min(FOLIAGE_SIZE-1,Math.floor(FOLIAGE_SIZE*(spray[0].u*t+spray[1].u*f+spray[2].u*k)));
+            const v=Math.min(FOLIAGE_SIZE-1,Math.floor(FOLIAGE_SIZE*(spray[0].v*t+spray[1].v*f+spray[2].v*k)));
+            const at=(v*FOLIAGE_SIZE+u)*4;
+            if(!atlas[at+3])continue;
+            light=.78+atlas[at]*.0032;
+          }
           const p = row * width + col;
           if (pass) {
             stamp[p] = 1;
@@ -81,7 +95,7 @@ export function paintMiniature(source: MiniatureSource, view: MiniatureView): Ui
           if (z <= depth[p]) continue;
           depth[p] = z;
           const diffuse = xy[ia + 3] * t + xy[ib + 3] * f + xy[ic + 3] * k;
-          const shade = diffuse + (Math.imul((p ^ (p >>> 4)) + 37, 0x632be5ab) / 2147483648) * texture;
+          const shade = light*diffuse + (Math.imul((p ^ (p >>> 4)) + 37, 0x632be5ab) / 2147483648) * texture;
           pixels[p * 4] = r * shade;
           pixels[p * 4 + 1] = g * shade;
           pixels[p * 4 + 2] = b * (shade * 0.85 + 0.116);

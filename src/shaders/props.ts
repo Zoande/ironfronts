@@ -1,7 +1,8 @@
+import { foliageWgsl } from './foliage';
 import { commonWgsl } from './common';
 import { M, sceneryPalette } from './scenery-materials';
 
-export const propShader = commonWgsl + sceneryPalette + /* wgsl */ `
+export const propShader = commonWgsl + sceneryPalette + foliageWgsl + /* wgsl */ `
 struct InstanceRecord { a: vec4f, b: vec4f };
 struct InstanceParams { count: u32, kind: u32, enabled: u32, padding: u32 };
 @group(1) @binding(0) var<storage, read> instances: array<InstanceRecord>;
@@ -25,6 +26,7 @@ struct PropVertexOutput {
   @location(6) @interpolate(flat) material: u32,
   @location(7) @interpolate(flat) seed: f32,
   @location(8) localNormal: vec3f,
+  @location(9) spray: vec3f,
 };
 
 fn spin(p: vec2f, angle: f32) -> vec2f {
@@ -80,6 +82,7 @@ fn propVertex(input: PropVertexInput, @builtin(instance_index) index: u32) -> Pr
   var normal = input.normal;
   var seed = fract(record.b.z);
   var color = paint[id];
+  var spray = vec3f(0.);
   if (kind == 0u) {
     angle = record.b.x;
     size = vec3f(record.a.z);
@@ -87,7 +90,17 @@ fn propVertex(input: PropVertexInput, @builtin(instance_index) index: u32) -> Pr
     seed = clamp(record.b.w, 0.0, 1.0);
     if (isLeaf(id)) {
       let mixColor = mix(vec3f(0.72,0.84,0.92), vec3f(1.14,0.98,0.73), seed);
-      color *= mixColor * mix(0.68,1.17, smoothstep(0.0, 6.7, local.y));
+      let crown = smoothstep(.44,5.77,local.y);
+      let golden = smoothstep(.74,.97,seed)*select(0.,.79,id==${M.lightLeaf}u||id==${M.leaves}u);
+      color = mix(color, paint[${M.yellowLeaf}u], golden);
+      color *= mixColor * mix(.67,1.11,crown);
+    }
+    if(rig>=8u){
+      let code=rig-8u;
+      let tile=vec2f(f32(code&1u),f32((code>>1u)&1u));
+      let uv=vec2f(f32((code>>2u)&15u),f32((code>>6u)&15u))/15.;
+      spray=vec3f((tile+.014+.972*uv)*.5,1.);
+      color*=mix(.76,1.17,uv.y);
     }
   } else {
     color = townColor(id, min(u32(floor(record.b.z)), 5u), seed);
@@ -131,7 +144,7 @@ fn propVertex(input: PropVertexInput, @builtin(instance_index) index: u32) -> Pr
     let sway = windAt(centre);
     let wave = dot(centre, vec2f(0.49,0.071)) - uniforms.sunTime.w * 1.64;
     let bend = min(1.0, local.y * 0.14);
-    let ripple = select(0.0, 0.018 * sin(wave * 2.71 + local.x * 1.15), isLeaf(id));
+    let ripple = select(0.0, (.015+.038*spray.z)*sin(wave*2.71+local.x*1.15+local.z*.82), isLeaf(id));
     offset += vec3f(sway * bend * ((0.039 + 0.061 * sin(wave)) * bend + ripple), 0.0).xzy;
   }
   let p = vec3f(centre + vec2f(copyOffset,0.0), ground).xzy + offset;
@@ -147,6 +160,7 @@ fn propVertex(input: PropVertexInput, @builtin(instance_index) index: u32) -> Pr
   out.material = id;
   out.seed = seed;
   out.localNormal = normal;
+  out.spray = spray;
   return out;
 }
 
@@ -162,6 +176,7 @@ fn courses(st: vec2f, tile: bool) -> f32 {
 
 @fragment
 fn propFragment(input: PropVertexOutput) -> @location(0) vec4f {
+  let spray=leafMask(input.spray);
   if (input.visibility < 0.02 || input.opacity < 0.03) { discard; }
   let id = input.material;
   let p = input.worldPosition;
@@ -181,15 +196,27 @@ fn propFragment(input: PropVertexOutput) -> @location(0) vec4f {
   if (leaf) {
     let needle = id == ${M.needle}u || id == ${M.bluePine}u;
     let layer = select(11, 12, needle);
-    // Rotate the projection away from the crown poles.
-    let foliage = detailMap(input.local.xz + input.local.y * vec2f(0.39,0.65), layer, 3.13, footprint);
-    color *= clamp(0.66 + foliage.g * 0.97, 0.63, 1.4);
-    let flecks = detailMap(input.local.xy + input.local.z * vec2f(0.37,0.45), 9, 1.53, footprint);
-    color *= 0.91 + 0.39 * (flecks.b - 0.42);
+    if(input.spray.z>.5){
+      let vein=mix(vec3f(.76,.88,1.03),vec3f(1.2,1.03,.69),spray.g);
+      color *= clamp(.15+spray.r*1.52,.46,1.57)*vein;
+      color = mix(color,vec3f(.2,.25,.23),.095);
+      color = mix(color,paint[${M.bark}u]*.84,spray.b);
+    } else {
+      // Rotate the projection away from the crown poles.
+      let foliage=detailMap(input.local.xz+input.local.y*vec2f(.47,.69),layer,1.31,footprint);
+      color *= clamp(.27+foliage.g*1.49,.47,1.12);
+      color*=mix(.81,1.19,smoothstep(.04,.31,footprint));
+    }
     let translucent = max(0.0, dot(view, -uniforms.sunTime.xyz));
     let edge = pow(clamp(1.0 - dot(n, view), 0.0, 1.0), 2.42);
     shade = max(litShade, mix(vec3f(0.34, 0.40, 0.47), vec3f(0.0), day));
-    extra = (0.021 + 0.14 * translucent * translucent) * edge * vec3f(1.0, 0.86, 0.36) * day;
+    let lightWrap=clamp(.65+n.y*.35,0.,1.);
+    let bleed=day*input.spray.z*lightWrap*(1.-spray.b);
+    shade+=vec3f(.093,.096,.073)*bleed;
+    if(needle){shade+=vec3f(.053,.081,.099)*day;}
+    extra = (.021 + .076*translucent) * edge * vec3f(1.0, .86, .36) * day;
+    extra+=bleed*translucent*translucent*vec3f(.13,.092,.04);
+    extra+=bleed*vec3f(.031,.024,.01)*smoothstep(.42,.93,spray.r);
   } else {
     let wet = uniforms.weather.x;
     let brick = id == ${M.brick}u || id == ${M.block}u;
