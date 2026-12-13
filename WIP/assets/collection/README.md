@@ -35,3 +35,15 @@ Read the progression in the long slope at the front, rising rear deck and rounde
 The heavy series carries a scalloped observation crown and steps along its shoulders. A wide gallery wraps around the cast roof on the fifth and sixth designs. The seventh pulls these shapes into one broad silhouette.
 
 Each tracked model has its own articulated belt. On the closest mesh the individual shoes travel around the wheels in both directions. The suspension moves the body independently of the wheel contacts.
+
+## Infantry
+
+![Seven uniformed figures in tunics, rolled kit, short jackets and a radio pack](infantry.jpg)
+
+The first two share a long hem and leather satchel. The field pack sits high on the third figure, then settles lower as the uniform gets shorter. The last two have a woven helmet cover and a radio aerial respectively.
+
+## Militia
+
+![Four militia figures in rolled sleeves, a beret, a knit cap and a blue field coat](militia.jpg)
+
+The local uniforms carry a flash of red at the collar, on the beret or in a scarf. The alternating weight of the hips, head turns and pack movement are tied to the figure's stride. Hands and boots are checked against the exported motion curves.
