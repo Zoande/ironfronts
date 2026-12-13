@@ -69,6 +69,7 @@ export function createSelection(
       delayLifetime = new AbortController();
     }
     selectedArmyIds = new Set(ids);
+    if(renderer.camera?.follow?.id && singleArmyId()!==renderer.camera.follow.id)renderer.camera.follow.stop();
     inspectingForeignArmy = foreign;
     if (!keepTargeting) {
       targetingMode = null;
@@ -137,6 +138,7 @@ export function createSelection(
         'Build a Missile Site to stockpile strategic warheads.');
       return;
     }
+    renderer.camera?.follow?.stop();
     targetingMode = 'strike';
     awaitingMoveTarget = false;
     pushNotification('warning', 'Strategic strike armed',
@@ -531,7 +533,25 @@ export function createSelection(
     });
   }
 
+  function toggleCamera(): void {
+    const id=singleArmyId(), follow=renderer.camera?.follow;
+    if(!id || !follow || targetingMode)return;
+    const army=session.army(id);
+    if(follow.id===id) { follow.stop(); return; }
+    if(!army?.composition || army.contact!=='visible')return;
+    const reduced=globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches??false;
+    follow.start(id,reduced,()=>{
+      const card=uiStore.get().selectedArmy;
+      if(card && 'id' in card && card.id===id && card.following) {
+        uiStore.patch({selectedArmy:{...card,following:false}});
+      }
+    });
+    syncArmyMarkers();
+    refreshSelectedArmy(session);
+  }
+
   function handleArmyCommand(command: ArmyPanelCommand): void {
+    if(command==='follow'){toggleCamera();return;}
     if (command === 'deselect') { deselectArmy(); return; }
     const selectedArmyId = singleArmyId();
     const owned = selectedOwnedArmies();
@@ -587,15 +607,18 @@ export function createSelection(
     }
     if (command === 'move') {
       if (!owned.some(army => can(army).canMove)) return;
+      renderer.camera?.follow?.stop();
       targetingMode = 'move'; awaitingMoveTarget = true; refreshSelectedArmy(session); return;
     }
     if (command === 'attack') {
       if (!owned.some(army => can(army).canAttack)) return;
+      renderer.camera?.follow?.stop();
       targetingMode = 'attack'; awaitingMoveTarget = false; refreshSelectedArmy(session); return;
     }
     if ((command === 'patrol' || command === 'repeat-attack') && !multiple) {
       const wing = owned[0];
       if (!wing.composition?.airMode || !can(wing).canAttack) return;
+      renderer.camera?.follow?.stop();
       targetingMode = command;
       awaitingMoveTarget = false;
       pushNotification('information', command === 'patrol' ? 'Choose a patrol center' : 'Choose a target for repeated attacks');
@@ -622,6 +645,7 @@ export function createSelection(
       void chooseSplitArmy(army.name, units, lifetime).then((choice) => {
         if (!choice || lifetime.aborted || singleArmyId() !== parentId) return;
         pendingSplit = choice;
+        renderer.camera?.follow?.stop();
         targetingMode = 'split';
         awaitingMoveTarget = false;
         pushNotification('information', choice.action === 'move' ? 'Move detachment' : 'Attack with detachment',
@@ -631,6 +655,7 @@ export function createSelection(
       return;
     }
     if (command === 'retreat' && selectedArmyId) {
+      renderer.camera?.follow?.stop();
       targetingMode = 'retreat';
       awaitingMoveTarget = false;
       pushNotification('information', 'Choose retreat destination', 'Choose friendly ground away from the enemy line.');
@@ -680,7 +705,11 @@ export function createSelection(
       return;
     }
     const views = armies.map(view => projectSelectedArmy(view, awaitingMoveTarget, targetingMode, armies.length === 1));
-    uiStore.patch({ selectedArmy: views.length === 1 ? views[0] : combineArmyViews(armies, views, session.fresh) });
+    const following=renderer.camera?.follow?.id;
+    if(following && (views.length!==1 || !views[0].identified || views[0].id!==following))renderer.camera.follow.stop();
+    uiStore.patch({ selectedArmy: views.length === 1
+      ? { ...views[0], following:views[0].identified && views[0].id===following }
+      : combineArmyViews(armies, views, session.fresh) });
   }
 
   /** Re-project the province card in place — used after a capture flips the
@@ -724,6 +753,11 @@ export function createSelection(
       return;
     }
     if (!selectedArmyIds.size) return;
+    if(event.code==='KeyF' && !event.defaultPrevented && !event.ctrlKey && !event.altKey && !event.metaKey
+      && !(event.target as HTMLElement|null)?.closest?.('[role="dialog"],select')) {
+      toggleCamera();
+      return;
+    }
     // Army commands are intentionally click-only so camera/navigation keys can
     // never issue an order. Escape remains the universal cancel/deselect key.
     if (event.key === 'Escape') deselectArmy();
@@ -741,7 +775,7 @@ export function createSelection(
     pruneArmies: () => refreshSelectedArmy(session, true),
     refreshProvince: () => refreshSelectedProvince(),
     handleProduce, handleBuild, handleCancelProvinceOrder,
-    dispose: () => { selectionLifetime.abort(); delayLifetime.abort(); attackFlashEl?.remove(); },
+    dispose: () => { renderer.camera?.follow?.clear(); selectionLifetime.abort(); delayLifetime.abort(); attackFlashEl?.remove(); },
   };
 }
 

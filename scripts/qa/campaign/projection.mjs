@@ -23,6 +23,7 @@ export function sampleCrossing(renderer, scene, anchor, site) {
   const presentation = createArmyPresentation(session, renderer, {
     selectedArmyIds: new Set(selected ? ['column'] : []), selectedProvinceId: null }, {}, () => {});
   presentation.syncArmyMarkers();
+  return presentation;
 }
 
 /** A deterministic sortie. Sample several actual marker syncs before the
@@ -61,6 +62,7 @@ export function sampleFlight(renderer, scene, lot) {
     presentation.syncArmyMarkers();
   }
   renderer.elapsed = origin;
+  return presentation;
 }
 
 /** Feed a projected exchange through the same event drain, timing and

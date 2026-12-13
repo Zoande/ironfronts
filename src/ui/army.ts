@@ -76,7 +76,7 @@ export function describeArmy(army: ArmyStackView): Array<[string, string]> {
 }
 
 export type ArmyPanelCommand =
-  | 'upgrade' | 'move' | 'attack' | 'repeat-attack' | 'patrol' | 'delay' | 'retreat' | 'split' | 'stop' | 'deselect'
+  | 'follow' | 'upgrade' | 'move' | 'attack' | 'repeat-attack' | 'patrol' | 'delay' | 'retreat' | 'split' | 'stop' | 'deselect'
   | 'stance-attack' | 'stance-attack-defend' | 'stance-defend' | 'stance-defend-retreat' | 'stance-retreat';
 
 const STANCE_OPTIONS: ReadonlyArray<{ command: ArmyPanelCommand; icon: IconName; label: string; description: string }> = [
@@ -189,6 +189,21 @@ export function renderSelectedArmyPanel(
   const identity = node('span', 'ifg-army-panel__identity');
   const nameLabel = node('strong', 'ifg-army-panel__name', army.name);
   identity.append(nameLabel);
+  host.classList.toggle('is-following',!!army.following && !group);
+  if(!group && army.identified!==false && !army.targetingMode) {
+    const follow=node('button','ifg-army-panel__follow');
+    follow.type='button';
+    const title=army.following?'Stop following':'Follow army';
+    follow.setAttribute('aria-label',title);
+    follow.setAttribute('aria-pressed',String(!!army.following));
+    follow.setAttribute('aria-keyshortcuts','F');
+    follow.append(createIcon('focus'),node('span',undefined,army.following?'Following':'Follow'));
+    bindTooltip(follow,()=>({title:title+' (F)',description:army.following
+      ? 'Orbit or zoom to adjust the view. Pan the map to release the camera.'
+      : 'Keep this force in view on the road, in the air or at sea.'}));
+    follow.addEventListener('click',()=>onCommand('follow'));
+    identity.append(follow);
+  }
   const battle = army.combat === 'engaged' ? summarizeBattleFronts(army.battleFronts) : null;
   const bombardmentRate = army.combat === 'idle' ? army.artillery?.outgoingDamagePerGameHour : undefined;
   const bombarding = bombardmentRate !== undefined;

@@ -1063,6 +1063,7 @@ export class WorldRenderer {
   setWaterwaysVisible(enabled: boolean): void { this.showWaterways = enabled; }
 
   focus(x: number, z: number, distance = 520, yaw = -0.48, pitch = 0.82): void {
+    this.camera.follow.clear();
     this.camera.target[0] = this.manifest.world.wrapX ? wrap(x, this.manifest.world.width) : clamp(x, 0, this.manifest.world.width);
     this.camera.target[2] = clamp(z, 0, this.manifest.world.height);
     this.camera.distance = clamp(distance, this.camera.minDistance, this.camera.maxDistance);

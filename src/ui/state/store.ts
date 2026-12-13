@@ -267,6 +267,7 @@ export interface ArmyUnitGroupView {
 }
 
 export interface ArmyStackView {
+  readonly following?: boolean;
   readonly id: string;
   readonly country: string;
   readonly countryColor: string;

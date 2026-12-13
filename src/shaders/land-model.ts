@@ -329,7 +329,15 @@ fn landModelFragment(input: LandOut) -> @location(0) vec4f {
   let specular=mix(vec3f(.04),albedo,select(material.b,0.,simple))*highlight*(1.0-roughness)*.6;
   var color=albedo*lightAt(normal, input.worldPosition)+specular*sunVisibility(input.worldPosition, n);
   color += wetSurfaceSheen(input.normal, input.worldPosition) * texel.rgb;
-  if (input.selected > 0.5) { color = mix(color, vec3f(1.0, 0.84, 0.40), 0.24); }
+  if (input.selected > 0.5) {
+    // At inspection distance keep the enamel, wood grain and national
+    // colours legible. Open the rim into a brass wash at strategic zoom.
+    let rim=pow(1.-clamp(abs(dot(n,view)),0.,1.),4.6);
+    let far=smoothstep(78.,341.,uniforms.interaction.y);
+    let edge=vec3f(1.,.693,.229)*(.101+.095*uniforms.lighting.x);
+    color+=edge*rim*(.81+.19*n.y);
+    color=mix(color,vec3f(1.,.815,.336),.189*far);
+  }
   return vec4f(pow(max(color,vec3f(0.0)),vec3f(1.0/2.2)), texel.a * input.alpha);
 }
 `;

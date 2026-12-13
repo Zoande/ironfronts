@@ -35,6 +35,7 @@ import { POSE_SIZE } from '../shaders/actor-support';
 import { boardingOrder, crossingLegSeconds, deckRepresentative, dockShift, fittedDock, lashCargo, mooredCargo, passengerLeg, transported, writeGangway } from '../rendering/shore-convoy';
 import { displayedVessel,type VesselLeg, transferProgress, shorePoint, type TransferSite } from '../rendering/shore-transfer';
 import { MarchingColumn, representativeKeys } from '../rendering/marching-column';
+import { cameraSubject } from '../rendering/follow-camera';
 import { Suspension } from '../rendering/running-gear';
 import { contactSize, GroundMotion, nearestClearSlot, type GroundPose } from '../rendering/ground-clearance';
 import { Fieldworks, approachAmount, fieldSlot, isFoot, deploymentSeconds } from '../rendering/engagement-motion';
@@ -958,7 +959,11 @@ export function createArmyPresentation(
     }
     for(const key of turns.keys())if(!activeModelKeys.has(key))turns.delete(key);
     for(const [key,at] of reactions)if(!activeModelKeys.has(key)||renderer.unitAnimationTime-at>1)reactions.delete(key);
-    for(const [id,last] of lastArmyLandModels)if(Date.now()-last.at>10000)lastArmyLandModels.delete(id);
+    for(const [id,last] of lastArmyLandModels) {
+      const current=session.state.armies[id];
+      if(Date.now()-last.at>10000 || (current && (current.contact!=='visible' || !current.composition)))
+        lastArmyLandModels.delete(id);
+    }
     for (const key of previousArmyModelPositions.keys()) {
       if (!activeModelKeys.has(key)) { previousArmyModelPositions.delete(key); landTravel.delete(key); }
     }
@@ -1207,6 +1212,7 @@ export function createArmyPresentation(
     previousArmyHeading.clear();
     docks.clear();lastVessels.clear();columns.clear();suspension.clear();fieldMotion.retain(new Set());fieldworks.clear();fought.clear();battleFacing.clear();
     landBombardmentTargets.clear();
+    renderer.camera.follow?.clear();
     lastArmyLandModels.clear();
     landCombatVisuals.clear();
     scheduledLandShots.clear();
@@ -1215,6 +1221,17 @@ export function createArmyPresentation(
   }
 
   function renderFrame(): void {
+    const follow=renderer.camera.follow;
+    if(follow?.id) {
+      const current=session.state.armies[follow.id];
+      if(!current || current.contact!=='visible' || !current.composition ||
+        selection.selectedArmyIds.size!==1 || !selection.selectedArmyIds.has(follow.id)) {
+        follow.stop();
+      } else {
+        follow.observe(cameraSubject(lastArmyLandModels.get(follow.id),follow.slot,renderer.unitAnimationTime,
+          {x:current.x,z:current.z},(x,z)=>renderer.sampleRoadHeight(x,z)));
+      }
+    }
     feedback.releaseAir();
     if(renderer.manifest && renderer.camera.distance<380) {
       flightTrails.update(combatEffects,renderer.unitAnimationTime,

@@ -72,5 +72,5 @@ export function sampleColumn(r, scene, center) {
       presenter.syncArmyMarkers();
     }
   } finally { r.elapsed=time; Date.now=now; }
-  return sample;
+  return { ...sample, presentation:presenter };
 }

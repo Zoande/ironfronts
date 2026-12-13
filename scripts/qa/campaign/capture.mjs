@@ -103,13 +103,23 @@ try {
         window.hadActors = actors.length > 0 || !!scene.operation;
         if (scene.operation) {
           const { sampleCrossing, sampleFlight, sampleExchange } = await import('/scripts/qa/campaign/projection.mjs');
+          let presenter;
+          if(scene.follow) scene.operation.selected=true;
           if (scene.operation.column) {
             const { sampleColumn } = await import('/scripts/qa/campaign/column.mjs');
             const sample = sampleColumn(r,scene,reference);
+            presenter=sample.presentation;
             if(scene.operation.track) r.focus(sample.x,sample.z,zoom,yaw-sample.heading,pitch);
           } else if (scene.operation.exchange) sampleExchange(r,scene,reference);
-          else if (scene.operation.flight) sampleFlight(r, scene, lot);
-          else sampleCrossing(r, scene, scene.anchor ?? reference, site);
+          else if (scene.operation.flight) presenter=sampleFlight(r, scene, lot);
+          else presenter=sampleCrossing(r, scene, scene.anchor ?? reference, site);
+          if(scene.follow && presenter){
+            const id=scene.operation.flight?'flotilla':scene.operation.column?'road':'column';
+            r.camera.follow.start(id,true);
+            presenter.renderFrame();
+            r.camera.update(0);
+            if(!r.camera.follow.id)throw Error('Follow target lost');
+          }
         } else {
           r.setFieldworks(new Float32Array(), 0);
           const models = new Float32Array(16 * actors.length), details = new Float32Array(2 * actors.length);
@@ -167,7 +177,7 @@ try {
       const ms = performance.now() - begin;
       const models = r.armyOverlays?.landUnits.filter(u => u.layer.count)
         .map(u => ({ design: u.family, count: u.layer.count, detail: u.model?.lods.length ?? 0 }));
-      return { coords, zoom: r.camera.distance, ms, workload: r.frameWorkload, models, library: r.armyOverlays?.modelStatistics,
+      return { coords, ...(scene.follow?{aim:Array.from(r.camera.target)}:{}), zoom: r.camera.distance, ms, workload: r.frameWorkload, models, library: r.armyOverlays?.modelStatistics,
         ...(site ? { site } : {}), ...(lot ? { lot, yaw: r.camera.yaw } : {}) };
     };
     return { ms: performance.now() - start, backend: r.backend, showcases: r.manifest.showcases };

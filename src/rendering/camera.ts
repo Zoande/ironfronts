@@ -1,4 +1,5 @@
 import { mat4, vec3, vec4 } from 'gl-matrix';
+import { ArmyFollow } from './follow-camera';
 import { pickTerrainPoint } from './picking';
 
 const UP = vec3.fromValues(0, 1, 0);
@@ -10,6 +11,7 @@ export class StrategyCamera {
   readonly inverseViewProjection = mat4.create();
   readonly position = vec3.create();
   readonly target = vec3.create();
+  readonly follow = new ArmyFollow();
 
   distance = 8_900;
   yaw = 0;
@@ -59,7 +61,7 @@ export class StrategyCamera {
   private readonly rayDirection = vec3.create();
   private readonly ray = { origin: this.rayOrigin, direction: this.rayDirection };
   private readonly groundPointScratch = vec3.create();
-  private matrixState = [Number.NaN, Number.NaN, Number.NaN, Number.NaN, Number.NaN, Number.NaN, Number.NaN];
+  private matrixState: number[] = [];
 
   constructor() {
     vec3.set(this.target, this.worldWidth * 0.5, 0, this.worldHeight * 0.5);
@@ -76,6 +78,7 @@ export class StrategyCamera {
   }
 
   configureWorld(width: number, height: number, wrapX = true): void {
+    this.follow.clear();
     this.worldWidth = width;
     this.worldHeight = height;
     this.wrapX = wrapX;
@@ -148,7 +151,11 @@ export class StrategyCamera {
     if (this.keys.has('Equal') || this.keys.has('NumpadAdd')) zoomKey -= 1;
     if (this.keys.has('Minus') || this.keys.has('NumpadSubtract')) zoomKey += 1;
     if (zoomKey !== 0) {
+      this.follow.zoom();
       this.distance = clamp(this.distance * Math.exp(zoomKey * 1.6 * deltaSeconds), this.minDistance, this.maxDistance);
+    }
+    if (this.follow.id !== undefined || this.follow.height !== undefined) {
+      this.follow.update(this, deltaSeconds, this.orthographic, this.terrainFocus());
     }
     this.normalizeTarget();
     this.recalculateMatrices();
@@ -183,22 +190,27 @@ export class StrategyCamera {
     );
   }
 
-  private recalculateMatrices(): void {
-    this.distance = Math.max(this.distance, this.minimumAltitude / Math.max(0.12, Math.sin(this.pitch)));
-    const nextState = [
-      this.target[0], this.target[2], this.distance, this.yaw, this.pitch, this.viewportWidth, this.viewportHeight,
-    ];
-    if (nextState.every((value, index) => Math.abs(value - this.matrixState[index]) < 0.00001)) return;
-    this.matrixState = nextState;
-    const horizontal = Math.cos(this.pitch) * this.distance;
-    this.position[0] = this.target[0] + Math.sin(this.yaw) * horizontal;
+  private terrainFocus(): number {
     if (this.elevation) {
       // Ground following tapers to zero at strategic zoom. Avoid bobbing when
       // panning a country-sized view across individual relief features.
       const t = clamp((this.distance - 355) / 720, 0, 1);
       const ground = this.elevation(this.target[0], this.target[2]);
-      this.target[1] = (ground + 1.65) * (1 - t * t * (3 - 2 * t));
+      return (ground + 1.65) * (1 - t * t * (3 - 2 * t));
     }
+    return 0;
+  }
+
+  private recalculateMatrices(): void {
+    this.distance = Math.max(this.distance, this.minimumAltitude / Math.max(0.12, Math.sin(this.pitch)));
+    const nextState = [
+      this.target[0], this.target[2], this.distance, this.yaw, this.pitch, this.viewportWidth, this.viewportHeight, this.follow.height ?? -1,
+    ];
+    if (nextState.every((value, index) => Math.abs(value - this.matrixState[index]) < 0.00001)) return;
+    this.matrixState = nextState;
+    const horizontal = Math.cos(this.pitch) * this.distance;
+    this.position[0] = this.target[0] + Math.sin(this.yaw) * horizontal;
+    if (this.elevation) this.target[1] = this.follow.height ?? this.terrainFocus();
     this.position[1] = this.target[1] + Math.sin(this.pitch) * this.distance;
     this.position[2] = this.target[2] + Math.cos(this.yaw) * horizontal;
     if (this.elevation && this.distance < (this.peak + 14) * 2.45) {
@@ -237,6 +249,7 @@ export class StrategyCamera {
   };
 
   private pan(rightAmount: number, forwardAmount: number): void {
+    this.follow.stop();
     const rightX = Math.cos(this.yaw);
     const rightZ = -Math.sin(this.yaw);
     const forwardX = -Math.sin(this.yaw);
@@ -247,6 +260,8 @@ export class StrategyCamera {
 
   /** Keep the grabbed ground point beneath the pointer at every pitch/zoom. */
   private panScreenDrag(fromX: number, fromY: number, toX: number, toY: number): void {
+    if(fromX===toX && fromY===toY)return;
+    this.follow.stop();
     const from = this.groundPoint(fromX, fromY);
     const fromWorldX = from?.[0];
     const fromWorldZ = from?.[2];
@@ -315,7 +330,7 @@ export class StrategyCamera {
         const previousCenterX = this.pinchCenter[0];
         const previousCenterY = this.pinchCenter[1];
         if (this.pinchDistance > 0) this.zoomAt(centerX, centerY, this.pinchDistance / distance);
-        this.panScreenDrag(previousCenterX, previousCenterY, centerX, centerY);
+        if (!this.follow.id) this.panScreenDrag(previousCenterX, previousCenterY, centerX, centerY);
         this.pinchCenter = [centerX, centerY];
         this.pinchDistance = distance;
         return;
@@ -332,6 +347,7 @@ export class StrategyCamera {
     const dy = event.clientY - this.lastPointer[1];
     this.lastPointer = [event.clientX, event.clientY];
     if (this.dragMode === 'orbit') {
+      this.follow.orbit();
       this.yaw -= dx * 0.0045;
       // Upper bound raised so the player can orbit up to the near-top-down
       // strategic start view (~1.45 rad ≈ 83°); a true 90° degenerates picking.
@@ -402,6 +418,12 @@ export class StrategyCamera {
   }
 
   private zoomAt(clientX: number, clientY: number, factor: number): void {
+    if(this.follow.id){
+      this.follow.zoom();
+      this.distance=clamp(this.distance*factor,this.minDistance,this.maxDistance);
+      this.recalculateMatrices();
+      return;
+    }
     const before = this.groundPoint(clientX, clientY);
     const beforeX = before?.[0];
     const beforeZ = before?.[2];
