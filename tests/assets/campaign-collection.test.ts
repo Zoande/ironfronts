@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { collection, designNumber, designFor, levelCounts, isAirframe, type Family } from '../../unit-art/collection/catalog';
 import type { Carving } from '../../unit-art/collection/sculpt';
+import { transportSize, STOW_X } from '../../unit-art/collection/berths';
 import { carve } from '../../unit-art/collection/workshop';
 import { UNIT_TYPES } from '../../src/game/units/unit-catalog';
 import { TRANSPORT_MAX_LEVEL } from '../../src/game/naval/transport';
@@ -45,7 +46,7 @@ function difference(a: Uint8ClampedArray[], b: Uint8ClampedArray[]) {
   return changed / sum;
 }
 
-const families: Family[] = ['armored-car'];
+const families: Family[] = ['armored-car','transport'];
 
 describe('campaign miniatures',()=>{
   it('covers the live catalog, stowed airframes, convoys and neutral states with stable keys',()=>{
@@ -60,6 +61,29 @@ describe('campaign miniatures',()=>{
     expect(designFor('transport-unknown')?.level).toBe(0);
     expect(designFor('airplane-truck')?.level).toBe(0);
     expect(designFor('unknown')).toBeUndefined();
+  });
+
+  it('keeps the loading bay clear of holds, derricks and rigging, including the neutral ship',()=>{
+    for (const d of collection.filter(c => c.family==='transport')) {
+      const { deck, beam } = transportSize(d.level);
+      for (const lod of [0,1,2] as const) {
+        const { vertices: v, indices: f, sockets } = carve(d,lod);
+        expect(sockets.Boarding).toEqual([beam*.5,deck,0]);
+        expect(sockets.Parking).toEqual([STOW_X,deck,0]);
+        // Sweep every triangle bound above the coaming, from parking out
+        // through the gate. Allow for 3.6 by 7 m models at any detail.
+        let overlap=0;
+        for(let i=0;i<f.length;i+=3) {
+          const a=f[i]*7,b=f[i+1]*7,c=f[i+2]*7;
+          if(Math.max(v[a],v[b],v[c])<STOW_X-1.8) continue;
+          if(Math.max(v[a+1],v[b+1],v[c+1])<deck+.072) continue;
+          if(Math.min(v[a+1],v[b+1],v[c+1])>deck+3.44) continue;
+          if(Math.max(v[a+2],v[b+2],v[c+2])<=-3.5 || Math.min(v[a+2],v[b+2],v[c+2])>=3.5) continue;
+          overlap++;
+        }
+        expect(overlap,d.id+' at LOD '+lod).toBe(0);
+      }
+    }
   });
 
   for (const family of families) {
