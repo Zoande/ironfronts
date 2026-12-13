@@ -2,6 +2,18 @@
 
 [Campaign screenshots](../campaign/README.md) · [Initial sketches and art direction](../../campaign-art/roster.md) · [Rebuild the models](../../../unit-art/collection/README.md)
 
+## In the game
+
+Select a unit in the army panel, inspect a training option or open a province building. Drag the model, pinch to zoom, or use the arrow keys, plus, minus and Home. Choose **Compare** to pin the current level. The numbered strip controls the other pane and the stats shown below it. **Packed** switches aircraft to their road appearance.
+
+![First and final heavy tank levels, with the first pinned](comparison.png)
+
+![A working shipyard at levels two and five](yard-comparison.png)
+
+The two images above come from [the dossier check](../../../scripts/qa/campaign/catalogue.mjs) with the public unit and facility catalogues. Run `node scripts/qa/campaign/catalogue.mjs` against a running Vite client. The check exercises a WebGL light stage, the CPU triangle renderer and still cards on browsers without offscreen drawing. The game map runs separately.
+
+## Studio lineups
+
 These studio plates use the actual campaign GLBs at their highest detail. Blender Cycles provides the light and paper backdrop. Sizes share one scale within each family. Read each row from left to right, then top to bottom.
 
 ## Armored cars

@@ -514,6 +514,7 @@ export function mountGameUi(store: UiStore, actions: GameUiActions): GameUiHandl
     destroy() {
       unsubscribe();
       window.removeEventListener('keydown', onKey);
+      dossier.close();
       tradePanel.destroy();
       diplomacyPanel.destroy();
       root.remove();

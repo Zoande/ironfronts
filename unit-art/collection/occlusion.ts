@@ -4,7 +4,7 @@ import type { Carving } from './sculpt';
  * from distributed directions and accumulate a short-range skylight
  * term at every vertex, including the inside of wheels and deck houses.
  * No baked sun direction. The real campaign sun moves independently. */
-export function ambient(model: Carving, views = 24, resolution = 412): Uint8Array {
+export function ambient(model: Pick<Carving, 'vertices' | 'indices'>, views = 24, resolution = 412): Uint8Array {
   const { vertices: v, indices: f } = model;
   const count = v.length/7;
   const local = new Float32Array(count*4);

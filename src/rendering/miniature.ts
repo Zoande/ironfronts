@@ -20,6 +20,8 @@ export interface MiniatureView {
   /** Angle down from the horizon. */
   pitch: number;
   aim?: number;
+  offsetX?: number;
+  offsetY?: number;
   ground?: number;
   shadow?: number;
   texture?: number;
@@ -34,19 +36,20 @@ export function paintMiniature(source: MiniatureSource, view: MiniatureView): Ui
   const c = Math.cos(yaw), s = Math.sin(yaw);
   const sy = Math.sin(pitch), cy = Math.cos(pitch);
   const scale = width / span;
+  const cx = width * .5 + (view.offsetX ?? 0), cyScreen = height * .5 + (view.offsetY ?? 0);
   const xy = new Float32Array(vertices.length);
   for (let j = 0; j < vertices.length; j += 7) {
     const x = vertices[j] * size[0], y = vertices[j + 1] * size[1], z = vertices[j + 2] * size[2];
     const u = x * c - z * s, v = z * c + x * s;
-    xy[j] = width * 0.5 + u * scale;
-    xy[j + 1] = height * 0.5 + (v * sy - (y - aim) * cy) * scale;
+    xy[j] = cx + u * scale;
+    xy[j + 1] = cyScreen + (v * sy - (y - aim) * cy) * scale;
     xy[j + 2] = (v * cy + (y - aim) * sy) * scale;
     const nx = vertices[j + 3] / size[0], ny = vertices[j + 4] / size[1], nz = vertices[j + 5] / size[2];
     const sun = (-(nx * c - nz * s) * 0.53 + ny * 0.79 + (nz * c + nx * s) * 0.32) /
       Math.max(0.00001, Math.sqrt(nx * nx + ny * ny + nz * nz));
     xy[j + 3] = 0.621 + 0.53 * Math.max(0, sun) + 0.094 * Math.min(0, sun);
-    xy[j + 4] = width * 0.5 + (u + y * shadow) * scale;
-    xy[j + 5] = height * 0.5 + ((v - y * shadow * 0.56) * sy + aim * cy) * scale;
+    xy[j + 4] = cx + (u + y * shadow) * scale;
+    xy[j + 5] = cyScreen + ((v - y * shadow * 0.56) * sy + aim * cy) * scale;
     xy[j + 6] = y;
   }
   for (let i = 0; i < indices.length; i += 3) {

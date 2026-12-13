@@ -1,4 +1,6 @@
-import { createBuildingPortrait } from './building-portraits';
+import { buildingStudy, createBuildingPortrait } from './building-portraits';
+import { createModelGallery, type GallerySeries } from './model-gallery';
+import { collection } from '../../unit-art/collection/catalog';
 import { damagePerMinute, formatDamageRate } from './combat-format';
 import { createIcon, RESOURCE_ICON } from './icons';
 import { createRankInsignia, catalogueLevel } from './rank-insignia';
@@ -102,18 +104,34 @@ export function createCatalogDossier(
   const close = document.createElement('button'); close.type = 'button'; close.className = 'ifg-dossier__close'; close.setAttribute('aria-label', 'Close information'); close.append(createIcon('close'));
   head.append(title, close); const body = document.createElement('div'); body.className = 'ifg-dossier__body'; card.append(head, body); overlay.append(card);
   bindWindowDrag(card, head);
-  const shut = (): void => { overlay.hidden = true; };
+  let gallery: ReturnType<typeof createModelGallery> | undefined;
+  const shut = (): void => {
+    overlay.hidden = true;
+    gallery?.close();
+    reopen = undefined;
+  };
   close.onclick = shut; overlay.onclick = (event) => { if (event.target === overlay) shut(); };
   const speedKey = (): string => [speedFor('movement'), speedFor('training'), speedFor('construction'), speedFor('combat'), speedFor('resources')].join('|');
   let presentedSpeeds = '';
   let reopen: (() => void) | undefined;
 
-  const hero = (visual: HTMLElement, name: string, subtitle: string, level: number): HTMLElement => {
+  const hero = (series: GallerySeries, fallback: () => HTMLElement): HTMLElement => {
+    const { level, category, name, subjects } = series;
+    if (subjects.some(row => row.level === level)) {
+      gallery ??= createModelGallery();
+      return gallery.render(series);
+    }
+    gallery?.close();
+    const subtitle = `${category} · Level ${level}`;
+    const visual = fallback();
     const result = document.createElement('div'); result.className = 'ifg-dossier__hero';
     const art = document.createElement('span'); art.className = 'ifg-dossier__visual'; art.append(visual, createRankInsignia(level, 'ifg-dossier__rank'));
     const copy = document.createElement('span'); copy.append(Object.assign(document.createElement('strong'), { textContent: name }), Object.assign(document.createElement('small'), { textContent: subtitle }));
     result.append(art, copy); return result;
   };
+  const designs = (family: string) => collection
+    .filter(row => row.family === family && row.level && !row.packed && (family === 'transport' || unit(row.id)))
+    .map(({ id, level }) => ({ id, level }));
   const openTransport = (typeId: string): void => {
     const level = catalogueLevel(typeId);
     const transport = transportType(level);
@@ -127,7 +145,18 @@ export function createCatalogDossier(
     );
     const description = document.createElement('p');
     description.textContent = `${UNIT_ROLE_NOTE.transport} Transports form automatically when a land army embarks.`;
-    body.replaceChildren(hero(createUnitPortrait(typeId, 'Transport'), 'Transport', `Convoy · Level ${level}`, level),
+    body.replaceChildren(hero({
+      family: 'transport', name: 'Transport', category: 'Convoy', level, subjects: designs('transport'),
+      figures(row) {
+        const ship = transportType(row.level);
+        return {
+          'Hitpoints per ship': String(ship.maxHp),
+          'Speed per hour': (ship.speed * speedFor('movement')).toLocaleString(),
+          'View range': `${ship.visionInner} / ${ship.visionOuter}`,
+        };
+      },
+      select: row => openTransport(row.id),
+    }, () => createUnitPortrait(typeId, 'Transport')),
       section('Transport overview', overview), section('Description', description));
     overlay.hidden = false;
     presentedSpeeds = speedKey();
@@ -136,7 +165,7 @@ export function createCatalogDossier(
   const openUnit = (typeId: string): void => {
     if (unitFamilyId(typeId) === 'transport') return openTransport(typeId);
     const data = unit(typeId); if (!data) return;
-    const level = catalogueLevel(typeId, n(data, 'level')); const name = String(data.name ?? typeId); const family = String(data.baseId ?? unitFamilyId(typeId));
+    const level = catalogueLevel(typeId, n(data, 'level') || undefined); const name = String(data.name ?? typeId); const family = String(data.baseId ?? unitFamilyId(typeId));
     title.textContent = 'Unit information'; overlay.setAttribute('aria-label', `${name} information`);
     const attack = object(data, 'attack'); const defense = object(data, 'defense');
     const camouflage = n(data, 'camouflageLevel');
@@ -178,7 +207,22 @@ export function createCatalogDossier(
     const hourlyUpkeep = Object.fromEntries(Object.entries(object(data, 'upkeep')).map(([key, amount]) => [key.replace(/PerHour$/, ''), amount]));
     const upkeep = costs(hourlyUpkeep, speedFor('resources'));
     upkeep.prepend(Object.assign(document.createElement('small'), { textContent: 'Hourly upkeep' }));
-    body.replaceChildren(hero(createUnitPortrait(typeId, name), name, `${String(data.category ?? 'Unit')} · Level ${level}`, level),
+    body.replaceChildren(hero({
+      family, name: name.replace(/ Level [1-8]$/, ''), category: String(data.category ?? 'Unit'), level,
+      subjects: designs(family),
+      figures(row) {
+        const entry = unit(row.id)!;
+        const values: Record<string, string> = {
+          Hitpoints: String(n(entry, 'maxHp')),
+          'Speed per hour': (n(entry, 'speed') * speedFor('movement')).toLocaleString(),
+          'View range': `${n(entry, 'visionInner')} / ${n(entry, 'visionOuter')}`,
+          'Base training': formatEta(realSecondsForHours(n(entry, 'buildWork'), speedFor('training'))),
+        };
+        if (aerial) values['Operational radius'] = String(entry.operationalRadius);
+        return values;
+      },
+      select: row => openUnit(row.id),
+    }, () => createUnitPortrait(typeId, name)),
       section('Unit overview', overview), section('Description', Object.assign(document.createElement('p'), { textContent: UNIT_ROLE_NOTE[family] ?? 'A field unit in the national order of battle.' })),
       section('Combat statistics', combat), section('Production cost', costs(object(data, 'buildCost')), upkeep));
     overlay.hidden = false;
@@ -208,7 +252,25 @@ export function createCatalogDossier(
     const bonuses = buildingBonuses(id, level);
     const capability = document.createElement('p');
     capability.textContent = bonuses.join(' · ');
-    body.replaceChildren(hero(createBuildingPortrait(id, level, name), name, `Structure · Level ${level}`, level),
+    body.replaceChildren(hero({
+      family: id, name, category: 'Structure', level,
+      subjects: tiers.flatMap((_, i) => {
+        const key = buildingStudy(id, i+1);
+        return key ? [{ id: key, facility: id, level: i+1 }] : [];
+      }),
+      figures(row) {
+        const recipe = tiers[row.level-1];
+        const values: Record<string, string> = {
+          Construction: formatEta(realSecondsForHours(recipe.work ?? 0, speedFor('construction'))),
+          Funds: (recipe.cost?.funds ?? 0).toLocaleString(),
+        };
+        if (id === 'airbase') values.Refuelling = formatEta(realSecondsForHours(AIRBASE_REFUEL_HOURS[row.level], speedFor('combat')));
+        const effect = buildingBonuses(id, row.level);
+        if (effect.length) values.Effect = effect.join(' · ');
+        return values;
+      },
+      select: row => openBuilding(id, row.level),
+    }, () => createBuildingPortrait(id, level, name)),
       section('Description', Object.assign(document.createElement('p'), { textContent: BUILDING_DESCRIPTION[id] ?? 'A strategic provincial structure.' })),
       section('Attributes', overview),
       ...(unlockGrid.childElementCount ? [section('Trains', unlockGrid)] : []),
