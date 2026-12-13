@@ -45,6 +45,15 @@ export class MapView {
     this.copies = Array.from({ length: last - first + 1 }, (_, index) => (first + index) * world.width);
   }
 
+  /** A hull or its wake can be visible even when the map seam itself is offscreen. */
+  extendedCopies(world:WorldManifest['world'], radius:number):number[] {
+    if(!world.wrapX)return this.copies;
+    const first=Math.floor((this.bounds.left-radius)/world.width);
+    const last=Math.floor((this.bounds.right+radius)/world.width);
+    return this.copies.length===last-first+1 ? this.copies :
+      Array.from({length:last-first+1},(_,i)=>(first+i)*world.width);
+  }
+
   apply(ctx: CanvasRenderingContext2D, offset = 0): void {
     ctx.transform(this.a, this.b, this.c, this.d, this.e + this.a * offset, this.f + this.b * offset);
   }

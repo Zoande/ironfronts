@@ -14,6 +14,7 @@ import { TerrainMap } from './terrain';
 import { ARMY_COUNTER_DISTANCE, UnitMap } from './units';
 
 interface MapFeatures {
+  heightAt?: (x: number,z: number) => number;
   districts?: CampaignDistricts;
   fadeWidth: number;
   junctions: ReadonlyArray<{ x: number; z: number; town: boolean }>;
@@ -73,7 +74,7 @@ export class CanvasMapRenderer {
     this.canvas.setAttribute('aria-hidden', 'true');
     this.terrain = new TerrainMap(manifest, buffers, provinceData, provinceOwners, countryColors);
     this.geography = new Geography(manifest, buffers, provinceOwners, network, features.districts);
-    this.units = new UnitMap(manifest.world);
+    this.units = new UnitMap(manifest.world, features.heightAt);
     host.after(this.base.canvas, this.canvas);
   }
 

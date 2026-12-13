@@ -3,18 +3,18 @@ import { WAKE_VERTICES } from '../shaders/land-shadows';
 import { hullSize } from '../../unit-art/collection/tonnage';
 import { GANGWAY_PARTS } from '../shaders/gangway';
 import { INSTANCE_SIZE, POSE_SIZE, SUPPORT } from '../shaders/actor-support';
-import { CAMPAIGN_MODELS, isAircraftKind, isShipKind } from './army-map-presentation';
+import { actorDesign, CAMPAIGN_MODELS, isAircraftKind, isShipKind } from './army-map-presentation';
 import type { QualityLevel } from '../graphics/quality';
 import { ArmyPicker } from '../client/army-picker';
 import type { ArmyPickEntry } from './army-motion';
 import type { StrategyCamera } from './camera';
 import { FALL_DISTANCE, FALL_SECONDS } from './air-effects';
 import { EFFECT_STRIDE } from './combat-effects';
-import { designNumber, designFor, type Design } from '../../unit-art/collection/catalog';
+import type { Design } from '../../unit-art/collection/catalog';
 import { ModelStream } from './model-stream';
 import { createInstanceLayer, releaseInstanceLayer } from './instance-layer';
 import { growFloat32Buffer } from './buffer-capacity';
-import { landStateForFlags } from './land-animation';
+import { ActorTransitions } from './land-animation';
 import { loadLandModel, loadLandEffects, type LandModel } from './land-model';
 import type { RenderCategory } from './performance-monitor';
 import type { InstanceLayer } from './renderer-types';
@@ -61,11 +61,6 @@ interface UnitBatch {
   selected: boolean;
 }
 
-// Direct renderer previews may have no sideband. Never fill in a hidden
-// convoy level. Live armies always supply a projected design number.
-const defaults=CAMPAIGN_MODELS.map((name,kind)=>designFor(kind===4?'armored-car-l4':kind===2?'medium-tank':
-  kind===5?'transport-unknown':name));
-
 /** Owns dynamic overlay buffers and land model presentation for one renderer. */
 export class ArmyOverlays {
   private combatMaterial?: GPUBindGroup;
@@ -86,7 +81,7 @@ export class ArmyOverlays {
   private poses: Float32Array = emptyModels;
   private modelDetails:Float32Array=new Float32Array(ArmyOverlays.ARMY_MODEL_CAPACITY*2);
   private armyModelSourceCount = 0;
-  private readonly landTransitions = new Map<number,{state:number;previous:number;at:number}>();
+  private readonly landTransitions = new ActorTransitions();
   private armyUploadScratch: Float32Array = new Float32Array(4096*16);
   private landGhosts: Array<{records:Float32Array;designs?:Float32Array;poses?:Float32Array;until:number}> = [];
   private armyModelSourceRevision = 0;
@@ -313,26 +308,7 @@ export class ArmyOverlays {
         if(ghost.designs) this.variants.set(ghost.designs.subarray(0,count),cappedModels);
         modelRecords.set(ghost.records.subarray(0,count*16),cappedModels*16);cappedModels+=count;
       }
-      const activePhases=new Set<number>();
-      if (cappedModels > 0) {
-        for (let index = 0; index < cappedModels; index += 1) {
-          const offset=index*16;
-          const flags=modelRecords[offset+6];
-          if(!(flags&16)) {
-            const phase=modelRecords[offset+9];activePhases.add(phase);
-            const state=isAircraftKind(modelRecords[offset+3])
-              ? (flags & 64 ? 2 : flags & 128 ? 1 : 0) : landStateForFlags(flags);
-            let transition=this.landTransitions.get(phase);
-            if(!transition) transition={state,previous:state,at:elapsed-2};
-            else if(transition.state!==state)transition={state,previous:transition.state,at:elapsed};
-            this.landTransitions.set(phase,transition);
-            modelRecords[offset+6]=flags | (transition.previous<<8);
-            modelRecords[offset+10]=transition.at;
-          }
-          modelRecords[offset+15]=(flags&16) ? modelRecords[offset+10] : elapsed;
-        }
-      }
-      for(const phase of this.landTransitions.keys())if(!activePhases.has(phase))this.landTransitions.delete(phase);
+      this.landTransitions.apply(modelRecords,cappedModels,elapsed);
       this.armyModelSourceCount = cappedModels;
       this.armyModelSource = growFloat32Buffer(this.armyModelSource, cappedModels * 16);
       if (cappedModels > 0) this.armyModelSource.set(modelRecords.subarray(0, cappedModels * 16));
@@ -342,7 +318,7 @@ export class ArmyOverlays {
   }
 
   private batch(kind:number, variant:number):UnitBatch {
-    const design=designNumber(variant) ?? defaults[kind];
+    const design=actorDesign(kind,variant);
     const key=design?.index ?? -kind-1;
     let unit=this.batches.get(key);
     if(!unit) {

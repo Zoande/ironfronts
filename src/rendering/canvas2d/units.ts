@@ -1,8 +1,15 @@
+import { ActorTransitions } from '../land-animation';
+import { growFloat32Buffer } from '../buffer-capacity';
 import { orderVisibility, ROUTE_FOLLOW_HIDE } from '../../shaders/order-style';
-import { isAircraftKind } from '../army-map-presentation';
+import { actorDesign, isShipKind } from '../army-map-presentation';
+import { type ActorFrame, sampleActor } from '../visible-actor';
+import { POSE_SIZE, SUPPORT } from '../../shaders/actor-support';
+import { paintWash, paintWork } from './waterfront';
+import { OverheadLibrary, paintModel } from './overhead';
 import { armyMarkerOpacity } from '../../shaders/army-marker-visibility';
 import { presentedArmyPosition, type ArmyPickEntry } from '../army-motion';
-import { EFFECT_KIND, EFFECT_STRIDE } from '../combat-effects';
+import { breakUp, paintExchange } from './plumes';
+import { EFFECT_STRIDE } from '../combat-effects';
 import { counterAtlas } from '../counter-ink';
 import { paintCounter } from './counters';
 import type { WorldManifest } from '../types';
@@ -14,72 +21,6 @@ export const ARMY_COUNTER_DISTANCE = 5_000;
 
 function color(packed: number): string {
   return `rgb(${(packed >>> 16) & 255}, ${(packed >>> 8) & 255}, ${packed & 255})`;
-}
-
-function formationSymbol(ctx: CanvasRenderingContext2D, kind: number): void {
-  ctx.beginPath();
-  if (kind === 6) {
-    ctx.rect(-7, -3.5, 14, 7);
-  } else if (kind === 2 || kind === 8) {
-    ctx.ellipse(0, 0, 6, 3.2, 0, 0, Math.PI * 2);
-  } else if (kind === 1 || kind === 4) {
-    ctx.ellipse(0, -1, 5, 2.7, 0, 0, Math.PI * 2);
-    ctx.moveTo(-3, 5);
-    ctx.lineTo(-2, 5);
-    ctx.moveTo(2, 5);
-    ctx.lineTo(3, 5);
-  } else if (kind === 3) {
-    ctx.arc(0, 0, 2.6, 0, Math.PI * 2);
-    ctx.fill();
-    return;
-  } else if (isAircraftKind(kind)) {
-    ctx.moveTo(0, -6);
-    ctx.lineTo(0, 5);
-    ctx.moveTo(-6, 2);
-    ctx.lineTo(0, -1);
-    ctx.lineTo(6, 2);
-    ctx.moveTo(-3, 5);
-    ctx.lineTo(3, 5);
-    for (let engine = 1; engine <= kind - 14; engine += 1) {
-      ctx.moveTo(-2 * engine, -1);
-      ctx.lineTo(-2 * engine, 3);
-      ctx.moveTo(2 * engine, -1);
-      ctx.lineTo(2 * engine, 3);
-    }
-  } else if (kind === 13) {
-    ctx.moveTo(-5, 3);
-    ctx.lineTo(5, 3);
-    ctx.moveTo(-1, 3);
-    ctx.lineTo(4, -4);
-  } else if (kind === 17) {
-    ctx.rect(-6, -3, 8, 5);
-    ctx.rect(2, -2, 4, 4);
-  } else if (kind === 18) {
-    ctx.rect(-2, -7, 4, 14);
-    ctx.rect(3, -1, 5, 6);
-  } else if (kind === 5 || (kind >= 9 && kind <= 12)) {
-    ctx.moveTo(-6, -2);
-    ctx.lineTo(-3, 3);
-    ctx.lineTo(3, 3);
-    ctx.lineTo(6, -2);
-    ctx.closePath();
-    ctx.moveTo(0, -2);
-    ctx.lineTo(0, -5);
-    if (kind === 11) {
-      ctx.moveTo(-8, 5);
-      ctx.lineTo(8, 5);
-    }
-  } else {
-    ctx.moveTo(-6, -4);
-    ctx.lineTo(6, 4);
-    ctx.moveTo(-6, 4);
-    ctx.lineTo(6, -4);
-    if (kind === 7) {
-      ctx.moveTo(-5, 6);
-      ctx.lineTo(5, 6);
-    }
-  }
-  ctx.stroke();
 }
 
 export class UnitMap {
@@ -96,7 +37,18 @@ export class UnitMap {
   private picks: ArmyPickEntry[] = [];
   private losses: Array<{ x: number; z: number; time: number }> = [];
 
-  constructor(private readonly world: WorldManifest['world']) {}
+  private library = new OverheadLibrary();
+  private transitions = new ActorTransitions();
+  private scratch:Float32Array = new Float32Array();
+  private fieldworks:Float32Array = new Float32Array();
+  private piers:Float32Array = new Float32Array();
+  constructor(private readonly world: WorldManifest['world'],
+    private readonly terrain:(x:number,z:number)=>number = () => .35) {}
+
+  setFieldworks(records:Float32Array,count:number,piers?:Float32Array,pierCount=0) {
+    this.fieldworks=records.subarray(0,count*16);
+    this.piers=piers?.subarray(0,pierCount*16) ?? new Float32Array();
+  }
 
   get modelCount(): number { return this.models.length / MODEL_STRIDE; }
 
@@ -108,8 +60,11 @@ export class UnitMap {
     this.designs=designs;
     this.poses=poses;
     this.markers = records.subarray(0, count * MARKER_STRIDE);
-    if (models) this.models = models.subarray(0, modelCount * MODEL_STRIDE);
-    else this.models = new Float32Array(0);
+    const length=models ? Math.min(models.length,modelCount*MODEL_STRIDE) : 0;
+    this.scratch=growFloat32Buffer(this.scratch,length);
+    this.models=this.scratch.subarray(0,length);
+    if(models)this.models.set(models.subarray(0,length));
+    this.transitions.apply(this.models,this.modelCount,elapsed);
     this.picks = picks?.map((entry) => ({ ...entry })) ?? [];
     this.markerTime = elapsed;
   }
@@ -126,7 +81,11 @@ export class UnitMap {
     this.effects = records.subarray(0, count * EFFECT_STRIDE);
   }
 
-  clearLosses() { this.losses.length=0; }
+  resetActors() {
+    this.losses.length=0;
+    this.transitions.clear();
+    this.picks.length=0;
+  }
 
   showLosses(records: Float32Array, elapsed: number): void {
     for (let i = 0; i + MODEL_STRIDE <= records.length; i += MODEL_STRIDE) {
@@ -158,8 +117,8 @@ export class UnitMap {
     if (beauty && distance < 7_200) this.drawArtilleryTargets(ctx, view, distance);
     if (distance >= ARMY_COUNTER_DISTANCE) return count;
     if (beauty) {
+      if (distance < 700) count+=this.drawFormations(ctx,view,elapsed,distance);
       this.drawCombat(ctx, view, elapsed);
-      if (distance < 700) this.drawFormations(ctx, view, elapsed);
     }
     const counterOpacity = armyMarkerOpacity(distance);
     for (const offset of view.copies) {
@@ -330,96 +289,110 @@ export class UnitMap {
     ctx.restore();
   }
 
-  private drawFormations(ctx: CanvasRenderingContext2D, view: MapView, elapsed: number): void {
-    for (const offset of view.copies) {
-      for (let i = 0; i < this.models.length; i += MODEL_STRIDE) {
-        const duration = this.models[i + 14];
-        const fraction = duration > 0 ? Math.min(1, Math.max(0, (elapsed - this.markerTime) / duration)) : 0;
-        const orbit = elapsed * 0.44 + this.models[i + 9] * Math.PI * 2;
-        const radius = (this.models[i+6]&192)===192 ? 18 : 0;
-        const x = normalizeX(this.models[i] + (this.models[i + 12] - this.models[i]) * fraction
-          + Math.cos(orbit) * radius, this.world) + offset;
-        const z = this.models[i + 1] + (this.models[i + 13] - this.models[i + 1]) * fraction + Math.sin(orbit) * radius;
-        if (!view.visible(x, z, 10)) continue;
-        const [px, py] = view.point(x, z);
-        const code=this.modelDetails?.[2*i/MODEL_STRIDE+1]??1;
-        const pair=-1-code,t=Math.min(1,Math.max(0,(elapsed-this.markerTime)/.46));
-        const alpha=code>=0?code:((pair&255)*(1-t)+(pair>>>8)*t)/255;
-        if(alpha<.01)continue;
-        ctx.save();
-        ctx.globalAlpha*=alpha;
-        ctx.translate(px, py);
-        ctx.fillStyle = '#141b18';
-        ctx.strokeStyle = color(this.models[i + 2]);
-        ctx.lineWidth = 1.3;
-        ctx.fillRect(-8, -5, 16, 10);
-        ctx.strokeRect(-8, -5, 16, 10);
-        formationSymbol(ctx, this.models[i + 3]);
-        ctx.restore();
-      }
-    }
-  }
-
-  private drawCombat(ctx: CanvasRenderingContext2D, view: MapView, elapsed: number): void {
-    this.losses = this.losses.filter((loss) => elapsed - loss.time < 1.8);
+  private drawFormations(ctx: CanvasRenderingContext2D, view: MapView, elapsed: number, distance:number) {
+    if (!this.models.length && !this.fieldworks.length && !this.piers.length) return 0;
+    const frame:ActorFrame={records:this.models,designs:this.designs,poses:this.poses,at:0,synced:this.markerTime};
+    const age=Math.max(0,elapsed-this.markerTime);
+    const fade=Math.min(1,(700-distance)/240);
+    const transfers=Math.min(1,age/.46);
+    this.library.begin();
+    let count=0;
     ctx.save();
-    for (const offset of view.copies) {
-      for (const loss of this.losses) {
-        const [x, y] = view.point(loss.x + offset, loss.z);
-        burst(ctx, x, y, 7 + (elapsed - loss.time) * 8, 1 - (elapsed - loss.time) / 1.8, '#d59163');
+    ctx.globalAlpha*=fade;
+    const copies=view.extendedCopies(this.world,100);
+    // Keep the hold and ramp behind the passengers and the flight above the column.
+    for(let pass=0;pass<3;pass++) {
+      if(pass===1 || pass===2) for(const offset of copies) {
+        for(const work of [this.fieldworks,this.piers]) for(let i=0;i<work.length;i+=16) {
+          const small=work[i+2]===3 || work[i+2]===4;
+          if ((pass===2)!==small) continue;
+          paintWork(ctx,view,normalizeX(work[i],this.world)+offset,work,i,elapsed);
+        }
       }
-      for (let i = 0; i < this.effects.length; i += EFFECT_STRIDE) {
-        const kind = this.effects[i + 2], age = this.effects[i + 3], intensity = this.effects[i + 6];
-        const direction = this.effects[i + 7];
-        const shot = kind === EFFECT_KIND.tracer || kind === EFFECT_KIND.projectile || kind === EFFECT_KIND.falling;
-        const travel = shot ? this.effects[i + 9] : kind === EFFECT_KIND.debris ? this.effects[i + 9] || 58 : 0;
-        const distance = direction > -900 ? travel * age : 0;
-        const worldX = normalizeX(this.effects[i] + Math.cos(direction) * distance, this.world) + offset;
-        const z = this.effects[i + 1] + Math.sin(direction) * distance;
-        if (!view.visible(worldX, z, 48 / view.scale)) continue;
-        const [x, y] = view.point(worldX, z);
-        const size = Math.min(36, Math.max(3, this.effects[i + 11] * view.scale || 5 * this.effects[i + 5]));
-        ctx.globalAlpha = Math.min(1, (1 - age) * intensity);
-        if (kind === EFFECT_KIND.battleMarker) {
-          ctx.globalAlpha = 0.85;
-          ctx.strokeStyle = '#f3a17b';
-          ctx.lineWidth = 1.55;
-          const r = 9 + Math.sin(elapsed * 7) * 1.5;
-          ctx.beginPath();
-          ctx.arc(x, y, r, 0, Math.PI * 2);
-          ctx.moveTo(x - 4, y - 4);
-          ctx.lineTo(x + 4, y + 4);
-          ctx.moveTo(x - 4, y + 4);
-          ctx.lineTo(x + 4, y - 4);
-          ctx.stroke();
-        } else if (shot && direction > -900) {
-          const length = Math.max(4 / view.scale, this.effects[i + 9] * 0.08);
-          const [tipX, tipY] = view.point(worldX - Math.cos(direction) * length, z - Math.sin(direction) * length);
-          ctx.strokeStyle = '#ffc681';
-          ctx.lineWidth = kind === EFFECT_KIND.projectile ? 1.9 : 1;
-          ctx.beginPath();
-          ctx.moveTo(x, y);
-          ctx.lineTo(tipX, tipY);
-          ctx.stroke();
-        } else {
-          const smoke = kind === EFFECT_KIND.smoke || kind === EFFECT_KIND.dust;
-          burst(ctx, x, y, size * (0.25 + 0.75 * age), (1 - age) * intensity * (smoke ? 0.35 : 0.9),
-            smoke ? '#808579' : '#f8ae69');
+      for(let i=0;i<this.models.length;i+=MODEL_STRIDE) {
+        const index=i/MODEL_STRIDE, o=index*POSE_SIZE;
+        const support=this.poses?.[o];
+        const ship=isShipKind(this.models[i+3]);
+        if ((ship ? 0 : support===SUPPORT.flight || this.models[i+6]&128 ? 2 : 1)!==pass) continue;
+        const code=this.modelDetails?.[2*index+1]??1;
+        const pair=-1-code;
+        const alpha=code>=0?code:((pair&255)*(1-transfers)+(pair>>>8)*transfers)/255;
+        if(alpha<.01)continue;
+        // Avoid terrain sampling and model allocation for distant armies.
+        const margin=ship ? 95 : 32;
+        const origin=normalizeX(this.models[i],this.world);
+        const reach=margin+Math.hypot(this.models[i+12]-this.models[i],this.models[i+13]-this.models[i+1]);
+        if (!copies.some(offset=>view.visible(origin+offset,this.models[i+1],reach)))continue;
+        const actor=sampleActor(frame,index,elapsed,this.terrain,0,true);
+        if(!actor)continue;
+        const design=actorDesign(actor.kind,actor.design);
+        if(!design)continue;
+        const duration=this.models[i+14];
+        const t=duration>0 ? Math.min(1,age/duration) : 0;
+        const attached=support===SUPPORT.ramp || support===SUPPORT.cargo;
+        const drop=support===SUPPORT.ramp ? this.poses![o+6]*(1-t)+this.poses![o+10]*t : 0;
+        if(drop>=.999) continue;
+        const travelled=this.models[i+8]+Math.hypot(this.models[i+12]-this.models[i],
+          this.models[i+13]-this.models[i+1])*t;
+        const {heading,bank,flying,flags,z}=actor;
+        const x=normalizeX(actor.x,this.world);
+        for(const offset of copies) {
+          if(!view.visible(x+offset,z,margin))continue;
+          const sheet=this.library.get(design);
+          const size=sheet.span*actor.size;
+          const minimum=sheet.type==='foot' ? 13 : 18;
+          const span=attached || ship ? size : Math.max(size,minimum*(1-armyMarkerOpacity(distance))/view.scale);
+          const depth=ship ? .22 : attached ? .25 : sheet.type==='foot' ? .64 :
+            .53+Math.min(19,actor.height)*flying*.51;
+          const s=Math.sin(heading), c=Math.cos(heading);
+          ctx.save();
+          view.apply(ctx,offset);
+          ctx.translate(x,z);
+          ctx.rotate(heading);
+          ctx.globalAlpha*=alpha;
+          if(support===SUPPORT.vessel)paintWash(ctx,this.poses!,o,t,elapsed);
+          paintModel(ctx,sheet,{flags,elapsed,phase:this.models[i+9],travelled,age:elapsed-this.models[i+10],
+            attached,flight:flying},span,depth*(c+.58*s),depth*(.58*c-s),drop,bank);
+          if(!attached && drop===0 && distance<196) {
+            const unit=1/view.scale;
+            const r=Math.min(5*unit,span*.18);
+            const selected=!!(flags&1);
+            ctx.translate(0,span*.46);
+            ctx.beginPath();
+            ctx.moveTo(-r*.93,0);ctx.lineTo(0,r*.63);ctx.lineTo(r*.93,0);
+            ctx.lineWidth=selected?4.7*unit:3.4*unit;
+            ctx.lineJoin='round';
+            ctx.strokeStyle=selected?'#ffde87':'#152022';
+            ctx.stroke();
+            ctx.strokeStyle=color(this.models[i+2]);
+            ctx.lineWidth=selected?2.45*unit:1.75*unit;
+            ctx.stroke();
+          }
+          ctx.restore();
+          count++;
         }
       }
     }
     ctx.restore();
+    this.library.end();
+    return count;
+  }
+
+  private drawCombat(ctx: CanvasRenderingContext2D, view: MapView, elapsed: number): void {
+    if (!this.losses.length && !this.effects.length) return;
+    this.losses = this.losses.filter((loss) => elapsed - loss.time < 1.8);
+    for (const offset of view.extendedCopies(this.world,100)) {
+      for (const loss of this.losses) {
+        const [x,y]=view.point(normalizeX(loss.x,this.world)+offset,loss.z);
+        breakUp(ctx,x,y,Math.min(76,6+view.scale*2.2),(elapsed-loss.time)/1.8,loss.x+loss.z);
+      }
+      for (let i=0;i<this.effects.length;i+=EFFECT_STRIDE) {
+        paintExchange(ctx,view,this.effects,i,normalizeX(this.effects[i],this.world)+offset,this.effects[i+1],elapsed);
+      }
+    }
   }
 }
 
 function normalizeX(x: number, world: WorldManifest['world']): number {
   return world.wrapX ? ((x % world.width) + world.width) % world.width : x;
-}
-
-function burst(ctx: CanvasRenderingContext2D, x: number, y: number, radius: number, alpha: number, fill: string): void {
-  ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
-  ctx.fillStyle = fill;
-  ctx.beginPath();
-  ctx.arc(x, y, radius, 0, Math.PI * 2);
-  ctx.fill();
 }

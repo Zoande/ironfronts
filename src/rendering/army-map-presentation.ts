@@ -1,4 +1,4 @@
-import { designFor, type Design } from '../../unit-art/collection/catalog';
+import { designFor, designNumber, type Design } from '../../unit-art/collection/catalog';
 import { wrappedDistance } from '../game/geometry';
 import counterIcons from '../../material/metadata/army-counter-icons.json';
 
@@ -18,6 +18,15 @@ export const CAMPAIGN_MODELS = [
   'militia', 'light-tank', 'battleship', 'destroyer', 'submarine', 'cruiser', 'anti-air',
   'light-fighter', 'medium-bomber', 'heavy-bomber', 'airplane-truck', 'airbase', 'naval-bomber',
 ] as const;
+// Direct renderer previews may have no sideband. Never fill in a hidden
+// convoy level. Live armies always supply a projected design number.
+const defaults=CAMPAIGN_MODELS.map((name,kind)=>designFor(kind===4?'armored-car-l4':kind===2?'medium-tank':
+  kind===5?'transport-unknown':name));
+
+export function actorDesign(kind: number, variant: number): Design | undefined {
+  return designNumber(variant) ?? defaults[kind];
+}
+
 export type ArmyModelKind = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 19;
 export const isAircraftKind = (kind: number) => (kind >= 14 && kind <= 16) || kind === 19;
 export const isShipKind = (kind: number) => kind === 5 || (kind >= 9 && kind <= 12);

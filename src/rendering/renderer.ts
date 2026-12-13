@@ -631,6 +631,7 @@ export class WorldRenderer {
       this.canvas, this.camera, this.manifest, buffers, this.provinceData, this.provinceOwners,
       this.countryColors, this.roadNetwork!, {
         fadeWidth: this.edgeFogWidth,
+        heightAt: (x,z) => this.sampleHeight(x,z),
         districts: this.districts,
         junctions: this.strategicJunctions(),
         capitals: this.manifest.politics.countries
@@ -1230,6 +1231,7 @@ export class WorldRenderer {
   }
   setFieldworks(records: Float32Array, count: number, piers?: Float32Array, pierCount = 0): void {
     this.armyOverlays?.setFieldworks(records, count, piers, pierCount);
+    this.canvas2d?.units.setFieldworks(records,count,piers,pierCount);
   }
 
   setCombatEffects(records: Float32Array, count: number): void {
@@ -1334,7 +1336,7 @@ export class WorldRenderer {
   }
 
   resetActors(): void {
-    this.canvas2d?.units.clearLosses();
+    this.canvas2d?.units.resetActors();
     this.armyOverlays?.resetActors();
   }
 

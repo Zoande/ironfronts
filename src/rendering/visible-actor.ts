@@ -30,7 +30,7 @@ export interface DisplayedActor {
  * Height above terrain is the effects convention. Root is the absolute
  * vertical position of the mesh origin on the ground, ramp or flight path. */
 export function sampleActor(frame: ActorFrame, index: number, now: number,
-  terrain: Height, wallMs = Date.now()): DisplayedActor | undefined {
+  terrain: Height, wallMs = Date.now(), includeAttachments = false): DisplayedActor | undefined {
   const { records, poses } = frame;
   const i = index * 16;
   if (i < 0 || i + 15 >= records.length) return;
@@ -44,7 +44,7 @@ export function sampleActor(frame: ActorFrame, index: number, now: number,
   const channel = (k: number) => lerp(poses![offset+4+k], poses![offset+8+k]);
   // Crated passengers and the underway hull's cargo are attachments. Only
   // the carrier can be the source of a combat or destruction event.
-  if (support === SUPPORT.cargo || (support === SUPPORT.ramp && channel(2) > .12)) return;
+  if (!includeAttachments && (support === SUPPORT.cargo || (support === SUPPORT.ramp && channel(2) > .12))) return;
   const point=displayedPosition(records,i,age);
   let heading=displayedYaw(records[i+11],records[i+7],age);
   let pitch=flags & 2048 ? records[i+8] : 0;
@@ -62,11 +62,15 @@ export function sampleActor(frame: ActorFrame, index: number, now: number,
       point.x+=Math.cos(orbit)*18; point.z+=Math.sin(orbit)*18;
       heading=orbit+Math.PI;
     }
-  } else if((flags&8) && ![0,5,7,11].includes(kind)){
+  } else if(support === SUPPORT.cargo) {
+    point.x+=Math.cos(heading)*poses![offset+1];
+    point.z+=Math.sin(heading)*poses![offset+1];
+  } else if((flags&8) && (!(flags&2) || (flags&2048) || (kind>=9 && kind<=12)) && ![0,5,7,11].includes(kind)){
     heading=records[i+11];
   }
   const ground=Math.max(.35,terrain(point.x,point.z));
-  const root=support===SUPPORT.flight || support===SUPPORT.ramp || support===SUPPORT.apron
+  const root=support===SUPPORT.cargo ? .35+poses![offset+2]
+    : support===SUPPORT.flight || support===SUPPORT.ramp || support===SUPPORT.apron
     ? channel(0) : support===SUPPORT.chassis ? Math.max(.73,ground)+channel(2) : ground + flying*17;
   const height=Math.max(.12,root-ground+(plane ? size*(kind===14 ? 1.17 : 1.4) : .4));
   return { ...point, root, height, bank, pitch, flying, size, kind, design,

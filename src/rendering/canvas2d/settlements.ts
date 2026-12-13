@@ -38,6 +38,7 @@ interface Stamp {
 
 export class Settlements {
   private cache = new Map<string, Stamp>();
+  private cachePixels = 0;
   private readonly blocks = new Map<number, Block>();
   private used = 0;
   private readonly cells = new Map<number, number[][]>();
@@ -48,7 +49,11 @@ export class Settlements {
 
   private stamp(key: string, draw: () => Omit<MiniatureSource, 'palette'>, region: number, resolution: number, pad = 1.65) {
     const cached = this.cache.get(key);
-    if (cached) return cached;
+    if (cached) {
+      this.cache.delete(key);
+      this.cache.set(key,cached);
+      return cached;
+    }
     const source = draw();
     const [w, , d] = source.size;
     const span = w * pad, depth = d * pad;
@@ -58,8 +63,16 @@ export class Settlements {
       { width, height, span, pitch: 1.188, shadow: 0.39 });
     const ctx = createRaster(width, height);
     ctx.putImageData(new ImageData(pixels, width, height), 0, 0);
-    const stamp = { sheet: ctx.canvas, span, depth };
-    if (this.cache.size >= 184) this.cache.delete(this.cache.keys().next().value!);
+    // Restore the true plan depth of horizontal surfaces. At close zoom a
+    // shortened projection would leave open water between pier and ramp.
+    const stamp = { sheet: ctx.canvas, span, depth: span*height/(width*Math.sin(1.188)) };
+    this.cachePixels += width*height;
+    while ((this.cachePixels>6*1024*1024 || this.cache.size>=184) && this.cache.size>0) {
+      const oldest = this.cache.keys().next().value!;
+      const {sheet}=this.cache.get(oldest)!;
+      this.cachePixels-=sheet.width*sheet.height;
+      this.cache.delete(oldest);
+    }
     this.cache.set(key, stamp);
     return stamp;
   }
@@ -189,7 +202,7 @@ export class Settlements {
       const region = Math.floor(lot.style);
       const key = [type, tier, stage, region, view.scale >= 5 ? 0 : 1].join('-');
       const sprite = this.stamp(key, () => ({ ...facilityMesh(lot, view.scale >= 5 ? 0 : 1), size: FACILITY_SIZE[type] }),
-        region, type === 'airbase' || type === 'aircraftFactory' ? 448 : 232, 1.42);
+        region, view.scale>=5 ? (type === 'airbase' || type === 'aircraftFactory' ? 1024 : 704) : 304, 1.42);
       this.draw(ctx, sprite, lot.rect.x, lot.rect.z, lot.scale, lot.yaw);
       count++;
     }

@@ -178,6 +178,26 @@ try {
       cancelAnimationFrame(r.frameHandle);
       r.running = false;
       if (r.deviceReady) await r.device.queue.onSubmittedWorkDone();
+      if (canvas && !scene.preview && (scene.actors || scene.operation) && frame===(samples>1 ? -3 : 0)) {
+        // Cold draws use the coarse fallback. Wait only in the capture harness.
+        const library = r.canvas2d.units.library;
+        if(library) {
+          const pending = () => [...library.cache.values()].some(entry => entry.single);
+          while(pending()) {
+            if(performance.now()-begin>8000)throw Error('Overhead sheet did not load');
+            await new Promise(resolve=>requestAnimationFrame(resolve));
+          }
+          if(samples===1) {
+            r.running=true;
+            r.elapsed=14;
+            r.previousTime=1000;
+            r.framePacer.reset();
+            r.frame(1000+1000/30);
+            cancelAnimationFrame(r.frameHandle);
+            r.running=false;
+          }
+        }
+      }
       const ms = performance.now() - begin;
       const models = r.armyOverlays?.landUnits.filter(u => u.layer.count)
         .map(u => ({ design: u.family, count: u.layer.count, detail: u.model?.lods.length ?? 0 }));
