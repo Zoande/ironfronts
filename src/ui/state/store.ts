@@ -72,6 +72,7 @@ export interface WeatherState {
 
 /** One entry in a production or construction queue, 0 A.D.-style. */
 export interface QueueItem {
+  readonly targetTier?: number;
   readonly orderId: string;
   readonly id: string;
   readonly label: string;

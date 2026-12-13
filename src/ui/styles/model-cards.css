@@ -1,0 +1,56 @@
+/* Transparent studies share the light source across panels. The enamel frame
+   and rank remain separate so previews can be much smaller than a dossier. */
+.ifg-army-unit__portrait[data-model] {
+  --model-contact: rgba(15, 14, 8, .48);
+  display: grid;
+  place-items: center;
+  min-height: 0;
+  min-width: 0;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+}
+.ifg-army-unit__portrait[data-model] > img {
+  background: transparent;
+  filter: drop-shadow(0 2px 1.5px var(--model-contact));
+  object-fit: contain;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  object-position: center;
+  pointer-events: none;
+}
+.ifg-army-unit__visual .ifg-army-unit__portrait[data-model] {
+  background: radial-gradient(ellipse at 38% 44%, #635e4c, #35382e 55%, #1a1b16 81%);
+  padding: 11% 1% 4%;
+}
+.ifg-army-unit__visual .ifg-army-unit__portrait[data-model] > img {
+  transform: scale(1.01);
+}
+.ifg-army-unit__visual .ifg-army-unit__portrait:is([data-model^="infantry"], [data-model^="militia"]) > img {
+  object-position: bottom;
+  transform-origin: center bottom;
+  transform: scale(1.065);
+}
+.ifg-facility-card__icon {
+  display: block;
+  min-width: 0;
+}
+.ifg-facility-card__icon .ifg-army-unit__portrait[data-model],
+.ifg-workshop__art .ifg-army-unit__portrait[data-model] {
+  transform: scale(1.12);
+}
+.ifg-facility-card__icon > .ifg-icon { width: 100%; height: 100%; }
+.ifg-tech__unlock .ifg-army-unit__portrait[data-model],
+.ifg-dossier__unlocks .ifg-army-unit__portrait[data-model] {
+  --model-contact: rgba(35, 29, 13, .32);
+}
+.ifg-tech__node-visual:has(.ifg-army-unit__portrait) {
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  width: 49px;
+  height: 45px;
+}
+.ifg-tech__node:not(.is-next,.is-complete,.is-selected) .ifg-army-unit__portrait {
+  filter: saturate(.55) brightness(.84);
+}
+.ifg-tech__detail-visual {
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+}

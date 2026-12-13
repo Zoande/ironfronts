@@ -240,7 +240,8 @@ export function createTechnologyPanel(
         node.classList.toggle('is-researching', state.technology.slots.some((slot) =>
           slot !== null && slot.branch === branch && slot.targetLevel === candidate));
         const nodeIcon = el('span', 'ifg-tech__node-visual');
-        nodeIcon.append(createIcon(line.icon));
+        const study = branch && technologyUnlocks(branch, candidate)[0];
+        nodeIcon.append(study ? createUnitPortrait(study.id, study.label) : createIcon(line.icon));
         if (candidate > 1 && branch) nodeIcon.append(createRankInsignia(candidate, 'ifg-tech__node-rank'));
         node.append(nodeIcon, el('small', undefined, `Lvl. ${candidate}`));
         bindTooltip(node, () => ({
@@ -312,7 +313,9 @@ export function createTechnologyPanel(
     details.append(el('h3', undefined, 'Research details'));
     const detailHero = el('div', 'ifg-tech__detail-hero');
     const selectedVisual = el('span', 'ifg-tech__detail-visual');
-    selectedVisual.append(createIcon(selectedDef.icon));
+    const unlockedUnits = technologyUnlocks(selectedTechnology, selectedTechnologyLevel);
+    const study = unlockedUnits[0];
+    selectedVisual.append(study ? createUnitPortrait(study.id, study.label) : createIcon(selectedDef.icon));
     if (selectedTechnologyLevel > 1) selectedVisual.append(createRankInsignia(selectedTechnologyLevel, 'ifg-tech__detail-rank'));
     detailHero.append(selectedVisual);
     const detailCopy = el('span');
@@ -322,7 +325,7 @@ export function createTechnologyPanel(
     const unlocks = el('div', 'ifg-tech__unlocks');
     unlocks.append(el('small', undefined, 'Unlocks'));
     const unlockGrid = el('div', 'ifg-tech__unlock-grid');
-    for (const unlock of technologyUnlocks(selectedTechnology, selectedTechnologyLevel)) {
+    for (const unlock of unlockedUnits) {
       const tile = el('button', 'ifg-tech__unlock'); tile.type = 'button';
       const visual = el('span', 'ifg-tech__unlock-visual');
       visual.append(createUnitPortrait(unlock.id, unlock.label));

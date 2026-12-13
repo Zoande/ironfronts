@@ -1,3 +1,4 @@
+import { designFor } from '../../unit-art/collection/catalog';
 import type { RemoteGameSession } from '../client/remote-session';
 import type { ProjectedArmy } from '@ironfronts/protocol';
 import { aggregateTroopStat, armyActivityLabel, summarizeBattleFronts } from '../ui/army-presentation';
@@ -77,7 +78,8 @@ export function createSelectionViews(session: RemoteGameSession) {
       const carrier = Boolean(cargo);
       return {
         typeId: group.typeId,
-        visualTypeId: group.truck ? 'airplane-truck' : undefined,
+        visualTypeId: group.truck || carrier ? designFor(group.typeId, true)?.id
+          ?? (group.truck ? 'airplane-truck' : undefined) : undefined,
         cargo: carrier,
         label: cargo ? `${gameUnitLabel(group.typeId)} cargo`
           : group.truck ? `Airplane Truck · ${gameUnitLabel(group.typeId)}` : gameUnitLabel(group.typeId),
@@ -277,7 +279,7 @@ export function createSelectionViews(session: RemoteGameSession) {
       buildable: summary.isOwn ? constructionCatalogue(provinceId) : [],
       construction: buildings
         ? (session.state.constructionQueues[provinceId] as Array<WorkOrderView & { id: string; buildingId: BuildingId; targetTier?: number }> ?? []).map((o, i) => ({
-            orderId: o.id, id: o.buildingId, label: `${buildingLabel(o.buildingId)}${(o.targetTier ?? 1) > 1 ? ` Level ${o.targetTier}` : ''}`,
+            orderId: o.id, id: o.buildingId, targetTier: o.targetTier, label: `${buildingLabel(o.buildingId)}${(o.targetTier ?? 1) > 1 ? ` Level ${o.targetTier}` : ''}`,
             progress: i === 0 ? orderPercent(o) / 100 : 0, etaSeconds: i === 0 ? orderEtaSeconds(o, 'construction') : 0,
           }))
         : [],

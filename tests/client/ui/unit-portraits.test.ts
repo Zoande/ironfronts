@@ -1,8 +1,4 @@
-/**
- * Unit portraits: committed painterly PNGs (project owner) take precedence
- * over the inline SVG, which stays as the fallback for roster ids with no PNG
- * and for unknown ids. The old dev-only Call of War reference loader is gone.
- */
+/** Painted family cards remain the fallback for older hosts. */
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { unitPortraitMarkup } from '../../../src/ui/unit-portraits';
@@ -10,7 +6,7 @@ import { unitPortraitMarkup } from '../../../src/ui/unit-portraits';
 describe('unit portraits', () => {
   const source = readFileSync('src/ui/unit-portraits.ts', 'utf8');
 
-  it('bundles the raster portraits via an eager glob and prefers them', () => {
+  it('keeps the raster fallback ahead of the generic SVG', () => {
     expect(source).toContain("import.meta.glob('./assets/units/*.png'");
     expect(source).toMatch(/const raster = rasterPortrait\(unitFamilyId\(typeId\)\) \?\? rasterPortrait\(portraitFamily\(typeId\)\);\s*\n\s*if \(raster\)/);
   });

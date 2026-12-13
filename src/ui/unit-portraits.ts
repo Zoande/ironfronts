@@ -1,11 +1,6 @@
-/**
- * Unit portrait cards.
- *
- * Two committed layers, raster wins:
- *  - painted PNG portraits under `assets/units/<id>.png`;
- *  - SVG portraits and a generic fallback for unit IDs without painted art.
- */
+import { designFor } from '../../unit-art/collection/catalog';
 
+// The painted family cards and vector art remain usable on older asset hosts.
 const raw = import.meta.glob('./assets/units/*.svg', {
   eager: true, query: '?raw', import: 'default',
 }) as Record<string, string>;
@@ -50,17 +45,39 @@ export function unitPortraitMarkup(typeId: string): string {
   return portrait(portraitFamily(typeId)) ?? portrait('_fallback');
 }
 
-/**
- * A framed portrait element for a composition card. When a committed raster
- * portrait exists for this unit id it is placed straight into the DOM (the
- * bundled URL is cache-stable, so a panel re-render doesn't flash the image);
- * otherwise the inline SVG is used.
- */
-export function createUnitPortrait(typeId: string, label: string): HTMLElement {
+function portraitFrame(label: string): HTMLElement {
   const frame = document.createElement('span');
   frame.className = 'ifg-army-unit__portrait';
   frame.setAttribute('role', 'img');
   frame.setAttribute('aria-label', label);
+  return frame;
+}
+
+/** Only use ids from the unit or facility catalogues. Request one exact level
+ * per visible card, never preload the rest of the model collection. */
+export function study(model: string, label: string, fallback: () => HTMLElement): HTMLElement {
+  const frame = portraitFrame(label);
+  frame.dataset.model = model;
+  const img = document.createElement('img');
+  img.alt = '';
+  img.draggable = false;
+  img.addEventListener('error', () => {
+    delete frame.dataset.model;
+    frame.replaceChildren(fallback());
+  }, { once: true });
+  img.src = `${import.meta.env.BASE_URL}models/cards/${model}.webp`;
+  frame.append(img);
+  return frame;
+}
+
+export function createUnitPortrait(typeId: string, label: string): HTMLElement {
+  const design = designFor(typeId);
+  return design ? study(design.id, label, () => paintedPortrait(design.family, label))
+    : paintedPortrait(typeId, label);
+}
+
+function paintedPortrait(typeId: string, label: string): HTMLElement {
+  const frame = portraitFrame(label);
   const raster = rasterPortrait(unitFamilyId(typeId)) ?? rasterPortrait(portraitFamily(typeId));
   if (raster) {
     const img = document.createElement('img');

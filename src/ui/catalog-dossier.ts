@@ -1,5 +1,6 @@
+import { createBuildingPortrait } from './building-portraits';
 import { damagePerMinute, formatDamageRate } from './combat-format';
-import { createIcon, RESOURCE_ICON, type IconName } from './icons';
+import { createIcon, RESOURCE_ICON } from './icons';
 import { createRankInsignia, catalogueLevel } from './rank-insignia';
 import { createUnitPortrait, unitFamilyId, UNIT_ROLE_NOTE } from './unit-portraits';
 import { realSecondsForHours, type SimulationSpeedTrack } from '../game/session/simulation-speeds';
@@ -13,13 +14,6 @@ import { GAME_PACE } from '../game/session/pacing';
 import { bindWindowDrag } from './window-drag';
 
 type CatalogRecord = Record<string, unknown>;
-
-export const BUILDING_ICON: Record<BuildingId, IconName> = {
-  barracks: 'structure-barracks', tankPlant: 'structure-plant', ordnance: 'structure-ordnance',
-  shipyard: 'structure-shipyard', airbase: 'structure-airbase', aircraftFactory: 'structure-aircraft-factory',
-  missileSite: 'structure-missile', industry: 'structure-industry',
-  recruitmentOffice: 'structure-recruitment-office', fort: 'structure-fort',
-};
 
 const BUILDING_DESCRIPTION: Record<BuildingId, string> = {
   barracks: 'Trains infantry and militia. Higher tiers train them faster.',
@@ -214,7 +208,7 @@ export function createCatalogDossier(
     const bonuses = buildingBonuses(id, level);
     const capability = document.createElement('p');
     capability.textContent = bonuses.join(' · ');
-    body.replaceChildren(hero(createIcon(BUILDING_ICON[id] ?? 'industry'), name, `Structure · Level ${level}`, level),
+    body.replaceChildren(hero(createBuildingPortrait(id, level, name), name, `Structure · Level ${level}`, level),
       section('Description', Object.assign(document.createElement('p'), { textContent: BUILDING_DESCRIPTION[id] ?? 'A strategic provincial structure.' })),
       section('Attributes', overview),
       ...(unlockGrid.childElementCount ? [section('Trains', unlockGrid)] : []),

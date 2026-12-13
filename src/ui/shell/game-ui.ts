@@ -476,14 +476,14 @@ export function mountGameUi(store: UiStore, actions: GameUiActions): GameUiHandl
       army.speed, army.combatSpeed, army.resourceSpeed, Math.round(army.supply?.current ?? 0), army.supply?.connected,
       Math.round((army.health ?? 0) * 100), Math.round((army.strength ?? 0) * 100),
       Math.round(army.hp ?? 0), Math.round(army.maxHp ?? 0),
-      army.unitCount, army.canMove, army.moveDisabledReason ?? '', army.canAttack, army.canRetreat,
+      army.unitCount, army.transportLevel, army.transportShipCount, army.transportHealth, army.canMove, army.moveDisabledReason ?? '', army.canAttack, army.canRetreat,
       army.canSplit, army.canStop, JSON.stringify(army.upgradeQuote), army.upgrading,
       army.legalRetreatExits?.length ?? 0,
       army.artillery?.targetArmyId ?? '',
       army.artillery?.outgoingDamagePerGameHour === undefined ? ''
         : formatDamageRate(damagePerMinute(army.artillery.outgoingDamagePerGameHour, army.combatSpeed ?? 1)),
       Math.round(army.artillery?.targetHealth?.hp ?? -1), Math.round(army.artillery?.targetHealth?.maxHp ?? -1),
-      (army.groups ?? []).map((g) => `${g.typeId}:${g.count}:${Math.round(g.health * 100)}`).join(','),
+      (army.groups ?? []).map((g) => `${g.typeId}:${g.visualTypeId ?? ''}:${g.cargo ? 1 : 0}:${g.count}:${Math.round(g.health * 100)}`).join(','),
       (army.battleFronts ?? []).map((front) =>
         `${front.id}:${Math.round(front.friendlyHp)}:${Math.round(front.enemyHp)}:${Math.round(front.estimatedRealSeconds ?? 0)}`).join(','),
     ].join('|') : '';
