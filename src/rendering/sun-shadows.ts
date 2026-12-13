@@ -1,6 +1,7 @@
 import { mat4, vec3 } from 'gl-matrix';
 import type { QualityLevel } from '../graphics/quality';
 import type { StrategyCamera } from './camera';
+import { extractFrustumPlanes } from './visibility';
 import { FRAME_UNIFORM_BYTES } from './frame-uniforms';
 
 /**
@@ -46,6 +47,10 @@ export class SunShadows {
   private readonly frameValues = new Float32Array(FRAME_UNIFORM_BYTES / 4);
   private size = 0;
   active = false;
+  readonly planes = new Float32Array(24);
+  visibilityRevision = 0;
+  private cameraRevision = -1;
+  private direction = new Float32Array(3);
   world!: GPUBindGroup;
   readonly casters: GPUBindGroup;
 
@@ -88,6 +93,15 @@ export class SunShadows {
       const aspect = camera.viewportWidth / camera.viewportHeight;
       const span = 22 + distance * Math.max(1.68, Math.min(2.44, aspect * 1.03));
       const projection = sunProjection(camera.target, uniforms.subarray(36, 39), span, this.size);
+      // Project each frame. Retain the caster lists for small solar motion,
+      // with a margin on the clip planes outside the soft shadow-map edge.
+      if (this.cameraRevision !== camera.revision || this.direction.some((d,i)=>Math.abs(uniforms[36+i]-d)>.008)) {
+        this.cameraRevision = camera.revision;
+        this.direction.set(uniforms.subarray(36,39));
+        extractFrustumPlanes(projection, this.planes);
+        for (let i=3;i<24;i+=4) this.planes[i] += 3+span*.021;
+        this.visibilityRevision++;
+      }
       this.settings.set(projection);
       this.settings[17] = 1 / this.size;
       this.settings[18] = span / this.size;

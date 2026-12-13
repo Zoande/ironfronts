@@ -1,3 +1,4 @@
+import { tileGridWgsl, TILE_MASK } from './tile-grid';
 import { commonWgsl } from './common';
 
 export const POLITICAL_OVERVIEW_START_ALTITUDE = 3_000;
@@ -7,7 +8,7 @@ export const POLITICAL_OVERVIEW_MAX_STRENGTH = 0.82;
 export const POLITICAL_MAP_TINT_STRENGTH = 0.85;
 export const DIPLOMACY_CLOSE_TINT_STRENGTH = 0.3;
 
-export const terrainShader = commonWgsl + /* wgsl */ `
+export const terrainShader = commonWgsl + tileGridWgsl + /* wgsl */ `
 struct TerrainVertexInput {
   @location(0) grid: vec2f,
   @location(1) skirt: f32,
@@ -25,14 +26,16 @@ fn terrainVertex(input: TerrainVertexInput, @builtin(instance_index) instanceInd
   let chunksX = u32(uniforms.terrainInfo.x);
   let chunksY = u32(uniforms.terrainInfo.y);
   let chunksPerWorld = chunksX * chunksY;
-  let visibleChunk = visibleTerrainChunks[instanceIndex];
+  let code = visibleTerrainChunks[instanceIndex];
+  let visibleChunk = code & ${TILE_MASK}u;
+  let grid=tileUv(code,input.grid);
   let copyIndex = visibleChunk / chunksPerWorld;
   let chunkIndex = visibleChunk % chunksPerWorld;
   let chunkX = chunkIndex % chunksX;
   let chunkY = chunkIndex / chunksX;
   let mapUv = vec2f(
-    (f32(chunkX) + input.grid.x) / f32(chunksX),
-    (f32(chunkY) + input.grid.y) / f32(chunksY)
+    (f32(chunkX) + grid.x) / f32(chunksX),
+    (f32(chunkY) + grid.y) / f32(chunksY)
   );
   let copyOffset = f32(i32(copyIndex) - 1) * uniforms.map.x;
   let landCoverage = landAt(mapUv);
@@ -52,14 +55,14 @@ fn terrainVertex(input: TerrainVertexInput, @builtin(instance_index) instanceInd
   ground = mix(ground, max(ground, SEA_LEVEL + 0.12), atlas);
   let worldPosition = vec3f(
     mapUv.x * uniforms.map.x + copyOffset,
-    ground - input.skirt * 36.0,
+    ground - input.skirt * select(0.,36.,any(grid==vec2f(0))||any(grid==vec2f(1))),
     mapUv.y * uniforms.map.y
   );
   var output: TerrainVertexOutput;
   output.position = uniforms.viewProjection * vec4f(worldPosition, 1.0);
   output.worldPosition = worldPosition;
   output.mapUv = mapUv;
-  output.chunkUv = input.grid;
+  output.chunkUv = grid;
   return output;
 }
 

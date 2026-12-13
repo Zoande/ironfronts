@@ -1,3 +1,4 @@
+import { subdivisions } from '../shaders/tile-grid';
 import { FLORA, TOWN_MESHES } from '../../unit-art/scene/catalog';
 import { createTerrainMesh, type Mesh, uploadIndexedMesh, uploadMesh } from './scene-meshes';
 import { facilityMesh, type FacilityDesign } from './scenery/facilities';
@@ -45,13 +46,15 @@ export function createSceneGeometry(device: GPUDevice, manifest: WorldManifest, 
     roadVertexBuffer, roadIndexBuffer, hiddenConnectionVertexBuffer, hiddenConnectionIndexBuffer,
     waterwayVertexBuffer, waterwayIndexBuffer,
   } = buffers;
+  const grid = manifest.terrain.gridResolution;
+  const tileSize = (resolution: number, lod: number) => 1+(resolution-1)/subdivisions(lod,grid);
   const terrainMeshes = [65, 33, 17, 9, 129]
-    .map((resolution) => createTerrainMesh(device, resolution, true));
+    .map((resolution, lod) => createTerrainMesh(device, tileSize(resolution,lod), true));
   const polarCapMesh = createTerrainMesh(device, 65);
   // The finest coastal terrain grid uses the usual close-up water mesh.
   // Depth testing draws the waterline where the surfaces meet.
-  const waterMeshes = [manifest.terrain.gridResolution, 33, 17, 9]
-    .map((resolution) => createTerrainMesh(device, resolution));
+  const waterMeshes = [grid, 33, 17, 9, grid]
+    .map((resolution, lod) => createTerrainMesh(device, tileSize(resolution,lod)));
   const roadMesh = uploadIndexedMesh(device, 'terrain roads', roadVertexBuffer, roadIndexBuffer, manifest.buffers.roadIndices.count);
   const hiddenConnectionMesh = uploadIndexedMesh(device, 'floating hidden connections', hiddenConnectionVertexBuffer,
     hiddenConnectionIndexBuffer, manifest.buffers.hiddenConnectionIndices.count);

@@ -15,7 +15,8 @@ import type { ArmyMotionSample, ArmyPickEntry } from './army-motion';
 import { MapReferenceLayer } from './map-reference-layer';
 import { vec3 } from 'gl-matrix';
 import { StrategyCamera } from './camera';
-import { buildPropVisibility, buildTerrainVisibility, capVisibleInstances, SHORELINE_TERRAIN_LOD } from './chunk-visibility';
+import { TerrainTiles } from './terrain-tiles';
+import { buildPropVisibility, buildTerrainVisibility, capVisibleInstances } from './chunk-visibility';
 import {
   DEFAULT_QUALITY, QUALITY_LEVELS, QUALITY_PRESETS, resolveRenderPixelRatio,
   type FrameRateCap, type QualityLevel, type QualityPreset,
@@ -50,7 +51,7 @@ import type {
   CanonicalRoadNetworkMetadata, ProvinceRecord, WorldManifest,
 } from './types';
 import {
-  extractFrustumPlanes, sphereIntersectsFrustum, sphereIntersectsHorizontalWorldWindow, WORLD_COPY_INDICES, worldCopies,
+  boxIntersectsFrustum, castsIntoView, extractFrustumPlanes, sphereIntersectsFrustum, sphereIntersectsHorizontalWorldWindow, WORLD_COPY_INDICES, worldCopies,
 } from './visibility';
 import { sampleElevation, sampleWrappedField } from './world-sampling';
 import { collectMapNavigation } from '../graphics/map-navigation';
@@ -164,6 +165,10 @@ export class WorldRenderer {
   private politicalCache!: PoliticalCache;
   private countryColors!: Float32Array;
   private visibleTerrainBuffer!: GPUBuffer;
+  private terrainTiles!: TerrainTiles;
+  private casterTerrainRevision=-1;
+  private terrainChunkCounts: number[]=[];
+  private casterDraws: Array<{ firstInstance:number; instanceCount:number; lod:number }>=[];
   private terrainLodDraws: Array<{ firstInstance: number; instanceCount: number; lod: number }> = [];
   private lastTerrainVisibilityRevision = -1;
   private readonly frustumPlanes = new Float32Array(24);
@@ -730,9 +735,10 @@ export class WorldRenderer {
       size: FRAME_UNIFORM_BYTES,
       usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
     });
+    this.terrainTiles = new TerrainTiles(this.manifest, this.heightData);
     this.visibleTerrainBuffer = this.device.createBuffer({
       label: 'visible terrain chunks',
-      size: this.manifest.terrain.chunksX * this.manifest.terrain.chunksY * 3 * 4,
+      size: 2 * this.terrainTiles.capacity * Uint32Array.BYTES_PER_ELEMENT,
       usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
     });
     if (!this.manifest.world.wrapX && this.provinceCenterById.size === 0) {
@@ -1702,31 +1708,36 @@ export class WorldRenderer {
 
   private drawLandscapeProps(pass: GPURenderPassEncoder, pipeline: GPURenderPipeline): void {
     pass.setPipeline(pipeline);
+    const caster = pipeline === this.sunPipelines.props;
     // Graphics-quality scales prop draw + LOD distances down; low/medium
     // drop decorative road furniture entirely.
     const s = this.qualityPreset.propDistanceScale;
     const d2 = (a: number, b: number): [number, number] => [a * s, b * s];
     if (this.performanceLayers.trees) {
-      this.drawPropChunks(pass, this.trees, this.manifest.propChunks.trees, this.geometry.treeMeshes, 'trees', 2_950 * s, d2(123, 364));
+      this.drawPropChunks(pass, this.trees, this.manifest.propChunks.trees, this.geometry.treeMeshes, 'trees', 2_950 * s, d2(123, 364), caster);
     }
     if (this.performanceLayers.buildings) {
-      this.drawPropChunks(pass, this.buildings, this.manifest.propChunks.buildings, this.geometry.buildingMeshes, 'buildings', 3_050 * s, d2(178, 537));
+      this.drawPropChunks(pass, this.buildings, this.manifest.propChunks.buildings, this.geometry.buildingMeshes, 'buildings', 3_050 * s, d2(178, 537), caster);
       const facilities = this.facilityLayer;
       if (facilities) this.drawPropChunks(pass, facilities.layer, facilities.ranges, facilities.meshes,
-        'buildings', 3_050 * s, d2(129, 469));
+        'buildings', 3_050 * s, d2(129, 469), caster);
     }
     if (this.performanceLayers.roadFurniture && this.qualityPreset.furniture) {
-      this.drawPropChunks(pass, this.lamps, this.manifest.propChunks.lamps, [this.geometry.lampMeshes], 'roadFurniture', 650 * s, d2(102, 274));
-      this.drawPropChunks(pass, this.barriers, this.manifest.propChunks.barriers, [this.geometry.barrierMeshes], 'roadFurniture', 650 * s, d2(102, 274));
-      this.drawPropChunks(pass, this.signs, this.manifest.propChunks.signs, [this.geometry.signMeshes], 'roadFurniture', 650 * s, d2(102, 274));
+      this.drawPropChunks(pass, this.lamps, this.manifest.propChunks.lamps, [this.geometry.lampMeshes], 'roadFurniture', 650 * s, d2(102, 274), caster);
+      this.drawPropChunks(pass, this.barriers, this.manifest.propChunks.barriers, [this.geometry.barrierMeshes], 'roadFurniture', 650 * s, d2(102, 274), caster);
+      this.drawPropChunks(pass, this.signs, this.manifest.propChunks.signs, [this.geometry.signMeshes], 'roadFurniture', 650 * s, d2(102, 274), caster);
     }
   }
 
   private drawSun(pass: GPURenderPassEncoder): void {
     const pipelines = this.sunPipelines;
+    if (this.casterTerrainRevision !== this.shadows.visibilityRevision) {
+      this.casterTerrainRevision = this.shadows.visibilityRevision;
+      this.casterDraws = this.visibleTiles(this.shadows.planes, this.terrainTiles.capacity).draws;
+    }
     if (this.performanceLayers.terrain) {
       pass.setPipeline(pipelines.terrain);
-      for (const draw of this.terrainLodDraws) {
+      for (const draw of this.casterDraws) {
         const mesh = this.geometry.terrainMeshes[draw.lod];
         pass.setVertexBuffer(0, mesh.vertex);
         pass.setIndexBuffer(mesh.index, 'uint16');
@@ -1749,14 +1760,24 @@ export class WorldRenderer {
   private drawScene(pass: GPURenderPassEncoder, visibleLabelGlyphs: number): void {
     pass.setBindGroup(0, this.shadows.world);
     if (this.manifest.world.wrapX) {
-      pass.setPipeline(this.polarCapPipeline);
-      pass.setVertexBuffer(0, this.geometry.polarCapMesh.vertex);
-      pass.setIndexBuffer(this.geometry.polarCapMesh.index, 'uint16');
-      pass.drawIndexed(this.geometry.polarCapMesh.indexCount, 6);
-      this.recordIndexedDraw('polarCaps', this.geometry.polarCapMesh.indexCount, 6);
+      const { width, height }=this.manifest.world;
+      const mesh=this.geometry.polarCapMesh;
+      let bound=false;
+      for(let i=0;i<6;i++) {
+        const x=(i%3-.5)*width, z=i<3?-1196:height+1196;
+        if(!boxIntersectsFrustum(this.frustumPlanes,x,11,z,width*.5,16,1206)) continue;
+        if(!bound){
+          pass.setPipeline(this.polarCapPipeline);
+          pass.setVertexBuffer(0,mesh.vertex);
+          pass.setIndexBuffer(mesh.index,'uint16');
+          bound=true;
+        }
+        pass.drawIndexed(mesh.indexCount,1,0,0,i);
+        this.recordIndexedDraw('polarCaps', mesh.indexCount, 1);
+      }
     }
-    this.frameWorkload.visibleChunks.terrain = this.terrainLodDraws.reduce((sum, draw) => sum + draw.instanceCount, 0);
-    for (const draw of this.terrainLodDraws) this.frameWorkload.lodInstances.terrain[draw.lod] += draw.instanceCount;
+    this.frameWorkload.visibleChunks.terrain = this.terrainChunkCounts.reduce((sum, n) => sum+n, 0);
+    this.terrainChunkCounts.forEach((n, i) => { this.frameWorkload.lodInstances.terrain[i] += n; });
     if (this.performanceLayers.terrain) {
       pass.setPipeline(this.terrainPipeline);
       for (const draw of this.terrainLodDraws) {
@@ -1771,7 +1792,7 @@ export class WorldRenderer {
     if (this.performanceLayers.ocean) {
       pass.setPipeline(this.waterPipeline);
       for (const draw of this.terrainLodDraws) {
-        const mesh = this.geometry.waterMeshes[draw.lod === SHORELINE_TERRAIN_LOD ? 0 : draw.lod];
+        const mesh = this.geometry.waterMeshes[draw.lod];
         pass.setVertexBuffer(0, mesh.vertex);
         pass.setIndexBuffer(mesh.index, 'uint16');
         pass.drawIndexed(mesh.indexCount, draw.instanceCount, 0, 0, draw.firstInstance);
@@ -1916,11 +1937,14 @@ export class WorldRenderer {
     category: RenderCategory,
     maximumDistance: number,
     lodDistances: [number, number],
+    caster: boolean,
   ): void {
     if (this.camera.position[1] > maximumDistance * 1.15) return;
-    const viewKey = String(category);
-    const view = getVisibleInstanceView(this.device, this.instanceLayout, layer, viewKey, category);
-    if (view.revision !== this.camera.revision) {
+    const planes = caster ? this.shadows.planes : this.frustumPlanes;
+    const revision = caster ? this.shadows.visibilityRevision : this.camera.revision;
+    const viewKey = caster ? 'sun '+category : String(category);
+    const view = getVisibleInstanceView(this.device, this.instanceLayout, layer, viewKey, viewKey);
+    if (view.revision !== revision) {
       const budget = category === 'trees'
         ? this.qualityPreset.treeInstanceBudget
         : category === 'buildings'
@@ -1934,10 +1958,17 @@ export class WorldRenderer {
         this.camera.position,
         maximumDistance,
         lodDistances,
-        (centerX, centerZ, radius) => this.chunkIntersectsView(centerX, centerZ, radius),
+        (x,z,r) => caster ? sphereIntersectsFrustum(planes,x,this.sampleHeight(x,z),z,r)
+          : this.chunkIntersectsView(x,z,r),
         layer.scenery,
+        (x,z,r,top) => {
+          const y = Math.max(.7,this.sampleHeight(x,z));
+          const center=y+top*.5-1, h=top*.5+2;
+          return boxIntersectsFrustum(planes,x,center,z,r,h,r)
+            && (!caster || castsIntoView(this.frustumPlanes, this.environment.lighting.sunDirection,x,center,z,r,h));
+        },
       ), budget);
-      updateVisibleInstanceView(this.device.queue, view, this.camera.revision, visibility);
+      updateVisibleInstanceView(this.device.queue, view, revision, visibility);
     }
     if (category === 'trees') this.frameWorkload.visibleChunks.trees += view.visibleChunks;
     else if (category === 'buildings') this.frameWorkload.visibleChunks.buildings += view.visibleChunks;
@@ -2053,23 +2084,24 @@ export class WorldRenderer {
   private updateVisibleTerrainChunks(): void {
     if (this.lastTerrainVisibilityRevision === this.camera.revision) return;
     this.lastTerrainVisibilityRevision = this.camera.revision;
-    const visibility = buildTerrainVisibility(
-      this.manifest,
-      this.camera.position,
-      (x, z) => this.sampleHeight(x, z),
-      (centerX, centerZ, radius) => this.chunkIntersectsView(centerX, centerZ, radius),
+    extractFrustumPlanes(this.camera.viewProjection, this.frustumPlanes);
+    this.frustumPlanesRevision = this.camera.revision;
+    const visibility=this.visibleTiles(this.frustumPlanes,0);
+    this.terrainLodDraws=visibility.draws;
+    this.terrainChunkCounts=visibility.chunks;
+  }
+
+  private visibleTiles(planes:Float32Array,base:number) {
+    const coarse = buildTerrainVisibility(
+      this.manifest, this.camera.position, (x,z) => this.sampleHeight(x,z),
+      (x,z,r) => sphereIntersectsHorizontalWorldWindow(x,r,this.camera.target[0],this.manifest.world.width)
+        && sphereIntersectsFrustum(planes,x,this.sampleHeight(x,z),z,r),
       this.qualityPreset.terrainLodScale,
     );
-    this.terrainLodDraws = visibility.draws;
-    if (visibility.instances.length) {
-      this.device.queue.writeBuffer(
-        this.visibleTerrainBuffer,
-        0,
-        visibility.instances.buffer as ArrayBuffer,
-        visibility.instances.byteOffset,
-        visibility.instances.byteLength,
-      );
-    }
+    const visibility=this.terrainTiles.visible(coarse,planes,base);
+    const ids=visibility.instances;
+    if(ids.length)this.device.queue.writeBuffer(this.visibleTerrainBuffer,base*4,ids);
+    return visibility;
   }
 
   private drawChunkedInfrastructure(

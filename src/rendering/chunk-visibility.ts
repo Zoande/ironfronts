@@ -79,6 +79,7 @@ export function buildPropVisibility(
   lodDistances: [number, number],
   intersectsView: (centerX: number, centerZ: number, radius: number) => boolean,
   scenery?: InstanceLayer['scenery'],
+  intersectsInstance?:(x:number,z:number,radius:number,height:number)=>boolean,
 ): PropVisibility {
   const chunksX = manifest.propChunks.chunksX;
   const chunksY = manifest.propChunks.chunksY;
@@ -122,9 +123,9 @@ export function buildPropVisibility(
             total++;
             continue;
           }
-          // A single chunk can span the whole screen. Classify each tree or
-          // plot by its own position before selecting a mesh. Larger bounds
-          // include the area where an off-screen object may cast a shadow.
+          // A single chunk can span the whole screen. Classify each tree
+          // or plot by its own position before selecting a mesh. The sun
+          // now gets a separate view, including off-screen casters.
           const i = id * 8;
           const x = records[i] + copyOffset, z = records[i + 1];
           const dx = x - cameraPosition[0], dz = z - cameraPosition[2];
@@ -140,8 +141,16 @@ export function buildPropVisibility(
             if (d2 > mid2 * 4 && ((Math.imul(id, 2654435761) >>> 0) / 4294967296) >
               Math.max(0.27, mid2 * 4 / d2)) continue;
           }
-          const radius = kind === 0 ? 11 : kind === 1 ? 18 : kind === 5 ? 43 : 5;
-          if (!intersectsView(x, z, radius + (d2 < near2 * 1.8 ? 8 : 0))) continue;
+          if (intersectsInstance) {
+            // Local height above terrain. Include foundations, wind and the
+            // tallest silhouette for that category at this instance scale.
+            const size = records[i+2];
+            const radius = kind === 0 ? size*4.9+.38 : kind === 1 || kind === 5
+              ? .6*Math.hypot(size,records[i+4])+1.3 : 3.5;
+            const top = kind === 0 ? size*9.15*Math.max(.9,records[i+5])+.35 :
+              kind === 1 || kind === 5 ? 4.3+2.35*records[i+3] : 6.4;
+            if (!intersectsInstance(x,z,radius,top)) continue;
+          } else if (!intersectsView(x,z,kind===0 ? 11 : kind===1 ? 18 : kind===5 ? 43 : 5)) continue;
           const level = Math.min(d2 < near2 ? 0 : d2 < mid2 ? 1 : 2, buckets[meshGroup].length - 1);
           buckets[meshGroup][level].push(copy * layerCount + id);
           total++;

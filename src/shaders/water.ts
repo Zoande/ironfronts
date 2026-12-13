@@ -1,6 +1,7 @@
+import { tileGridWgsl, TILE_MASK } from './tile-grid';
 import { commonWgsl } from './common';
 
-export const waterShader = commonWgsl + /* wgsl */ `
+export const waterShader = commonWgsl + tileGridWgsl + /* wgsl */ `
 struct WaterVertexInput {
   @location(0) grid: vec2f,
   @location(1) skirt: f32,
@@ -17,12 +18,14 @@ fn waterVertex(input: WaterVertexInput, @builtin(instance_index) instanceIndex: 
   let chunksX = u32(uniforms.terrainInfo.x);
   let chunksY = u32(uniforms.terrainInfo.y);
   let chunksPerWorld = chunksX * chunksY;
-  let visibleChunk = visibleTerrainChunks[instanceIndex];
+  let code = visibleTerrainChunks[instanceIndex];
+  let visibleChunk = code & ${TILE_MASK}u;
+  let grid=tileUv(code,input.grid);
   let copyIndex = visibleChunk / chunksPerWorld;
   let chunkIndex = visibleChunk % chunksPerWorld;
   let chunkX = chunkIndex % chunksX;
   let chunkY = chunkIndex / chunksX;
-  let uv = vec2f((f32(chunkX) + input.grid.x) / f32(chunksX), (f32(chunkY) + input.grid.y) / f32(chunksY));
+  let uv = vec2f((f32(chunkX) + grid.x) / f32(chunksX), (f32(chunkY) + grid.y) / f32(chunksY));
   let copyOffset = f32(i32(copyIndex) - 1) * uniforms.map.x;
   let xz = vec2f(uv.x * uniforms.map.x + copyOffset, uv.y * uniforms.map.y);
   let bank = bankFieldAt(uv);
