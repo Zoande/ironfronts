@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { collection, designNumber, designFor, levelCounts, isAirframe, published } from '../../unit-art/collection/catalog';
 import type { Carving } from '../../unit-art/collection/sculpt';
+import { groundPitch } from '../../unit-art/collection/attitude';
 import { hullSize,hullClearance } from '../../unit-art/collection/tonnage';
 import { transportSize, STOW_X } from '../../unit-art/collection/berths';
 import { carve } from '../../unit-art/collection/workshop';
@@ -30,6 +31,46 @@ function inspect(c: Carving, id: string) {
   expect(radius).toBeLessThan(32);
   expect(radius).toBeGreaterThan(.1);
   return { radius, minY, maxY };
+}
+
+function engineClearance(model: Carving, id:string, pitch:number) {
+  const {vertices:v,indices:f,bones,weights}=model;
+  const c=Math.cos(pitch),s=Math.sin(pitch);
+  const hubs=bones.map((b,node)=>({node,at:b.at,name:b.name,r:0})).filter(h=>h.name.startsWith('Propeller'));
+  for(const hub of hubs) {
+    const [x,y,z]=hub.at;
+    const radial=(j:number)=>Math.hypot(v[j]-x,c*(v[j+1]-y)-s*(v[j+2]-z));
+    const depth=(j:number)=>s*(v[j+1]-y)+c*(v[j+2]-z);
+    for(let i=0;i<weights.length;i++) if(weights[i]===hub.node)hub.r=Math.max(hub.r,radial(i*7));
+    expect(y-hub.r*c,id+' propeller clearance').toBeGreaterThan(.065);
+    // Intersect every static triangle with the propeller plane, excluding
+    // the centre bearing. This also catches the wing clipping the blades.
+    let strikes=0;
+    for(let i=0;i<f.length;i+=3) {
+      if(weights[f[i]]!==bones[hub.node].parent)continue;
+      const a=f[i]*7,b=f[i+1]*7,d=f[i+2]*7;
+      const za=depth(a),zb=depth(b),zd=depth(d);
+      if(Math.min(za,zb,zd)>.015||Math.max(za,zb,zd)<-.015)continue;
+      for(const plane of [-.015,0,.015]){
+        const span:[number,number][]=[];
+        for(const [u,w] of [[a,b],[b,d],[d,a]]) {
+          const t=(plane-depth(u))/(depth(w)-depth(u));
+          if(!(t>=0&&t<=1))continue;
+          span.push([v[u]-x+t*(v[w]-v[u]),c*(v[u+1]-y+t*(v[w+1]-v[u+1]))-s*(v[u+2]-z+t*(v[w+2]-v[u+2]))]);
+        }
+        if(span.length<2)continue;
+        const [[px,py],[qx,qy]]=span;
+        const dx=qx-px,dy=qy-py;
+        const t=Math.max(0,Math.min(1,-(px*dx+py*dy)/Math.max(1e-10,dx*dx+dy*dy)));
+        const lo=Math.hypot(px+dx*t,py+dy*t);
+        const hi=Math.max(Math.hypot(px,py),Math.hypot(qx,qy));
+        if(lo<hub.r+.01&&hi>hub.r*.206)strikes++;
+      }
+    }
+    expect(strikes,id+' '+hub.name).toBe(0);
+  }
+  for(const a of hubs)for(const b of hubs)if(a.node<b.node)
+    expect(Math.abs(a.at[0]-b.at[0]),id+' propeller spacing').toBeGreaterThan(a.r+b.r);
 }
 
 function outlines(model: Carving, span: number, aim: number) {
@@ -100,6 +141,7 @@ describe('campaign miniatures',()=>{
           triangles=m.indices.length/3;
         }
         const sizes=lods.map(m=>inspect(m,design.id));
+        if(isAirframe(family))for(const m of lods) engineClearance(m,design.id,groundPitch(family,design.level));
         const water=hullSize(design);
         if(water) {
           const margin=hullClearance(design)!;
