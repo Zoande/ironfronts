@@ -26,11 +26,15 @@ import { SpatialIndex } from '../game/spatial-index';
 import { relationKey } from '../game/game-state';
 import { treatyHasArticle } from '../game/treaty-rules';
 import { displayedPosition, displayedYaw, turnDelta } from '../rendering/exchange-pose';
-import { displayedVessel,type VesselLeg, transferActor, transferProgress, shorePoint, type TransferSite } from '../rendering/shore-transfer';
+import { POSE_SIZE } from '../shaders/actor-support';
+import { boardingOrder, deckRepresentative, dockingLeg, lashCargo, LOOK_AHEAD, passengerLeg, transported, writeGangway } from '../rendering/shore-convoy';
+import { displayedVessel,type VesselLeg, transferProgress, shorePoint, type TransferSite } from '../rendering/shore-transfer';
 import { ColumnRoute } from '../rendering/column-route';
 import { contactSize, GroundMotion, nearestClearSlot, type GroundPose } from '../rendering/ground-clearance';
 import { Fieldworks, approachAmount, fieldSlot, isFoot, deploymentSeconds } from '../rendering/engagement-motion';
 import { stoppedColumnOffset } from '../rendering/land-contact-formation';
+
+const isEscort = (kind:number) => kind>=9 && kind<=12;
 
 export function createArmyPresentation(
   session: RemoteGameSession,
@@ -55,6 +59,7 @@ export function createArmyPresentation(
   const lastVessels=new Map<string,VesselLeg>();
   const embarkationPiers = new Float32Array(256 * 16);
   const shoreProps=new Float32Array(256*16);
+  let poses:Float32Array=new Float32Array(4096*POSE_SIZE);
   let designs:Float32Array=new Float32Array(4096);
   let meshDetails:Float32Array=new Float32Array(4096*2);
   const reactions=new Map<string,number>();
@@ -387,15 +392,13 @@ export function createArmyPresentation(
       if(reservation)activeDocks.add(army.id);
       const progress=phaseInfo?transferProgress(phaseInfo,motionNow):0;
       const unloading=phaseInfo?.kind==='disembarking';
-      if(site){
+      const crossing = site && phaseInfo ? { site, level: army.composition?.transport?.level ?? 0,
+        duration: phaseInfo.durationMs, progress, unloading, now: renderer.unitAnimationTime } : undefined;
+      if(site && crossing){
         const marker=shorePoint(site,site.length*.4,0);
         Object.assign(armyMotion,marker,{targetX:marker.x,targetZ:marker.z,remainingMs:0});
         if(selected && selectedArmyIds.size===1)selectedCenter=armyMotion;
-        if (phaseInfo?.kind === 'embarking' && pierCount < 256) {
-          const offset = pierCount++ * 16;
-          embarkationPiers.set([site.stage.x, site.stage.z, site.quay ? 1 : 2,
-            site.length - 3.1, site.height + .18, 1, 0, site.heading], offset);
-        }
+        if (pierCount < 256) writeGangway(embarkationPiers, pierCount++, crossing);
       }
       displayedPositions.set(army.id, armyMotion);
 
@@ -422,12 +425,14 @@ export function createArmyPresentation(
       if (clusterSuppressed.has(army.id)) continue;
       armyMarkerScratch = growFloat32Buffer(armyMarkerScratch, cursor + 28);
       let formation: ReturnType<typeof buildArmyFormation> = [];
+      let passengerDesign: typeof formation[number] | undefined;
       let compositionRows: ReturnType<typeof buildArmyCompositionRows> = [];
       if (identified) {
         const comp = army.composition;
         const convoy = army.status === 'atSea' ? comp?.transport : undefined;
         const cargo = new Set(convoy?.cargo.map(group => group.typeId));
-        const groups = (comp?.groups ?? []).filter(group => !cargo.has(group.typeId));
+        const groups = (comp?.groups ?? []).filter(group => !cargo.has(group.typeId))
+          .map(group => unloading ? transported(group) : group);
         if (convoy) groups.push({ typeId: transportDesign(convoy.level).id, count: convoy.shipCount, health: convoy.health });
         const key = armyCompositionKey(groups);
         const cached = armyPresentationCache.get(army.id);
@@ -441,11 +446,13 @@ export function createArmyPresentation(
         }
         // A convoy uses one hull representative while escort families keep their own slots.
         if(convoy){
+          const manifest=(comp?.groups ?? []).filter(group=>cargo.has(group.typeId)).map(transported);
+          passengerDesign=deckRepresentative(buildArmyFormation(manifest));
           const lead=formation.findIndex(g=>g.kind===5);
           formation=formation.filter((g,i)=>g.kind!==5 || i===lead);
         }
         if(site && formation.length && phaseInfo){
-          formation=[...formation,{kind:5,design:transportDesign(comp?.transport?.level),count:1,health:army.composition?.health??1}];
+          formation=[...boardingOrder(formation),{kind:5,design:transportDesign(comp?.transport?.level),count:1,health:army.composition?.health??1}];
         }
       }
       armyMarkerScratch.fill(0, cursor, cursor + 28);
@@ -594,9 +601,14 @@ export function createArmyPresentation(
         const province=renderer.provinceIdAtWorld(armyMotion.x,armyMotion.z);
         const rally=land && !closeCombat && !marching && fought.has(army.id) &&
           session.state.provinceOwners[province]===army.ownerCountryId ? renderer.provinceCenter(province) : null;
-        armyModelScratch = growFloat32Buffer(armyModelScratch, modelCursor + formation.length * 16);
-        meshDetails=growFloat32Buffer(meshDetails,2*(modelCount+formation.length));
-        designs=growFloat32Buffer(designs,modelCount+formation.length);
+        const capacity = modelCount + formation.length + (passengerDesign ? 1 : 0);
+        const passengers = crossing ? formation.filter(g=>g.kind!==5 && !isEscort(g.kind)).length : 0;
+        let passenger=0;
+        armyModelScratch = growFloat32Buffer(armyModelScratch, capacity * 16);
+        meshDetails=growFloat32Buffer(meshDetails,2*capacity);
+        designs=growFloat32Buffer(designs,capacity);
+        poses=growFloat32Buffer(poses,capacity*POSE_SIZE);
+        poses.fill(0,modelCount*POSE_SIZE,capacity*POSE_SIZE);
         for (let index = 0; index < formation.length; index += 1) {
           const group = formation[index];
           const family=group.design.family;
@@ -629,53 +641,49 @@ export function createArmyPresentation(
           let legSeconds=armyMotion.remainingMs/1000;
           let placing=false, traversing=false;
           let modelHeading=heading,fromHeading=previousHeading??heading;
-          let transferAlpha=1,endAlpha=1,deck=-1,endDeck=-1;
-          const handling=!!(site && phaseInfo);
-          if(site && phaseInfo){
-            const now=renderer.unitAnimationTime;
+          const handling=!!crossing && !isEscort(group.kind);
+          if(crossing && handling){
+            const { site, now } = crossing;
+            legSeconds = LOOK_AHEAD;
             if(group.kind===5){
-              x=targetX=site.berth.x;z=targetZ=site.berth.z;
-              modelHeading=fromHeading=site.heading+Math.PI/2;
-              transferAlpha=unloading?Math.min(1,(1-progress)/.14):Math.min(1,progress/.10);
-              const future=Math.min(1,progress+460/Math.max(1,phaseInfo.durationMs));
-              endAlpha=unloading?Math.min(1,(1-future)/.14):Math.min(1,future/.10);
-              if(unloading && arrival && progress*phaseInfo.durationMs<1250){
-                const approach=arrival,berth=site.berth;
-                const tween=(ms:number)=>{
-                  const t=Math.min(1,ms/1250),f=t*t*(3-2*t);
-                  return {x:approach.x+wrappedDeltaX(approach.x,berth.x,worldW)*f,z:approach.z+(berth.z-approach.z)*f,
-                    heading:dampAngle(approach.heading,site!.heading+Math.PI/2,f)};
-                };
-                const current=tween(progress*phaseInfo.durationMs),end=tween(progress*phaseInfo.durationMs+460);
-                const safe=renderer.placeNavalModel(5,{start:current,end},{start:berth,end:berth},{x:forwardX,z:forwardZ},group.design);
-                if(safe){
-                  x=safe.start.x;z=safe.start.z;targetX=safe.end.x;targetZ=safe.end.z;legSeconds=.46;
-                  fromHeading=current.heading;modelHeading=end.heading;
-                }
-              }
-              lastVessels.set(army.id,{x,z,endX:targetX,endZ:targetZ,heading:fromHeading,turnTo:modelHeading,at:now,duration:legSeconds});
+              const { start, end } = dockingLeg(crossing, arrival, routeWidth);
+              const berth = site.berth;
+              const desired = renderer.placeNavalModel(5, { start, end }, { start: berth, end: berth },
+                { x: Math.sin(start.heading), z: -Math.cos(start.heading) }, group.design);
+              x = desired?.start.x ?? berth.x; z = desired?.start.z ?? berth.z;
+              targetX = desired?.end.x ?? berth.x; targetZ = desired?.end.z ?? berth.z;
+              fromHeading = start.heading; modelHeading = end.heading;
+              lastVessels.set(army.id, { x, z, endX: targetX, endZ: targetZ, heading: fromHeading,
+                turnTo: modelHeading, at: now, duration: legSeconds });
             } else {
-              const queue=shorePoint(site,-5-index*7,(index%2===0?-1:1)*2.4);
-              const legal=nearestClearSlot({...queue,heading:site.heading},{...site.stage,heading:site.heading},
-                (qx,qz,h,pad)=>renderer.clearGroundPose(qx,qz,h,group.kind,pad))??site.stage;
-              const pose=(t:number)=>transferActor(site!,legal,index,formation.length-1,isFoot(group.kind),t,
-                phaseInfo.durationMs,unloading,phase);
-              const start=pose(progress),end=pose(Math.min(1,progress+460/Math.max(1,phaseInfo.durationMs)));
-              x=start.x;z=start.z;targetX=end.x;targetZ=end.z;legSeconds=.46;
-              if(start.deck<0 && renderer.clearGroundPose(x,z,start.heading,group.kind)){
+              const apron = site.apron ?? 0;
+              const heading = site.heading;
+              const row = Math.floor(passenger / 2);
+              const lane = (unloading ? 1 : -1) * (passenger % 2 ? -1 : 1);
+              const target = shorePoint(site, -apron - 6 - row * 8, lane * (unloading ? 6.4 : 3.2));
+              const gate = shorePoint(site, -apron, 0);
+              const radius = Math.hypot(...contactSize(group.kind));
+              const legal = nearestClearSlot({ ...target, heading }, { ...target, heading },
+                (qx,qz,h,pad)=>renderer.clearGroundPose(qx,qz,h,group.kind,pad)
+                  && assigned.every(other=>wrappedDistance(qx,qz,other.x,other.z,routeWidth)>radius+other.radius+.5))
+                ?? { ...gate, heading };
+              assigned.push({ ...legal, radius });
+              const leg = passengerLeg(crossing, legal, passenger++, passengers, isFoot(group.kind), phase,
+                (x,z)=>renderer.sampleHeight(x,z));
+              const { start, end } = leg;
+              if(!start.visible && !end.visible) continue;
+              poses.set(leg.pose,modelCount*POSE_SIZE);
+              x=start.x;z=start.z;targetX=end.x;targetZ=end.z;
+              if(start.onLand && renderer.clearGroundPose(x,z,start.heading,group.kind)){
                 fieldMotion.rebase(modelKey,start,now);
               }
-              modelHeading=end.heading;fromHeading=start.heading;transferAlpha=start.opacity;endAlpha=end.opacity;
-              if(start.deck>=0 || end.deck>=0){
-                deck=start.deck>=0?start.deck:renderer.sampleHeight(x,z);
-                endDeck=end.deck>=0?end.deck:renderer.sampleHeight(targetX,targetZ);
-              }
-              traversing=Math.hypot(targetX-x,targetZ-z)>.025;
-              if(start.crate && transferAlpha>.1){
-                const cx=x+.64*Math.sin(start.heading),cz=z-.64*Math.cos(start.heading);
-                prop([cx,cz,3,1,0,transferAlpha,0,start.heading,targetX-x,targetZ-z,now,deck,endDeck]);
+              modelHeading=end.heading;fromHeading=start.heading;
+              if(start.crate || end.crate){
+                prop([x,z,3,1,leg.a,1,leg.b,start.heading,targetX-x,targetZ-z,now,
+                  start.wave,end.wave,end.heading,site.berth.x,site.berth.z]);
               }
             }
+            traversing=Math.hypot(targetX-x,targetZ-z)>.025;
           } else if(land){
             const center=rally?{x:rally[0],z:rally[1]}:armyMotion;
             const lookahead=Math.min(1,.46/Math.max(.001,legSeconds));
@@ -761,13 +769,8 @@ export function createArmyPresentation(
           activeModelKeys.add(modelKey);
           designs[modelCount]=group.design.index;
           meshDetails[modelCount*2]=isFoot(group.kind)?(reactions.get(modelKey)??-1)+1:fromHeading;
-          meshDetails[modelCount*2+1]=transferAlpha===endAlpha?transferAlpha:
-            -1-(Math.round(transferAlpha*255)|(Math.round(endAlpha*255)<<8));
-          if(deck>=0){
-            const quantize=(h:number)=>Math.max(0,Math.min(4095,Math.round(h*16)));
-            meshDetails[modelCount*2]=-1-(quantize(deck)+4096*quantize(endDeck));
-          }
-          if(handling && Math.max(transferAlpha,endAlpha)>.1){
+          meshDetails[modelCount*2+1]=1;
+          if(handling || (group.kind===5 && passengerDesign)){
             armyPickScratch.push({id:army.id,x,z,targetX,targetZ,remainingMs:legSeconds*1000});
           }
           const previous = previousArmyModelPositions.get(modelKey) ?? { x, z };
@@ -787,7 +790,7 @@ export function createArmyPresentation(
             | (army.status === 'retreating' ? 4 : 0)
             | (army.composition?.airMode === 'airborne' ? 128 : 0)
             | (army.composition?.airMode === 'airborne' && army.status === 'idle' ? 64 : 0)
-            | (handling ? 64 : 0) | (deck>=0 ? 1<<21 : 0) | (placing ? 32 : 0) | (group.kind!==17 && !placing && (army.status === 'engaged' || (opponent && (!marching || navalPulse))) ? 8 : 0);
+            | (handling ? 64 : 0) | (placing ? 32 : 0) | (group.kind!==17 && !placing && (army.status === 'engaged' || (opponent && (!marching || navalPulse))) ? 8 : 0);
           let elevation=0;
           const flakTarget=group.kind===13 && observed?.air && Date.now()-observed.at<1400
             ? session.state.armies[observed.target] : undefined;
@@ -849,7 +852,7 @@ export function createArmyPresentation(
           landTravel.set(modelKey, travelled);
           armyModelScratch[modelCursor + 8] = flakTarget?.contact==='visible'?elevation:travelled;
           armyModelScratch[modelCursor + 9] = phase;
-          if (!aircraft && group.kind !== 5) {
+          if (!handling && !aircraft && group.kind !== 5) {
             landCombatVisuals.set(modelKey, { recordOffset: modelCursor, key:modelKey, synced:renderer.unitAnimationTime, armyId: army.id, kind: group.kind, design:group.design.index, x, z, heading:modelHeading, phase,
               hullHeading:fromHeading,
               firing:group.kind!==17 && !placing && (!modelMarching || !!navalPulse) && (army.status==='engaged'||(!!opponent)),targetArmyId:opponent?.id });
@@ -866,6 +869,20 @@ export function createArmyPresentation(
           previousArmyModelPositions.set(modelKey, { x, z });
           modelCursor += 16;
           modelCount += 1;
+          // The cargo is an attachment, with no count, targeting or effects
+          // of its own. Copy the hull leg so both share heading even in a turn.
+          if(group.kind===5 && passengerDesign){
+            armyModelScratch.copyWithin(modelCursor,modelCursor-16,modelCursor);
+            armyModelScratch[modelCursor+3]=passengerDesign.kind;
+            armyModelScratch[modelCursor+4]=0;
+            armyModelScratch[modelCursor+6]=selected?1:0;
+            armyModelScratch[modelCursor+9]=hashUnit(army.id+'/deck');
+            meshDetails.set([0,1],modelCount*2);
+            designs[modelCount]=passengerDesign.design.index;
+            lashCargo(poses,modelCount,group.design.level);
+            modelCursor+=16;
+            modelCount++;
+          }
         }
         lastArmyLandModels.set(army.id,{records:armyModelScratch.slice(firstModelCursor,modelCursor),
           designs:designs.slice(firstModelCursor/16,modelCount),at:Date.now()});
@@ -917,7 +934,7 @@ export function createArmyPresentation(
     if(propCount)shoreProps.set(works.records.subarray(0,retainWorks*16),propCount*16);
     renderer.setFieldworks(propCount ? shoreProps : works.records, propCount + retainWorks, embarkationPiers, pierCount);
     for(const id of docks.keys())if(!activeDocks.has(id))docks.delete(id);
-    for(const [id,v] of lastVessels)if(!activeArmyIds.has(id)||renderer.unitAnimationTime-v.at>2)lastVessels.delete(id);
+    for(const [id,v] of lastVessels)if(session.state.armies[id]?.contact!=='visible'||renderer.unitAnimationTime-v.at>2)lastVessels.delete(id);
     armyMotionInterpolator.retain(activeArmyIds);
     for (const id of previousArmyHeading.keys()) {
       if (!activeArmyIds.has(id)) {previousArmyHeading.delete(id);}
@@ -1010,13 +1027,15 @@ export function createArmyPresentation(
       armyModelScratch.set([x, z, packRgb('#a3a99c'), 18, 0, 1, 0, 0.6,
         0, hashUnit(`airbase:${id}`), 0, 0.6, x, z, 0, 0], modelCursor);
       designs=growFloat32Buffer(designs,modelCount+1);
+      poses=growFloat32Buffer(poses,POSE_SIZE*(modelCount+1));
+      poses.fill(0,modelCount*POSE_SIZE,(modelCount+1)*POSE_SIZE);
       designs[modelCount]=0;
       meshDetails[modelCount*2]=0;meshDetails[modelCount*2+1]=1;
       modelCursor += 16;
       modelCount += 1;
     }
     renderer.setCampaignVision(visionCountries, visionCircles);
-    renderer.setArmyMarkers(armyMarkerScratch, count, armyPickScratch, armyModelScratch, modelCount,meshDetails,designs);
+    renderer.setArmyMarkers(armyMarkerScratch, count, armyPickScratch, armyModelScratch, modelCount,meshDetails,designs,poses);
     renderer.setSelectedArmyCenter(selectedCenter);
     renderer.setOrderRoutes(routeScratch, routeCount);
     let targetCount = 0;

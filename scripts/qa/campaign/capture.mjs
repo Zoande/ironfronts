@@ -91,28 +91,34 @@ try {
       const pan = scene.pan ?? [0, 0];
       r.focus(coords[0] + pan[0] * frame, coords[1] + pan[1] * frame, zoom, yaw - orientation, pitch);
       r.elapsed = 14 + frame / 30;
-      if (scene.actors || window.hadActors) {
+      if (scene.actors || scene.operation || window.hadActors) {
         // Each named view starts independently. Two different lineups can
         // otherwise share a phase and inherit each other's travel state.
         if (frame === (samples > 1 ? -3 : 0)) r.setArmyMarkers(new Float32Array(), 0, [], new Float32Array(), 0);
         const actors = scene.actors ?? [];
-        window.hadActors = actors.length > 0;
-        const models = new Float32Array(16 * actors.length), details = new Float32Array(2 * actors.length);
-        const designs = new Float32Array(actors.length);
-        for (const [i, [id, x, z, yaw = 0, state = 0, color = 0x3e83ab]] of actors.entries()) {
-          const design = designFor(id);
-          if (!design) throw Error('Unknown design ' + id);
-          const [row] = buildArmyFormation([{ typeId: id.replace(/^packed-/, ''), truck: design.packed, count: 1, health: 1 }]);
-          const p = place(x, z);
-          const heading = yaw + orientation;
-          const flags = state | (lot ? (row.kind >= 14 && row.kind !== 17 ? 0 : 64) | (1 << 21) : 0);
-          const deck = lot ? -1 - Math.round(p.y * 16) * 4097 : heading;
-          models.set([p.x, p.z, color, row.kind, 1, 1, flags, heading, frame / 30, (i + 1) * .164, 0, heading,
-            p.x, p.z, 0, 0], 16 * i);
-          designs[i] = design.index;
-          details.set([deck, 1], 2 * i);
+        window.hadActors = actors.length > 0 || !!scene.operation;
+        if (scene.operation) {
+          const { sampleCrossing } = await import('/scripts/qa/campaign/projection.mjs');
+          sampleCrossing(r, scene, scene.anchor ?? reference, site);
+        } else {
+          r.setFieldworks(new Float32Array(), 0);
+          const models = new Float32Array(16 * actors.length), details = new Float32Array(2 * actors.length);
+          const designs = new Float32Array(actors.length);
+          for (const [i, [id, x, z, yaw = 0, state = 0, color = 0x3e83ab]] of actors.entries()) {
+            const design = designFor(id);
+            if (!design) throw Error('Unknown design ' + id);
+            const [row] = buildArmyFormation([{ typeId: id.replace(/^packed-/, ''), truck: design.packed, count: 1, health: 1 }]);
+            const p = place(x, z);
+            const heading = yaw + orientation;
+            const flags = state | (lot ? (row.kind >= 14 && row.kind !== 17 ? 0 : 64) | (1 << 21) : 0);
+            const deck = lot ? -1 - Math.round(p.y * 16) * 4097 : heading;
+            models.set([p.x, p.z, color, row.kind, 1, 1, flags, heading, frame / 30, (i + 1) * .164, 0, heading,
+              p.x, p.z, 0, 0], 16 * i);
+            designs[i] = design.index;
+            details.set([deck, 1], 2 * i);
+          }
+          r.setArmyMarkers(new Float32Array(), 0, [], models, actors.length, details, designs);
         }
-        r.setArmyMarkers(new Float32Array(), 0, [], models, actors.length, details, designs);
         if (!canvas) {
           r.updateVisibleTerrainChunks();
           const start = performance.now();

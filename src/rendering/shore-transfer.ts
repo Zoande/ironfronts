@@ -1,5 +1,6 @@
 import { wrappedDistance,wrappedDeltaX } from '../game/geometry';
-import { displayedYaw } from './exchange-pose';
+import { STOW_X, transportSize } from '../../unit-art/collection/berths';
+import { displayedYaw, turnDelta } from './exchange-pose';
 import type { GroundPose } from './ground-clearance';
 
 export const EMBARKATION_PIER_DISTANCE = 1_250;
@@ -56,28 +57,91 @@ export function shorePoint(site:TransferSite,along:number,side:number):Point{
   const c=Math.cos(site.heading),s=Math.sin(site.heading);
   return {x:site.stage.x+s*along+c*side,z:site.stage.z-c*along+s*side};
 }
-export function transferActor(site:TransferSite,queue:Point,index:number,count:number,foot:boolean,
-  progress:number,durationMs:number,unloading:boolean,phase:number):GroundPose & {opacity:number;deck:number;crate:boolean} {
-  // Reverse the boarding sequence for unloading. Each crossing has a bounded
-  // duration even with the long campaign dwell. Supplies keep moving in the queue.
-  const t=unloading?1-progress:progress;
-  const width=Math.min(.46,Math.max(.00001,5600/Math.max(1,durationMs)));
-  const start=.95-width-(count-1-index)*(.72-width)/Math.max(1,count-1);
-  const step=ease((t-start)/width),ramp=Math.max(2,site.length-3.1);
-  const seconds=t*durationMs/1000;
-  const carryPhase=(seconds/7+phase*.18)%1;
-  const work=foot && step===0 && t<start;
-  const walk=work?(.5-.5*Math.cos(carryPhase*2*Math.PI))*.67:0;
-  const approach=Math.max(walk,clamp(step*2.7));
-  const lift=clamp((step-.37)/.63);
-  const entrance=shorePoint(site,0,0);
-  const rampPoint=shorePoint(site,lift*ramp,0);
-  const x=queue.x+(entrance.x-queue.x)*approach+rampPoint.x-entrance.x;
-  const z=queue.z+(entrance.z-queue.z)*approach+rampPoint.z-entrance.z;
-  const retreat=unloading!==Boolean(work && carryPhase>.5);
-  const heading=lift>0?site.heading:Math.atan2(entrance.x-queue.x,queue.z-entrance.z);
-  return {x,z,heading:heading+(retreat?Math.PI:0),opacity:1-ease((step-.79)/.21),
-    deck:lift>0?site.height+.18+(2.6-site.height-.18)*lift:-1,crate:foot && ((work && carryPhase<.51) || (step>0 && step<.81))};
+
+// A transfer has four clocks, all derived from the disclosed phase. Long
+// campaigns spend the spare time on the quay, never halfway down the ramp.
+export function crossingClock(progress: number, durationMs: number, unloading: boolean) {
+  const duration = Math.max(1, durationMs);
+  const dock = Math.min(2900, duration * (unloading ? .134 : .098));
+  const rig = Math.min(1580, duration * .069);
+  const depart = Math.min(2350, duration * .098);
+  const elapsed = progress * duration, left = duration - elapsed;
+  return {
+    elapsed, dock,
+    arrival: ease(elapsed / dock), departure: unloading ? ease(1 - left / depart) : 0,
+    open: ease((elapsed - dock) / rig) * ease((left - (unloading ? depart : 0)) / rig),
+    first: dock + rig,
+    last: duration - rig - (unloading ? depart : 0),
+  };
+}
+
+export function boardingLane(site: TransferSite, level: number) {
+  const ship = transportSize(level);
+  const ramp = site.length - ship.beam * .5;
+  return { ramp, parking: site.length - STOW_X, deck: .35 + ship.deck + .058, shore: site.height + .064 };
+}
+
+export interface CrossingPose extends GroundPose {
+  deck: number;
+  wave: number;
+  drop: number;
+  pitch: number;
+  visible: boolean;
+  onLand: boolean;
+  crate: boolean;
+}
+
+/** The largest representative goes on last and stays in the painted bay.
+ * Other representatives descend on the lift, below the opaque cargo deck.
+ * On arrival the outside lane is cleared first, with a separate inward turn. */
+export function transferActor(site: TransferSite, queue: Point, index: number, count: number, foot: boolean,
+  progress: number, durationMs: number, unloading: boolean, phase: number, level = 0): CrossingPose {
+  const { ramp, parking, deck, shore } = boardingLane(site, level);
+  const { first, last, elapsed } = crossingClock(progress, durationMs, unloading);
+  const available = last - first;
+  const duration = Math.min((foot ? 9200 : 7800) + Math.max(0, ramp - 15) * 145,
+    available / (1 + (count - 1) * .69));
+  const lead = index === count - 1;
+  const order = unloading ? count - 1 - index : index;
+  const position = count === 1 ? (unloading ? .16 : .7) : order / (count - 1);
+  const begin = first + position * (available - duration);
+  const t = clamp((elapsed - begin) / duration);
+  const apron = site.apron ?? 0;
+  const gate = shorePoint(site, -apron, 0);
+  const approach = Math.atan2(gate.x - queue.x, queue.z - gate.z);
+  const inbound = site.heading + Math.PI;
+  const parked = site.heading + .5 * Math.PI;
+  let along: number, side = 0, heading: number, drop = 0;
+  let road = 1;
+  const turn = (a: number, b: number, f: number) => a + turnDelta(a, b) * f;
+  if (!unloading) {
+    // Bleed off lateral approach before entering the narrow lane. Allow
+    // wheelbase for the quarter turn as the front wheels reach the deck.
+    road = ease(t / .24);
+    along = -apron + (parking + apron) * ease((t - .19) / .64);
+    const steering = ease((along - ramp + 2.85) / (parking - ramp + 2.85));
+    heading = turn(turn(approach, site.heading, ease((t - .06) / .17)), parked, steering);
+    side = -(.34 + .14 * phase) * Math.sin(Math.PI * steering);
+    if (!lead) drop = ease((t - .83) / .17);
+  } else {
+    if (!lead) drop = 1 - ease(t / .17);
+    const roll = ease((t - (lead ? 0 : .15)) / (lead ? .77 : .62));
+    along = parking - (parking + apron) * roll;
+    const steering = ease((parking - along) / (parking - ramp + 3.8));
+    side = (.49 + .08 * phase) * Math.sin(Math.PI * steering);
+    road = 1 - ease((t - .72) / .28);
+    heading = turn(turn(parked, inbound, steering), approach + Math.PI, ease((t - .70) / .23));
+  }
+  const onLand = road < 1;
+  const point = shorePoint(site, along, side);
+  const x = point.x + (queue.x - gate.x) * (1 - road);
+  const z = point.z + (queue.z - gate.z) * (1 - road);
+  const contact = clamp(along / ramp);
+  const run = ease((along + 1.53) / 3.06) * (1 - ease((along - ramp + 1.53) / 3.06));
+  const pitch = foot || !run ? 0 : (unloading ? -1 : 1) * run * Math.atan2(deck - shore, ramp);
+  return { x, z, heading, wave: contact, deck: shore + (deck - shore) * contact,
+    pitch, onLand, drop, visible: drop < 1,
+    crate: foot && !lead && drop < .08 && t > .01 && t < .99 };
 }
 
 export interface VesselLeg extends Point {

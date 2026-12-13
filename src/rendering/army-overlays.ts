@@ -1,3 +1,5 @@
+import { GANGWAY_PARTS } from '../shaders/gangway';
+import { INSTANCE_SIZE, POSE_SIZE } from '../shaders/actor-support';
 import { CAMPAIGN_MODELS, isAircraftKind, isShipKind } from './army-map-presentation';
 import type { QualityLevel } from '../graphics/quality';
 import { ArmyPicker } from '../client/army-picker';
@@ -77,6 +79,7 @@ export class ArmyOverlays {
   private static readonly ARMY_MARKER_CAPACITY = 1_024;
   private static readonly ARMY_MODEL_CAPACITY = 4_096;
   private armyModelSource: Float32Array = new Float32Array(ArmyOverlays.ARMY_MODEL_CAPACITY * 16);
+  private poses: Float32Array = emptyModels;
   private modelDetails:Float32Array=new Float32Array(ArmyOverlays.ARMY_MODEL_CAPACITY*2);
   private armyModelSourceCount = 0;
   private readonly landTransitions = new Map<number,{state:number;previous:number;at:number}>();
@@ -146,7 +149,7 @@ export class ArmyOverlays {
     this.armyMarkers = createInstanceLayer(this.device,
       'army stack markers', zero.buffer as ArrayBuffer, 0, 0, this.lineLayout,
     );
-    const zeroModels = new Float32Array(ArmyOverlays.ARMY_MODEL_CAPACITY * 16);
+    const zeroModels = new Float32Array(ArmyOverlays.ARMY_MODEL_CAPACITY * INSTANCE_SIZE);
     this.visibleArmyModels = createInstanceLayer(this.device,
       'visible army formation models', zeroModels.buffer as ArrayBuffer, 0, 0, this.lineLayout,
     );
@@ -265,7 +268,7 @@ export class ArmyOverlays {
   setArmyMarkers(
     records: Float32Array, count: number,
     pickList: ReadonlyArray<ArmyPickEntry> | undefined,
-    elapsed: number, modelRecords: Float32Array = emptyModels, modelCount = 0, details?:Float32Array, designs?:Float32Array,
+    elapsed: number, modelRecords: Float32Array = emptyModels, modelCount = 0, details?:Float32Array, designs?:Float32Array, poses?:Float32Array,
   ): void {
     if (!this.armyMarkers) return;
     const capped = count;
@@ -289,6 +292,9 @@ export class ArmyOverlays {
       this.variants=growFloat32Buffer(this.variants,modelCount+ghostCount);
       this.variants.fill(0,0,modelCount+ghostCount);
       if(designs) this.variants.set(designs.subarray(0,modelCount));
+      this.poses=growFloat32Buffer(this.poses,(modelCount+ghostCount)*POSE_SIZE);
+      this.poses.fill(0,0,(modelCount+ghostCount)*POSE_SIZE);
+      if(poses) this.poses.set(poses.subarray(0,modelCount*POSE_SIZE));
       this.modelDetails=growFloat32Buffer(this.modelDetails,(modelCount+ghostCount)*2);
       // Two mesh-only channels: turn origin or reaction time, and opacity.
       // Counters still receive their original count and health.
@@ -337,7 +343,7 @@ export class ArmyOverlays {
     let unit=this.batches.get(key);
     if(!unit) {
       const family=design?.id ?? CAMPAIGN_MODELS[kind];
-      const scratch=new Float32Array(16*4);
+      const scratch=new Float32Array(INSTANCE_SIZE*4);
       const layer=createInstanceLayer(this.device,'visible '+family,scratch.buffer,0,kind,this.lineLayout);
       unit={kind,family,design,layer,scratch,copyMask:0,selected:false};
       this.batches.set(key,unit);
@@ -350,8 +356,8 @@ export class ArmyOverlays {
   private sendVisible(layer:InstanceLayer,records:Float32Array,count:number) {
     layer.count=count;
     if(!count) return;
-    this.ensureLayerCapacity(layer,count*64);
-    this.device.queue.writeBuffer(layer.buffer,0,records.buffer as ArrayBuffer,0,count*64);
+    this.ensureLayerCapacity(layer,count*INSTANCE_SIZE*4);
+    this.device.queue.writeBuffer(layer.buffer,0,records.buffer as ArrayBuffer,0,count*INSTANCE_SIZE*4);
     this.device.queue.writeBuffer(layer.params,0,new Uint32Array([count,0,1,0]));
   }
 
@@ -386,16 +392,17 @@ export class ArmyOverlays {
       }
       if(!mask) continue;
       const unit=this.batch(kind,this.variants[i]);
-      const offset=unit.layer.count++*16;
-      unit.scratch=growFloat32Buffer(unit.scratch,offset+16);
+      const offset=unit.layer.count++*INSTANCE_SIZE;
+      unit.scratch=growFloat32Buffer(unit.scratch,offset+INSTANCE_SIZE);
       unit.scratch.set(source.subarray(k,k+16),offset);
+      unit.scratch.set(this.poses.subarray(i*POSE_SIZE,(i+1)*POSE_SIZE),offset+16);
       unit.scratch[offset+4]=this.modelDetails[i*2];
       unit.scratch[offset+5]=(flags&16)?1:this.modelDetails[i*2+1];
       unit.copyMask|=mask;
       if(flags&1) unit.selected=true;
-      this.visibleArmyModelScratch=growFloat32Buffer(this.visibleArmyModelScratch,(count+1)*16);
+      this.visibleArmyModelScratch=growFloat32Buffer(this.visibleArmyModelScratch,(count+1)*INSTANCE_SIZE);
       // The contact pass needs the same absolute deck / runway heights.
-      this.visibleArmyModelScratch.set(unit.scratch.subarray(offset,offset+16),count++*16);
+      this.visibleArmyModelScratch.set(unit.scratch.subarray(offset,offset+INSTANCE_SIZE),count++*INSTANCE_SIZE);
     }
     if(this.visibleArmyModels) this.sendVisible(this.visibleArmyModels,this.visibleArmyModelScratch,count);
     for(const unit of this.landUnits) if(unit.layer.count) {
@@ -490,7 +497,7 @@ export class ArmyOverlays {
     if (!batch?.layer.count || !batch.copyMask || this.camera.distance >= distance) return;
     pass.setPipeline(pipeline);
     pass.setBindGroup(1, batch.layer.bindGroup);
-    drawCopies(pass, 6 * 4 * 8 * 6, batch.layer.count, 'roadFurniture', batch.copyMask);
+    drawCopies(pass, batch === this.piers ? 36 * GANGWAY_PARTS : 6 * 4 * 8 * 6, batch.layer.count, 'roadFurniture', batch.copyMask);
   }
 
   drawModels(

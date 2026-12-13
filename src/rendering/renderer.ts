@@ -1305,10 +1305,10 @@ export class WorldRenderer {
 
   setArmyMarkers(
     records: Float32Array, count: number, pickList?: ReadonlyArray<ArmyPickEntry>,
-    modelRecords?: Float32Array, modelCount?: number, details?:Float32Array, designs?:Float32Array,
+    modelRecords?: Float32Array, modelCount?: number, details?:Float32Array, designs?:Float32Array, poses?:Float32Array,
   ): void {
-    this.canvas2d?.units.setMarkers(records, count, pickList, this.elapsed, modelRecords, modelCount,details,designs);
-    this.armyOverlays?.setArmyMarkers(records, count, pickList, this.elapsed, modelRecords, modelCount,details,designs);
+    this.canvas2d?.units.setMarkers(records, count, pickList, this.elapsed, modelRecords, modelCount,details,designs,poses);
+    this.armyOverlays?.setArmyMarkers(records, count, pickList, this.elapsed, modelRecords, modelCount,details,designs,poses);
   }
 
   showArmyDestruction(records: Float32Array, designs?:Float32Array): void {

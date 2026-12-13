@@ -85,6 +85,7 @@ export class UnitMap {
   private markers: Float32Array = new Float32Array(0);
   private modelDetails?:Float32Array;
   designs?: Float32Array;
+  poses?: Float32Array;
   private models: Float32Array = new Float32Array(0);
   private routes: Float32Array = new Float32Array(0);
   private artilleryTargets: Float32Array = new Float32Array(0);
@@ -108,10 +109,11 @@ export class UnitMap {
 
   setMarkers(
     records: Float32Array, count: number, picks: ReadonlyArray<ArmyPickEntry> | undefined, elapsed: number,
-    models?: Float32Array, modelCount = 0, details?:Float32Array, designs?:Float32Array,
+    models?: Float32Array, modelCount = 0, details?:Float32Array, designs?:Float32Array, poses?:Float32Array,
   ): void {
     this.modelDetails=details;
     this.designs=designs;
+    this.poses=poses;
     this.markers = records.subarray(0, count * MARKER_STRIDE);
     if (models) this.models = models.subarray(0, modelCount * MODEL_STRIDE);
     else this.models = new Float32Array(0);

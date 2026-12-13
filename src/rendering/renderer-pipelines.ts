@@ -283,7 +283,7 @@ export function createRendererPipelines(
     fragment: { module: landModelModule, entryPoint: 'landModelFragment', targets: [{ format, blend: alphaBlend }] },
     primitive: { topology: 'triangle-list', cullMode: 'none' },
     depthStencil: { format: 'depth24plus', depthWriteEnabled: true, depthCompare: 'less-equal' },
-  }, `@fragment fn shadow(@location(3) alpha: f32) { if (alpha < 0.25) { discard; } }`);
+  }, `@fragment fn shadow(@location(3) alpha: f32, @location(8) hatch: f32) { if (alpha < 0.25 || hatch < 0.) { discard; } }`);
   const armyKindCounts = device.createRenderPipeline({
     label: 'close-range army kind count pipeline',
     layout: device.createPipelineLayout({ bindGroupLayouts: [layouts.common, layouts.lines] }),

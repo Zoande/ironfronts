@@ -1,12 +1,12 @@
+import { actorSupportWgsl, SUPPORT } from './actor-support';
 import { aircraftMotionWgsl } from './aircraft-motion';
 import { commonWgsl } from './common';
 import { TROOP_MODEL_SCALE } from './land-animation-constants';
 
 /** Soft contact shadows keep the small models grounded without shadow-map draws. */
-export const landShadowShader = commonWgsl + aircraftMotionWgsl + /* wgsl */ `
-struct Unit { a:vec4f, b:vec4f, c:vec4f, d:vec4f };
+export const landShadowShader = commonWgsl + actorSupportWgsl + aircraftMotionWgsl + /* wgsl */ `
 struct Params { count:u32, mode:u32, pad0:u32, pad1:u32 };
-@group(1) @binding(0) var<storage,read> units:array<Unit>;
+@group(1) @binding(0) var<storage,read> units:array<Actor>;
 @group(1) @binding(1) var<uniform> params:Params;
 struct ShadowOut {
   @builtin(position) position:vec4f,
@@ -30,26 +30,31 @@ struct ShadowOut {
   if (paintedShip) {
     local = vec2f(corner.x * hull.x * 4.0, mix(-hull.y,hull.y*3.1,corner.y*.5+.5));
   }
-  var heading=select(unit.b.w,unit.c.w,(u32(unit.b.z)&8u)!=0u&&kind>0u);
-  if (paintedShip) {
-    let turn = unit.b.w-unit.c.w;
-    heading = unit.c.w + (turn-round(turn/6.2831853)*6.2831853)
-      * smoothstep(0.0,1.0,(uniforms.sunTime.w-unit.d.w)/.42);
-    if ((u32(unit.b.z)&8u)!=0u && kind>=9u && kind!=11u) { heading=unit.c.w; }
-  }
+  var heading=actorHeading(unit);
+  if ((u32(unit.b.z)&8u)!=0u && kind>0u && kind!=7u && kind!=5u && kind!=11u) { heading=unit.c.w; }
   let offset=vec2f(local.x*cos(heading)-local.y*sin(heading),local.x*sin(heading)+local.y*cos(heading));
   let travel=select(0.0,clamp((uniforms.sunTime.w-unit.d.w)/max(.0001,unit.d.z),0.0,1.0),unit.d.z>0.0);
   let aircraft=(kind>=14u&&kind<=16u)||kind==19u;
   var flight=vec4f(0);
   if(aircraft){flight=aircraftMotion(u32(unit.b.z),unit.c.y,unit.c.z);}
-  let center=mix(unit.a.xy,unit.d.xy,travel)+vec2f(f32(i32(instance/params.count)-1)*uniforms.map.x,0);
+  let origin=mix(unit.a.xy,unit.d.xy,travel);
+  let attached=unit.anchor.x==${SUPPORT.cargo}.;
+  let crossing=unit.anchor.x==${SUPPORT.ramp}.;
+  let pose=mix(unit.first,unit.last,travel);
+  let center=origin+vec2f(f32(i32(instance/params.count)-1)*uniforms.map.x,0)
+    + select(vec2f(0.),unit.anchor.y*vec2f(cos(heading),sin(heading)),attached);
   let xz=center+offset+select(vec2f(0),flight.xy,aircraft);
   var output:ShadowOut;
   let seaSurface=.50+oceanWaveHeight(xz,1.0-bankAt(xz/uniforms.map.xy));
-  output.position=uniforms.viewProjection*vec4f(xz.x,select(roadSurfaceAt(xz/uniforms.map.xy)+.035,seaSurface,ship),xz.y,1);
+  var grade=select(roadSurfaceAt(xz/uniforms.map.xy)+.035,seaSurface,ship);
+  if (attached) { grade=SEA_LEVEL+oceanWaveHeight(origin,1.-bankAt(origin/uniforms.map.xy))+unit.anchor.z+.012; }
+  if (crossing) { grade=crossingGrade(unit,pose)+.024-local.y*sin(pose.w); }
+  if (unit.anchor.x==${SUPPORT.apron}.) { grade=pose.x+.012; }
+  output.position=uniforms.viewProjection*vec4f(xz.x,grade,xz.y,1);
   output.uv=select(corner,local/hull,paintedShip);
   output.alpha=select(.32,0.0,ship)*(1.0-smoothstep(1500.0,1900.0,uniforms.interaction.y))
     *(1.0-mapFog(xz));
+  if(crossing){output.alpha*=1.-smoothstep(.0,.47,pose.z);}
   if(aircraft){output.alpha*=1.0-.52*flight.z;}
   if(kind==18u){output.alpha=0.0;}
   output.ship=select(select(0.0,1.0,ship),2.0,paintedShip);

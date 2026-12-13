@@ -1,3 +1,4 @@
+import { gangwayWgsl } from './gangway';
 import { aircraftMotionWgsl } from './aircraft-motion';
 import { commonWgsl } from './common';
 
@@ -18,6 +19,7 @@ struct ModelOut {
   @location(0) normal: vec3f,
   @location(1) color: vec3f,
   @location(2) alpha: f32,
+  @location(3) world: vec3f,
 };
 
 // Six staggered canvas sacks. Each section settles individually onto the ground.
@@ -44,6 +46,7 @@ fn fieldworkVertex(vertex:u32,model:ArmyModel,copyOffset:f32)->ModelOut {
   let pos=vec3f(xz.x+copyOffset,heightAt(xz/uniforms.map.xy)+h+.04,xz.y);
   let normalXZ=rotation*vec2f(c*.55,s);
   var out:ModelOut;
+  out.world=pos;
   out.position=uniforms.viewProjection*vec4f(pos,1.);
   out.normal=normalize(vec3f(normalXZ.x,select(select(-.5,.1,strip>0u),1.9,strip>=2u),normalXZ.y));
   out.color=mix(vec3f(.43,.34,.21),vec3f(.62,.54,.35),fract(f32(bag)*.618+model.a.x*.13));
@@ -51,55 +54,7 @@ fn fieldworkVertex(vertex:u32,model:ArmyModel,copyOffset:f32)->ModelOut {
   return out;
 }
 
-// A single scenery instance. Six vertices per face, up to 32 timber parts.
-fn transferProp(vertex:u32,m:ArmyModel,copy:f32)->ModelOut {
-  let part=vertex/36u;let face=(vertex/6u)%6u;
-  let uv=array<vec2f,6>(vec2f(-1,-1),vec2f(-1,1),vec2f(1,-1),vec2f(-1,1),vec2f(1,1),vec2f(1,-1))[vertex%6u];
-  let signFace=select(-1.,1.,face%2u==1u);
-  var v=vec3f(signFace,uv.x,uv.y);var normal=vec3f(signFace,0,0);
-  if(face/2u==1u){v=vec3f(uv.x,signFace,uv.y);normal=vec3f(0,signFace,0);}
-  if(face/2u==2u){v=vec3f(uv.x,uv.y,signFace);normal=vec3f(0,0,signFace);}
-  var size=vec3f(0);var off=vec3f(0);var tint=vec3f(.38,.25,.135);
-  let cargoBox=m.a.z==3.;
-  let length=m.a.w;
-  if(cargoBox){
-    if(part==0u){size=vec3f(.57,.40,.44);}
-    if(part==1u||part==2u){size=vec3f(.04,.415,.45);off.x=select(-.32,.32,part==2u);tint=vec3f(.17,.18,.15);}
-    if(part==3u){size=vec3f(.55,.045,.045);off=vec3f(0,.29,-.445);tint=vec3f(.60,.43,.24);}
-  } else {
-    let beach=m.a.z==2.;let width=select(3.65,3.10,beach);
-    if(part<18u){
-      let t=(f32(part)+.5)/18.;off=vec3f(0,mix(m.b.x,2.6,t)-.14,-length*t);
-      size=vec3f(width,.14,length/36.-.018);
-      tint+=vec3f(fract(f32(part)*.618)*.085);
-    } else if(part<26u){
-      let t=f32((part-18u)/2u)/3.;
-      let top=mix(m.b.x,2.6,t)+select(.45,.05,beach);
-      size=vec3f(.16,max(.4,(top+1.)*.5),.18);
-      off=vec3f(select(-width,width,part%2u==1u),top-size.y,-t*length);
-      tint=vec3f(.24,.19,.13);
-    } else if(part<28u && !beach){
-      size=vec3f(.15,.16,length*.48);off=vec3f(select(-width,width,part==27u),0,-length*.5);
-    } else if(part<31u && !beach){
-      let n=f32(part-28u);
-      size=vec3f(.65,.52,.57);off=vec3f(width+1.1,m.b.x+.52,-.65-n*1.35);
-      tint=vec3f(.55,.38,.20);
-    }
-  }
-  var local=off+v*size;
-  if(!cargoBox && part>=26u && part<28u){local.y=mix(m.b.x,2.6,clamp(-local.z/max(.1,length),0.,1.))+.38+v.y*.13;}
-  let c=cos(m.b.w);let sn=sin(m.b.w);let rotation=mat2x2f(c,sn,-sn,c);
-  let base=m.a.xy+select(vec2f(0),m.c.xy*clamp((uniforms.sunTime.w-m.c.z)/.46,0.,1.),cargoBox);
-  let xz=base+rotation*local.xz;
-  var handHeight=heightAt(base/uniforms.map.xy);
-  if(cargoBox && m.c.w>=0.){handHeight=mix(m.c.w,m.d.x,clamp((uniforms.sunTime.w-m.c.z)/.46,0.,1.));}
-  let y=local.y+select(0.,handHeight+1.85,cargoBox);
-  let n=rotation*normal.xz;
-  var out:ModelOut;
-  out.position=uniforms.viewProjection*vec4f(xz.x+copy,y,xz.y,1.);
-  out.color=tint;out.normal=vec3f(n.x,normal.y,n.y);
-  out.alpha=m.b.y*(1.-mapFog(xz));return out;
-}
+${gangwayWgsl}
 
 @vertex
 fn armyModelVertex(@builtin(vertex_index) vertexIndex: u32, @builtin(instance_index) instanceIndex: u32) -> ModelOut {
@@ -113,8 +68,10 @@ fn armyModelVertex(@builtin(vertex_index) vertexIndex: u32, @builtin(instance_in
 @fragment
 fn armyModelFragment(input: ModelOut) -> @location(0) vec4f {
   if (input.alpha < 0.01) { discard; }
-  let light = 0.34 + max(dot(normalize(input.normal), normalize(vec3f(-0.45, 0.82, -0.34))), 0.0) * 0.66;
-  return vec4f(input.color * light, input.alpha);
+  let light = lightAt(normalize(input.normal), input.world);
+  let grain=mix(.91,1.05,valueNoise(input.world.xz*vec2f(2.4,6.1)+input.world.y));
+  let base=input.color*grain;
+  return vec4f(pow(max(vec3f(.0),pow(base,vec3f(2.2))*light),vec3f(1./2.2)),input.alpha);
 }
 
 struct CountOut {
