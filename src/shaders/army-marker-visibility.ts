@@ -8,3 +8,11 @@ export function armyMarkerOpacity(altitude: number): number {
   ));
   return progress * progress * (3 - 2 * progress);
 }
+
+export function counterScale(distance: number): number {
+  const t = Math.min(1, Math.max(0, (distance-1190)/(4650-1190)));
+  return 1.04-.167*t*t*(3-2*t);
+}
+export function selectedLift(distance: number): number {
+  return 24.75*counterScale(distance)+12;
+}

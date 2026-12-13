@@ -45,7 +45,7 @@ export interface ArmyCompositionRow {
 /** Index into the strategic counter atlas. Unknown families have no silhouette. */
 export function visualKindForUnit(typeId: string): number {
   const family = typeId.replace(/-l[2-8]$/, '');
-  return counterIcons.units.indexOf(family === 'heavy-tank' ? 'medium-tank' : family);
+  return counterIcons.units.indexOf(family);
 }
 
 function modelKindForUnit(typeId: string): ArmyModelKind {
@@ -76,7 +76,7 @@ export function buildArmyCompositionRows(groups: readonly ProjectedTroopGroup[])
   const buckets = new Map<number, { count: number; weightedHealth: number }>();
   for (const group of groups) {
     if (group.count <= 0) continue;
-    const kind = visualKindForUnit(group.typeId==='transport-unknown' ? 'transport' : group.typeId);
+    const kind = visualKindForUnit(group.truck ? 'airplane-truck' : group.typeId==='transport-unknown' ? 'transport' : group.typeId);
     const bucket = buckets.get(kind) ?? { count: 0, weightedHealth: 0 };
     bucket.count += group.count;
     bucket.weightedHealth += group.health * group.count;

@@ -14,6 +14,7 @@ const samples = Number(process.env.IRONFRONTS_SAMPLES ?? 1);
 const url = origin + '/campaign-capture' + (canvas ? '?renderer=canvas2d' : '');
 const views = {
   overview: { point: 'center', zoom: map === 'world' ? 8050 : 4060, pitch: 1.35, yaw: 0 },
+  counters: { point: map === 'world' ? [6970, 1940] : 'center', zoom: 620, pitch: 1.42, yaw: 0, counters: true },
   region: { point: map === 'world' ? [6960, 1870] : 'center', zoom: 1500, pitch: 1.32, yaw: 0 },
   mountains: { point: 'mountain', zoom: 440, clear: true },
   city: { point: 'urban', zoom: 225, clear: true },
@@ -50,7 +51,7 @@ try {
     const { shorePoint } = await import('/src/rendering/shore-transfer.ts');
     const { lotPoint } = await import('/src/rendering/scenery/districts.ts');
     const { designFor } = await import('/unit-art/collection/catalog.ts');
-    const { buildArmyFormation } = await import('/src/rendering/army-map-presentation.ts');
+    const { buildArmyFormation, visualKindForUnit } = await import('/src/rendering/army-map-presentation.ts');
     const { createWorldAssetReader } = await import('/src/rendering/world-assets.ts');
     const r = new WorldRenderer(document.querySelector('#game'), document.querySelector('#labels'),
       quality, createWorldAssetReader('/' + map));
@@ -91,7 +92,7 @@ try {
       const pan = scene.pan ?? [0, 0];
       r.focus(coords[0] + pan[0] * frame, coords[1] + pan[1] * frame, zoom, yaw - orientation, pitch);
       r.elapsed = 14 + frame / 30;
-      if (scene.actors || scene.operation || window.hadActors) {
+      if (scene.actors || scene.operation || scene.counters || window.hadActors) {
         // Each named view starts independently. Two different lineups can
         // otherwise share a phase and inherit each other's travel state.
         if (frame === (samples > 1 ? -3 : 0)) {
@@ -100,8 +101,11 @@ try {
         }
         r.setCombatEffects(new Float32Array(),0);
         const actors = scene.actors ?? [];
-        window.hadActors = actors.length > 0 || !!scene.operation;
-        if (scene.operation) {
+        window.hadActors = actors.length > 0 || !!scene.operation || !!scene.counters;
+        if (scene.counters) {
+          const { sampleCounters } = await import('/scripts/qa/campaign/counters.mjs');
+          sampleCounters(r,visualKindForUnit,coords,scene.spacing);
+        } else if (scene.operation) {
           const { sampleCrossing, sampleFlight, sampleExchange } = await import('/scripts/qa/campaign/projection.mjs');
           let presenter;
           if(scene.follow) scene.operation.selected=true;

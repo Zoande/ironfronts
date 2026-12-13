@@ -1,3 +1,4 @@
+import { silhouettes } from '../../src/rendering/counter-ink';
 import { describe, expect, it } from 'vitest';
 import { BASE_UNIT_IDS } from '../../src/game/units/unit-catalog';
 import counterIcons from '../../material/metadata/army-counter-icons.json';
@@ -74,10 +75,12 @@ describe('army map presentation LOD data', () => {
     expect(canPresentArtilleryFire(source,{...target,status:'atSea'},1000)).toBe(true);
     expect(canPresentArtilleryFire(source,{...target,composition:{domain:'naval'}},1000)).toBe(true);
   });
-  it('assigns counter silhouettes at every level and shares the tank icon for the heavy placeholder', () => {
-    const families = [...BASE_UNIT_IDS.filter(id => id !== 'heavy-tank'), 'transport'];
-    expect(visualKindForUnit('heavy-tank-l8')).toBe(visualKindForUnit('medium-tank'));
+  it('assigns distinct family silhouettes at every level', () => {
+    const families = [...BASE_UNIT_IDS, 'transport'];
+    expect(visualKindForUnit('heavy-tank-l8')).not.toBe(visualKindForUnit('medium-tank'));
     const kinds = families.map(visualKindForUnit);
+    expect(new Set(families.map(id => silhouettes[id])).size).toBe(families.length);
+    for (const id of counterIcons.units) expect(silhouettes[id]).toMatch(/^M/);
     expect(new Set(kinds).size).toBe(families.length);
     for (const id of families) {
       expect(counterIcons.units[visualKindForUnit(id)]).toBe(id);
@@ -152,6 +155,14 @@ describe('army map presentation LOD data', () => {
     expect(buildArmyFormation(groups(['battleship','destroyer','submarine'])).map(model=>model.kind)).toEqual(expect.arrayContaining([9,10,11]));
   });
 
+  it('distinguishes road cargo from a flying unit without disclosing the level', () => {
+    const rows = buildArmyCompositionRows([
+      { typeId: 'heavy-bomber-l7', truck: true, count: 4, health: 1 },
+      { typeId: 'light-fighter', truck: true, count: 3, health: 1 },
+      { typeId: 'light-fighter-l3', count: 2, health: 1 },
+    ]);
+    expect(rows.map(r => [counterIcons.units[r.kind], r.count])).toEqual([['airplane-truck',7],['light-fighter',2]]);
+  });
   it('combines levels in each family and sorts the counter rows by troop count', () => {
     expect(buildArmyCompositionRows([
       { typeId: 'battleship', count: 3, health: 1 },

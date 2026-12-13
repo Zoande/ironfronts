@@ -1,7 +1,7 @@
 import { sceneryRange, terrainRange } from '../shaders/horizon';
 import { Meadow } from './scenery/meadow';
 import { ArmyOverlays, COMBAT_EFFECT_MAX_DISTANCE } from './army-overlays';
-import { loadArmyMarkerPlateTexture, loadArmyRosterPlateTexture, loadArmyUnitSilhouettesTexture } from './army-textures';
+import { createCounterTexture } from './army-textures';
 import type { CanvasMapRenderer } from './canvas2d/renderer';
 import { requestWebGpuDevice } from './gpu-device';
 import { createInstanceLayer, releaseInstanceLayer } from './instance-layer';
@@ -165,8 +165,6 @@ export class WorldRenderer {
   private materialTexture!: GPUTexture;
   private provincePoliticalColorTexture!: GPUTexture;
   private diplomacyColorTexture!: GPUTexture;
-  private armyMarkerPlateTexture!: GPUTexture;
-  private armyRosterPlateTexture!: GPUTexture;
   private armyUnitSilhouettesTexture!: GPUTexture;
   private politicalCache!: PoliticalCache;
   private countryColors!: Float32Array;
@@ -729,16 +727,8 @@ export class WorldRenderer {
     );
 
     report('Preparing terrain and tree materials', 0.49);
-    [
-      this.materialTexture,
-      this.armyMarkerPlateTexture, this.armyRosterPlateTexture,
-      this.armyUnitSilhouettesTexture,
-    ] = await Promise.all([
-      createMaterialTexture(this.device),
-      loadArmyMarkerPlateTexture(this.device),
-      loadArmyRosterPlateTexture(this.device),
-      loadArmyUnitSilhouettesTexture(this.device),
-    ]);
+    this.armyUnitSilhouettesTexture = createCounterTexture(this.device);
+    this.materialTexture = await createMaterialTexture(this.device);
     this.ensureLive();
     this.uniformBuffer = this.device.createBuffer({
       label: 'frame uniforms',
@@ -774,12 +764,10 @@ export class WorldRenderer {
       { binding: 11, resource: this.diplomacyColorTexture.createView() },
       { binding: 12, resource: { buffer: this.visibleTerrainBuffer } },
       { binding: 13, resource: this.terrainAlbedoTexture.createView() },
-      { binding: 14, resource: this.armyMarkerPlateTexture.createView() },
       { binding: 15, resource: this.device.createSampler({
         magFilter: 'linear', minFilter: 'linear', mipmapFilter: 'linear',
       }) },
       { binding: 16, resource: this.armyUnitSilhouettesTexture.createView() },
-      { binding: 17, resource: this.armyRosterPlateTexture.createView() },
       { binding: 18, resource: this.campaignFogTexture.createView() },
     ], this.quality);
 

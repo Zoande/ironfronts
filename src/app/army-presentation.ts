@@ -249,7 +249,7 @@ export function createArmyPresentation(
     // representative; the rest fold their strength into its badge. Individual
     // markers return on zoom-in, or when the selected army is in the group.
     const clusterSuppressed = new Set<string>();
-    const clusterAggregate = new Map<string, number>();
+    const clusterAggregate = new Map<string, { count: number; health: number }>();
     const clusterDistance = renderer.camera.distance;
     if (clusterDistance > 3_800) {
       // ~ one on-screen marker width, in world units (camera px->world ~ dist*0.00145).
@@ -263,20 +263,26 @@ export function createArmyPresentation(
       // large campaign (a full-map strategic zoom with hundreds of stacks made
       // this the dominant cost of every marker sync).
       const cellSize = Math.max(1, mergeRadius);
-      const cellKey = (x: number, z: number): string => `${Math.floor(x / cellSize)}:${Math.floor(z / cellSize)}`;
+      const columns = routeWidth ? Math.max(1, Math.floor(routeWidth / cellSize)) : 0;
+      const columnSize = columns ? routeWidth / columns : cellSize;
+      const column = (i: number) => columns ? ((i % columns) + columns) % columns : i;
+      const cellKey = (x: number, z: number): string => `${column(Math.floor(x / columnSize))}:${Math.floor(z / cellSize)}`;
       const grid = new Map<string, string[]>(); // cell key -> representative ids
       const groupsByRep = new Map<string, string[]>(); // representative id -> member ids
       for (const a of own) {
-        const cx = Math.floor(a.x / cellSize);
+        const cx = Math.floor(a.x / columnSize);
         const cz = Math.floor(a.z / cellSize);
         let joinedRep: string | undefined;
         for (let dx = -1; dx <= 1 && !joinedRep; dx += 1) {
           for (let dz = -1; dz <= 1; dz += 1) {
-            const reps = grid.get(`${cx + dx}:${cz + dz}`);
+            const reps = grid.get(`${column(cx + dx)}:${cz + dz}`);
             if (!reps) continue;
             for (const repId of reps) {
               const rep = session.state.armies[repId];
-              if (rep && (rep.x - a.x) ** 2 + (rep.z - a.z) ** 2 <= mergeRadiusSq) { joinedRep = repId; break; }
+              if (!rep) continue;
+              const delta = Math.abs(rep.x - a.x);
+              const separation = routeWidth ? Math.min(delta, routeWidth - delta) : delta;
+              if (separation ** 2 + (rep.z - a.z) ** 2 <= mergeRadiusSq) { joinedRep = repId; break; }
             }
             if (joinedRep) break;
           }
@@ -294,14 +300,16 @@ export function createArmyPresentation(
         if (ids.length < 2 || ids.some(id => selectedArmyIds.has(id))) continue;
         let repId = ids[0];
         let repCount = -1;
-        let sum = 0;
+        let sum = 0, condition = 0;
         for (const id of ids) {
-          const c = session.state.armies[id]?.composition?.unitCount ?? 0;
+          const composition = session.state.armies[id]?.composition;
+          const c = composition?.unitCount ?? 0;
           sum += c;
+          condition += c * (composition?.health ?? 0);
           if (c > repCount) { repCount = c; repId = id; }
         }
         for (const id of ids) if (id !== repId) clusterSuppressed.add(id);
-        clusterAggregate.set(repId, sum);
+        clusterAggregate.set(repId, { count: sum, health: condition / Math.max(1, sum) });
       }
     }
 
@@ -481,8 +489,8 @@ export function createArmyPresentation(
       armyMarkerScratch[cursor + 3] = identified ? 1 : 2;
       // Contact markers render as '?'; don't ship the real strength/health.
       const clusterSum = clusterAggregate.get(army.id);
-      armyMarkerScratch[cursor + 4] = clusterSum ?? (identified ? army.composition?.unitCount ?? 0 : 0);
-      armyMarkerScratch[cursor + 5] = identified ? army.composition?.health ?? 0 : 0;
+      armyMarkerScratch[cursor + 4] = clusterSum?.count ?? (identified ? army.composition?.unitCount ?? 0 : 0);
+      armyMarkerScratch[cursor + 5] = clusterSum?.health ?? (identified ? army.composition?.health ?? 0 : 0);
       // Marker flags: bit 0 selected, bit 1 engaged, bit 2 cluster, bit 3 waiting, bit 4 foreign tint.
       armyMarkerScratch[cursor + 6] = (selected ? 1 : 0)
         | (army.status === 'engaged' ? 2 : 0)
