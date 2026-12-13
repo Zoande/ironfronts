@@ -65,3 +65,21 @@ The raised circular rail frames the crew's position. In both series the final de
 ![Eight hulls with changes in casing, sail, bow and length](submarine.jpg)
 
 The first generation has a timber walkway over a narrow hull. The fourth extends the casing behind the sail. The last three progressively smooth away these surfaces. On the final boat the sail blends into the hull.
+
+## Destroyers
+
+![Eight destroyers progressing from a low flush deck to a single swept funnel](destroyer.jpg)
+
+The raised bow on the second hull is the first change. The bridge steps up and gains enclosed wings. The funnels split, sweep back and finally merge behind the new tower.
+
+## Cruisers
+
+![Six cruisers with a long waist, pale funnels and a growing boat deck](cruiser.jpg)
+
+Look for the change in forecastle height, the stepped bridge and the arrangement of boats between the masts.
+
+## Battleships
+
+![Six capital ships with broad timber decks, angular dazzle panels and tall signal masts](battleship.jpg)
+
+The tallest ships have a stack of cantilevered galleries and a separate aft lookout. Each model carries a stern pennant, signal flags and a matching set of ship's boats.
