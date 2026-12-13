@@ -11,6 +11,7 @@ const directory = fileURLToPath(new URL('../../public/models/', import.meta.url)
 const out = directory + 'overhead/';
 mkdirSync(out, { recursive:true });
 const sheets = {};
+const anchors = {};
 const aa = 3;
 
 function pose(model, palettes, clip, phase) {
@@ -54,6 +55,13 @@ for (const design of collection) {
   const image=Buffer.alloc(width*height*4);
   const bytes=readFileSync(directory+'campaign/'+id+'.glb.gz');
   const {palettes,lods,metadata}=await decodeCampaignModel(Uint8Array.from(bytes).buffer,id);
+  const scaled=v=>v.map(n=>Number((n*metadata.scale).toFixed(4)));
+  if(type==='air') anchors[id]={tip:scaled(metadata.sockets['Tip.R'])};
+  else if(!design.packed && design.family!=='transport') {
+    const {fireMuzzle,turretPivot,extraMounts}=palettes;
+    const points=[{point:fireMuzzle,pivot:turretPivot,restYaw:0},...extraMounts];
+    anchors[id]={effects:points.map(({point,pivot,restYaw})=>[...scaled(point),...scaled(pivot),Number(restYaw.toFixed(5))])};
+  }
   const model=carve(design,0);
   if(model.weights.length!==lods[0].pos.length/3) throw Error('Rebuild collection first: '+id);
   const poses=frames.map(([clip,t])=>pose(model,palettes,clip,t));
@@ -79,5 +87,7 @@ for (const design of collection) {
   sheets[id]=[span,Number(metadata.stride.toFixed(5)), ...[halfWidth,halfLength,top].map(v=>Math.ceil(v*100)/100)];
   console.log(id, width+'x'+height, frames.length+' frames');
 }
-writeFileSync(new URL('overhead-spans.json',import.meta.url),'{\n'+Object.entries(sheets).map(
+for(const [file,data] of [['overhead-spans.json',sheets],['effect-anchors.json',anchors]]) {
+  writeFileSync(new URL(file,import.meta.url),'{\n'+Object.entries(data).map(
   ([id,record])=>'  "'+id+'": '+JSON.stringify(record)).join(',\n')+'\n}\n');
+}

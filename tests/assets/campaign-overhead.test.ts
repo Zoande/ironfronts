@@ -1,7 +1,8 @@
+import { effectOrigin, wingtip } from '../../src/rendering/effect-anchors';
 import { createHash } from 'node:crypto';
 import { readFileSync, readdirSync } from 'node:fs';
 import { expect, it } from 'vitest';
-import { collection } from '../../unit-art/collection/catalog';
+import { collection, isAirframe } from '../../unit-art/collection/catalog';
 import { overheadFrame, overheadLayout, overheadType } from '../../unit-art/collection/overhead';
 import sheets from '../../unit-art/collection/overhead-spans.json';
 
@@ -44,4 +45,25 @@ it('matches strides through a stop, retreat, and tow transfer without sliding th
   expect(tow(2,256,true)).toBe(7);
   expect(overheadFrame('air',0,1.2,0,0,1,false,0)).toBe(0);
   expect(overheadFrame('air',0,1.2,0,0,1,false,.8)).toBeGreaterThan(0);
+});
+
+it('retains the rig attachment points even when a mesh is offline',()=>{
+  for(const d of collection){
+    const tip=wingtip(d.index);
+    const origin=effectOrigin(0,0,d.index);
+    if(isAirframe(d.family) && !d.packed) {
+      expect(tip?.length,d.id).toBe(3);
+      expect(tip?.[0],d.id).toBeGreaterThan(1);
+      expect(origin,d.id).toBeUndefined();
+    } else {
+      expect(tip,d.id).toBeUndefined();
+      if(d.packed || d.family==='transport')expect(origin,d.id).toBeUndefined();
+      else {
+        expect(origin?.point.every(Number.isFinite),d.id).toBe(true);
+        for(let i=1;i<origin!.mountCount;i++)
+          expect(effectOrigin(0,i,d.index)?.point.every(Number.isFinite),d.id).toBe(true);
+        expect(effectOrigin(0,origin!.mountCount,d.index),d.id).toBeUndefined();
+      }
+    }
+  }
 });

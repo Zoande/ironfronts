@@ -1,3 +1,4 @@
+import { wingtip, effectOrigin } from './effect-anchors';
 import { perspectivePointer } from './army-hits';
 import { sceneryRange, terrainRange } from '../shaders/horizon';
 import { Meadow } from './scenery/meadow';
@@ -1348,12 +1349,10 @@ export class WorldRenderer {
 
   get unitAnimationTime(): number { return this.elapsed; }
 
-  aircraftTip(design:number) { return this.armyOverlays?.aircraftTip(design); }
+  aircraftTip(design:number) { return this.armyOverlays?.aircraftTip(design) ?? wingtip(design); }
 
   landWeaponSocket(kind:number,mount=0,design=0){
-    if(this.canvas2d)return {point:[0,0,0],scale:1,pivot:[0,0,0],restYaw:0,mountCount:1};
-    return this.armyOverlays?.landWeaponSocket(kind,mount,design);
-
+    return this.armyOverlays?.landWeaponSocket(kind,mount,design) ?? effectOrigin(kind,mount,design);
   }
 
   /** World-space ground point under a screen coordinate, or null over sky. */
