@@ -32,7 +32,7 @@ import { arrangeFlights, projectFlight } from './flight-presentation';
 import { FlightTrails } from '../rendering/flight-trails';
 import { FlightMotion, writeFlightPose } from '../rendering/flight-motion';
 import { POSE_SIZE } from '../shaders/actor-support';
-import { boardingOrder, crossingLegSeconds, deckRepresentative, fittedDock, lashCargo, mooredCargo, passengerLeg, transported, writeGangway } from '../rendering/shore-convoy';
+import { boardingOrder, crossingLegSeconds, deckRepresentative, dockShift, fittedDock, lashCargo, mooredCargo, passengerLeg, transported, writeGangway } from '../rendering/shore-convoy';
 import { displayedVessel,type VesselLeg, transferProgress, shorePoint, type TransferSite } from '../rendering/shore-transfer';
 import { MarchingColumn, representativeKeys } from '../rendering/marching-column';
 import { Suspension } from '../rendering/running-gear';
@@ -622,7 +622,12 @@ export function createArmyPresentation(
         const rally=land && !closeCombat && !marching && fought.has(army.id) &&
           session.state.provinceOwners[province]===army.ownerCountryId ? renderer.provinceCenter(province) : null;
         const capacity = modelCount + formation.length + (passengerDesign ? 1 : 0);
-        const passengers = crossing ? formation.filter(g=>g.kind!==5 && !isEscort(g.kind)).length : 0;
+        const waitingPassengers=crossing ? formation.filter(g=>g.kind!==5 && !isEscort(g.kind)) : undefined;
+        const passengers=waitingPassengers?.length??0;
+        if(crossing && waitingPassengers && renderer.camera.distance<380) {
+          const cart=dockShift(crossing,waitingPassengers);
+          if(cart)prop(cart);
+        }
         const ferry=crossing && formation.find(g=>g.kind===5);
         const vessel=crossing && ferry ? fittedDock(crossing,arrival,routeWidth,
           (leg,anchor,direction)=>renderer.placeNavalModel(5,leg,anchor,direction,ferry.design)) : undefined;

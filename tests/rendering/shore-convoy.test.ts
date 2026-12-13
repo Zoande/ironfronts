@@ -119,3 +119,31 @@ it('carries deck cargo on the fitted incoming vessel until the quay takes the lo
   const resumed=fittedDock(crossing,undefined,180,leg=>leg);
   expect(mooredCargo(crossing,resumed)).toBe(false);
 });
+
+it('runs stores only in a clear interval and yields the gangway before each passenger',async()=>{
+  const {dockShift}=await import('../../src/rendering/shore-convoy');
+  const {buildArmyFormation}=await import('../../src/rendering/army-map-presentation');
+  const {crossingClock,passageWindow,boardingLane}=await import('../../src/rendering/shore-transfer');
+  const groups=buildArmyFormation(['infantry','light-tank','medium-tank'].map(typeId=>({typeId,count:1,health:1})));
+  for(const duration of [1200,12_200,24_000,1_800_000]){
+    for(const unloading of [false,true]){
+      const {ramp}=boardingLane(site,3);
+      let carts=0;
+      const windows=groups.map((g,i)=>passageWindow(i,groups.length,g.kind===0,duration,unloading,ramp));
+      for(let elapsed=0;elapsed<=duration;elapsed+=137){
+        const c={site,level:3,progress:elapsed/duration,unloading,duration,now:elapsed/1000};
+        const cart=dockShift(c,groups);
+        if(!cart)continue;
+        carts++;
+        if(carts%50===1)expect(cart).toEqual(dockShift(c,groups));
+        if(crossingClock(c.progress,duration,unloading).open!==1)throw Error('cart on raised leaf');
+        if(cart.length!==16 || cart[2]!==4 || cart[11]<0 || cart[11]>=1)throw Error('invalid cart');
+        for(const {begin,duration:cycle} of windows){
+          if(elapsed+460>=begin && elapsed<=begin+cycle)throw Error('cart crossed loading party');
+        }
+      }
+      if(duration>100000)expect(carts).toBeGreaterThan(9000);
+      else expect(carts).toBe(0);
+    }
+  }
+});

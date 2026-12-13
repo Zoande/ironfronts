@@ -26,7 +26,72 @@ fn transferProp(vertex:u32,m:ArmyModel,copy:f32)->ModelOut {
   var size=vec3f(0);
   var off=vec3f(0);
   var local=vec3f(0);
-  if(parcel){
+  if(m.a.z==4.){
+    // Dockhand and handcart. The grade follows the same hinge and wave
+    // sample as the boards. Distance drives the steps even when backing up.
+    let phase=fract(m.c.w+clamp(time-m.c.z,0.,.46)*m.d.x);
+    let wave=oceanWaveHeight(m.c.xy,1.-bankAt(m.c.xy/uniforms.map.xy));
+    let ramp=m.a.w;
+    let slope=(m.b.z+wave-m.b.x)/ramp;
+    let run=smoothstep(.062,.44,min(phase,1.-phase));
+    let along=mix(1.79,ramp-.923,run);
+    let trip=sin(phase*6.283185);
+    let travel=smoothstep(.31,.77,abs(trip));
+    let walk=sin(4.108*along)*travel;
+    let shade=smoothstep(.13,.21,phase)*(1.-smoothstep(.82,.93,phase));
+    let leave=smoothstep(.424,.487,phase);
+    let receive=smoothstep(.515,.58,phase);
+    let cargo=select(1.-leave+smoothstep(.933,.999,phase),receive*(1.-smoothstep(.914,.988,phase)),m.d.y>.5);
+    let side=select(-1.,1.,part%2u==1u);
+    let skin=vec3f(.683,.449,.312);
+    let coat=vec3f(.133,.24,.335);
+    let vest=vec3f(.791,.376,.098);
+    let blue=vec3f(.106,.151,.208);
+    let bob=.043*abs(walk);
+    let lean=.062*trip*travel;
+    if(part==0u){size=vec3f(.602,.079,.724);off.y=.397;tint=frame;}
+    else if(part<5u){
+      let front=select(-.47,.47,part>2u);
+      size=vec3f(.086,.192,.184);
+      off=vec3f(side*.52,.193,front);tint=iron;
+      let a=along*5.31;
+      let hub=mat2x2f(cos(a),sin(a),-sin(a),cos(a));
+      v=vec3f(v.x,hub*v.yz);normal=vec3f(normal.x,hub*normal.yz);
+      size.y=.151;size.z=.151;
+    }else if(part<7u){size=vec3f(.039,.305,.048);off=vec3f(side*.355,.702,.642);tint=frame;}
+    else if(part==7u){size=vec3f(.46,.036,.059);off=vec3f(0,1.004,.693);tint=oak;}
+    else if(part<16u){
+      let top=part>=12u;
+      let y=select(.773,1.202,top);
+      if(part==8u||part==12u){size=select(vec3f(.541,.29,.573),vec3f(.47,.137,.377),top);tint=select(oak,stripe,top);}
+      else if(part==11u||part==15u){size=vec3f(.013,.05,.09);off.x=select(.541,.47,top);tint=ivory;}
+      else {size=select(vec3f(.034,.3,.584),vec3f(.034,.149,.388),top);off.x=side*.311;tint=iron;}
+      off.y=y;
+      let slide=select(-.85,.85,m.d.y>.5);
+      off.z=slide*(1.-cargo)*shade;
+      off.y=.476+(off.y-.476)*cargo;
+      size*=vec3f(smoothstep(0.,.25,cargo),cargo,smoothstep(0.,.25,cargo));
+    }else{
+      // Moving knees and boots, hand positions locked to the push bar.
+      let stride=walk*side;
+      let baseY=1.002+bob;
+      if(part<18u){size=vec3f(.094,.211,.116);off=vec3f(side*.127,.64+bob*.5,stride*.077);tint=blue;}
+      else if(part<20u){size=vec3f(.081,.199,.084);off=vec3f(side*.127,.311+bob,stride*.246);tint=coat;}
+      else if(part<22u){size=vec3f(.09,.07,.159);off=vec3f(side*.127,.078+max(0.,stride)*.082,stride*.32-.055);tint=iron;}
+      else if(part==22u){size=vec3f(.211,.239,.147);off=vec3f(0,baseY,-lean);tint=coat;}
+      else if(part==23u){size=vec3f(.223,.135,.158);off=vec3f(0,baseY+.083,-lean);tint=vest;}
+      else if(part==24u){size=vec3f(.126,.143,.122);off=vec3f(0,baseY+.368,-.045-lean);tint=skin;}
+      else if(part==25u){size=vec3f(.142,.071,.149);off=vec3f(0,baseY+.511,-.051-lean);tint=blue;}
+      else if(part==26u){size=vec3f(.133,.016,.076);off=vec3f(0,baseY+.479,-.194-lean);tint=iron;}
+      else if(part==27u){size=vec3f(.221,.022,.159);off=vec3f(0,baseY+.074,-lean);tint=ivory;}
+      else if(part<30u){size=vec3f(.075,.079,.197);off=vec3f(side*.252,baseY+.053,-.173-lean*.5);tint=coat;}
+      else{size=vec3f(.064,.061,.084);off=vec3f(side*.252,1.021,-.408);tint=skin;}
+      off.z+=1.105;
+    }
+    local=off+v*size;
+    local.z-=along;
+    local.y+=m.b.x-local.z*slope+.006;
+  }else if(parcel){
     let turn=m.d.y-heading;
     heading+=(turn-6.2831853*round(turn/6.2831853))*smoothstep(0.,.42,time-m.c.z);
     base+=m.c.xy*t;
@@ -43,7 +108,7 @@ fn transferProp(vertex:u32,m:ArmyModel,copy:f32)->ModelOut {
     let slope=(m.b.z+wave-m.b.x)/ramp;
     let hinge=max(0.,ramp-min(8.47,.69*ramp));
     let side=select(-1.,1.,part%2u==1u);
-    let width=select(2.346,2.184,beach);
+    let width=select(2.628,2.596,beach);
     let plank=ramp/36.;
     var fixed=false;
     if(part<36u){

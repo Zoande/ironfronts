@@ -203,7 +203,7 @@ export class ArmyOverlays {
     batch.cameraRevision = -1;
     for (let i = 0; i < count; i++) {
       const offset = i * 16, type = records[offset + 2];
-      const half = (type === 1 || type === 2) ? records[offset + 3] * .5 : 0;
+      const half = (type === 1 || type === 2 || type === 4) ? records[offset + 3] * .5 : 0;
       const heading = records[offset + 7];
       bounds.set([records[offset] + Math.sin(heading) * half, records[offset + 1] - Math.cos(heading) * half,
         half + (type === 3 ? Math.hypot(records[offset + 8], records[offset + 9]) : 0) + 8], 3 * i);

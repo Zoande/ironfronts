@@ -135,3 +135,28 @@ export function passengerLeg(crossing: Crossing, queue: GroundPose, index: numbe
   return { start, end, a, b, pose: [SUPPORT.ramp, site.berth.x, site.berth.z, 0,
     a, start.wave, start.drop, start.pitch, b, end.wave, end.drop, end.pitch] };
 }
+
+/** A small stores trolley works between the shore and the hatch. Reserve
+ * the entire ramp for each unit and run complete round trips only in the
+ * long gaps. Everything follows the server's phase, including on rejoin. */
+export function dockShift(crossing: Crossing, passengers: readonly ArmyFormationGroup[]) {
+  const { site, level, progress, duration, unloading, now } = crossing;
+  if (duration<24_000 || !passengers.length) return;
+  const { ramp, deck, shore } = boardingLane(site,level);
+  if (ramp<5.4) return;
+  const { elapsed, first, last }=crossingClock(progress,duration,unloading);
+  let start=first+420, finish=last-750;
+  for (let i=0;i<passengers.length;i++) {
+    const w=passageWindow(i,passengers.length,isFoot(passengers[i].kind),duration,unloading,ramp);
+    if(elapsed<w.begin)finish=Math.min(finish,w.begin-930);
+    else start=Math.max(start,w.begin+w.duration+780);
+  }
+  if(elapsed<start || elapsed>=finish)return;
+  const span=finish-start;
+  const roundTrips=Math.floor(span/(6200+Math.max(3,ramp-2)*1090));
+  if(!roundTrips)return;
+  const phase=(elapsed-start)*roundTrips/span;
+  const alpha=Math.min(1,(elapsed-start)/770,(finish-elapsed)/770);
+  return [site.stage.x,site.stage.z,4,ramp,shore,alpha,deck,site.heading,
+    site.berth.x,site.berth.z,now,phase-Math.floor(phase),1000*roundTrips/span,unloading?1:0,0,0];
+}
