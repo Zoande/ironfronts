@@ -51,9 +51,12 @@ fn mapMarkerVertex(
   // little at overview, and fade out entirely before strategic altitude so the
   // overview map stays clean.
   let zoom = uniforms.interaction.y;
-  let zoomScale = mix(0.85, 1.15, smoothstep(3600.0, 1000.0, zoom));
+  let zoomScale = mix(1.05, 0.85, smoothstep(1000.0, 3600.0, zoom));
 
-  let rangeFade = 1.0 - smoothstep(3800.0, 4900.0, zoom);
+  // A grazing camera can see whole countries behind an actor. Limit
+  // survey glyphs to the subject plane and the strategic zoom range.
+  let horizon = 1.0 - smoothstep(1.45, 2.64, clip.w / max(1.0, zoom));
+  let rangeFade = smoothstep(140.0, 470.0, zoom) * (1.0 - smoothstep(3800.0, 4900.0, zoom)) * horizon;
   let sizePx = select(12.0, 5.5, kind < 3.5) * zoomScale;
   var output: MarkerOutput;
   output.uv = corner;

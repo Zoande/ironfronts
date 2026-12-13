@@ -1,6 +1,6 @@
 import { CAMPAIGN_FOG_TINT, WORLD_FOG_END_RATIO, WORLD_FOG_START_RATIO } from '../rendering/world-fog';
 
-export const commonWgsl = /* wgsl */ `
+export const frameWgsl = /* wgsl */ `
 struct Uniforms {
   viewProjection: mat4x4f,
   inverseViewProjection: mat4x4f,
@@ -16,6 +16,8 @@ struct Uniforms {
 };
 
 @group(0) @binding(0) var<uniform> uniforms: Uniforms;
+`;
+export const commonWgsl = frameWgsl + /* wgsl */ `
 @group(0) @binding(1) var heightTexture: texture_2d<f32>;
 @group(0) @binding(2) var surfaceTexture: texture_2d<u32>;
 @group(0) @binding(3) var provinceTexture: texture_2d<u32>;

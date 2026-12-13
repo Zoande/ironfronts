@@ -30,6 +30,7 @@ import { safeEdgeFogWidth } from './edge-fog';
 import { CampaignFog, type VisionCircle } from './campaign-fog';
 import { FRAME_UNIFORM_BYTES, packFrameUniforms } from './frame-uniforms';
 import { uploadMipmappedTexture, uploadTexture } from './gpu-utils';
+import { SceneResolve, resolveMode } from './scene-resolve';
 import { SunShadows, type SunPipelines } from './sun-shadows';
 import { createMaterialTexture } from './material-texture';
 import {
@@ -108,6 +109,7 @@ export class WorldRenderer {
   private landModelLayout!: GPUBindGroupLayout;
   private combatMaterialLayout!: GPUBindGroupLayout;
   private shadows!: SunShadows;
+  private resolve!: SceneResolve;
   private sunPipelines!: SunPipelines;
   private uniformBuffer!: GPUBuffer;
   private edgeFogWidth = 0;
@@ -409,6 +411,7 @@ export class WorldRenderer {
     this.quality = level;
     this.armyOverlays?.setQuality(level);
     if (this.deviceReady) this.shadows?.resize(level);
+    if (level === 'low') this.resolve?.dispose();
     if (this.deviceReady || this.canvas2d) {
       this.resize();
       this.camera.revision += 1;
@@ -765,6 +768,7 @@ export class WorldRenderer {
     ], this.quality);
 
     report('Compiling WebGPU pipelines', 0.62);
+    this.resolve = new SceneResolve(this.device, this.format, this.uniformBuffer);
     this.createPipelines();
     this.configureArmyPipelines();
     this.armyOverlays = new ArmyOverlays(this.device, this.lineLayout, this.camera, this.manifest.world, this.quality);
@@ -841,6 +845,7 @@ export class WorldRenderer {
     this.depthTexture?.destroy();
     this.campaignFogTexture?.destroy();
     this.campaignFogTexture = undefined;
+    this.resolve?.dispose();
     this.shadows?.dispose();
     this.frameSubmission?.dispose();
     this.device.destroy();
@@ -1520,7 +1525,7 @@ export class WorldRenderer {
       label: 'main depth',
       size: [width, height],
       format: 'depth24plus',
-      usage: GPUTextureUsage.RENDER_ATTACHMENT,
+      usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING,
     });
     this.camera.resize(width, height);
   }
@@ -1684,9 +1689,14 @@ export class WorldRenderer {
     }
     if (!this.depthTexture || !this.frameSubmission || this.deviceLost) return;
     this.frameWorkload = createEmptyRenderWorkload(visibleLabels);
+    const mode = resolveMode(this.quality, this.camera.distance, this.debugView);
+    const target = this.resolve.prepare(mode, this.depthTexture);
     const frame = this.frameSubmission.begin(this.context, this.depthTexture, this.environment.skyColor,
-      encoder => this.shadows.draw(encoder, pass => this.drawSun(pass)));
+      encoder => this.shadows.draw(encoder, pass => this.drawSun(pass)), target);
     this.drawScene(frame.pass, visibleLabelGlyphs);
+    const passes = this.resolve.finish(mode, frame, this.context);
+    for(let i=0;i<passes;i++) this.recordTriangleDraw('resolve', 1, 1);
+    this.drawAnnotations(frame.pass, visibleLabelGlyphs);
     this.frameSubmission.submit(frame);
   }
 
@@ -1809,8 +1819,15 @@ export class WorldRenderer {
       }
     }
 
+    this.armyOverlays?.drawActors(
+      pass, this.armyPipelines, this.armyModelDrawDistance, this.debugView, this.drawCopies, this.drawIndexedCopies,
+    );
     this.drawRain(pass);
-    if (labelsAboveProps) this.drawCountryLabels(pass, visibleLabelGlyphs);
+  }
+
+  private drawAnnotations(pass: GPURenderPassEncoder, visibleLabelGlyphs: number): void {
+    pass.setBindGroup(0, this.shadows.world);
+    if (this.camera.distance >= LABELS_ABOVE_PROPS_DISTANCE) this.drawCountryLabels(pass, visibleLabelGlyphs);
 
     pass.setPipeline(this.linePipeline);
     if (this.showBorders || this.showCountryBorders) {
@@ -1839,9 +1856,7 @@ export class WorldRenderer {
       }
     }
     this.mapReferences?.drawMap(pass, this.mapReferencePipeline, this.camera.position[1], this.drawChunks);
-    this.armyOverlays?.drawArmies(
-      pass, this.armyPipelines, this.armyModelDrawDistance, this.debugView, this.drawCopies, this.drawIndexedCopies,
-    );
+    this.armyOverlays?.drawCounters(pass, this.armyPipelines, this.debugView, this.drawCopies);
     this.mapReferences?.drawArmy(pass, this.mapReferencePipeline, this.drawCopies);
 
   }
@@ -1984,7 +1999,7 @@ export class WorldRenderer {
 
   /** Draws `perCopyCount` instances (vertexCount verts each) once per world
    *  copy actually in view, instead of one draw covering all three blindly. */
-  private armyPipelines!: Parameters<ArmyOverlays['drawArmies']>[1];
+  private armyPipelines!: Parameters<ArmyOverlays['drawActors']>[1];
 
   private configureArmyPipelines(): void {
     this.armyPipelines = {

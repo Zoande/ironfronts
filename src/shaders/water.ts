@@ -54,6 +54,9 @@ fn waterFragment(input: WaterVertexOutput) -> @location(0) vec4f {
     return vec4f(0.025, 0.12, 0.25, 1.0);
   }
   let color = mapWaterSurfaceColor(input.worldPosition, depth, bank.g, 0.0, vec2f(0.0));
-  return vec4f(applyMapWaterFog(color, input.worldPosition), 1.0);
+  // The scene is opaque. Before presentation, alpha zero tags open water
+  // for short reflections. Subsequent opaque props replace the tag.
+  let mask = select(1.0, 0.0, uniforms.weather.y >= 2. && uniforms.interaction.y < 1350. && debugMode == 0u);
+  return vec4f(applyMapWaterFog(color, input.worldPosition), mask);
 }
 `;

@@ -528,13 +528,10 @@ export class ArmyOverlays {
     }
   }
 
-  drawArmies(
+  drawActors(
     pass: GPURenderPassEncoder, pipelines: ArmyPipelines, drawDistance: number, debugView: number,
     drawCopies: DrawCopies, drawIndexedCopies: DrawCopies,
   ): void {
-    // Army-stack markers: always on (they are gameplay, not an overlay), and
-    // visible further out than the resource overlay. The shader fades the last
-    // stretch before strategic altitude.
     if (this.visibleArmyModels && this.visibleArmyModels.count > 0
       && this.camera.distance < drawDistance) {
       pass.setPipeline(pipelines.landShadowPipeline);
@@ -553,6 +550,12 @@ export class ArmyOverlays {
       pass.setBindGroup(2, this.combatMaterial);
       drawCopies(pass, 6, this.combatEffects.count, 'debugLines');
     }
+  }
+
+  drawCounters(pass: GPURenderPassEncoder, pipelines: ArmyPipelines, debugView: number, drawCopies: DrawCopies): void {
+    // Army-stack markers: always on (they are gameplay, not an overlay), and
+    // visible further out than the resource overlay. The shader fades the last
+    // stretch before strategic altitude.
     if (this.artilleryTargets?.count && this.camera.distance < 7_200 && debugView === 0) {
       pass.setPipeline(pipelines.artilleryTargetPipeline);
       pass.setBindGroup(1, this.artilleryTargets.bindGroup);
