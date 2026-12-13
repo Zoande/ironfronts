@@ -127,8 +127,8 @@ describe('WGSL programs', () => {
   });
 
   it('samples distinct bark and foliage and uses a shared wind direction', () => {
-    expect(propShader).toContain('select(11, 12, needle)');
-    expect(propShader).toContain('detailMap(st, 13, 2.1, footprint)');
+    expect(propShader).toContain('select(2, 3, needle)');
+    expect(propShader).toContain('detailMap(st, 4, 2.1, footprint)');
     expect(propShader).toContain('let sway = windAt(centre);');
     expect(propShader).toContain('clamp(record.b.w, 0.0, 1.0)');
   });

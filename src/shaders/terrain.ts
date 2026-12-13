@@ -1,3 +1,4 @@
+import { groundMaterials } from './ground-materials';
 import { tileGridWgsl, TILE_MASK } from './tile-grid';
 import { commonWgsl } from './common';
 
@@ -8,7 +9,7 @@ export const POLITICAL_OVERVIEW_MAX_STRENGTH = 0.82;
 export const POLITICAL_MAP_TINT_STRENGTH = 0.85;
 export const DIPLOMACY_CLOSE_TINT_STRENGTH = 0.3;
 
-export const terrainShader = commonWgsl + tileGridWgsl + /* wgsl */ `
+export const terrainShader = commonWgsl + groundMaterials + tileGridWgsl + /* wgsl */ `
 struct TerrainVertexInput {
   @location(0) grid: vec2f,
   @location(1) skirt: f32,
@@ -66,30 +67,6 @@ fn terrainVertex(input: TerrainVertexInput, @builtin(instance_index) instanceInd
   return output;
 }
 
-fn farmlandUv(p: vec2f) -> vec2f {
-  // Choose integral repeats in X to line up the first and last world copy.
-  let basis = round(uniforms.map.xx / vec2f(278.0, 980.0)) / uniforms.map.x;
-  let uv = vec2f(dot(p, basis), dot(p, vec2f(-basis.y, basis.x)));
-  return uv + vec2f(sin(uv.y * 3.14159), cos(uv.x * 3.14159)) * 0.045;
-}
-
-// Smooth the occupancy masks across biome boundaries. The filters for
-// colour alone cannot soften the edge of a categorical material.
-fn groundCover(uv: vec2f) -> vec3f {
-  let s = surfaceAt(uv);
-  let farm = (s.r == 0u || s.r == 1u) && s.g != 1u && s.g < 6u && s.a > 0u;
-  let siteAmount = select(0.0, (f32(s.b) - 128.0) / 127.0, s.a > 0u && uniforms.terrainInfo.z > 0.0);
-  return vec3f(select(0.0, select(0.93, 0.51, s.r == 1u), farm), select(0.0, 1.0, s.r == 2u), siteAmount);
-}
-
-fn coverAt(uv: vec2f) -> vec3f {
-  let cell = 1.0 / vec2f(textureDimensions(surfaceTexture));
-  let p = uv / cell - 0.5;
-  let a = (floor(p) + 0.5) * cell;
-  return mix(mix(groundCover(a), groundCover(a + vec2f(cell.x, 0.0)), fract(p.x)),
-    mix(groundCover(a + vec2f(0.0, cell.y)), groundCover(a + cell), fract(p.x)), fract(p.y));
-}
-
 fn campaignTint(uv: vec2f, base: vec3f, night: f32) -> vec3f {
   if (uniforms.interaction.z < 0.5 || uniforms.map.w > 0.5) { return base; }
   let politicalColor = politicalColorAt(uv);
@@ -136,13 +113,9 @@ fn terrainFragment(input: TerrainVertexOutput) -> @location(0) vec4f {
   let distanceToCamera = distance(uniforms.camera.xyz, p);
   let slope = length(normal.xz);
   let surface = surfaceAt(input.mapUv);
-  let terrain = surface.r;
   let biome = surface.g;
   let dry = biome == 1u || biome == 7u;
   let cold = biome == 6u || biome == 8u;
-  let woods = terrain == 3u;
-  let urban = terrain == 4u;
-  let mountain = terrain == 2u;
   let texel = 1.0 / vec2f(textureDimensions(terrainAlbedoTexture));
   let lod = clamp(log2(max(1.0, radius / (uniforms.map.x * texel.x))), 0.0, 6.0);
   let broad = detailMap(p.xz, 9, 382.0, radius);
@@ -155,66 +128,85 @@ fn terrainFragment(input: TerrainVertexOutput) -> @location(0) vec4f {
   var baseColor = pow(max(vec3f(0.0001), bakedSurface.rgb), vec3f(0.46));
   let roughness = detailMap(p.xz, 9, 87.0, radius);
   let cracks = detailMap(p.xz + p.y * vec2f(0.12, -0.21), 9, 34.0, radius);
+  let field = input.mapUv * uniforms.map.xy;
   let coverage = coverAt(input.mapUv + (jitter + (cracks.rg - 0.5) * 1.7) / uniforms.map.xy);
-  let stone = smoothstep(0.135, 0.45, slope + coverage.y * 0.175);
+  let town = clamp(pavingAmount(coverage) + (roughness.g - 0.5) * 0.21, 0.0, 1.0);
+  let canopy = smoothstep(0.06, 0.76, -coverage.z);
+  let closeTrees = 1.0 - smoothstep(930.0, 2750.0, distanceToCamera);
+  let near = 1.0 - smoothstep(0.19, 1.11, radius);
+  // Exposed ridges carry a broken, layered rock normal. A coarser scale
+  // stays legible when individual boulders become subpixel. Keep talus
+  // away from water, streets and the relatively flat cultivated foothills.
+  let stone = smoothstep(0.052, 0.32, slope + coverage.y * 0.19 + (roughness.b - 0.61) * 0.068)
+    * (1.0 - smoothstep(0.53, 0.94, bankField.g)) * (1.0 - roadData.g * 0.76);
   let eroded = smoothstep(0.38, 0.82, roughness.b * 0.66 + cracks.b * 0.34);
-  let rock = mix(vec3f(0.33, 0.315, 0.312), vec3f(0.66, 0.575, 0.464), roughness.g);
-  let pale = smoothstep(0.58, 0.87, baseColor.b);
-  baseColor = mix(baseColor, rock, stone * (1.0 - pale) * (0.14 + eroded * 0.32));
-  baseColor *= 1.0 + stone * (eroded - 0.43) * 0.27;
+  let micro = (roughness.xy - 0.5) * 0.71 + (cracks.rg - 0.5) * 0.54;
+  var relief = normal.xz * (1.62 + stone * 0.92) + micro * (0.18 + stone * 0.74);
+  let crown = mix(vec3f(0.151,0.262,0.173), vec3f(0.46,0.50,0.211), cracks.g);
+  baseColor = mix(baseColor, crown * (0.77 + roughness.b * 0.32), canopy * (0.87 - 0.17 * closeTrees));
+  baseColor *= vec3f(1.0,0.985,0.948);
+  if (stone > 0.012) {
+    let mass = field + vec2f(0.38,-0.79)*elevation + (broad.xy-0.5)*12.0;
+    let face = detailMap(mass, 7, 113.0, radius) - 0.5;
+    let ledge = detailMap(mass + (cracks.xy-0.5)*0.28, 7, 22.0, radius) - 0.5;
+    let sunward = normal.x * (-0.15) - normal.z * 0.48;
+    let pale = smoothstep(0.47, 0.73, baseColor.b + (eroded-0.5)*0.29 - slope*0.26 + sunward + face.b*0.52);
+    let cleft = face.b*1.21 + ledge.b*0.83 + (eroded-0.5)*0.186;
+    let ochre = select(vec3f(0.677,0.565,0.402),vec3f(0.758,0.585,0.386),dry);
+    let rock = mix(vec3f(0.253,0.27,0.307), ochre, smoothstep(0.13,0.91,roughness.g+cleft*0.5));
+    let scree = rock * clamp(1.0+cleft,0.46,1.55);
+    let snow = vec3f(0.838,0.86,0.895) * (0.979 + cleft * 0.21);
+    baseColor = mix(baseColor, mix(scree,snow,pale), stone * 0.89);
+    relief += (face.xy * 1.57 + ledge.xy * 1.04) * stone * (1.0 - pale * 0.74);
+  }
   if (uniforms.interaction.y < 4200.0) {
-    let terrainDetail = select(select(select(0, 3, woods), 2, dry), 4, mountain || slope > 0.36);
-    let layer = select(select(terrainDetail, 5, cold), 6, urban);
-    let grain = detailMap(p.xz + jitter * 0.19, layer, 22.0, radius);
-    let sand = detailMap(p.xz, 7, 17.0, radius);
-    let noise = detailMap(p.xz, 9, 11.0, radius);
-    let uv = farmlandUv(p.xz);
+    let uv = farmlandUv(field);
     let fields = detailMap(uv * 268.0, 8, 268.0, radius);
-    let stubble = sin(uv.x * 1924.0) * sin(uv.y * 23.0) * 0.047 * (1.0 - smoothstep(0.12, 0.34, radius));
-    let fertility = smoothstep(0.18, 0.51, broad.g + (roughness.r - 0.5) * 0.27);
-    let arable = (1.0 - smoothstep(0.065, 0.29, slope)) * (1.0 - smoothstep(18.0, 34.0, elevation))
-      * (1.0 - smoothstep(0.36, 0.82, bankField.g))
-      * (1.0 - smoothstep(0.22, 0.73, roadData.g));
-    let landUse = coverage.x * (1.0 - smoothstep(0.04, 0.56, abs(coverage.z)));
-    let cover = arable * fertility * landUse * (1.0 - smoothstep(1050.0, 3500.0, uniforms.interaction.y));
-    let meadow = fields * mix(vec3f(0.82, 0.97, 0.89), vec3f(1.13, 1.06, 1.03), broad.r);
-    baseColor = mix(baseColor, meadow * (1.0 + stubble + (cracks.r - 0.5) * 0.18), cover);
+    let cover = cultivation(coverage, broad.g + (roughness.r - 0.5) * 0.27,
+      elevation, slope, bankField.g, roadData.g) * (1.0 - smoothstep(1050.0, 3500.0, uniforms.interaction.y));
+    let meadow = fields * mix(vec3f(0.75, 0.864, 0.78), vec3f(1.18, 1.055, 0.928), broad.r);
+    let till = (1.0 - town) * (1.0 - stone) * select(1.0,0.0,cold || dry);
+    let pasture = mix(vec3f(0.241,0.321,0.133),vec3f(0.691,0.613,0.297),roughness.r);
+    baseColor = mix(baseColor, pasture, till * 0.49 * (1.0-canopy));
+    baseColor = mix(baseColor, meadow * (1.0 + (cracks.r - 0.5) * 0.22), cover);
     let strand = smoothstep(0.63, 0.96, bankField.g + (roughness.r - 0.5) * 0.15)
       * (1.0 - smoothstep(1.9, 4.0, elevation)) * (1.0 - stone * 0.67);
-    baseColor = mix(baseColor, mix(sand, vec3f(0.828, 0.739, 0.565), 0.6), strand * 0.91);
-    let grainLuma = dot(grain, vec3f(0.28, 0.61, 0.11));
-    let normalization = select(select(select(0.51, 0.33, woods), 0.67, dry), 0.53, mountain || urban || cold);
-    let closeDetail = 1.0 - smoothstep(0.41, 2.42, radius);
-    baseColor *= 1.0 + (grainLuma - normalization) * (0.31 + closeDetail * 0.24)
-      + ((noise.r - 0.5) * 0.13 + (noise.b - 0.54) * 0.084) * closeDetail;
+    let sand = mix(vec3f(0.484,0.397,0.244),vec3f(0.88,0.804,0.623),smoothstep(.55,.96,bankField.r));
+    baseColor = mix(baseColor, sand, strand * 0.91);
+    if (near > 0.01) {
+      // Decouple the small crop leaves from the broader holding. Each
+      // plot is sown along its own axis. Band-limit the rows at distance.
+      let noise = detailMap(field, 9, 11.0, radius);
+      let division = detailMap(uv * 268.0, 5, 268.0, radius);
+      let phase = mix(uv.y,uv.x,smoothstep(.22,.78,division.g)) * 2676.637 + (noise.b - 0.5)*1.58;
+      let rows = cover * (1.0-smoothstep(0.093,0.298,radius)) * (1.0-division.r);
+      let stalks = (1.0 - max(strand,town)) * till;
+      let grass = detailMap(field + (noise.xy - .5) * .104, 0, 10.77, radius) - .5;
+      let gravel = detailMap(field, 1, 10.21, radius) - .5;
+      let grain = mix(gravel,grass,stalks);
+      baseColor *= 1.0 + (grain.b * .67 + (noise.g-.5)*.216 + (noise.b-.54)*.133) * near
+        + rows * (sin(phase)*.078 - .07*division.r);
+      relief += grain.rg * mix(.26,.64,stalks) * near + vec2f(cos(phase)*.096*rows);
+      let shoulder = smoothstep(0.16, 0.46, roadData.g + (noise.r - 0.5) * .21);
+      baseColor *= 1.0 - shoulder * 0.21 * near * (1.0-town);
+    }
   }
-  // Canopy and built-up masks follow the same plots as the instanced
-  // meshes. At atlas height retain their mass after individual roofs fade.
-  let town = smoothstep(0.16, 0.88, coverage.z + (roughness.g - 0.5) * 0.21);
-  let canopy = smoothstep(0.06, 0.76, -coverage.z);
-  let crown = mix(vec3f(0.169,0.27,0.166), vec3f(0.47,0.52,0.247), cracks.g);
-  let closeTrees = 1.0 - smoothstep(930.0, 2750.0, distanceToCamera);
-  baseColor = mix(baseColor, crown * (0.8 + roughness.b * 0.27), canopy * (0.79 - 0.13 * closeTrees));
-  if (town > 0.001) {
-    let course = vec2f(dot(p.xz, vec2f(1.09,0.52)),dot(p.xz,vec2f(-0.88,1.92)));
-    let joints = course + vec2f(floor(course.y) * 0.5, 0.0);
-    let rel = abs(fract(joints) - 0.5);
-    let gap = smoothstep(0.411, 0.492, max(rel.x,rel.y));
-    let stonework = (noiseHash(floor(joints)) * 0.089 - gap * 0.17) * (1.0 - smoothstep(0.038,0.24,radius));
-    let pavement = mix(vec3f(0.48,0.412,0.322), vec3f(0.753,0.699,0.592), roughness.g) *
-      (0.94 + stonework + (cracks.r - 0.43) * 0.26);
+  if (town > 0.03) {
+    let blocks = courtyard(field, radius);
+    let patina = smoothstep(.16,.88,.48 + (roughness.g-.5)*.73 + (cracks.r-.5)*.53);
+    let pavement = mix(vec3f(.355,.321,.28), vec3f(.684,.637,.542), patina) *
+      (1.025 + blocks.b * .89 * near + (cracks.b-.55)*.101);
     let atlasTile = mix(vec3f(0.49,0.351,0.28), vec3f(0.696,0.525,0.37), roughness.b);
     baseColor = mix(baseColor, mix(atlasTile, pavement, closeTrees), town * 0.94);
+    relief += blocks.xy * 0.58 * near * town;
   }
   // The actual road ribbon owns the near view. Its wider bank and an
   // antialiased ground trace continue through the transition to the atlas.
   let verge = max(roadData.g * 0.73, roadData.r) * (1.0 - smoothstep(2400.0, 4400.0, distanceToCamera));
   let worn = vec3f(0.725, 0.591, 0.393) * (0.85 + roughness.y * 0.31);
-  baseColor = mix(baseColor, worn, verge * (0.32 + 0.48 * smoothstep(880.0, 1850.0, distanceToCamera)));
+  baseColor = mix(baseColor, worn, verge * (0.16 + 0.23 * smoothstep(880.0, 1850.0, distanceToCamera)));
   baseColor *= 0.25 + 0.75 * bakedSurface.a;
   baseColor *= mix(vec3f(1.0), vec3f(0.84, 0.86, 0.88), uniforms.weather.x);
-  let micro = (roughness.xy - 0.5) * 0.71 + (cracks.rg - 0.5) * 0.54;
-  let relief = normal.xz * (1.37 + stone * 0.46) + micro * (0.094 + stone * 1.25);
   let shadeNormal = normalize(vec3f(relief.x, normal.y, relief.y));
   var lit = baseColor * lightAt(shadeNormal, p);
   lit += vec3f(0.046, 0.064, 0.088) * (1.0 - shadeNormal.y) * uniforms.lighting.x;
@@ -230,7 +222,7 @@ fn terrainFragment(input: TerrainVertexOutput) -> @location(0) vec4f {
       vec3f(0.40, 0.68, 0.32), vec3f(0.67, 0.58, 0.31), vec3f(0.58, 0.57, 0.55),
       vec3f(0.12, 0.42, 0.20), vec3f(0.53, 0.48, 0.43)
     );
-    lit = palette[min(terrain, 4u)];
+    lit = palette[min(surface.r, 4u)];
   } else if (debugMode == 3u) {
     lit = hashColor(provinceAt(input.mapUv));
   } else if (debugMode == 4u) {

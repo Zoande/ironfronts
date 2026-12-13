@@ -61,7 +61,7 @@ const fields = [
   [135, 146, 60], [112, 132, 59], [180, 122, 72], [170, 161, 77], [153, 165, 80],
   [98, 125, 58], [170, 154, 77], [201, 168, 102], [141, 118, 72], [110, 142, 72],
 ];
-await generate('cropland', (u, v, x, y) => {
+function farm(u, v, x, y, survey) {
   const mottling = fractal(u, v, 14, 14, 35, 5, 0.68);
   const grit = hash(x, y);
   const px = u * 7 + 0.31 * Math.sin(tau * (v + 0.13)) + 0.18 * Math.sin(tau * (2 * v - u))
@@ -90,12 +90,18 @@ await generate('cropland', (u, v, x, y) => {
   const track = Math.min(m, n, 1 - m, 1 - n) * 68;
   const verge = 1 - smooth((edge - 0.45 - (grit - 0.5) * 0.5) * 1.15);
   const hedge = (1 - smooth((track - 0.8 - grit) * 0.68)) * smooth((mottling - 0.25) * 4);
-  const orchard = hash(a, b, parcel + 100) < 0.17;
+  const orchard = hash(a, b, parcel + 100) < 0.09;
+  // R follows the hedge, G chooses a planting direction and B encodes
+  // cereal, pasture or orchard. These drive both the ground and the stems.
+  if (survey) return [Math.max(hedge, verge * 0.58),
+    (lots > strips) !== across ? 1 : 0, orchard ? 1 : ground[0] > ground[1] ? 0.7 : 0.15];
   const tree = orchard ? Math.pow(Math.max(Math.sin(tau * m * 11) * Math.sin(tau * n * 13), 0), 0.56) : 0;
-  const shade = 0.996 + (mottling - 0.5) * 0.37 + (grit - 0.5) * 0.12 + detail * 0.078 - tree * 0.48;
+  const shade = 0.996 + (mottling - 0.5) * 0.37 + (grit - 0.5) * 0.12 + detail * 0.078 - tree * 0.31;
   return ground.map((c, i) => mix(mix(c * shade, [111, 101, 48][i], verge),
     [56, 76, 35][i] * (0.53 + grit), hedge) / 255);
-});
+}
+await generate('cropland', farm);
+await generate('field-divisions', (u,v,x,y) => farm(u,v,x,y,true));
 
 // R/G are two independent signed cloud bands, B is a finer, ridged rock
 // mask. The same channels drive variations in the undergrowth and surf.
@@ -124,3 +130,102 @@ await generate('wind-waves', (u, v, x, y) => [
   0.5 + (at(x, y - 1) - at(x, y + 1)) * 1.62,
   0.5 + (at(x, y) - 0.5) * 1.76,
 ]);
+
+// Slopes are averaged in mip space. B stores cavity and albedo, never a
+// painted highlight. Daylight and shadows can move across every brush mark.
+async function relief(name, strength, sample, paint) {
+  const height = new Float32Array(size * size), light = new Float32Array(size * size);
+  const index = (x,y) => mod(x, size) + mod(y, size) * size;
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+    const [h, l] = sample((x + 0.5) / size, (y + 0.5) / size, x, y);
+    height[index(x,y)] = h;
+    light[index(x,y)] = l;
+  }
+  paint?.(height, light, index);
+  const h = (x,y) => height[index(x,y)];
+  await generate(name, (u,v,x,y) => {
+    const dx = (h(x-1,y) - h(x+1,y)) * strength, dy = (h(x,y-1) - h(x,y+1)) * strength;
+    const intensity = 0.5 / Math.hypot(dx, dy, 1);
+    return [0.5 + dx * intensity, 0.5 + dy * intensity, light[index(x,y)]];
+  });
+}
+
+// Brush with a bent, tapered nib. Lay down the heavier clumps together
+// and scatter the finer straw on top. Wrap each stroke through the tile.
+await relief('sward', 2.4, (u,v) => {
+  const patch = fractal(u,v,8,7,9,6,0.67);
+  return [patch * 0.49, 0.26 + (patch - 0.5) * 0.51];
+}, (height, light, index) => {
+  for (let i=0; i<6800; i++) {
+    const ox = hash(i,11)*size, oy = hash(i,8)*size, direction = noise(ox/size,oy/size,11,14,41)*tau;
+    const tint = hash(i,21)*0.27;
+    for (let j=0; j<12; j++) {
+      const seed=i*12+j;
+      const startX=ox+hash(seed,31)*7, startY=oy+hash(seed,82)*7;
+      const angle=direction+(hash(seed,35)-0.5)*3.65, dx=Math.sin(angle), dy=Math.cos(angle);
+      const n=2+Math.floor(hash(seed,75)*6), lift=hash(seed,15);
+      for (let k=0; k<=n; k++) {
+        const t=k/n, w=0.4+1.4*(1-t)*lift, bow=t*t*1.35;
+        const x=startX+dx*k-dy*bow, y=startY+dy*k+dx*bow;
+        for (let a=Math.floor(x-w); a<=x+w; a++) for (let b=Math.floor(y-w); b<=y+w; b++) {
+          const pixel=index(a,b), alpha=clamp(w-Math.hypot(a-x,b-y)+0.4);
+          height[pixel]=mix(height[pixel],0.27+lift*0.36+t*0.13,alpha);
+          light[pixel]=mix(light[pixel],0.14+tint+lift*0.41+t*0.18,alpha);
+        }
+      }
+    }
+  }
+});
+
+// Distorted cellular edges form seams in exposed strata and the faces
+// of much smaller stones. The hash wraps while positions stay unwrapped.
+function facets(u,v,nx,ny,seed) {
+  const x = u*nx, y = v*ny;
+  let f1 = 10, f2 = 10, face = 0, sx = 0, sy = 0;
+  for (let j=Math.floor(y)-1; j<=Math.floor(y)+1; j++) {
+    for (let i=Math.floor(x)-1; i<=Math.floor(x)+1; i++) {
+      const a=mod(i,nx), b=mod(j,ny);
+      const dx=x-i-0.1-hash(a,b,seed)*0.8, dy=y-j-0.1-hash(a,b,seed+1)*0.8;
+      const d=dx*dx+dy*dy;
+      if (d>=f2) continue;
+      if (d>f1) { f2=d; continue; }
+      f2=f1; f1=d;
+      sx=dx; sy=dy; face=hash(a,b,seed+2);
+    }
+  }
+  return { dist:Math.sqrt(f1), edge:Math.sqrt(f2)-Math.sqrt(f1), face, sx, sy };
+}
+await relief('scree', 2.8, (u,v,x,y) => {
+  const gravel=facets(u,v,62,63,131);
+  const chips=facets(u,v,138,133,4);
+  const grit=hash(x,y,333)-0.5;
+  const pits=fractal(u,v,8,9,242,5,0.62);
+  const pebble=smooth((0.42-gravel.dist)*5)*smooth(gravel.edge*6)*smooth((gravel.face+pits-0.99)*4);
+  const chip=smooth((0.48-chips.dist)*4)*(0.4+0.6*chips.face);
+  const tone=0.28+pits*0.31+grit*0.20+pebble*(0.6*gravel.face-0.18)+chip*0.16;
+  return [pits*0.30+grit*0.08+pebble*0.37+chip*0.19,tone];
+});
+await relief('setts', 3.2, (u,v,x,y) => {
+  // Short, hand-split stone pavers staggered by half a course.
+  const wear=fractal(u,v,33,32,49,4,0.64);
+  const n=fractal(u,v,4,5,82,5,0.74);
+  const b=v*22+(wear-0.5)*0.106;
+  const a=u*14+(Math.floor(b)%2)*0.5+(n-0.5)*0.068+(wear-0.5)*0.082;
+  const variation=hash(mod(Math.floor(a),14),mod(Math.floor(b),22));
+  const dx=mod(a,1)-0.5, dy=mod(b,1)-0.5;
+  const edge=Math.min((0.5-Math.abs(dx))*1.6,0.5-Math.abs(dy))-
+    Math.max(0,Math.abs(dx)+Math.abs(dy)-0.78)*0.38;
+  const height=smooth((edge-0.01)*9.4);
+  const v1=0.73+variation*0.19-dx*dx*0.45-dy*dy*0.21+(wear-0.5)*0.34;
+  return [height*v1*0.45,0.105+height*(v1-0.30)*0.74+(n-0.5)*0.36+(hash(x,y,1)-0.5)*0.12];
+});
+await relief('strata', 4.1, (u,v,x,y) => {
+  const up = u+0.093*(fractal(u,v,3,4,41,7,0.51)-0.5);
+  const vp = v+0.07*Math.sin(tau*u)+0.129*(fractal(u,v,4,3,117,6,0.57)-0.5);
+  const slab=facets(up,vp,5,8,52), shard=facets(up,vp,17,26,22);
+  const face=0.45*slab.face+0.21*slab.sx+0.33*slab.sy;
+  const joint=smooth(slab.edge*3.1), fissure=smooth(shard.edge*4.3);
+  const grain=fractal(up,vp,43,59,191,4,0.68)-0.5;
+  const h=joint*0.26+face+fissure*0.16+grain*0.12+shard.face*0.16;
+  return [h,0.12+joint*0.19+fissure*0.11+face*0.33+grain*0.47+shard.face*0.108+(hash(x,y)-0.5)*0.073];
+});

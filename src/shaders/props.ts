@@ -195,7 +195,7 @@ fn propFragment(input: PropVertexOutput) -> @location(0) vec4f {
   let day = uniforms.lighting.x;
   if (leaf) {
     let needle = id == ${M.needle}u || id == ${M.bluePine}u;
-    let layer = select(11, 12, needle);
+    let layer = select(2, 3, needle);
     if(input.spray.z>.5){
       let vein=mix(vec3f(.76,.88,1.03),vec3f(1.2,1.03,.69),spray.g);
       color *= clamp(.15+spray.r*1.52,.46,1.57)*vein;
@@ -227,7 +227,7 @@ fn propFragment(input: PropVertexOutput) -> @location(0) vec4f {
       let patina = detailMap(st + input.seed * 5.4, 9, 6.62, footprint);
       color *= 1.0 + detail * (patina.b - 0.51) * 0.51;
       if (timber) {
-        color *= mix(1.0, 0.69 + detailMap(st, 13, 2.1, footprint).r * 0.79, detail);
+        color *= mix(1.0, 0.69 + detailMap(st, 4, 2.1, footprint).r * 0.79, detail);
       }
       if (tiled || brick || id == ${M.paving}u || id == ${M.stone}u || id == ${M.chalk}u) {
         let scale = select(select(vec2f(1.23,2.52),vec2f(2.62,5.01),id == ${M.brick}u), vec2f(3.21,2.61), tiled);

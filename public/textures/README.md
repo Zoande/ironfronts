@@ -1,34 +1,26 @@
-# Terrain and tree materials
+# Campaign materials
 
-The renderer resizes them to a common 512×512 GPU texture array and uses mirrored world-space tiling and macro variation.
+`node scripts/art/build-landscape-materials.mjs` generates the seamless 512²
+data maps. The renderer uses these in a single unorm texture array with
+mipmaps. A slope of zero is encoded as 0.5. Generated relief uses RG for
+the normal in surface space, B for local value and crevice shading. The
+direction and strength of the light come from the campaign clock.
 
-Stable layer order:
+| Layer | Source | Channels |
+| --- | --- | --- |
+| 0 | sward | Relief of clustered strokes and thatch |
+| 1 | scree | Gravel, road grit and sand relief |
+| 2–4 | tree-leaves-light, tree-leaves-dark, tree-bark | Diffuse colours |
+| 5 | field-divisions | Hedge coverage, row direction and crop group |
+| 6 | setts | Staggered split stone relief |
+| 7 | strata | Two scales of broken rock relief |
+| 8 | cropland | Surveyed field colours, matching layer 5 |
+| 9 | weathering | Two cloud bands and erosion mask |
+| 10 | wind-waves | Two slopes and crest height |
+| 11 | generated at startup in `scenery/foliage.ts` | Leaf light, hue, wood and alpha coverage |
 
-1. `grassland.png`
-2. `dry-earth.png`
-3. `desert-sand.png`
-4. `forest-floor.png`
-5. `exposed-rock.png`
-6. `tundra-snow.png`
-7. `urban-ground.png`
-8. `shoreline.png`
-
-Replacement art should remain square, top-down diffuse albedo with neutral lighting. Source resolution may vary because the runtime normalizes every layer.
-
-## Tree prop materials
-
-Trees use three small diffuse textures:
-
-- `tree-leaves-light.png`
-- `tree-leaves-dark.png`
-- `tree-bark.png`
-
-These are deliberately small because trees occupy little screen space. Keep them seamless, neutral-lit, and free of baked directional shadows; runtime mipmaps should handle distant views.
-
-## Campaign layers
-
-Run `node scripts/art/build-landscape-materials.mjs` to recreate the three
-original 512² campaign maps. The GPU array uses unorm for these data channels
-and the display-referred palette. Layers 8, 9 and 10 (zero-based) contain
-cropland, cloud/rock noise and the two wave slopes plus crest mask. Layers
-11–13 carry the three tree materials. The world albedo remains sRGB.
+Keep `grassland`, `dry-earth`, `desert-sand`, `forest-floor`, `exposed-rock`,
+`tundra-snow`, `urban-ground` and `shoreline` for the map compiler. They are
+the eight diffuse source materials in `scripts/world/terrain-precompute.mjs`.
+The game reads their baked composite in sRGB and no longer downloads these
+source images during a match.
