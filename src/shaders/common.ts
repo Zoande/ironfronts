@@ -1,3 +1,4 @@
+import { horizonWgsl } from './horizon';
 import { CAMPAIGN_FOG_TINT, WORLD_FOG_END_RATIO, WORLD_FOG_START_RATIO } from '../rendering/world-fog';
 
 export const frameWgsl = /* wgsl */ `
@@ -247,24 +248,34 @@ fn lightAt(n: vec3f, p: vec3f) -> vec3f {
   return sunlight(n, cloudLight(p) * sunVisibility(p, n));
 }
 
-fn distanceFogColor() -> vec3f {
-  let dayHaze = vec3f(0.69, 0.778, 0.804);
-  let nightHaze = vec3f(0.125, 0.178, 0.306);
-  let duskHaze = vec3f(0.84, 0.52, 0.36);
-  let timeHaze = mix(mix(nightHaze, dayHaze, uniforms.lighting.x), duskHaze, uniforms.lighting.y * 0.66);
-  return mix(timeHaze, uniforms.sky.rgb * 1.14, uniforms.weather.x * 0.57);
+${horizonWgsl}
+fn horizonLight(ray:vec3f)->vec3f {
+  let twilight=uniforms.lighting.y;
+  let sunward=max(0.,dot(normalize(ray.xz+.00001),normalize(uniforms.sunTime.xz)));
+  let tint=mix(vec3f(.72,.832,.892),vec3f(.976,.901,.753),sunward*sunward);
+  let amber=mix(vec3f(.667,.45,.496),vec3f(1.,.647,.354),sunward);
+  let clear=mix(mix(vec3f(.097,.154,.285),tint,uniforms.lighting.x),amber,twilight*.884);
+  return mix(clear,uniforms.sky.rgb*1.261,uniforms.weather.x*.78);
 }
 
-// Aerial perspective depends on depth *behind* the subject, so the same
-// skyline acquires haze as the camera tilts down from the strategic view.
+// Aerial perspective depends on depth behind the subject. Oblique views
+// have one continuous horizon from distant mountains into the cloud deck.
 fn atmosphere(color: vec3f, p: vec3f) -> vec3f {
-  let d = distance(p, uniforms.camera.xyz);
+  let delta = p-uniforms.camera.xyz;
+  let d = length(delta);
   let range = max(120.0, uniforms.interaction.y);
   let depth = max(0.0, d - range * 0.65);
-  let fog = 1.0 - exp(-depth / (85.0 + range * 1.5));
+  let fog = 1.0 - exp(-depth / (114.0 + range * 1.5));
   let near = 1.0 - smoothstep(400.0, 3100.0, range);
-  let amount = fog * (0.29 + near * 0.46 + uniforms.weather.x * 0.25);
-  return mix(color, distanceFogColor(), amount);
+  let ray = delta/max(.01,d);
+  let skyline = smoothstep(-.148,.031,ray.y)*smoothstep(220.,820.,depth)*near;
+  let amount = min(.954,fog * (.263 + near*.427 + uniforms.weather.x*.25) + .14*skyline);
+  let forward=max(0.,dot(ray,uniforms.sunTime.xyz));
+  let corona=pow(forward,39.)*uniforms.lighting.x*(1.-uniforms.weather.x);
+  let limit = terrainRange();
+  let haze = horizonLight(ray);
+  let lit = mix(color,haze,amount) + corona*vec3f(.332,.168,.061)*fog;
+  return mix(lit,haze,smoothstep(limit*.61,limit*.92,d));
 }
 
 fn wetSurfaceSheen(normalInput: vec3f, worldPosition: vec3f) -> vec3f {
@@ -324,7 +335,7 @@ fn waterSurfaceColor(
   bottom *= 1.0 + swell.z * 0.14 + crest.z * 0.22 + chop.z * 0.1;
   let day = uniforms.lighting.x;
   let twilight = uniforms.lighting.y;
-  let sky = mix(distanceFogColor(), uniforms.sky.rgb, clamp(reflection.y * 1.42, 0.0, 1.0));
+  let sky = mix(horizonLight(reflection), uniforms.sky.rgb, clamp(reflection.y * 1.42, 0.0, 1.0));
   let seaLight = mix(vec3f(0.29, 0.39, 0.56), vec3f(1.0), day) * (0.72 + light * 0.28);
   var color = mix(bottom * seaLight, sky, min(0.87, fresnel + 0.055 * rain));
   color += mix(vec3f(1.0, 0.90, 0.70), vec3f(1.0, 0.52, 0.19), twilight)

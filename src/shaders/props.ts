@@ -148,7 +148,7 @@ fn propVertex(input: PropVertexInput, @builtin(instance_index) index: u32) -> Pr
     offset += vec3f(sway * bend * ((0.039 + 0.061 * sin(wave)) * bend + ripple), 0.0).xzy;
   }
   let p = vec3f(centre + vec2f(copyOffset,0.0), ground).xzy + offset;
-  let maxRange = select(3250.0, 3020.0, kind == 0u);
+  let maxRange = min(sceneryRange(),select(3250.0, 3020.0, kind == 0u));
   var out: PropVertexOutput;
   out.position = uniforms.viewProjection * vec4f(p, 1.0);
   out.worldPosition = p;

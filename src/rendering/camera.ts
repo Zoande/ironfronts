@@ -251,7 +251,11 @@ export class StrategyCamera {
     const fromWorldX = from?.[0];
     const fromWorldZ = from?.[2];
     const to = this.groundPoint(toX, toY);
-    if (fromWorldX !== undefined && fromWorldZ !== undefined && to) {
+    // A one-pixel drag across the horizon can otherwise span a continent.
+    const delta = Math.hypot(toX-fromX,toY-fromY);
+    const reach = this.distance * (.025 + .011 * delta);
+    if (fromWorldX !== undefined && fromWorldZ !== undefined && to &&
+      (this.pitch>.54 || Math.hypot(fromWorldX-to[0],fromWorldZ-to[2]) < reach)) {
       this.target[0] += fromWorldX - to[0];
       this.target[2] += fromWorldZ - to[2];
     } else {
@@ -331,7 +335,7 @@ export class StrategyCamera {
       this.yaw -= dx * 0.0045;
       // Upper bound raised so the player can orbit up to the near-top-down
       // strategic start view (~1.45 rad ≈ 83°); a true 90° degenerates picking.
-      this.pitch = clamp(this.pitch + dy * 0.0035, this.orthographic ? 0.85 : 0.43, 1.45);
+      this.pitch = clamp(this.pitch + dy * 0.0035, this.orthographic ? 0.85 : 0.18, 1.45);
       this.recalculateMatrices();
     } else {
       this.panScreenDrag(event.clientX - dx, event.clientY - dy, event.clientX, event.clientY);
@@ -401,10 +405,13 @@ export class StrategyCamera {
     const before = this.groundPoint(clientX, clientY);
     const beforeX = before?.[0];
     const beforeZ = before?.[2];
+    const previous = this.distance;
     this.distance = clamp(this.distance * factor, this.minDistance, this.maxDistance);
     this.recalculateMatrices();
     const after = this.groundPoint(clientX, clientY);
-    if (beforeX !== undefined && beforeZ !== undefined && after) {
+    const reach = Math.abs(previous-this.distance)*3.2;
+    if (beforeX !== undefined && beforeZ !== undefined && after &&
+        (this.pitch>.54 || Math.hypot(beforeX-after[0],beforeZ-after[2])<reach)) {
       this.target[0] += beforeX - after[0];
       this.target[2] += beforeZ - after[2];
       this.normalizeTarget();

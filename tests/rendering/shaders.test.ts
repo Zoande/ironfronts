@@ -5,7 +5,7 @@ import { create, globals } from 'webgpu';
 import { artilleryTargetShader } from '../../src/shaders/artillery-targets';
 import {
   armyMarkerShader, armyModelShader, cityLightShader, combatEffectShader, countryLabelShader, landModelShader, landShadowShader, infrastructureShader, lineShader, mapMarkerShader, meadowShader, polarCapShader, propShader,
-  rainShader, terrainShader, waterShader, waterwayShader,
+  rainShader, skyShader, terrainShader, waterShader, waterwayShader,
 } from '../../src/shaders';
 
 describe('WGSL programs', () => {
@@ -245,7 +245,7 @@ describe('WGSL programs', () => {
     const device = await adapter.requestDevice();
     const modules = new Map<string, GPUShaderModule>();
     for (const [label, source] of [
-      ['scene resolve', resolveShader], ['terrain', terrainShader], ['meadow', meadowShader], ['polar caps', polarCapShader], ['water', waterShader], ['waterways', waterwayShader], ['infrastructure', infrastructureShader], ['props', propShader], ['city lights', cityLightShader], ['rain', rainShader], ['lines', lineShader], ['artillery targets', artilleryTargetShader], ['map markers', mapMarkerShader], ['army markers', armyMarkerShader], ['army models', armyModelShader], ['land model', landModelShader], ['land shadows',landShadowShader], ['combat effects', combatEffectShader], ['country labels', countryLabelShader],
+      ['scene resolve', resolveShader], ['terrain', terrainShader], ['meadow', meadowShader], ['sky', skyShader], ['polar caps', polarCapShader], ['water', waterShader], ['waterways', waterwayShader], ['infrastructure', infrastructureShader], ['props', propShader], ['city lights', cityLightShader], ['rain', rainShader], ['lines', lineShader], ['artillery targets', artilleryTargetShader], ['map markers', mapMarkerShader], ['army markers', armyMarkerShader], ['army models', armyModelShader], ['land model', landModelShader], ['land shadows',landShadowShader], ['combat effects', combatEffectShader], ['country labels', countryLabelShader],
     ] as const) {
       const module = device.createShaderModule({ label, code: source });
       modules.set(label, module);

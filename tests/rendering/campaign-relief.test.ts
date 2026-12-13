@@ -44,6 +44,18 @@ describe('campaign relief', () => {
     expect(hit[1]).toBeCloseTo(h(hit[0]), 2);
   });
 
+  it('picks the near skyline but never open sky or invisible ground at the horizon',()=>{
+    const camera=(dy:number)=>({distance:60,screenRay:()=>({
+      origin:[0,14,1],direction:[1,dy,0],
+    })}) as unknown as StrategyCamera;
+    const flat=()=>2;
+    const ridge=(x:number)=>Math.max(0,30-Math.abs(52-x)*.8);
+    expect(pickTerrainPoint(camera(.1),0,0,30,100,flat,vec3.create())).toBeNull();
+    expect(pickTerrainPoint(camera(-.002),0,0,30,100,flat,vec3.create())).toBeNull();
+    const hit=pickTerrainPoint(camera(.1),0,0,30,100,ridge,vec3.create());
+    expect(hit?.[0]).toBeCloseTo(25.6/.7,2);
+  });
+
   it('stabilises the shadow origin to the light texel grid on a wrapped map', () => {
     const centre = [13383.5, 26, 2204];
     const transform = sunProjection(centre, [-0.62, 0.75, 0.32], 180, 2048);

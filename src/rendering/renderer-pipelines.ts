@@ -5,7 +5,7 @@ import { artilleryTargetShader } from '../shaders/artillery-targets';
 import { mapReferenceMarkerShader } from '../shaders/map-reference-markers';
 import {
   armyMarkerShader, armyModelShader, cityLightShader, combatEffectShader, countryLabelShader, landModelShader, infrastructureShader,
-  lineShader, mapMarkerShader, meadowShader, polarCapShader, propShader, rainShader, terrainShader, waterShader, waterwayShader,
+  lineShader, mapMarkerShader, meadowShader, polarCapShader, propShader, rainShader, skyShader, terrainShader, waterShader, waterwayShader,
 } from '../shaders';
 
 export interface RendererLayouts {
@@ -20,6 +20,7 @@ export interface RendererLayouts {
 export interface RendererPipelines {
   sun: SunPipelines;
   terrain: GPURenderPipeline;
+  sky: GPURenderPipeline;
   meadow: GPURenderPipeline;
   polarCaps: GPURenderPipeline;
   water: GPURenderPipeline;
@@ -185,6 +186,14 @@ export function createRendererPipelines(
     fragment: { module: infrastructureModule, entryPoint: 'infrastructureFragment', targets: [{ format, blend: alphaBlend }] },
     primitive: { topology: 'triangle-list', cullMode: 'none' }, depthStencil,
   }, `@fragment fn shadow(@location(3) @interpolate(flat) kind: f32) { if (kind < 1.5) { discard; } }`);
+  const skyModule=device.createShaderModule({label:'cloud deck shader',code:skyShader});
+  const sky=device.createRenderPipeline({
+    label:'sky behind campaign',layout:commonLayout,
+    vertex:{module:skyModule,entryPoint:'skyVertex'},
+    fragment:{module:skyModule,entryPoint:'skyFragment',targets:[{format}]},
+    primitive:{topology:'triangle-list',cullMode:'none'},
+    depthStencil:{format:'depth24plus',depthWriteEnabled:false,depthCompare:'less-equal'},
+  });
   const grass = device.createShaderModule({ label:'meadow shader', code:meadowShader });
   const meadow = device.createRenderPipeline({
     label: 'grass, crops and field edges', layout:commonLayout,
@@ -328,7 +337,7 @@ export function createRendererPipelines(
     depthStencil: { format: 'depth24plus', depthWriteEnabled: false, depthCompare: 'less-equal' },
   });
   return {
-    sun: casters, terrain, meadow, polarCaps, water, waterways, infrastructure, props, cityLights, rain, lines, artilleryTargets, mapMarkers, mapReferences, armyMarkers,
+    sun: casters, terrain, sky, meadow, polarCaps, water, waterways, infrastructure, props, cityLights, rain, lines, artilleryTargets, mapMarkers, mapReferences, armyMarkers,
     armyComposition, armyModels, landModels, landShadows, armyKindCounts, combatEffects,
     countryLabels,
   };

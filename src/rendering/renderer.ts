@@ -1,3 +1,4 @@
+import { sceneryRange, terrainRange } from '../shaders/horizon';
 import { Meadow } from './scenery/meadow';
 import { ArmyOverlays, COMBAT_EFFECT_MAX_DISTANCE } from './army-overlays';
 import { loadArmyMarkerPlateTexture, loadArmyRosterPlateTexture, loadArmyUnitSilhouettesTexture } from './army-textures';
@@ -116,6 +117,7 @@ export class WorldRenderer {
   private uniformBuffer!: GPUBuffer;
   private edgeFogWidth = 0;
   private meadow?: Meadow;
+  private skyPipeline!: GPURenderPipeline;
   private meadowPipeline!: GPURenderPipeline;
   private terrainPipeline!: GPURenderPipeline;
   private polarCapPipeline!: GPURenderPipeline;
@@ -1141,6 +1143,7 @@ export class WorldRenderer {
     });
     this.sunPipelines = pipelines.sun;
     this.terrainPipeline = pipelines.terrain;
+    this.skyPipeline = pipelines.sky;
     this.meadowPipeline = pipelines.meadow;
     this.polarCapPipeline = pipelines.polarCaps;
     this.waterPipeline = pipelines.water;
@@ -1785,6 +1788,7 @@ export class WorldRenderer {
       let bound=false;
       for(let i=0;i<6;i++) {
         const x=(i%3-.5)*width, z=i<3?-1196:height+1196;
+        if(Math.abs(this.camera.position[2]-z)>terrainRange(this.camera.distance)+1206) continue;
         if(!boxIntersectsFrustum(this.frustumPlanes,x,11,z,width*.5,16,1206)) continue;
         if(!bound){
           pass.setPipeline(this.polarCapPipeline);
@@ -1818,6 +1822,12 @@ export class WorldRenderer {
         pass.drawIndexed(mesh.indexCount, draw.instanceCount, 0, 0, draw.firstInstance);
         this.recordIndexedDraw('water', mesh.indexCount, draw.instanceCount);
       }
+    }
+
+    if (!this.debugView && this.camera.pitch < .561 && this.camera.distance < 1850) {
+      pass.setPipeline(this.skyPipeline);
+      pass.draw(3);
+      this.recordTriangleDraw('weather',1,1);
     }
 
     if (this.showWaterways) {
@@ -1861,7 +1871,7 @@ export class WorldRenderer {
       // visibility rebuild and draw entirely rather than pay for an
       // invisible pass every time the camera moves through the day.
       const lighting = this.environment.lighting;
-      if (this.performanceLayers.buildings && (lighting.night > 0 || lighting.twilight > 0)) {
+      if (this.performanceLayers.buildings && this.camera.distance > 870 && (lighting.night > 0 || lighting.twilight > 0)) {
         this.drawCityLights(pass);
       }
     }
@@ -1895,7 +1905,7 @@ export class WorldRenderer {
     // the GPU — locked to the terrain while panning, no CPU/DOM cost, only below
     // strategic altitude (the shader fades the last stretch so nothing pops).
     //   - settlement markers (junctions/towns): always shown at map zoom;
-    if (this.camera.distance < MAP_MARKER_MAX_DISTANCE) {
+    if (this.camera.distance > 140 && this.camera.distance < MAP_MARKER_MAX_DISTANCE) {
       pass.setPipeline(this.mapMarkerPipeline);
       if (this.mapMarkers && this.mapMarkers.count > 0) {
         pass.setBindGroup(1, this.mapMarkers.bindGroup);
@@ -1965,6 +1975,7 @@ export class WorldRenderer {
     lodDistances: [number, number],
     caster: boolean,
   ): void {
+    maximumDistance = Math.min(maximumDistance,sceneryRange(this.camera.distance));
     if (this.camera.position[1] > maximumDistance * 1.15) return;
     const planes = caster ? this.shadows.planes : this.frustumPlanes;
     const revision = caster ? this.shadows.visibilityRevision : this.camera.revision;
@@ -2118,9 +2129,12 @@ export class WorldRenderer {
   }
 
   private visibleTiles(planes:Float32Array,base:number) {
+    const eye = this.camera.position;
+    const reach = terrainRange(this.camera.distance);
     const coarse = buildTerrainVisibility(
       this.manifest, this.camera.position, (x,z) => this.sampleHeight(x,z),
       (x,z,r) => sphereIntersectsHorizontalWorldWindow(x,r,this.camera.target[0],this.manifest.world.width)
+        && (x-eye[0])**2 + (z-eye[2])**2 < (reach+r)**2
         && sphereIntersectsFrustum(planes,x,this.sampleHeight(x,z),z,r),
       this.qualityPreset.terrainLodScale,
     );

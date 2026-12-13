@@ -16,3 +16,4 @@ export { waterShader } from './water';
 export { waterwayShader } from './waterways';
 export { landShadowShader } from './land-shadows';
 export { meadowShader } from './meadow';
+export { skyShader } from './sky';

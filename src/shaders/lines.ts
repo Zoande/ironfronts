@@ -185,6 +185,9 @@ fn lineVertex(@builtin(vertex_index) vertexIndex: u32, @builtin(instance_index) 
   output.ownBorderCandidate = ownBorderCandidate;
   output.sideUvA = sideUvA;
   output.sideUvB = sideUvB;
+  let worldPosition=select(world0,world1,endpoint==1u);
+  let proximity=distance(uniforms.camera.xyz,worldPosition)/max(90.,uniforms.interaction.y);
+  output.fogVisibility*=1.-smoothstep(2.26,4.91,proximity);
   return output;
 }
 

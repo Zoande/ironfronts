@@ -39,8 +39,8 @@ describe('camera + order controls', () => {
     }
   });
 
-  it('lets the orbit clamp reach the near-top-down start pitch', () => {
-    expect(camera).toMatch(/clamp\(this\.pitch \+ dy \* [0-9.]+, this\.orthographic \? 0\.85 : 0\.43, 1\.45\)/);
+  it('lets the orbit reach both the cinematic horizon and near-top-down pitch', () => {
+    expect(camera).toMatch(/clamp\(this\.pitch \+ dy \* [0-9.]+, this\.orthographic \? 0\.85 : 0\.18, 1\.45\)/);
   });
 
   it('has a deterministic north-up, near-top-down player-start view', () => {

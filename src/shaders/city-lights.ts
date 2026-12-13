@@ -34,7 +34,7 @@ fn cityLightVertex(
   );
   let corner = corners[vertexIndex];
   let cameraDistance = distance(uniforms.camera.xyz, worldPosition);
-  let strategicFade = smoothstep(1850.0, 2650.0, cameraDistance);
+  let strategicFade = smoothstep(1850.0, 2650.0, cameraDistance) * smoothstep(870.0, 1640.0, uniforms.interaction.y);
   let darkness = max(uniforms.lighting.z, uniforms.lighting.y * 0.32);
   let seed = noiseHash(floor(record.a.xy * 0.113));
   let sizePixels = mix(0.72, 1.42, seed);
