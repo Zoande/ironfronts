@@ -67,7 +67,7 @@ export function sampleActor(frame: ActorFrame, index: number, now: number,
   }
   const ground=Math.max(.35,terrain(point.x,point.z));
   const root=support===SUPPORT.flight || support===SUPPORT.ramp || support===SUPPORT.apron
-    ? channel(0) : ground + flying*17;
+    ? channel(0) : support===SUPPORT.chassis ? Math.max(.73,ground)+channel(2) : ground + flying*17;
   const height=Math.max(.12,root-ground+(plane ? size*(kind===14 ? 1.17 : 1.4) : .4));
   return { ...point, root, height, bank, pitch, flying, size, kind, design,
     family: designNumber(design)?.family, heading, flags };
@@ -106,6 +106,16 @@ export function lossFrame(frame: ActorFrame | undefined, now: number, terrain: H
     variants[n]=actor.design;
     if (isAircraftKind(kind)) {
       supports.set([SUPPORT.flight,size,size,0,root,flying,bank,pitch,root,flying,0,0],n*POSE_SIZE);
+    } else if(frame.poses?.[i*POSE_SIZE]===SUPPORT.chassis) {
+      const o=i*POSE_SIZE;
+      const age=Math.max(0,frame.synced===undefined ? (wallMs-frame.at)/1000 : now-frame.synced);
+      const t=Math.min(1,age/Math.max(.001,frame.records[i*16+14]));
+      const f=frame.poses;
+      supports.set(f.subarray(o,o+4),n*POSE_SIZE);
+      for(let j=4;j<8;j++){
+        const v=f[o+j]+(f[o+j+4]-f[o+j])*t;
+        supports[n*POSE_SIZE+j]=supports[n*POSE_SIZE+j+4]=v;
+      }
     } else if(frame.poses?.[i*POSE_SIZE]===SUPPORT.ramp) {
       supports.set([SUPPORT.apron,0,0,0,root,0,0,0,root,0,0,0],n*POSE_SIZE);
     }

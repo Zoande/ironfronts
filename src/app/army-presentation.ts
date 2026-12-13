@@ -35,6 +35,7 @@ import { POSE_SIZE } from '../shaders/actor-support';
 import { boardingOrder, deckRepresentative, dockingLeg, lashCargo, LOOK_AHEAD, passengerLeg, transported, writeGangway } from '../rendering/shore-convoy';
 import { displayedVessel,type VesselLeg, transferProgress, shorePoint, type TransferSite } from '../rendering/shore-transfer';
 import { ColumnRoute } from '../rendering/column-route';
+import { Suspension } from '../rendering/running-gear';
 import { contactSize, GroundMotion, nearestClearSlot, type GroundPose } from '../rendering/ground-clearance';
 import { Fieldworks, approachAmount, fieldSlot, isFoot, deploymentSeconds } from '../rendering/engagement-motion';
 import { stoppedColumnOffset } from '../rendering/land-contact-formation';
@@ -53,7 +54,7 @@ export function createArmyPresentation(
   const seaTrails = new SeaTrails();
   const fieldMotion=new GroundMotion();
   const columns=new Map<string,ColumnRoute>();
-  const grades=new Map<string,[number,number]>();
+  const suspension=new Suspension();
 
   const fieldworks=new Fieldworks();
   const battleFacing=new Map<string,number>();
@@ -633,7 +634,7 @@ export function createArmyPresentation(
           familyCounts.set(family,ordinal+1);
           const modelKey=JSON.stringify([army.id,family,ordinal]);
           const phase=hashUnit(modelKey);
-          if(index)along-=land ? Math.max(9,contactSize(formation[index-1].kind)[1]+contactSize(group.kind)[1]+2) : 9;
+          if(index)along-=land ? Math.max(9,contactSize(formation[index-1].kind,formation[index-1].design)[1]+contactSize(group.kind,group.design)[1]+2) : 9;
           const [restR,restF]=restSlots[index%restSlots.length];
           const [slotR,slotF]=formation.length===1?[0,0]:marching?[index%3===0?0:index%3===1?-.3:.3,along]
             :[restR,restF-19*Math.floor(index/restSlots.length)];
@@ -693,9 +694,9 @@ export function createArmyPresentation(
               const lane = (unloading ? 1 : -1) * (passenger % 2 ? -1 : 1);
               const target = shorePoint(site, -apron - 6 - row * 8, lane * (unloading ? 6.4 : 3.2));
               const gate = shorePoint(site, -apron, 0);
-              const radius = Math.hypot(...contactSize(group.kind));
+              const radius = Math.hypot(...contactSize(group.kind,group.design));
               const legal = nearestClearSlot({ ...target, heading }, { ...target, heading },
-                (qx,qz,h,pad)=>renderer.clearGroundPose(qx,qz,h,group.kind,pad)
+                (qx,qz,h,pad)=>renderer.clearGroundPose(qx,qz,h,group.kind,pad,group.design)
                   && assigned.every(other=>wrappedDistance(qx,qz,other.x,other.z,routeWidth)>radius+other.radius+.5))
                 ?? { ...gate, heading };
               assigned.push({ ...legal, radius });
@@ -705,7 +706,7 @@ export function createArmyPresentation(
               if(!start.visible && !end.visible) continue;
               poses.set(leg.pose,modelCount*POSE_SIZE);
               x=start.x;z=start.z;targetX=end.x;targetZ=end.z;
-              if(start.onLand && renderer.clearGroundPose(x,z,start.heading,group.kind)){
+              if(start.onLand && renderer.clearGroundPose(x,z,start.heading,group.kind,0,group.design)){
                 fieldMotion.rebase(modelKey,start,now);
               }
               modelHeading=end.heading;fromHeading=start.heading;
@@ -736,8 +737,9 @@ export function createArmyPresentation(
               desired.x=existing.x+Math.sin(existing.heading)*(drift-1.75);
               desired.z=existing.z-Math.cos(existing.heading)*(drift-1.75);
             }
-            const clear=(px:number,pz:number,h:number,pad:number)=>renderer.clearGroundPose(px,pz,h,group.kind,pad);
-            const radius=Math.hypot(...contactSize(group.kind))+.6;
+            const parked=!marching && !waiting;
+            const clear=(px:number,pz:number,h:number,pad:number)=>renderer.clearGroundPose(px,pz,h,group.kind,pad,group.design,parked);
+            const radius=Math.hypot(...contactSize(group.kind,group.design,parked))+.6;
             const inProvince=(px:number,pz:number)=>!(spread>.5 || rally) || province<0
               || renderer.provinceIdAtWorld(px,pz)===province;
             const free=(px:number,pz:number,h:number,pad:number)=>clear(px,pz,h,pad) && inProvince(px,pz)
@@ -751,7 +753,7 @@ export function createArmyPresentation(
             const goal=nearestClearSlot(preferMirror?mirror:desired,spine,free);
             const start=free(initial.x,initial.z,initial.heading,0)?initial:goal??initial;
             const speed=advance/Math.max(.01,Math.min(.46,legSeconds));
-            const leg=fieldMotion.follow(modelKey,start,goal,renderer.unitAnimationTime,worldW,Math.max(7,speed*1.35),group.kind,clear);
+            const leg=fieldMotion.follow(modelKey,start,goal,renderer.unitAnimationTime,worldW,Math.max(7,speed*1.35),group.kind,clear,group.design,parked);
             if(!leg)continue;
             x=leg.start.x;z=leg.start.z;targetX=leg.end.x;targetZ=leg.end.z;legSeconds=leg.duration;
             fromHeading=leg.start.heading;modelHeading=leg.end.heading;
@@ -845,12 +847,11 @@ export function createArmyPresentation(
             turns.set(modelKey,{from:start,to:desired,at:time});
           } else armyModelScratch[modelCursor + 7] = modelHeading;
           if(!handling && land && !isFoot(group.kind)){
-            const grade=renderer.vehicleGrade(x,z,fromHeading,group.kind);
-            const prior=grades.get(modelKey)??grade;
-            const filtered:[number,number]=[prior[0]+(grade[0]-prior[0])*.45,prior[1]+(grade[1]-prior[1])*.45];
-            grades.set(modelKey,filtered);
-            const encode=(angle:number)=>Math.max(0,Math.min(31,Math.round(angle/.025)+16));
-            armyModelScratch[modelCursor+6] |= (1<<22) | (encode(filtered[0])<<12) | (encode(filtered[1])<<17);
+            const grade=(px:number,pz:number,h:number)=>renderer.vehicleGrade(px,pz,h,group.kind,group.design,!modelMarching);
+            const a=grade(x,z,fromHeading);
+            const b=traversing || Math.abs(modelHeading-fromHeading)>.01 ? grade(targetX,targetZ,modelHeading) : a;
+            suspension.write(poses,modelCount,modelKey,group.design,renderer.unitAnimationTime,legSeconds,
+              modelMarching,fromHeading,modelHeading,a,b);
           }
           const previousTravel = landTravel.get(modelKey) ?? 0;
           const travelled = previousTravel + (modelMarching ? Math.min(30, Math.hypot(x-previousX,z-previous.z)) : 0);
@@ -951,8 +952,9 @@ export function createArmyPresentation(
     for(const [key,at] of reactions)if(!activeModelKeys.has(key)||renderer.unitAnimationTime-at>1)reactions.delete(key);
     for(const [id,last] of lastArmyLandModels)if(Date.now()-last.at>10000)lastArmyLandModels.delete(id);
     for (const key of previousArmyModelPositions.keys()) {
-      if (!activeModelKeys.has(key)) { previousArmyModelPositions.delete(key); landTravel.delete(key); grades.delete(key); }
+      if (!activeModelKeys.has(key)) { previousArmyModelPositions.delete(key); landTravel.delete(key); }
     }
+    suspension.retain(activeModelKeys);
     fieldMotion.retain(activeModelKeys);
     flightMotion.retain(activeModelKeys);
     flightTrails.retain(activeAirTrails);
@@ -1195,7 +1197,7 @@ export function createArmyPresentation(
     armyPresentationCache.clear();
     previousArmyModelPositions.clear();
     previousArmyHeading.clear();
-    docks.clear();lastVessels.clear();columns.clear();grades.clear();fieldMotion.retain(new Set());fieldworks.clear();fought.clear();battleFacing.clear();
+    docks.clear();lastVessels.clear();columns.clear();suspension.clear();fieldMotion.retain(new Set());fieldworks.clear();fought.clear();battleFacing.clear();
     landBombardmentTargets.clear();
     lastArmyLandModels.clear();
     landCombatVisuals.clear();

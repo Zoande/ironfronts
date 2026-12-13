@@ -17,6 +17,9 @@ if (!chosen.length || names.some(name => !chosen.some(d => d.family === name || 
 }
 mkdirSync(output, { recursive: true });
 paintAtlas(output);
+if (!editable && !process.env.IRONFRONTS_MODELS && chosen.length === collection.length) {
+  await import('./axles.mjs');
+}
 let total = 0;
 for (const design of chosen) {
   const models = [0, 1, 2].map(lod => carve(design, lod));

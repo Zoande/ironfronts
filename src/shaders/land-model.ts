@@ -237,9 +237,10 @@ fn landModelVertex(
     local=vec3f(local.x,local.y*cos(pitch)-local.z*sin(pitch),local.y*sin(pitch)+local.z*cos(pitch));
     localNormal=vec3f(localNormal.x,localNormal.y*cos(pitch)-localNormal.z*sin(pitch),localNormal.y*sin(pitch)+localNormal.z*cos(pitch));
   }
-  if((flags & 4194304u)!=0u){
-    let roll=(f32((flags>>12u)&31u)-16.0)*.025;
-    let pitch=(f32((flags>>17u)&31u)-16.0)*.025;
+  let chassis=model.anchor.x==${SUPPORT.chassis}.;
+  if(chassis){
+    let roll=pose.x;
+    let pitch=pose.y;
     let bank=mat2x2f(cos(roll),sin(roll),-sin(roll),cos(roll));
     let incline=mat2x2f(cos(pitch),-sin(pitch),sin(pitch),cos(pitch));
     local=vec3f(bank*local.xy,local.z);
@@ -274,6 +275,7 @@ fn landModelVertex(
   if(sortie && falling){
     ground=mix(ground,max(SEA_LEVEL,roadSurfaceAt(centerXZ/uniforms.map.xy)),descent*descent);
   }
+  if(chassis){ground+=pose.z;}
   if(crossing){ground=crossingGrade(model,pose);}
   if(ship||attached){ground=SEA_LEVEL+oceanWaveHeight(centerXZ,1.0-bankAt(centerXZ/uniforms.map.xy));}
   let clearance=select(select(.022,.028,aircraft),0.,ship);

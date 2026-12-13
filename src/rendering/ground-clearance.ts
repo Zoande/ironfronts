@@ -1,3 +1,5 @@
+import type { Design } from '../../unit-art/collection/catalog';
+import { runningGear } from './running-gear';
 import { footprint, overlaps } from '../../unit-art/scene/plots';
 import { wrappedDeltaX } from '../game/geometry';
 import type { GroundPoint } from './engagement-motion';
@@ -7,7 +9,10 @@ const CONTACTS: Readonly<Record<number, readonly [number,number]>> = {
   0:[.65,.55], 7:[.65,.55], 1:[2.9,5], 2:[3.4,5.1], 3:[2.7,4.3],
   4:[2.6,4.7], 6:[4.1,6], 8:[2.6,4], 13:[2.8,4.1], 17:[2.15,4.9],
 };
-export const contactSize=(kind:number)=>CONTACTS[kind] ?? CONTACTS[0];
+export function contactSize(kind: number, design?: Design, parked = false) {
+  const gear = runningGear(design);
+  return gear ? parked ? gear.parked : gear.body : CONTACTS[kind] ?? CONTACTS[0];
+}
 
 // Buckets store offsets into shared instance arrays. Avoid a second object
 // with copied coordinates for every tree in a whole campaign.
@@ -64,8 +69,8 @@ export class GroundClearance {
     return batch;
   }
 
-  clear(x:number,z:number,heading:number,kind:number,pad=0):boolean{
-    const [w,l]=contactSize(kind),a=w+pad,b=l+pad;
+  clear(x:number,z:number,heading:number,kind:number,pad=0,design?: Design,parked=false):boolean{
+    const [w,l]=contactSize(kind,design,parked),a=w+pad,b=l+pad;
     const c=Math.cos(heading),s=Math.sin(heading);
     const rx=Math.abs(c)*a+Math.abs(s)*b,rz=Math.abs(s)*a+Math.abs(c)*b;
     const world=this.world;
@@ -202,7 +207,7 @@ export class GroundMotion {
   }
   beginSync():void {this.searches=0;}
   follow(key:string,initial:GroundPose,target:GroundPose|undefined,now:number,width:number,speed:number,kind:number,
-    clear:ClearPose):GroundLeg|undefined {
+    clear:ClearPose,design?: Design,parked=false):GroundLeg|undefined {
     const old=this.legs.get(key);
     const start=old?poseAt(old,now-old.at):initial;
     if(!old&&!target)return;
@@ -221,7 +226,7 @@ export class GroundMotion {
     const facing=wheeled && length>2.5
       ? target.heading+angleDelta(target.heading,bearing)*Math.min(1,(length-2.5)/4)
       : target.heading;
-    const radius=Math.hypot(...contactSize(kind));
+    const radius=Math.hypot(...contactSize(kind,design,parked));
     const leg={start,end:start,at:now,duration:LEG_SECONDS};
     const accept=()=>sweptClear(leg,radius,clear);
     const followDetour=(plan:GroundPose[])=>{

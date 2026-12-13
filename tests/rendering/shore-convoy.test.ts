@@ -61,7 +61,7 @@ it('carries the same lead design from quay to sea to landing, without extra stra
   expect(snapshot('disembarking', .5).pier).toHaveLength(16);
   const landed = snapshot('idle', 0);
   expect(landed.actors).toHaveLength(3);
-  expect(landed.actors.every(a=>a.pose[0]===SUPPORT.ground)).toBe(true);
+  for(const a of landed.actors) expect(a.pose[0]).toBe(a.id==='medium-tank-l5'?SUPPORT.chassis:SUPPORT.ground);
   expect(landed.pier).toHaveLength(0);
 });
 

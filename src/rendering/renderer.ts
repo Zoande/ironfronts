@@ -55,9 +55,10 @@ import type {
 import {
   boxIntersectsFrustum, castsIntoView, extractFrustumPlanes, sphereIntersectsFrustum, sphereIntersectsHorizontalWorldWindow, WORLD_COPY_INDICES, worldCopies,
 } from './visibility';
-import { sampleElevation, sampleWrappedField } from './world-sampling';
+import { BridgeDecks, sampleElevation, sampleWrappedField } from './world-sampling';
 import { collectMapNavigation } from '../graphics/map-navigation';
 import { findTransferSite, type TransferSite } from './shore-transfer';
+import { runningGear } from './running-gear';
 import { GroundClearance, contactSize } from './ground-clearance';
 import { NavalModelWater, type NavalModelLeg } from './naval-model-placement';
 import { defaultWorldAssetReader, type CanvasWorldAssetBuffers, type WorldAssetBuffers, type WorldAssetReader } from './world-assets';
@@ -196,6 +197,7 @@ export class WorldRenderer {
   private settlementCenters: Array<readonly [number, number]> = [];
   /** World-space centre of every province, keyed by gameplay province id. */
   private provinceCenterById = new Map<number, readonly [number, number]>();
+  private bridgeDecks?: BridgeDecks;
   private waterwayMask!: Uint8Array;
   private scenarioProvinceOwners!: Uint32Array;
   private provinceOwners!: Uint32Array;
@@ -579,9 +581,10 @@ export class WorldRenderer {
     this.settlementCenters = details.provinces.slice().sort((a, b) => b.population - a.population)
       .slice(0, 250).map((province) => province.center);
     for (const { id, center } of details.provinces) this.provinceCenterById.set(id, center);
+    this.bridgeDecks = new BridgeDecks(this.manifest.fields.navigation.width, this.manifest.fields.navigation.height);
     this.waterwayMask = buildWaterwayMask(
       new Uint8Array(navigationBuffer),
-      this.manifest.fields.navigation.width * this.manifest.fields.navigation.height,
+      this.manifest.fields.navigation.width * this.manifest.fields.navigation.height, this.bridgeDecks,
     );
     this.scenarioProvinceOwners = new Uint32Array(provinceOwnerData);
     this.provinceOwners = this.scenarioProvinceOwners.slice();
@@ -1298,17 +1301,26 @@ export class WorldRenderer {
     return site;
   }
 
-  clearGroundPose(x:number, z:number, heading:number, kind:number, pad=0):boolean {
-    return this.groundClearance.clear(x,z,heading,kind,pad);
+  clearGroundPose(x:number, z:number, heading:number, kind:number, pad=0, design?:Design, parked=false):boolean {
+    return this.groundClearance.clear(x,z,heading,kind,pad,design,parked);
   }
 
-  vehicleGrade(x:number,z:number,heading:number,kind:number):[number,number] {
-    const [width,length]=contactSize(kind);
+  sampleRoadHeight(x: number, z: number) {
+    const { width, height } = this.manifest.world;
+    return Math.max(.73,this.sampleHeight(x,z)) + (this.bridgeDecks?.lift(x/width,z/height) ?? 0);
+  }
+
+  vehicleGrade(x:number,z:number,heading:number,kind:number,design?:Design,parked=false):[number,number,number] {
+    const gear=runningGear(design);
+    const [width,length]=gear ? parked && gear.body!==gear.parked ? gear.parked : gear.wheels : contactSize(kind);
     const s=Math.sin(heading),c=Math.cos(heading);
-    const height = (right: number, back: number) => this.sampleHeight(x + right*c - back*s, z + right*s + back*c);
+    const height = (right: number, back: number) => this.sampleRoadHeight(x + right*c - back*s, z + right*s + back*c);
     const fl=height(-width,-length),fr=height(width,-length);
     const bl=height(-width,length),br=height(width,length);
-    return [Math.atan((fr+br-fl-bl)/(4*width)),Math.atan((bl+br-fl-fr)/(4*length))];
+    const slope=(a:number)=>clamp(Math.atan(a),-.38,.38);
+    // Keep at least one axle in contact as the nose clears a hill crest.
+    const rise=clamp((fl+fr+bl+br)*.25-height(0,0),-.075,.32);
+    return [slope((fr+br-fl-bl)/(4*width)),slope((bl+br-fl-fr)/(4*length)),rise];
   }
 
   placeNavalModel(
@@ -2411,10 +2423,11 @@ function wrap(value: number, size: number): number {
   return ((value % size) + size) % size;
 }
 
-function buildWaterwayMask(navigationData: Uint8Array, pixelCount: number): Uint8Array {
+function buildWaterwayMask(navigationData: Uint8Array, pixelCount: number, decks: BridgeDecks): Uint8Array {
   const mask = new Uint8Array(Math.ceil(pixelCount / 8));
   for (let index = 0; index < pixelCount; index += 1) {
     const offset = index * 4;
+    if (navigationData[offset] > 128) decks.include(navigationData,index);
     if (navigationData[offset + 2] > 114 || navigationData[offset + 3] > 114) {
       mask[index >>> 3] |= 1 << (index & 7);
     }

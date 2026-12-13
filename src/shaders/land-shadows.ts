@@ -29,6 +29,7 @@ struct ShadowOut {
   let family=select(select(kind,0u,kind==7u),2u,kind==8u||kind==6u);
   var local=corner*radii[min(family,3u)]*${TROOP_MODEL_SCALE};
   let travel=select(0.0,clamp((uniforms.sunTime.w-unit.d.w)/max(.0001,unit.d.z),0.0,1.0),unit.d.z>0.0);
+  if(unit.anchor.x==${SUPPORT.chassis}.){local=corner*unit.anchor.yz*vec2f(1.59,1.31);}
   let watercraft=unit.anchor.x==${SUPPORT.vessel}.;
   let halfLength=max(1.,unit.anchor.z);
   let breadth=unit.anchor.y/halfLength;

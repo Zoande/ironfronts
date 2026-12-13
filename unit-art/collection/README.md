@@ -17,6 +17,8 @@ npm run build:collection -- --editable armored-car-l5 transport-l4
 node_modules/.bin/vitest run tests/assets/campaign-*.test.ts
 ```
 
+The full build measures the travelling wheel and track envelopes in `axles.json`. After changing one vehicle, run `node --import tsx unit-art/collection/axles.mjs` to refresh that table without re-exporting all meshes. Its columns give the half-width and half-length for clearance, the wheel contact patch, and for towed designs, the parked assembly.
+
 The editable command writes uncompressed GLBs with their material sheets in `artifacts/editable`. Keep the texture files next to the GLBs when importing. Run the following to assemble a self-contained .blend file for editing, with actions, texture images, an orthographic camera, contact sheet and empty objects for the named sockets. Replace the family with a different one or add `--level 3` for one model. Omit `--render` to skip Cycles.
 
 ```sh

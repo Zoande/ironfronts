@@ -103,7 +103,11 @@ try {
         window.hadActors = actors.length > 0 || !!scene.operation;
         if (scene.operation) {
           const { sampleCrossing, sampleFlight, sampleExchange } = await import('/scripts/qa/campaign/projection.mjs');
-          if (scene.operation.exchange) sampleExchange(r,scene,reference);
+          if (scene.operation.column) {
+            const { sampleColumn } = await import('/scripts/qa/campaign/column.mjs');
+            const sample = sampleColumn(r,scene,reference);
+            if(scene.operation.track) r.focus(sample.x,sample.z,zoom,yaw-sample.heading,pitch);
+          } else if (scene.operation.exchange) sampleExchange(r,scene,reference);
           else if (scene.operation.flight) sampleFlight(r, scene, lot);
           else sampleCrossing(r, scene, scene.anchor ?? reference, site);
         } else {
