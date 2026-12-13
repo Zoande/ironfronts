@@ -98,8 +98,9 @@ try {
         const actors = scene.actors ?? [];
         window.hadActors = actors.length > 0 || !!scene.operation;
         if (scene.operation) {
-          const { sampleCrossing } = await import('/scripts/qa/campaign/projection.mjs');
-          sampleCrossing(r, scene, scene.anchor ?? reference, site);
+          const { sampleCrossing, sampleFlight } = await import('/scripts/qa/campaign/projection.mjs');
+          if (scene.operation.flight) sampleFlight(r, scene, lot);
+          else sampleCrossing(r, scene, scene.anchor ?? reference, site);
         } else {
           r.setFieldworks(new Float32Array(), 0);
           const models = new Float32Array(16 * actors.length), details = new Float32Array(2 * actors.length);

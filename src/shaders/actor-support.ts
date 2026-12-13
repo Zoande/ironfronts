@@ -11,7 +11,9 @@ struct Actor {
   anchor: vec4f, first: vec4f, last: vec4f,
 };
 fn actorHeading(actor:Actor) -> f32 {
-  let phase=smoothstep(0.0, .42, uniforms.sunTime.w - actor.d.w);
+  let age=uniforms.sunTime.w-actor.d.w;
+  let phase=select(smoothstep(0.0,.42,age),clamp(age/max(.001,actor.d.z),0.,1.),
+    actor.anchor.x==${SUPPORT.flight}.);
   let turn=actor.b.w-actor.c.w;
   return actor.c.w+(turn-6.2831853*round(turn/6.2831853))*phase;
 }

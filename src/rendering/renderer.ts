@@ -1392,17 +1392,25 @@ export class WorldRenderer {
     return Math.hypot(dx, center[1] - ground[1]) <= radius ? provinceId : null;
   }
 
+  private armyPickPoint(clientX: number, clientY: number): [number,number,number] {
+    const ground = this.groundPointAt(clientX,clientY);
+    const { width,height,wrapX } = this.manifest.world;
+    if (!ground || (!wrapX && (ground[0]<0 || ground[0]>=width || ground[1]<0 || ground[1]>=height))) {
+      // The sky can still contain a visible plane.
+      return [NaN,NaN,wrapX ? width : 0];
+    }
+    return [ground[0],ground[1],wrapX ? width : 0];
+  }
+
   /** Army stack marker under a screen coordinate (nearest within a
    *  zoom-scaled world radius), or null. */
   pickArmyAt(clientX: number, clientY: number): string | null {
     if (this.canvas2d) return this.canvas2d.pickArmies(clientX, clientY, this.elapsed)[0] ?? null;
     if (this.camera.distance >= 5_000) return null;
-    const ground = this.groundPointAt(clientX, clientY);
-    if (!ground) return null;
-    if (!this.manifest.world.wrapX && (ground[0] < 0 || ground[0] >= this.manifest.world.width
-      || ground[1] < 0 || ground[1] >= this.manifest.world.height)) return null;
+    const [x,z,width] = this.armyPickPoint(clientX,clientY);
     const radius = Math.max(28, this.camera.distance * 0.045);
-    return this.armyOverlays?.armyPicker.pick(ground[0], ground[1], radius, this.manifest.world.width, this.elapsed) ?? null;
+    return this.armyOverlays?.armyPicker.pick(x,z,radius,width,this.elapsed,
+      this.camera.screenRay(clientX,clientY)) ?? null;
   }
 
   /** Every stack under a screen coordinate, nearest first — e.g. both sides
@@ -1410,12 +1418,10 @@ export class WorldRenderer {
   pickArmiesAt(clientX: number, clientY: number): string[] {
     if (this.canvas2d) return this.canvas2d.pickArmies(clientX, clientY, this.elapsed);
     if (this.camera.distance >= 5_000) return [];
-    const ground = this.groundPointAt(clientX, clientY);
-    if (!ground) return [];
-    if (!this.manifest.world.wrapX && (ground[0] < 0 || ground[0] >= this.manifest.world.width
-      || ground[1] < 0 || ground[1] >= this.manifest.world.height)) return [];
+    const [x,z,width] = this.armyPickPoint(clientX,clientY);
     const radius = Math.max(28, this.camera.distance * 0.045);
-    return this.armyOverlays?.armyPicker.pickAll(ground[0], ground[1], radius, this.manifest.world.width, this.elapsed) ?? [];
+    return this.armyOverlays?.armyPicker.pickAll(x,z,radius,width,this.elapsed,
+      this.camera.screenRay(clientX,clientY)) ?? [];
   }
 
   /**

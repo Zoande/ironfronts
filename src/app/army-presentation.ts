@@ -26,6 +26,8 @@ import { SpatialIndex } from '../game/spatial-index';
 import { relationKey } from '../game/game-state';
 import { treatyHasArticle } from '../game/treaty-rules';
 import { displayedPosition, displayedYaw, turnDelta } from '../rendering/exchange-pose';
+import { arrangeFlights, projectFlight } from './flight-presentation';
+import { FlightMotion, writeFlightPose } from '../rendering/flight-motion';
 import { POSE_SIZE } from '../shaders/actor-support';
 import { boardingOrder, deckRepresentative, dockingLeg, lashCargo, LOOK_AHEAD, passengerLeg, transported, writeGangway } from '../rendering/shore-convoy';
 import { displayedVessel,type VesselLeg, transferProgress, shorePoint, type TransferSite } from '../rendering/shore-transfer';
@@ -43,6 +45,7 @@ export function createArmyPresentation(
   audio: AudioManager,
   pushNotification: Notify,
 ) {
+  const flightMotion = new FlightMotion();
   const fieldMotion=new GroundMotion();
   const columns=new Map<string,ColumnRoute>();
   const grades=new Map<string,[number,number]>();
@@ -306,6 +309,7 @@ export function createArmyPresentation(
 
     landCombatVisuals.clear();
     const allArmies = Object.values(session.state.armies);
+    const squadrons = arrangeFlights(allArmies, renderer);
     const armies = selectedArmyIds.size === 0 ? allArmies : [
       ...[...selectedArmyIds].flatMap(id => session.state.armies[id] ? [session.state.armies[id]] : []),
       ...allArmies.filter(army => !selectedArmyIds.has(army.id)),
@@ -385,7 +389,7 @@ export function createArmyPresentation(
             targetX: armyMotionRaw.targetX + huddle.x,
             targetZ: armyMotionRaw.targetZ + huddle.z,
           }
-        : armyMotionRaw;
+        : { ...armyMotionRaw };
       const phaseInfo=identified && army.navalPhase?.kind===army.status ? army.navalPhase : undefined;
       const reservation=phaseInfo?docks.get(army.id):undefined;
       const site=reservation?.site,arrival=reservation?.approach;
@@ -399,6 +403,13 @@ export function createArmyPresentation(
         Object.assign(armyMotion,marker,{targetX:marker.x,targetZ:marker.z,remainingMs:0});
         if(selected && selectedArmyIds.size===1)selectedCenter=armyMotion;
         if (pierCount < 256) writeGangway(embarkationPiers, pierCount++, crossing);
+      }
+      const squadron = squadrons.get(army.id);
+      const sortie = squadron && projectFlight(flightMotion,army,squadron,renderer,armyMotionRaw,motionNow,
+        hashUnit(army.id),routeWidth,previousArmyHeading.get(army.id));
+      if (sortie) {
+        Object.assign(armyMotion,sortie.marker);
+        if (selected && selectedArmyIds.size === 1) selectedCenter = armyMotion;
       }
       displayedPositions.set(army.id, armyMotion);
 
@@ -440,7 +451,7 @@ export function createArmyPresentation(
           formation = cached.formation;
           compositionRows = cached.compositionRows;
         } else {
-          formation = buildArmyFormation(groups);
+          formation = squadron?.row ?? buildArmyFormation(groups);
           compositionRows = buildArmyCompositionRows(groups);
           armyPresentationCache.set(army.id, { key, formation, compositionRows });
         }
@@ -642,7 +653,17 @@ export function createArmyPresentation(
           let placing=false, traversing=false;
           let modelHeading=heading,fromHeading=previousHeading??heading;
           const handling=!!crossing && !isEscort(group.kind);
-          if(crossing && handling){
+          const flight = sortie?.legs[index];
+          if (flight) {
+            writeFlightPose(poses, modelCount, flight);
+            x = flight.start.x; z = flight.start.z;
+            targetX = flight.end.x; targetZ = flight.end.z;
+            legSeconds = flight.duration;
+            fromHeading = flight.start.heading; modelHeading = flight.end.heading;
+            traversing = Math.hypot(targetX-x,targetZ-z) > .018 || flight.end.flying > .01;
+            armyPickScratch.push({ id: army.id,x,z,targetX,targetZ,remainingMs: legSeconds*1000,
+              y: flight.start.y + flight.start.size, targetY: flight.end.y + flight.end.size });
+          } else if(crossing && handling){
             const { site, now } = crossing;
             legSeconds = LOOK_AHEAD;
             if(group.kind===5){
@@ -765,7 +786,7 @@ export function createArmyPresentation(
             }
             lastVessels.set(army.id,{x,z,endX:targetX,endZ:targetZ,at:now,duration:legSeconds,heading:fromHeading,turnTo:modelHeading});
           }
-          const modelMarching = handling ? traversing : land ? !waiting && traversing && !placing && (!closeCombat || Math.hypot(targetX-x,targetZ-z)>1.4) : marching;
+          const modelMarching = handling || flight ? traversing : land ? !waiting && traversing && !placing && (!closeCombat || Math.hypot(targetX-x,targetZ-z)>1.4) : marching;
           activeModelKeys.add(modelKey);
           designs[modelCount]=group.design.index;
           meshDetails[modelCount*2]=isFoot(group.kind)?(reactions.get(modelKey)??-1)+1:fromHeading;
@@ -925,6 +946,7 @@ export function createArmyPresentation(
       if (!activeModelKeys.has(key)) { previousArmyModelPositions.delete(key); landTravel.delete(key); grades.delete(key); }
     }
     fieldMotion.retain(activeModelKeys);
+    flightMotion.retain(activeModelKeys);
     for(const id of columns.keys())if(!visibleColumns.has(id))columns.delete(id);
     for(const id of fought)if(!activeArmyIds.has(id))fought.delete(id);
     for(const id of battleFacing.keys())if(!activeArmyIds.has(id))battleFacing.delete(id);
@@ -1154,6 +1176,7 @@ export function createArmyPresentation(
     feedback.clear();
     combatEffects.clear();
     armyMotionInterpolator.clear();
+    flightMotion.clear();
     armyPresentationCache.clear();
     previousArmyModelPositions.clear();
     previousArmyHeading.clear();

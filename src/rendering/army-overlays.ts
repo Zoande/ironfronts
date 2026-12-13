@@ -1,5 +1,5 @@
 import { GANGWAY_PARTS } from '../shaders/gangway';
-import { INSTANCE_SIZE, POSE_SIZE } from '../shaders/actor-support';
+import { INSTANCE_SIZE, POSE_SIZE, SUPPORT } from '../shaders/actor-support';
 import { CAMPAIGN_MODELS, isAircraftKind, isShipKind } from './army-map-presentation';
 import type { QualityLevel } from '../graphics/quality';
 import { ArmyPicker } from '../client/army-picker';
@@ -385,7 +385,10 @@ export class ArmyOverlays {
       let mask=0;
       for(const copy of copies) {
         const px=x+(copy-1)*this.world.width;
-        const visible=isAircraftKind(kind) ? view.chunkIntersectsView(px,z,48) :
+        const projected = this.poses[i*POSE_SIZE] === SUPPORT.flight;
+        const visible=projected ? sphereIntersectsFrustum(view.frustumPlanes,px,this.poses[i*POSE_SIZE+4],z,18)
+          || sphereIntersectsFrustum(view.frustumPlanes,px + (source[k+12]-x),this.poses[i*POSE_SIZE+8],source[k+13],18)
+          || view.chunkIntersectsView(px,z,36) : isAircraftKind(kind) ? view.chunkIntersectsView(px,z,48) :
           isShipKind(kind) ? sphereIntersectsFrustum(view.frustumPlanes,px,.35,z,22) :
             view.chunkIntersectsView(px,z,12);
         if(visible) mask |= 1<<copy;

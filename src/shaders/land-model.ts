@@ -78,7 +78,8 @@ fn landModelVertex(
   let ship = kind == 5u || (kind >= 9u && kind <= 12u);
   let aircraft = (kind >= 14u && kind <= 16u) || kind==19u;
   var flight=vec4f(0);
-  if(aircraft){flight=aircraftMotion(flags,model.c.y,model.c.z);}
+  let sortie=model.anchor.x==${SUPPORT.flight}.;
+  if(aircraft && !sortie){flight=aircraftMotion(flags,model.c.y,model.c.z);}
   let humanoid = kind == 0u || kind == 7u;
   let falling=aircraft && (flags&144u)==144u;
   let descent=clamp((uniforms.sunTime.w-model.c.y)/2.0,0.0,1.0);
@@ -88,6 +89,7 @@ fn landModelVertex(
   let attached=model.anchor.x==${SUPPORT.cargo}.;
   let crossing=model.anchor.x==${SUPPORT.ramp}.;
   let pose=mix(model.first,model.last,legTravel);
+  if(sortie){flight.z=pose.y;}
   let travelled = model.c.x + distance(model.d.xy,model.a.xy)*legTravel;
   let phase = model.c.y;
   var state = 0u;
@@ -144,7 +146,7 @@ fn landModelVertex(
     }
     let delta=model.b.w-model.c.w;
     let turn=delta-round(delta/6.2831853)*6.2831853;
-    let steering=mix(clamp(turn*1.6,-1.0,1.0),1.0,flight.w)*flight.z;
+    let steering=select(mix(clamp(turn*1.6,-1.0,1.0),1.0,flight.w)*flight.z,pose.z,sortie);
     if(abs(steering)>.001){
       let bank=landSkin(select(1u,2u,steering>0.0),airClock,joints,weights);
       skin=skin*(1.0-abs(steering))+bank*abs(steering);
@@ -181,14 +183,14 @@ fn landModelVertex(
   let cosine = cos(heading);
   let sine = sin(heading);
   // Authored metre units; one consistent map scale for every family.
-  let scale = animationParams.sizing.x;
+  let scale = animationParams.sizing.x * select(1.,mix(model.anchor.y,model.anchor.z,legTravel),sortie);
   // glTF character forward is +Z; map heading zero points north (-Z).
   var local = vec3f(skinnedPosition.x, skinnedPosition.y, -skinnedPosition.z) * scale;
   var localNormal = vec3f(skinnedNormal.x, skinnedNormal.y, -skinnedNormal.z);
-  if(aircraft && !dead && flight.z>0.0 && flight.z<1.0){
+  if(aircraft && !dead && (sortie || (flight.z>0.0 && flight.z<1.0))){
     // Ease into the climb and flare just before the wheels settle.
     let lift=sin(3.14159265*flight.z);
-    let pitch=select((.13-.29*flight.z)*lift,.22*lift,(flags&128u)!=0u);
+    let pitch=select(select((.13-.29*flight.z)*lift,.22*lift,(flags&128u)!=0u),pose.w,sortie);
     let c=cos(pitch);let s=sin(pitch);
     local=vec3f(local.x,local.y*c-local.z*s,local.y*s+local.z*c);
     localNormal=vec3f(localNormal.x,localNormal.y*c-localNormal.z*s,localNormal.y*s+localNormal.z*c);
@@ -268,7 +270,7 @@ fn landModelVertex(
     let parked=select(select(clearance[min(2u,kind-14u)],1.76,kind==19u)*scale,0.,animationParams.campaign==1u);
     ground=max(ground,SEA_LEVEL)+mix(parked,17.0,flight.z);
   }
-  if(model.anchor.x==${SUPPORT.apron}.){ground=pose.x;}
+  if(sortie || model.anchor.x==${SUPPORT.apron}.){ground=pose.x;}
   if(crossing){ground=crossingGrade(model,pose);}
   if(ship||attached){ground=SEA_LEVEL+oceanWaveHeight(centerXZ,1.0-bankAt(centerXZ/uniforms.map.xy));}
   let clearance=select(select(.022,.028,aircraft),0.,ship);

@@ -30,23 +30,38 @@ struct ShadowOut {
   if (paintedShip) {
     local = vec2f(corner.x * hull.x * 4.0, mix(-hull.y,hull.y*3.1,corner.y*.5+.5));
   }
-  var heading=actorHeading(unit);
-  if ((u32(unit.b.z)&8u)!=0u && kind>0u && kind!=7u && kind!=5u && kind!=11u) { heading=unit.c.w; }
-  let offset=vec2f(local.x*cos(heading)-local.y*sin(heading),local.x*sin(heading)+local.y*cos(heading));
   let travel=select(0.0,clamp((uniforms.sunTime.w-unit.d.w)/max(.0001,unit.d.z),0.0,1.0),unit.d.z>0.0);
   let aircraft=(kind>=14u&&kind<=16u)||kind==19u;
+  let sortie=unit.anchor.x==${SUPPORT.flight}.;
+  let pose=mix(unit.first,unit.last,travel);
   var flight=vec4f(0);
-  if(aircraft){flight=aircraftMotion(u32(unit.b.z),unit.c.y,unit.c.z);}
+  if(sortie){
+    let size=mix(unit.anchor.y,unit.anchor.z,travel);
+    let extent=select(select(vec2f(6.6,5.1),vec2f(8.7,6.1),kind==16u),vec2f(5.35,4.52),kind==14u);
+    local=corner*extent*size;
+    flight.z=pose.y;
+  } else if(aircraft){flight=aircraftMotion(u32(unit.b.z),unit.c.y,unit.c.z);}
+  var heading=actorHeading(unit);
+  if (!aircraft && (u32(unit.b.z)&8u)!=0u && kind>0u && kind!=7u && kind!=5u && kind!=11u) { heading=unit.c.w; }
+  let offset=vec2f(local.x*cos(heading)-local.y*sin(heading),local.x*sin(heading)+local.y*cos(heading));
   let origin=mix(unit.a.xy,unit.d.xy,travel);
   let attached=unit.anchor.x==${SUPPORT.cargo}.;
   let crossing=unit.anchor.x==${SUPPORT.ramp}.;
-  let pose=mix(unit.first,unit.last,travel);
   let center=origin+vec2f(f32(i32(instance/params.count)-1)*uniforms.map.x,0)
     + select(vec2f(0.),unit.anchor.y*vec2f(cos(heading),sin(heading)),attached);
+  if(sortie){
+    let sun=uniforms.sunTime.xyz;
+    let above=max(0.,pose.x-roadSurfaceAt(origin/uniforms.map.xy));
+    flight=vec4f(-sun.xz*min(28.,above/max(.27,sun.y)),flight.zw);
+  }
   let xz=center+offset+select(vec2f(0),flight.xy,aircraft);
   var output:ShadowOut;
   let seaSurface=.50+oceanWaveHeight(xz,1.0-bankAt(xz/uniforms.map.xy));
   var grade=select(roadSurfaceAt(xz/uniforms.map.xy)+.035,seaSurface,ship);
+  if (sortie) {
+    grade=max(grade,seaSurface+.035);
+    grade=mix(max(grade,pose.x+.02),grade,smoothstep(.0,.08,flight.z));
+  }
   if (attached) { grade=SEA_LEVEL+oceanWaveHeight(origin,1.-bankAt(origin/uniforms.map.xy))+unit.anchor.z+.012; }
   if (crossing) { grade=crossingGrade(unit,pose)+.024-local.y*sin(pose.w); }
   if (unit.anchor.x==${SUPPORT.apron}.) { grade=pose.x+.012; }
@@ -58,12 +73,21 @@ struct ShadowOut {
   if(aircraft){output.alpha*=1.0-.52*flight.z;}
   if(kind==18u){output.alpha=0.0;}
   output.ship=select(select(0.0,1.0,ship),2.0,paintedShip);
+  if(sortie){output.ship=3.;}
   if(ship){output.alpha=select(0.0,.42,(u32(unit.b.z)&2u)!=0u)*(1.0-smoothstep(1500.0,1900.0,uniforms.interaction.y))*(1.0-mapFog(xz));}
   if((u32(unit.b.z)&16u)!=0u){output.alpha*=1.0-smoothstep(3.0,5.0,uniforms.sunTime.w-unit.c.y);}
   output.alpha*=transferOpacity(unit.b.y,uniforms.sunTime.w-unit.d.w);
   return output;
 }
 @fragment fn landShadowFragment(input:ShadowOut)->@location(0) vec4f {
+  if (input.ship>2.5) {
+    let v=vec2f(abs(input.uv.x),input.uv.y);
+    let body=length((v-vec2f(0.,-.03))*vec2f(6.5,1.1));
+    let wings=length((v-vec2f(0.,-.18+v.x*.13))*vec2f(1.11,4.6));
+    let tail=length((v-vec2f(0.,.61))*vec2f(2.83,6.7));
+    let ink=1.-smoothstep(.42,1.18,min(body,min(wings,tail)));
+    return vec4f(.028,.033,.021,input.alpha*ink);
+  }
   if (input.ship>1.5) {
     let aft=input.uv.y;
     let across=abs(input.uv.x);
