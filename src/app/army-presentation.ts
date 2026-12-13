@@ -34,7 +34,7 @@ import { FlightMotion, writeFlightPose } from '../rendering/flight-motion';
 import { POSE_SIZE } from '../shaders/actor-support';
 import { boardingOrder, deckRepresentative, dockingLeg, lashCargo, LOOK_AHEAD, passengerLeg, transported, writeGangway } from '../rendering/shore-convoy';
 import { displayedVessel,type VesselLeg, transferProgress, shorePoint, type TransferSite } from '../rendering/shore-transfer';
-import { ColumnRoute } from '../rendering/column-route';
+import { MarchingColumn, representativeKeys } from '../rendering/marching-column';
 import { Suspension } from '../rendering/running-gear';
 import { contactSize, GroundMotion, nearestClearSlot, type GroundPose } from '../rendering/ground-clearance';
 import { Fieldworks, approachAmount, fieldSlot, isFoot, deploymentSeconds } from '../rendering/engagement-motion';
@@ -53,7 +53,7 @@ export function createArmyPresentation(
   const flightTrails = new FlightTrails();
   const seaTrails = new SeaTrails();
   const fieldMotion=new GroundMotion();
-  const columns=new Map<string,ColumnRoute>();
+  const columns=new Map<string,MarchingColumn>();
   const suspension=new Suspension();
 
   const fieldworks=new Fieldworks();
@@ -601,13 +601,16 @@ export function createArmyPresentation(
         const rightZ = Math.sin(formationHeading);
         const stoppingAt = land && !spread && marching && target && wrappedDistance(armyMotion.x, armyMotion.z, target.x, target.z, worldW) < 28
           ? target : undefined;
-        let road:ColumnRoute|undefined;
+        let road:MarchingColumn|undefined;
         if(land && marching){
-          road=columns.get(army.id)??new ColumnRoute();
+          road=columns.get(army.id)??new MarchingColumn();
           columns.set(army.id,road);
           visibleColumns.add(army.id);
           road.update(armyMotion,route??[],desiredHeading,worldW);
         } else columns.delete(army.id);
+        const keys=representativeKeys(army.id,formation);
+        const march=road?.layout(formation,keys,key=>fieldMotion.current(key,renderer.unitAnimationTime),
+          armyMotion,routeWidth,desiredHeading,army.status==='retreating',renderer.unitAnimationTime);
         const restSlots: ReadonlyArray<readonly [number, number]> = [
           [-5, 4.5], [5, 4.5], [-5, -5], [5, -5], [-15, 4.5], [15, 4.5], [-15, -5], [15, -5],
         ];
@@ -615,7 +618,6 @@ export function createArmyPresentation(
         const assigned:Array<{x:number;z:number;radius:number}>=[];
         const jitterR = marching ? 0.9 : 1.9;
         const jitterF = marching ? 2.8 : 2.2;
-        const familyCounts=new Map<string,number>();
         const province=renderer.provinceIdAtWorld(armyMotion.x,armyMotion.z);
         const rally=land && !closeCombat && !marching && fought.has(army.id) &&
           session.state.provinceOwners[province]===army.ownerCountryId ? renderer.provinceCenter(province) : null;
@@ -629,25 +631,22 @@ export function createArmyPresentation(
         poses.fill(0,modelCount*POSE_SIZE,capacity*POSE_SIZE);
         for (let index = 0; index < formation.length; index += 1) {
           const group = formation[index];
-          const family=group.design.family;
-          const ordinal=familyCounts.get(family)??0;
-          familyCounts.set(family,ordinal+1);
-          const modelKey=JSON.stringify([army.id,family,ordinal]);
+          const { key:modelKey,ordinal }=keys[index];
+          const slot=march?.[index];
           const phase=hashUnit(modelKey);
-          if(index)along-=land ? Math.max(9,contactSize(formation[index-1].kind,formation[index-1].design)[1]+contactSize(group.kind,group.design)[1]+2) : 9;
+          if(index)along-=9;
           const [restR,restF]=restSlots[index%restSlots.length];
-          const [slotR,slotF]=formation.length===1?[0,0]:marching?[index%3===0?0:index%3===1?-.3:.3,along]
+          const [slotR,slotF]=slot?[slot.right,slot.along]:formation.length===1?[0,0]:marching?[index%3===0?0:index%3===1?-.3:.3,along]
             :[restR,restF-19*Math.floor(index/restSlots.length)];
           const [fieldR,fieldF]=fieldSlot(index,group.kind,phase);
-          const shoulder=land && marching && formation.length>1 ? (index%2===0?-1:1)*1.4 : 0;
-          const jr = (hashUnit(modelKey+':r') - 0.5) * jitterR;
-          const jf = (hashUnit(modelKey+':f') - 0.5) * jitterF;
-          const lane=slotR*(land?1:3)+jr+shoulder;
+          const jr = (hashUnit(modelKey+':r') - 0.5) * (slot ? isFoot(group.kind) ? .34 : .18 : jitterR);
+          const jf = (hashUnit(modelKey+':f') - 0.5) * (slot ? .69 : jitterF);
+          const lane=slotR*(land?1:3)+jr;
           const right=lane+(fieldR-lane)*spread;
           const forward=slotF*(land?1:4)+jf;
-          const startOffset = stoppingAt ? stoppedColumnOffset(armyMotion, stoppingAt, forwardX, forwardZ, forward, index, group.kind, worldW) : forward;
+          const startOffset = stoppingAt ? stoppedColumnOffset(armyMotion, stoppingAt, forwardX, forwardZ, forward, index, group.kind, worldW,slot?.stop) : forward;
           const motionTarget = { x: armyMotion.targetX, z: armyMotion.targetZ };
-          const endOffset = stoppingAt ? stoppedColumnOffset(motionTarget, stoppingAt, forwardX, forwardZ, forward, index, group.kind, worldW) : forward;
+          const endOffset = stoppingAt ? stoppedColumnOffset(motionTarget, stoppingAt, forwardX, forwardZ, forward, index, group.kind, worldW,slot?.stop) : forward;
           // Foot representatives can arrive at their field position before their center.
           // Vehicles shed the column lead progressively; their center catches up with the nose.
           const contactOffset=closeCombat?fieldF+pressure:isFoot(group.kind)?Math.min(forward,contactAhead+fieldF):Math.min(0,fieldF);
@@ -915,7 +914,7 @@ export function createArmyPresentation(
         }
         lastArmyLandModels.set(army.id,{records:armyModelScratch.slice(firstModelCursor,modelCursor),
           designs:designs.slice(firstModelCursor/16,modelCount),at:Date.now(),synced:renderer.unitAnimationTime,
-          poses:sortie || crossing || passengerDesign ? poses.slice(firstModelCursor/16*POSE_SIZE,modelCount*POSE_SIZE) : undefined });
+          poses:poses.slice(firstModelCursor/16*POSE_SIZE,modelCount*POSE_SIZE) });
       }
     }
     // Aim at the same visible model used by the shot effects, including across the map seam.

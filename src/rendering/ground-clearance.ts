@@ -201,15 +201,25 @@ export class GroundMotion {
   private detours=new Map<string,GroundPose[]>();
   private lastSearch=new Map<string,number>();
   private searches=0;
-  rebase(key:string,pose:GroundPose,now:number):void{
-    this.legs.set(key,{start:pose,end:pose,at:now,duration:LEG_SECONDS});
+  current(key:string,now:number):GroundPose|undefined{
+    const leg=this.legs.get(key);
+    if(!leg)return;
+    const age=now-leg.at;
+    if(age<0 || age>1.55) {
+      this.legs.delete(key);this.detours.delete(key);this.lastSearch.delete(key);
+      return;
+    }
+    return poseAt(leg,age);
+  }
+  rebase(key:string,pose:GroundPose,now:number,end=pose):void{
+    this.legs.set(key,{start:pose,end,at:now,duration:LEG_SECONDS});
     this.detours.delete(key);
   }
   beginSync():void {this.searches=0;}
   follow(key:string,initial:GroundPose,target:GroundPose|undefined,now:number,width:number,speed:number,kind:number,
     clear:ClearPose,design?: Design,parked=false):GroundLeg|undefined {
-    const old=this.legs.get(key);
-    const start=old?poseAt(old,now-old.at):initial;
+    const old=this.current(key,now);
+    const start=old??initial;
     if(!old&&!target)return;
     if(!target)this.detours.delete(key);
     target??=start;
