@@ -39,17 +39,20 @@ export function perspectivePointer(camera:StrategyCamera, rect:DOMRect, clientX:
   };
 }
 
-/** Same lift, zoom and extra rows as paintCounter and the two WGSL passes.
- * Targets rank inside [0,1). A visible badge wins over the army underneath. */
-export function counterHit(counter:CounterTarget,dx:number,dy:number,zoom:number) {
-  if(armyMarkerOpacity(zoom)<.04)return Infinity;
-  const scale=counterScale(zoom);
-  const x=dx/scale, y=(dy+(counter.selected?selectedLift(zoom):0))/scale;
-  const width=counter.contact?17:33;
-  if(Math.abs(x)<=width+3 && Math.abs(y)<=24)return (x*x+y*y)/9600;
-  if(counter.selected && !counter.contact && counter.rows>2 && zoom<1780
-    && Math.abs(x-62)<=28 && Math.abs(y+2)<=7+(counter.rows-2)*9.5) return .22;
-  return Infinity;
+/** CSS pixel offsets from the projected army. Canvas draws rows underneath
+ * its card. The painted WebGPU roster has a separate world anchor. */
+export function counterHit(counter:CounterTarget, dx:number, dy:number, zoom:number, flat=false) {
+  if (zoom >= 5000 || armyMarkerOpacity(zoom) < .04) return Infinity;
+  if (flat) {
+    if (Math.abs(dx) <= (counter.contact ? 23 : 32) && Math.abs(dy) <= 16) return (dx*dx+dy*dy)/9600;
+    if (counter.selected && !counter.contact && zoom < 1900 && Math.abs(dx) <= 27
+      && dy >= 16 && dy < 16 + counter.rows*17) return .22;
+    return Infinity;
+  }
+  const scale = counterScale(zoom);
+  const x = dx/scale, y = (dy + (counter.selected ? selectedLift(zoom) : 0))/scale;
+  // Both identified and unknown armies use the same painted cartouche.
+  return Math.abs(x) <= 35 && Math.abs(y) <= 21 ? (x*x+y*y)/9600 : Infinity;
 }
 
 function box(ray:HitView['ray'],x:number,y:number,z:number,heading:number,w:number,h:number,l:number) {
@@ -80,7 +83,14 @@ export function displayedHit(entry:ArmyPickEntry, elapsedMs:number, view:HitView
     const u=wrapped(x), y=terrain(u,z)+4;
     for(const offset of copies) {
       const delta=view.relative(u+offset,y,z);
-      if(delta)best=Math.min(best,counterHit(counter,delta[0],delta[1],zoom));
+      if(delta)best=Math.min(best,counterHit(counter,delta[0],delta[1],zoom,view.flat));
+      if (!view.flat && counter.selected && !counter.contact && counter.rows > 2 && zoom < 1800) {
+        // armyCompositionVertex places a fixed 76.8 x 96 plaque at ground + 17.
+        const roster = view.relative(u+offset,y+13,z);
+        if (roster && Math.abs(roster[0]-58) <= 38.4 && Math.abs(roster[1]+selectedLift(zoom)-2) <= 48) {
+          best = Math.min(best,.22);
+        }
+      }
     }
   }
   if(best<1 || !frame || counter.contact || zoom>=(view.flat?700:1900))return best;

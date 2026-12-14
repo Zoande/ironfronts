@@ -6,7 +6,7 @@ import { TownLife, LIFE_STRIDE } from './scenery/town-life';
 import { GULL_VERTICES } from '../shaders/town-life';
 import { Meadow } from './scenery/meadow';
 import { ArmyOverlays, COMBAT_EFFECT_MAX_DISTANCE } from './army-overlays';
-import { createCounterTexture } from './army-textures';
+import { createCounterTexture, createPlateTexture } from './army-textures';
 import type { CanvasMapRenderer } from './canvas2d/renderer';
 import { requestWebGpuDevice } from './gpu-device';
 import { createInstanceLayer, releaseInstanceLayer } from './instance-layer';
@@ -173,6 +173,7 @@ export class WorldRenderer {
   private provincePoliticalColorTexture!: GPUTexture;
   private frontierTexture!: GPUTexture;
   private diplomacyColorTexture!: GPUTexture;
+  private armyPlateTexture!: GPUTexture;
   private armyUnitSilhouettesTexture!: GPUTexture;
   private politicalCache!: PoliticalCache;
   private countryColors!: Float32Array;
@@ -758,8 +759,9 @@ export class WorldRenderer {
     );
 
     report('Preparing terrain and tree materials', 0.49);
-    this.armyUnitSilhouettesTexture = createCounterTexture(this.device);
-    this.materialTexture = await createMaterialTexture(this.device);
+    [this.armyUnitSilhouettesTexture, this.armyPlateTexture, this.materialTexture] = await Promise.all([
+      createCounterTexture(this.device), createPlateTexture(this.device), createMaterialTexture(this.device),
+    ]);
     this.ensureLive();
     this.uniformBuffer = this.device.createBuffer({
       label: 'frame uniforms',
@@ -800,6 +802,7 @@ export class WorldRenderer {
         magFilter: 'linear', minFilter: 'linear', mipmapFilter: 'linear',
       }) },
       { binding: 16, resource: this.armyUnitSilhouettesTexture.createView() },
+      { binding: 17, resource: this.armyPlateTexture.createView() },
       { binding: 18, resource: this.campaignFogTexture.createView() },
     ], this.quality);
 

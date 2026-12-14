@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { designFor } from '../../unit-art/collection/catalog';
-import { counterHit, perspectivePointer, type HitFrame } from '../../src/rendering/army-hits';
+import { counterHit, displayedHit, perspectivePointer, type HitFrame } from '../../src/rendering/army-hits';
 import type { ArmyPickEntry } from '../../src/rendering/army-motion';
 import { ArmyPicker } from '../../src/client/army-picker';
 import { StrategyCamera } from '../../src/rendering/camera';
@@ -28,15 +28,34 @@ function setup(zoom:number, flat=false){
   return c;
 }
 
-it('picks the lifted counter and just the visible composition rows at the current scale',()=>{
+it('picks the full painted card for known and unidentified armies at the current lift',()=>{
   const zoom=645,lift=selectedLift(zoom);
   expect(counterHit(counter,0,-lift,zoom)).toBe(0);
   expect(counterHit(counter,0,0,zoom)).toBe(Infinity);
-  expect(counterHit(counter,82,-lift+38,zoom)).toBeLessThan(1);
-  expect(counterHit({...counter,rows:3},82,-lift+38,zoom)).toBe(Infinity);
-  expect(counterHit({...counter,contact:true},30,-lift,zoom)).toBe(Infinity);
-  expect(counterHit(counter,65,-selectedLift(1800),1800)).toBe(Infinity);
+  expect(counterHit({...counter,contact:true},37,-lift,zoom)).toBeLessThan(1);
+  expect(counterHit(counter,46,-lift,zoom)).toBe(Infinity);
   expect(counterHit(counter,0,-selectedLift(100),100)).toBe(Infinity);
+});
+
+it('picks only visible rows below the compact Canvas card',()=>{
+  expect(counterHit(counter,0,0,620,true)).toBe(0);
+  expect(counterHit(counter,15,99,620,true)).toBeLessThan(1);
+  expect(counterHit({...counter,rows:3},15,99,620,true)).toBe(Infinity);
+  expect(counterHit(counter,15,99,1900,true)).toBe(Infinity);
+  expect(counterHit(counter,58,-42,620,true)).toBe(Infinity);
+});
+
+it('projects the full side plaque from its own elevation for three to six categories',()=>{
+  const camera=setup(335);
+  const height=()=>23;
+  const [dx,dy]=perspectivePointer(camera,rect,0,0,0,0,height).relative(10,40,270)!;
+  const pointer=perspectivePointer(camera,rect,-dx+72,-dy-selectedLift(335)-35,0,0,height);
+  const hit=(rows:number)=>displayedHit({...entry,counter:{...counter,rows}},0,pointer);
+  expect(hit(3)).toBeLessThan(1);
+  expect(hit(6)).toBeLessThan(1);
+  expect(hit(2)).toBe(Infinity);
+  pointer.zoom=1800;
+  expect(hit(6)).toBe(Infinity);
 });
 
 it('uses the screen projection at a rotated camera angle and returns both co-located armies',()=>{

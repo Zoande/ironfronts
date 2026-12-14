@@ -550,7 +550,6 @@ export function createSelection(
   }
 
   function handleArmyCommand(command: ArmyPanelCommand): void {
-    if(command==='follow'){toggleCamera();return;}
     if (command === 'deselect') { deselectArmy(); return; }
     const selectedArmyId = singleArmyId();
     const owned = selectedOwnedArmies();
