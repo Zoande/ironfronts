@@ -20,7 +20,8 @@ try {
   page.on('console',message=>{if(message.type()==='error'||message.text().includes('Could not load'))errors.push(message.text());});
   await page.route(`${origin}/__fleet-qa`,route=>route.fulfill({contentType:'text/html',body:'<!doctype html><style>body{margin:0}canvas{width:100vw;height:100vh}</style><canvas></canvas>'}));
   await page.goto(`${origin}/__fleet-qa`);
-  const loaded=await page.evaluate(async()=>{
+  const loaded=[];
+  await page.evaluate(async()=>{
     const {WorldRenderer}=await import('/src/rendering/renderer.ts');
     const r=new WorldRenderer(document.querySelector('canvas'),undefined,'medium');
     window.fleetRenderer=r;
@@ -28,13 +29,11 @@ try {
     r.setTimeOfDay(13);r.setTimeMultiplier(0);r.setFrameRateCap(12);
     r.setCountryOverlayVisible(false);r.setPerformanceLayerVisibility({trees:false,buildings:false});
     r.camera.minimumAltitude=20;r.camera.minDistance=30;
-    return r.armyOverlays.landUnits.map(unit=>({family:unit.family,loaded:!!unit.model,lods:unit.model?.lods.length}));
+    if(!r.deviceReady)throw Error('WebGPU unavailable');
+    if(r.armyOverlays.modelStatistics.details)throw Error('Details fetched before an army was visible');
   });
-  assert.equal(loaded.length,19);
-  assert.ok(loaded.every(unit=>unit.loaded&&unit.lods===3),JSON.stringify(loaded));
-  console.log(JSON.stringify({loaded}));
   for (const scene of ['land','fleet','airfield']) {
-    const report=await page.evaluate(scene=>{
+    const report=await page.evaluate(async scene=>{
       const r=window.fleetRenderer;
       let center=scene!=='fleet' ? [r.manifest.showcases.dirtRoad[0]+65,r.manifest.showcases.dirtRoad[1]+25] : null;
       if (!center) {
@@ -46,26 +45,36 @@ try {
       }
       if (!center) throw new Error('No clear water found');
       const [x,z]=center;
-      const kinds=scene==='land' ? [0,1,2,3,4,6,7,8,13,17] : scene==='fleet' ? [5,9,10,11,12] : [14,15,16,18];
+      const kinds=scene==='land' ? [0,1,2,3,4,6,7,8,13,17] : scene==='fleet' ? [5,9,10,11,12] : [14,15,16,18,19];
       const models=new Float32Array(kinds.length*16);
       kinds.forEach((kind,i)=>{
         const px=x+(i-(kinds.length-1)/2)*(scene==='fleet'?35:18),pz=z;
-        models.set([px,pz,0x547b80,kind,1,1,scene==='fleet'?2:kind>=14&&kind<=16?128:0,.2,0,i*.071,0,.2,px,pz,0,0],i*16);
+        models.set([px,pz,0x547b80,kind,1,1,scene==='fleet'?2:(kind>=14&&kind<=16)||kind===19?128:0,.2,0,i*.071,0,.2,px,pz,0,0],i*16);
       });
       r.setArmyMarkers(new Float32Array(28),0,[],models,kinds.length);
       r.focus(x,z,scene==='fleet'?250:190,-.35,.95);
-      r.start();
-      return {scene,kinds,center};
+      r.updateVisibleTerrainChunks();
+      const start=performance.now();
+      for (;;) {
+        r.armyOverlays.updateVisibleUnitModels(r.armyVisibility);
+        const units=r.armyOverlays.landUnits.filter(u=>u.layer.count>0);
+        if(kinds.every(k=>units.some(u=>u.kind===k && u.model?.lods.length===3))){
+          const visible=units.map(u=>({kind:u.kind,family:u.family,lods:u.model.lods.length}));
+          r.updateUniforms();
+          r.render(0,0);
+          await r.device.queue.onSubmittedWorkDone();
+          return {scene,kinds,center,visible};
+        }
+        if(performance.now()-start>20_000)throw Error(scene+' missing details for '+kinds.filter(
+          k=>!units.some(u=>u.kind===k && u.model?.lods.length===3)));
+        await new Promise(resolve=>requestAnimationFrame(resolve));
+      }
     },scene);
-    await page.waitForTimeout(2400);
-    const visible=await page.evaluate(()=>{
-      const r=window.fleetRenderer;r.stop();
-      return r.armyOverlays.landUnits.filter(unit=>unit.layer.count>0).map(unit=>unit.kind);
-    });
-    for (const kind of report.kinds) assert.ok(visible.includes(kind),`${scene}: model ${kind} was not submitted`);
+    loaded.push(...report.visible);
     await page.screenshot({path:fileURLToPath(new URL(`roster-${scene}.png`,output)),timeout:30000});
     console.log(JSON.stringify(report));
   }
+  assert.equal(new Set(loaded.map(u=>u.kind)).size,20);
   await page.evaluate(()=>window.fleetRenderer.dispose());
   assert.deepEqual(errors,[]);
   await writeFile(new URL('fleet-runtime-report.json',output),JSON.stringify({loaded,errors},null,2));
