@@ -109,3 +109,22 @@
   .ifg .ifg-dock__btn,
   .ifg-dock__label { transition: none; }
 }
+
+@media (max-width: 1060px) {
+  .ifg:has(> .ifg-army-panel:not([hidden])) > .ifg-dock {
+    --ifg-dock-width: clamp(56px, 11vw, 62px);
+    --dock-button-height: 40px;
+    inline-size: auto;
+    grid-auto-flow: column;
+    grid-auto-columns: calc(var(--ifg-dock-width) - 20px);
+    left: max(4px, env(safe-area-inset-left));
+    top: calc(var(--ifg-topbar-height) + 41px);
+    gap: 3px;
+    padding: 5px;
+    transform: none;
+    --dock-label-opacity: 0;
+  }
+}
+@media (max-width: 860px) and (max-height: 510px) and (orientation: landscape) {
+  .ifg:has(> .ifg-army-panel:not([hidden])) > .ifg-dock { top: 70px; }
+}

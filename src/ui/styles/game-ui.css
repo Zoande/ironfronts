@@ -75,7 +75,7 @@
   gap: 6px;
   pointer-events: auto;
 }
-.ifg-map-controls__button {
+.ifg .ifg-map-controls__button {
   width: 44px;
   height: 44px;
   display: grid;
@@ -89,8 +89,8 @@
   box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
   touch-action: manipulation;
 }
-.ifg-map-controls__button:hover,
-.ifg-map-controls__button:focus-visible {
+.ifg .ifg-map-controls__button:hover,
+.ifg .ifg-map-controls__button:focus-visible {
   background: rgba(54, 48, 31, 0.98);
   outline: 2px solid var(--ifg-brass-lit);
   outline-offset: 2px;
@@ -2798,4 +2798,73 @@
   .ifg-army-panel__identity, .ifg-army-panel__header-controls { justify-content: space-between; padding-inline: 0; }
   .ifg-army-panel__identity strong { font-size: 13px; }
   .ifg-army-panel.is-following .ifg-army-panel__header-controls { display: none; }
+}
+
+/* Keep the army command row, close button and unit cards clear of the two
+   floating toolbars. Leave a strip of usable map above the active orders. */
+@media (max-width: 1060px) {
+  .ifg:has(> .ifg-army-panel:not([hidden])) > .ifg-map-controls {
+    top: calc(var(--ifg-topbar-height) + 46px);
+    bottom: auto;
+    right: max(8px, env(safe-area-inset-right));
+    flex-direction: row;
+    gap: 3px;
+  }
+  .ifg-army-panel { z-index: 5; }
+}
+@media (max-width: 860px) {
+  .ifg-army-panel:not(.is-following) {
+    height: min(41dvh, 360px);
+    max-height: calc(100dvh - var(--ifg-topbar-height) - 203px);
+  }
+  .ifg-army-panel.is-targeting { height: auto; max-height: none; }
+  .ifg-army-panel.is-targeting :is(.ifg-army-panel__body,.ifg-army-panel__header-controls) { display: none; }
+  .ifg-army-panel__commands--primary { gap: clamp(2px, .75vw, 5px); }
+  .ifg-army-panel__command-label { max-width: 100%; font-size: clamp(8px, 2.3vw, 10px); }
+  .ifg-army-panel__summary { min-height: 0; }
+}
+@media (max-width: 860px) and (max-height: 510px) and (orientation: landscape) {
+  .ifg:has(> .ifg-army-panel:not([hidden])) { --ifg-topbar-height: 58px; }
+  .ifg:has(> .ifg-army-panel:not([hidden])) :is(.ifg-topbar__resources, .ifg-modes) { display: none; }
+  .ifg:has(> .ifg-army-panel:not([hidden])) > .ifg-map-controls {
+    left: max(8px, env(safe-area-inset-left));
+    right: auto;
+    bottom: max(8px, env(safe-area-inset-bottom));
+    top: auto;
+  }
+  .ifg .ifg-army-panel:not([hidden]) {
+    width: min(45vw, 360px);
+    left: auto;
+    right: max(4px, env(safe-area-inset-right));
+    bottom: max(4px, env(safe-area-inset-bottom));
+    height: auto;
+    max-height: calc(100dvh - 76px - env(safe-area-inset-bottom));
+    transform: none;
+    overflow: hidden auto;
+    overscroll-behavior: contain;
+  }
+  .ifg-army-panel__commands--primary:not(:empty) {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    position: static;
+    flex: none;
+    padding: 3px;
+  }
+  .ifg-army-panel__commands--primary .ifg-army-panel__command { height: 45px; max-width: none; }
+  .ifg-army-panel__commands--primary .ifg-army-panel__command-icon { width: 25px; height: 25px; }
+  .ifg-army-panel__header {
+    grid-template-columns: minmax(0, 1fr) 28px;
+    grid-template-areas: 'activity close' 'identity identity' 'controls controls';
+    padding: 0 3px;
+  }
+  .ifg-army-panel__identity, .ifg-army-panel__header-controls { justify-content: space-between; }
+  .ifg-army-panel__header-controls { flex-wrap: wrap; }
+  .ifg-army-panel.is-following .ifg-army-panel__header-controls { display: none; }
+  .ifg-army-panel__body { flex: none; overflow: visible; display: block; }
+  .ifg-army-panel__summary { grid-template-columns: 58px minmax(0, 1fr); }
+  .ifg-army-panel__health-value { font-size: 15px; }
+  .ifg-army-panel__stats { padding: 5px; }
+  .ifg-army-panel__stat-table { font-size: 10px; }
+  .ifg-army-panel__stat-table td { padding: 4px 2px; }
+  .ifg-army-panel__composition-header { flex-wrap: wrap; }
 }

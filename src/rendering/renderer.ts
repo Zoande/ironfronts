@@ -1511,6 +1511,12 @@ export class WorldRenderer {
   }
 
   private attachInteraction(signal: AbortSignal): void {
+    // All map taps are handled on pointerup. Some touch browsers then
+    // synthesize a click against the new layout, which could activate a
+    // command that appeared under the finger when selection changed.
+    this.canvas.addEventListener('touchend', (event) => {
+      if (event.cancelable) event.preventDefault();
+    }, { signal, passive: false });
     this.canvas.addEventListener('pointerdown', (event) => {
       if (event.button !== 0) return;
       if (event.pointerType === 'touch' && !event.isPrimary) {

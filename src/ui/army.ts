@@ -190,6 +190,7 @@ export function renderSelectedArmyPanel(
   const nameLabel = node('strong', 'ifg-army-panel__name', army.name);
   identity.append(nameLabel);
   host.classList.toggle('is-following',!!army.following && !group);
+  host.classList.toggle('is-targeting',!!army.targetingMode);
   if(!group && army.identified!==false && !army.targetingMode) {
     const follow=node('button','ifg-army-panel__follow');
     follow.type='button';
