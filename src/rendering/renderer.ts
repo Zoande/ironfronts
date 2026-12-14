@@ -74,7 +74,7 @@ const PLAYER_START_PITCH = 1.45;
 // the overview map stays clean and the marker draw is skipped entirely.
 const MAP_MARKER_MAX_DISTANCE = 5_000;
 const MIN_RAIN_PARTICLES = 400;
-const MAX_RAIN_PARTICLES = 1_400;
+const MAX_RAIN_PARTICLES = 2_304;
 
 export type MapMode = 'political' | 'diplomacy' | 'clear' | 'balanced';
 
@@ -1687,7 +1687,7 @@ export class WorldRenderer {
       inverseViewProjection: this.camera.inverseViewProjection,
       camera: [this.camera.position[0], this.camera.position[1], this.camera.position[2], this.camera.target[0]],
       sunTime: [...lighting.sunDirection, this.elapsed],
-      scene: [this.scene.ambient(this.elapsed), Number(this.scene.reduced), Number(this.scene.particles), 0],
+      scene: [this.scene.ambient(this.elapsed), Number(this.scene.reduced), Number(this.scene.particles), this.rainGridSize],
       // .z carries the backing-store scale (graphics-quality preset, 0.75..1.5)
       // so HUD-scale overlays — army markers, count badges, combat FX — can
       // keep a constant on-screen size instead of ballooning at low render
@@ -1941,12 +1941,18 @@ export class WorldRenderer {
     this.onTimeOfDayChange?.(this.getTimeOfDay());
   }
 
+  private get rainGridSize(): number {
+    if (!this.scene.rain || this.environment.rainIntensity < .005 || this.debugView !== 0) return 0;
+    const density = this.canvas.width * this.canvas.height * this.qualityPreset.rainScale / 629;
+    // Two interleaved square grids. The shader receives the actual side
+    // length so Low still covers the full field at a lower density.
+    return Math.floor(Math.sqrt(clamp(density,MIN_RAIN_PARTICLES,MAX_RAIN_PARTICLES)/2));
+  }
+
   private drawRain(pass: GPURenderPassEncoder): void {
-    if (!this.scene.rain || this.environment.rainIntensity < 0.005 || this.debugView !== 0) return;
-    const viewportParticles = Math.ceil(
-      this.canvas.width * this.canvas.height / 2_200 * this.qualityPreset.rainScale,
-    );
-    const particles = Math.min(MAX_RAIN_PARTICLES, Math.max(MIN_RAIN_PARTICLES, viewportParticles));
+    const grid = this.rainGridSize;
+    if (!grid) return;
+    const particles = 2*grid*grid;
     pass.setPipeline(this.rainPipeline);
     pass.draw(6, particles);
     this.recordTriangleDraw('weather', particles * 2, particles);

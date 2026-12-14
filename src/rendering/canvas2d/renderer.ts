@@ -11,6 +11,7 @@ import type { CanonicalRoadNetworkMetadata, WorldManifest } from '../types';
 import type { CanvasWorldAssetBuffers } from '../world-assets';
 import { drawCountryLabels, Geography } from './geography';
 import { createRaster, MapView } from './map-view';
+import { drawRain } from './rain';
 import { TerrainMap } from './terrain';
 import { ARMY_COUNTER_DISTANCE, UnitMap } from './units';
 
@@ -295,16 +296,6 @@ export class CanvasMapRenderer {
       ctx.fillRect(0, 0, view.width, view.height);
     }
     if (rain < 0.01 || !frame.scene.rain) return;
-    const drops = Math.min(240, Math.ceil(view.width * view.height / 5_000)) * frame.quality.rainScale;
-    ctx.strokeStyle = `rgba(173,204,205,${rain * 0.32})`;
-    ctx.lineWidth = 0.8;
-    ctx.beginPath();
-    for (let i = 0; i < drops; i++) {
-      const x = (i * 193.71 - frame.elapsed * 121 % view.width + view.width) % view.width;
-      const y = (i * 71.53 + frame.elapsed * (360 + i % 23)) % view.height;
-      ctx.moveTo(x, y);
-      ctx.lineTo(x - 4, y + 11);
-    }
-    ctx.stroke();
+    drawRain(ctx, view, this.manifest.world.width, frame.scene.ambient(frame.elapsed), rain, frame.quality.rainScale);
   }
 }

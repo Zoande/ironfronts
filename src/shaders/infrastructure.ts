@@ -70,6 +70,7 @@ fn infrastructureFragment(input: InfrastructureOutput) -> @location(0) vec4f {
   var color = vec3f(0.777, 0.663, 0.493);
   var alpha = input.visibility;
   var grade = normal;
+  var hollows = 0.;
   if (dotted) {
     let dotDistance = length(vec2f((fract(input.roadUv.x / 5.25) - 0.5) * 4.8, crossRoad));
     if (dotDistance > 1.0) { discard; }
@@ -112,6 +113,9 @@ fn infrastructureFragment(input: InfrastructureOutput) -> @location(0) vec4f {
     // kerbstone, and a darker gutter just inside it.
     let kerb = smoothstep(.015,.05,crossRoad-.646)*(1.-smoothstep(.764,.806,crossRoad));
     let gutter = 1.-smoothstep(.016,.054,abs(crossRoad-.633));
+    // Water settles in tyre grooves on rural tracks and the narrow
+    // gutters along paved streets. Leave the central crown mostly dry.
+    hollows = mix(ruts*.9-median*.42-verge, gutter*rim*.69+ruts*.21, street);
     let along = abs(fract(input.roadUv.x * 1.24)-.5);
     let joint = smoothstep(.432,.48,along);
     let stone = vec3f(.508,.465,.395) * (1.0 + blocks.b + variation - ruts * .11
@@ -150,7 +154,18 @@ fn infrastructureFragment(input: InfrastructureOutput) -> @location(0) vec4f {
   color *= 1.0 + variation;
   color *= mix(vec3f(1.0), vec3f(0.66, 0.72, 0.77), uniforms.weather.x);
   let damp = 0.37 + 1.97 * smoothstep(0.54, 0.77, grit.g * 0.29 + worn.g * 0.71);
-  let distanceFogged = atmosphere(color * lightAt(grade,p) + wetSurfaceSheen(grade, p) * damp, p);
+  var lit = color * lightAt(grade,p) + wetSurfaceSheen(grade, p) * damp;
+  if (!dotted && uniforms.weather.x > .015 && closeUp > 0. && normal.y > .949) {
+    // Let the sky show through on stretches of standing water. Use a
+    // continuous mask in map space to tie patches across street junctions.
+    let pool = grit.r*.27 + dirt.r*.26 + worn.g*.47 + hollows*.143;
+    let wet = smoothstep(.616,.692,pool) * closeUp * smoothstep(.949,.999,normal.y)
+      * smoothstep(.04,.93,uniforms.weather.x);
+    let grazing = pow(1.-clamp(normalize(uniforms.camera.xyz-p).y,0.,1.),1.8);
+    let reflection = uniforms.sky.rgb * (.93 + .25*grit.b + grazing*.43);
+    lit = mix(lit,reflection,wet*(.46+.47*grazing));
+  }
+  let distanceFogged = atmosphere(lit, p);
   let worldFog = mapFog(p.xz);
   color = mix(applyCampaignFog(distanceFogged, p.xz), worldFogColor(), worldFog);
   return vec4f(color, alpha * (1.0 - worldFog));

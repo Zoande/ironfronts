@@ -14,7 +14,7 @@ struct Uniforms {
   lighting: vec4f,
   sky: vec4f,
   weather: vec4f,
-  scene: vec4f, // scenery clock, reduced motion, full effects, reserved
+  scene: vec4f, // scenery clock, reduced motion, full effects, rain grid width
 };
 
 @group(0) @binding(0) var<uniform> uniforms: Uniforms;
@@ -188,8 +188,9 @@ fn texelFootprint(pos: vec3f) -> f32 {
 
 fn windAt(pos: vec2f) -> vec2f {
   // One prevailing west wind for smoke, tree crowns, surface and clouds.
+  let k = 6.2831853 * round(uniforms.map.x * .013 / 6.2831853) / uniforms.map.x;
   return vec2f(0.94, 0.34) * (1.0 + 1.1 * uniforms.weather.x)
-    * (0.90 + 0.10 * sin(uniforms.scene.x * 1.3 + dot(pos, vec2f(0.013, 0.052))));
+    * (0.90 + 0.10 * sin(uniforms.scene.x * 1.3 + dot(pos, vec2f(k, 0.052))));
 }
 
 fn cloudLight(pos: vec3f) -> f32 {

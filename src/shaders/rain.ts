@@ -16,89 +16,101 @@ fn rainVertex(
   @builtin(vertex_index) vertexIndex: u32,
   @builtin(instance_index) instanceIndex: u32,
 ) -> RainOutput {
-  let particleCount = min(1400u, max(400u, u32(ceil(uniforms.viewport.x * uniforms.viewport.y / 2200.0))));
-  let gridWidth = u32(ceil(sqrt(f32(particleCount))));
-  let gridPosition = vec2f(f32(instanceIndex % gridWidth), f32(instanceIndex / gridWidth));
-  let id = f32(instanceIndex);
-  let seedX = noiseHash(vec2f(id * 0.7549 + 13.1, id * 0.173 + 7.7));
-  let seedZ = noiseHash(vec2f(id * 0.317 + 31.7, id * 0.911 + 2.3));
-  let seedFall = noiseHash(vec2f(id * 0.127 + 5.9, id * 0.619 + 19.1));
-  let seedShape = noiseHash(vec2f(id * 0.431 + 3.4, id * 0.267 + 41.3));
+  // Blend two consecutive world-locked grids as the camera climbs.
+  // The parity of a level owns the same half of the instances until it
+  // has faded out. Panning one cell never reshuffles the visible rain.
+  let gridWidth = max(1u,u32(uniforms.scene.w+.5));
+  let index = instanceIndex/2u;
+  let gridPosition = vec2f(f32(index % gridWidth), f32(index / gridWidth));
+  let zoom = clamp(uniforms.interaction.y,32.,8192.);
+  let octave = log2(zoom/32.);
+  let lower = floor(octave);
+  let high = (u32(lower) & 1u) != (instanceIndex & 1u);
+  let level = lower+select(0.,1.,high);
+  let blend = smoothstep(.01,.99,fract(octave));
+  let weight = select(1.-blend,blend,high);
+  let spacing = 32.*exp2(level);
 
   let farHomogeneous = uniforms.inverseViewProjection * vec4f(0.0, 0.0, 1.0, 1.0);
   let farWorld = farHomogeneous.xyz / farHomogeneous.w;
   let viewDirection = normalize(farWorld - uniforms.camera.xyz);
-  let horizontalForward = normalize(viewDirection.xz + vec2f(0.00001, 0.0));
-  let fieldRadius = clamp(uniforms.camera.y * 0.58, 190.0, 4300.0);
-  let fieldCenter = uniforms.camera.xz + horizontalForward * fieldRadius * 0.30;
-  let cellSpacing = fieldRadius * 2.0 / f32(gridWidth);
+  let desired = spacing*1.83/f32(gridWidth);
+  let columns = max(3.,round(uniforms.map.x/desired));
+  let cellSpacing = uniforms.map.x/columns;
+  let fieldRadius = cellSpacing*f32(gridWidth)*.5;
+  let fieldCenter = uniforms.camera.xz + viewDirection.xz * zoom * .832;
   let originCell = floor((fieldCenter - vec2f(fieldRadius)) / cellSpacing);
-  let worldCell = originCell + gridPosition;
-  let worldXZ = (worldCell + vec2f(seedX, seedZ)) * cellSpacing;
+  let cell = originCell + gridPosition;
+  let key = vec2f(cell.x-floor(cell.x/columns)*columns,cell.y)+level*29.12;
+  let seedFall = noiseHash(key+vec2f(5.9,19.1));
+  let seedShape = noiseHash(key+vec2f(3.4,41.3));
+
+  let columnHeight = clamp(spacing*.584,15.,5360.);
+  let speed = mix(19.,33.,seedShape)*clamp(spacing/66.,1.,14.);
+  let cycle = seedFall + uniforms.scene.x * speed / columnHeight;
+  let start = key + vec2f(2.87,-1.23)*floor(cycle);
+  let seed = vec2f(noiseHash(start),noiseHash(start+vec2f(17.6,92.4)));
+  let worldXZ = (cell+seed)*cellSpacing;
   let mapUv = worldXZ / uniforms.map.xy;
   let ground = heightAt(mapUv);
-
-  // Keep precipitation distributed through the visible atmosphere instead of
-  // leaving a thin, unreadable sheet near the ground at strategic altitude.
-  let columnHeight = clamp(uniforms.camera.y * 0.90, 125.0, 6000.0);
-  let speed = mix(145.0, 245.0, seedShape);
-  let fall = 1.0 - fract(seedFall + uniforms.sunTime.w * speed / columnHeight);
-  let dropBottom = ground + fall * columnHeight;
-  // A streak represents motion blur rather than the physical drop itself.
-  // Scale that exposure length with altitude so it retains a legible screen
-  // footprint while its endpoints and occlusion remain genuinely world-space.
-  let strategicLengthScale = clamp(uniforms.camera.y / 275.0, 1.0, 12.0);
-  let streakLength = mix(7.0, 15.0, seedShape) * strategicLengthScale;
-  let wind = vec2f(-0.16, 0.055) * streakLength;
-  let topWorld = vec3f(worldXZ.x - wind.x, dropBottom + streakLength, worldXZ.y - wind.y);
-  let bottomWorld = vec3f(worldXZ.x, dropBottom, worldXZ.y);
-  let topClip = uniforms.viewProjection * vec4f(topWorld, 1.0);
+  let land = landAt(mapUv);
+  let lift = max(0.,roadAt(mapUv).r*255.-128.)/12.7;
+  let water = SEA_LEVEL+oceanWaveHeight(worldXZ,1.-bankAt(mapUv));
+  let surface = select(water,max(.73,ground)+lift,land>.45 || lift>.02);
+  let impact = noiseHash(key+vec2f(31.3,17.33)) < .232;
+  let life = fract(cycle);
+  let duration = select(1.,.79,impact);
+  let fall = max(0.,1.-life/duration);
+  let altitude = fall*columnHeight;
+  let direction = windAt(worldXZ)*.111;
+  let bottomXZ = worldXZ-direction*altitude;
+  let bottomWorld = vec3f(bottomXZ.x,surface+altitude,bottomXZ.y);
   let bottomClip = uniforms.viewProjection * vec4f(bottomWorld, 1.0);
+  let exposure = clamp(min(spacing,bottomClip.w)/33.,.27,37.);
+  let streakLength = mix(.29,.91,seedShape)*exposure;
+  let topWorld = bottomWorld+vec3f(-direction.x,1.,-direction.y)*streakLength;
+  let topClip = uniforms.viewProjection * vec4f(topWorld, 1.0);
 
   let corners = array<vec2f, 6>(
     vec2f(-1.0, -1.0), vec2f(1.0, -1.0), vec2f(-1.0, 1.0),
     vec2f(-1.0, 1.0), vec2f(1.0, -1.0), vec2f(1.0, 1.0),
   );
   let corner = corners[vertexIndex];
-  let impact = instanceIndex % 9u == 0u;
-  let cameraDistance = distance(uniforms.camera.xz, worldXZ);
-  let rangeVisibility = 1.0 - smoothstep(fieldRadius * 0.72, fieldRadius * 1.06, cameraDistance);
-  let strategicReadability = mix(1.0, 1.28, smoothstep(300.0, 5200.0, uniforms.camera.y));
+  let splash = impact && life>=duration;
+  let cameraDistance = distance(fieldCenter,worldXZ);
+  let rangeVisibility = (1.0 - smoothstep(fieldRadius*.646,fieldRadius*.937,cameraDistance))*weight;
+  let strategicReadability = 1.-.53*smoothstep(770.,4700.,zoom);
 
   var output: RainOutput;
   output.effectUv = corner;
   output.impactAge = 0.0;
-  output.effectKind = select(0.0, 1.0, impact);
-  output.landSurface = 1.0;
+  output.effectKind = select(0.0, 1.0, splash);
+  output.landSurface = land;
 
-  if (impact) {
-    let impactAge = clamp(1.0 - fall / 0.16, 0.0, 1.0);
-    let impactSize = mix(0.55, 2.7, impactAge);
-    let impactPosition = vec3f(
-      worldXZ.x + corner.x * impactSize,
-      ground + 0.48,
-      worldXZ.y + corner.y * impactSize
-    );
-    output.position = uniforms.viewProjection * vec4f(impactPosition, 1.0);
+  if (splash) {
+    // At ground level the disturbance stays smaller than a boot. On the
+    // sea a wider, paler ring rides the same swell as the vessels.
+    let age = clamp((life-duration)/.21,0.,1.);
+    let size = mix(.074,.41,age)*mix(1.,.55,land)*clamp(spacing/60.,1.,5.);
+    let p = worldXZ+corner*size;
+    output.position = uniforms.viewProjection * vec4f(p.x,surface+mix(.062,.177,land),p.y,1.);
     output.opacity = uniforms.weather.x * rangeVisibility
-      * (1.0 - smoothstep(1250.0, 2750.0, uniforms.camera.y))
-      * select(0.0, 1.0, impactAge > 0.0);
-    output.depthFade = 1.0;
-    output.impactAge = impactAge;
-    output.landSurface = landAt(mapUv);
+      * (1.-smoothstep(196.,510.,zoom)) * (1.-age*age) * mix(.83,.43,land);
+    output.depthFade = 1.;
+    output.impactAge = age;
   } else {
-    let topNdc = topClip.xy / topClip.w;
-    let bottomNdc = bottomClip.xy / bottomClip.w;
-    let projectedDirection = normalize(bottomNdc - topNdc + vec2f(0.000001, 0.0));
+    let topNdc = topClip.xy / max(.05,topClip.w);
+    let bottomNdc = bottomClip.xy / max(.05,bottomClip.w);
+    let projectedDirection = normalize((bottomNdc - topNdc)*uniforms.viewport.xy + vec2f(0.000001,0.0));
     let screenNormal = vec2f(-projectedDirection.y, projectedDirection.x);
-    let endpoint = select(0.0, 1.0, corner.y > 0.0);
-    let clip = mix(topClip, bottomClip, endpoint);
-    let widthPixels = mix(0.45, 0.88, seedShape);
+    let clip = select(topClip,bottomClip,corner.y>0.);
+    let widthPixels = mix(.56,1.05,seedShape)*uniforms.viewport.z;
     let pixelOffset = screenNormal * corner.x * widthPixels * 2.0 / uniforms.viewport.xy;
     output.position = clip + vec4f(pixelOffset * clip.w, 0.0, 0.0);
     output.opacity = uniforms.weather.x * strategicReadability * rangeVisibility
-      * smoothstep(0.015, 0.075, fall) * mix(0.30, 0.54, seedShape);
-    output.depthFade = mix(1.0, 0.72, clamp(cameraDistance / fieldRadius, 0.0, 1.0));
+      * smoothstep(.01,.068,life)*smoothstep(.0,.043,fall)*mix(.237,.51,seedShape)
+      * smoothstep(2.,5.,min(topClip.w,bottomClip.w));
+    output.depthFade = mix(1.,.74,clamp(cameraDistance/fieldRadius,0.,1.));
   }
   return output;
 }

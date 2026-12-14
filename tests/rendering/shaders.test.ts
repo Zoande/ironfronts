@@ -200,15 +200,19 @@ describe('WGSL programs', () => {
 
   it('generates bounded world-space rain and terrain impacts without particle buffers or CPU state', () => {
     expect(rainShader).toContain('@builtin(instance_index) instanceIndex: u32');
-    expect(rainShader).toContain('uniforms.sunTime.w * speed');
+    expect(rainShader).toContain('uniforms.scene.x * speed');
     expect(rainShader).toContain('uniforms.weather.x * strategicReadability');
     expect(rainShader).toContain('let ground = heightAt(mapUv)');
     expect(rainShader).toContain('uniforms.viewProjection * vec4f(topWorld');
-    expect(rainShader).toContain('let impact = instanceIndex % 9u == 0u');
-    expect(rainShader).toContain('output.landSurface = landAt(mapUv)');
+    expect(rainShader).toContain('let impact = noiseHash(key+vec2f(31.3,17.33)) < .232');
+    expect(rainShader).toContain('let land = landAt(mapUv)');
+    expect(rainShader).toContain('output.landSurface = land');
     expect(rainShader).toContain('let ringRadius = mix(0.18, 0.78, input.impactAge)');
-    expect(rainShader).toContain('let strategicLengthScale = clamp(uniforms.camera.y / 275.0, 1.0, 12.0)');
-    expect(rainShader).toContain('let columnHeight = clamp(uniforms.camera.y * 0.90, 125.0, 6000.0)');
+    expect(rainShader).toContain('let octave = log2(zoom/32.)');
+    expect(rainShader).toContain('cell.x-floor(cell.x/columns)*columns');
+    expect(rainShader).toContain('windAt(worldXZ)');
+    expect(rainShader).toContain('oceanWaveHeight(worldXZ');
+    expect(rainShader).toContain('let splash = impact && life>=duration');
     expect(rainShader).not.toContain('@group(1)');
   });
 
