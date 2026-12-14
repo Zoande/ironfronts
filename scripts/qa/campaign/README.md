@@ -11,7 +11,11 @@ node scripts/qa/campaign/controls.mjs
 npm run check:flight-clearance
 ```
 
-[Matching locations](../../../WIP/assets/campaign/compare/README.md) includes the campaign data comparison. [The collection](../../../WIP/assets/collection/README.md) shows the unit progression and interactive comparison.
+To compare a fresh build with the same campaign before visual changes, run
+`node scripts/qa/campaign/verify-world.mjs /path/to/old/public`. The script checks
+all campaign files at the root of each map package, including the movement
+graph, and compares diagnostic reports without their build timers. Only
+presentation assets under `hydrology/` should change.
 
 ## Movement
 

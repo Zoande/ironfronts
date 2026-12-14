@@ -1,7 +1,5 @@
 # The campaign miniature workshop
 
-[All studio lineups](../../WIP/assets/collection/README.md) · [Design list](../../WIP/campaign-art/roster.md) · [In-game captures](../../WIP/assets/campaign/README.md)
-
 The editable source is the TypeScript in this directory. The delivery files in `public/models/campaign` are standard glTF 2.0 binaries compressed with gzip. Each file contains three mesh scenes, one armature, actions, a shared material and named sockets. All three scenes are at the same origin. Use one at a time in Blender.
 
 The collection contains 104 researched unit models, five transport levels, 28 packed airframes, a neutral ship and a covered truck. The 139 GLBs provide 417 distance meshes. The maps share the entire set. Only visible designs need the detailed download.
