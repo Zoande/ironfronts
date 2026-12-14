@@ -44,6 +44,17 @@ function dependencies(filename) {
       && node.arguments[0] && ts.isStringLiteral(node.arguments[0])) {
       const dependency = resolveModule(filename, node.arguments[0].text);
       if (dependency) result.push(dependency);
+    } else if (ts.isNewExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === 'Worker') {
+      // Vite starts a second module graph at new Worker(new URL(path, import.meta.url)).
+      // Follow the URL from its caller so deleting the caller still orphans the worker.
+      const url = node.arguments?.[0];
+      if (url && ts.isNewExpression(url) && ts.isIdentifier(url.expression) && url.expression.text === 'URL') {
+        const [file, base] = url.arguments ?? [];
+        if (file && ts.isStringLiteral(file) && base?.getText(source) === 'import.meta.url') {
+          const dependency = resolveModule(filename, file.text);
+          if (dependency) result.push(dependency);
+        }
+      }
     }
     ts.forEachChild(node, visit);
   }

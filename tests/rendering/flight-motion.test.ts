@@ -36,7 +36,7 @@ describe('projected air operations', () => {
   it('observes taxi, alignment, acceleration, lift and retraction on one uninterrupted leg',()=>{
     const motion=new FlightMotion();
     let previous=motion.follow('lead',0,14,sample(-.2,{airborne:false}));
-    const heights=[], x=[];
+    const heights: number[] = [], x: number[] = [];
     for (let frame=0;frame<43;frame++) {
       const now=frame*.2;
       const leg=motion.follow('lead',0,14,sample(now,{center:{x:80+7*now,z:50,targetX:83.5+7*now,targetZ:50,remainingMs:500}}));

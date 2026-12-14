@@ -14,7 +14,6 @@ const leg: FlightLeg = {
   at:20, duration:.5,
 };
 const height = () => 10;
-const open = () => false;
 const center = {x:0,z:20};
 function visible(now=1200): ActorFrame {
   const {start:a,end:b}=leg;
