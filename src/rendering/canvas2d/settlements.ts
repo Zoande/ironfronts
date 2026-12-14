@@ -5,6 +5,7 @@ import { paintMiniature, type MiniatureSource } from '../miniature';
 import type { CampaignDistricts } from '../scenery/districts';
 import { facilityMesh } from '../scenery/facilities';
 import { floraMesh } from '../scenery/flora';
+import { BLOCK_PITCH } from '../scenery/town-life';
 import { townMesh } from '../scenery/town';
 import type { WorldManifest } from '../types';
 import { createRaster, type MapView } from './map-view';
@@ -60,12 +61,12 @@ export class Settlements {
     const width = Math.round(resolution * span / Math.max(span, depth));
     const height = Math.round(resolution * depth / Math.max(span, depth));
     const pixels = paintMiniature({ ...source, palette: palettes[region] ?? palettes[0] },
-      { width, height, span, pitch: 1.188, shadow: 0.39 });
+      { width, height, span, pitch: BLOCK_PITCH, shadow: 0.39 });
     const ctx = createRaster(width, height);
     ctx.putImageData(new ImageData(pixels, width, height), 0, 0);
     // Restore the true plan depth of horizontal surfaces. At close zoom a
     // shortened projection would leave open water between pier and ramp.
-    const stamp = { sheet: ctx.canvas, span, depth: span*height/(width*Math.sin(1.188)) };
+    const stamp = { sheet: ctx.canvas, span, depth: span*height/(width*Math.sin(BLOCK_PITCH)) };
     this.cachePixels += width*height;
     while ((this.cachePixels>6*1024*1024 || this.cache.size>=184) && this.cache.size>0) {
       const oldest = this.cache.keys().next().value!;
@@ -163,11 +164,13 @@ export class Settlements {
     }
   }
 
-  private house(ctx: CanvasRenderingContext2D, a: Float32Array, i: number): void {
+  private house(ctx: CanvasRenderingContext2D, a: Float32Array, i: number, fine = false): void {
     const type = TOWN_MESHES[a[i + 7]];
     if (!type) return;
     const region = Math.floor(a[i + 6]);
-    const sprite = this.stamp(type + region, () => ({ ...townMesh(type, 1), size: STRUCTURES[type] }), region, 111);
+    const sprite = this.stamp(type + region + (fine ? '-near' : ''),
+      () => ({ ...townMesh(type, fine ? 0 : 1), size: STRUCTURES[type] }), region,
+      fine ? 248 : 111, type === 'mill' || type === 'clockTower' || type === 'lighthouse' ? 2 : 1.65);
     this.draw(ctx, sprite, a[i], a[i + 1], a[i + 2] / STRUCTURES[type][0], a[i + 5]);
   }
 
@@ -190,7 +193,7 @@ export class Settlements {
           ctx.fillStyle = (region === 0 || region === 2) ? '#65707a' : '#c07545';
           ctx.fillRect(a[i] - a[i + 2] * 0.48, a[i + 1] - a[i + 4] * 0.48, a[i + 2] * 0.82, a[i + 4] * 0.77);
         } else {
-          this.house(ctx, a, i);
+          this.house(ctx, a, i, view.scale >= 5);
         }
         count++;
       }
@@ -202,7 +205,7 @@ export class Settlements {
       const region = Math.floor(lot.style);
       const key = [type, tier, stage, region, view.scale >= 5 ? 0 : 1].join('-');
       const sprite = this.stamp(key, () => ({ ...facilityMesh(lot, view.scale >= 5 ? 0 : 1), size: FACILITY_SIZE[type] }),
-        region, view.scale>=5 ? (type === 'airbase' || type === 'aircraftFactory' ? 1024 : 704) : 304, 1.42);
+        region, view.scale>=5 ? (type === 'airbase' || type === 'aircraftFactory' ? 1024 : 704) : 304, type === 'industry' || type === 'tankPlant' ? 1.68 : 1.42);
       this.draw(ctx, sprite, lot.rect.x, lot.rect.z, lot.scale, lot.yaw);
       count++;
     }

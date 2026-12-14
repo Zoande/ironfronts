@@ -10,6 +10,7 @@ export { landModelShader } from './land-model';
 export { combatEffectShader } from './combat-effects';
 export { polarCapShader } from './polar-caps';
 export { propShader } from './props';
+export { townLifeShader } from './town-life';
 export { rainShader } from './rain';
 export { terrainShader } from './terrain';
 export { waterShader } from './water';

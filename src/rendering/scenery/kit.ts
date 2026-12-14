@@ -21,10 +21,14 @@ export function seeded(seed: number): () => number {
   };
 }
 
+export interface Flue { x: number; y: number; z: number; radius: number }
+
 /** A small solid-modelling vocabulary. Y up, facades toward +Z. One shared
  * instanced vertex layout. Only real surfaces are sent to the GPU. */
 export class Kit {
   readonly vertices: number[] = [];
+  // Local coordinates, before the finished mesh is normalized to its plot.
+  readonly flues: Flue[] = [];
   readonly indices: number[] = [];
   readonly fine: boolean;
   readonly medium: boolean;
@@ -137,8 +141,17 @@ export class Kit {
   /** Reuse one authored piece on another side of a building or in a yard. */
   place(x: number, y: number, z: number, yaw: number, scale: number, draw: () => void): void {
     const start = this.vertices.length;
+    const chimney = this.flues.length;
     draw();
     const c = Math.cos(yaw), s = Math.sin(yaw), a = this.vertices;
+    for (let i = chimney; i < this.flues.length; i++) {
+      const flue = this.flues[i];
+      const u = flue.x, v = flue.z;
+      flue.x = x + scale * (u * c - v * s);
+      flue.y = y + scale * flue.y;
+      flue.z = z + scale * (v * c + u * s);
+      flue.radius *= scale;
+    }
     for (let i = start; i < a.length; i += 7) {
       const u = a[i], v = a[i + 2], nx = a[i + 3], nz = a[i + 5];
       a[i] = x + scale * (u * c - v * s);
@@ -159,6 +172,6 @@ export class Kit {
       }
     }
     if ((this.indices.length & 1) !== 0) this.indices.push(0, 0, 0);
-    return { vertices, indices: Uint16Array.from(this.indices) };
+    return { vertices, indices: Uint16Array.from(this.indices), flues: this.flues };
   }
 }

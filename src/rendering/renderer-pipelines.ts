@@ -5,7 +5,7 @@ import { artilleryTargetShader } from '../shaders/artillery-targets';
 import { mapReferenceMarkerShader } from '../shaders/map-reference-markers';
 import {
   armyMarkerShader, armyModelShader, cityLightShader, combatEffectShader, countryLabelShader, landModelShader, infrastructureShader,
-  lineShader, mapMarkerShader, meadowShader, polarCapShader, propShader, rainShader, skyShader, terrainShader, waterShader, waterwayShader,
+  lineShader, mapMarkerShader, meadowShader, polarCapShader, propShader, rainShader, townLifeShader, skyShader, terrainShader, waterShader, waterwayShader,
 } from '../shaders';
 
 export interface RendererLayouts {
@@ -29,6 +29,7 @@ export interface RendererPipelines {
   props: GPURenderPipeline;
   cityLights: GPURenderPipeline;
   rain: GPURenderPipeline;
+  townLife: GPURenderPipeline;
   lines: GPURenderPipeline;
   artilleryTargets: GPURenderPipeline;
   mapMarkers: GPURenderPipeline;
@@ -218,6 +219,16 @@ export function createRendererPipelines(
     primitive: { topology: 'triangle-list', cullMode: 'none' },
     depthStencil: { format: 'depth24plus', depthWriteEnabled: false, depthCompare: 'less-equal' },
   });
+  const life = device.createShaderModule({ label: 'town life', code: townLifeShader });
+  const townLife = device.createRenderPipeline({
+    label: 'chimneys and seabirds', layout: commonLayout,
+    vertex: { module: life, entryPoint: 'lifeVertex', buffers: [{ arrayStride: 32, stepMode: 'instance', attributes: [
+      { shaderLocation: 0, offset: 0, format: 'float32x4' }, { shaderLocation: 1, offset: 16, format: 'float32x4' },
+    ] }] },
+    fragment: { module: life, entryPoint: 'lifeFragment', targets: [{ format, blend: alphaBlend }] },
+    primitive: { topology: 'triangle-list', cullMode: 'none' },
+    depthStencil: { format: 'depth24plus', depthWriteEnabled: false, depthCompare: 'less-equal' },
+  });
   const rain = device.createRenderPipeline({
     label: 'procedural rain pipeline', layout: commonLayout,
     vertex: { module: rainModule, entryPoint: 'rainVertex' },
@@ -336,7 +347,7 @@ export function createRendererPipelines(
     depthStencil: { format: 'depth24plus', depthWriteEnabled: false, depthCompare: 'always' },
   });
   return {
-    sun: casters, terrain, sky, meadow, polarCaps, water, waterways, infrastructure, props, cityLights, rain, lines, artilleryTargets, mapMarkers, mapReferences, armyMarkers,
+    sun: casters, terrain, sky, meadow, polarCaps, water, waterways, infrastructure, props, cityLights, rain, townLife, lines, artilleryTargets, mapMarkers, mapReferences, armyMarkers,
     armyComposition, armyModels, landModels, landShadows, armyKindCounts, combatEffects,
     countryLabels,
   };

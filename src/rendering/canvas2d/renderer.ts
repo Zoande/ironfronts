@@ -11,6 +11,8 @@ import type { CanonicalRoadNetworkMetadata, WorldManifest } from '../types';
 import type { CanvasWorldAssetBuffers } from '../world-assets';
 import { drawCountryLabels, Geography } from './geography';
 import { createRaster, MapView } from './map-view';
+import { paintTownLife } from './town-life';
+import type { TownLife } from '../scenery/town-life';
 import { drawRain } from './rain';
 import { TerrainMap } from './terrain';
 import { ARMY_COUNTER_DISTANCE, UnitMap } from './units';
@@ -24,6 +26,7 @@ interface MapFeatures {
 }
 
 interface CanvasFrame {
+  life?: TownLife;
   quality: QualityPreset;
   layers: PerformanceLayerVisibility;
   mapMode: MapMode;
@@ -153,6 +156,7 @@ export class CanvasMapRenderer {
     // doesn't force a full terrain copy into a Canvas 2D context every frame.
     ctx.setTransform(scaleX, 0, 0, scaleY, 0, 0);
     ctx.clearRect(0, 0, view.width, view.height);
+    if (frame.life) paintTownLife(ctx, view, frame.life, environment.lighting.daylight);
     if (!frame.debugView && fog) {
       const { width, height } = this.manifest.world;
       for (const offset of view.copies) {

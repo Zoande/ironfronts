@@ -2,6 +2,8 @@ import { ScenePlayback, type ScenePreferences } from '../graphics/scene-preferen
 import { wingtip, effectOrigin } from './effect-anchors';
 import { perspectivePointer } from './army-hits';
 import { sceneryRange, terrainRange } from '../shaders/horizon';
+import { TownLife, LIFE_STRIDE } from './scenery/town-life';
+import { GULL_VERTICES } from '../shaders/town-life';
 import { Meadow } from './scenery/meadow';
 import { ArmyOverlays, COMBAT_EFFECT_MAX_DISTANCE } from './army-overlays';
 import { createCounterTexture } from './army-textures';
@@ -129,6 +131,9 @@ export class WorldRenderer {
   private propPipeline!: GPURenderPipeline;
   private cityLightPipeline!: GPURenderPipeline;
   private rainPipeline!: GPURenderPipeline;
+  private lifePipeline!: GPURenderPipeline;
+  private lifeBuffer?: GPUBuffer;
+  private townLife?: TownLife;
   private linePipeline!: GPURenderPipeline;
   private artilleryTargetPipeline!: GPURenderPipeline;
   private mapMarkerPipeline!: GPURenderPipeline;
@@ -577,6 +582,10 @@ export class WorldRenderer {
       }
       this.districts = new CampaignDistricts(this.manifest, new Float32Array(sites), (x, z) => this.sampleHeight(x, z), buffers);
     }
+    if (this.manifest.terrain.sceneryVersion) {
+      this.townLife = new TownLife(this.manifest.world, new Float32Array(buffers.buildingBuffer),
+        this.buildingFoundations, this.districts);
+    }
     this.groundClearance = new GroundClearance(this.manifest.world, this.manifest.fields.coast,
       new Uint8Array(buffers.coastBuffer), new Float32Array(buffers.treeBuffer), this.buildingFoundations, this.districts?.hidden);
     if (this.deviceReady) this.meadow = new Meadow(this.manifest.world,
@@ -858,6 +867,8 @@ export class WorldRenderer {
     this.staticQuays.clear();
     if (!this.deviceReady) return;
     this.deviceReady = false;
+    this.lifeBuffer?.destroy();
+    this.lifeBuffer = undefined;
     this.device.removeEventListener('uncapturederror', this.onUncapturedError);
     if (this.contextConfigured) this.context.unconfigure();
     this.depthTexture?.destroy();
@@ -1158,6 +1169,7 @@ export class WorldRenderer {
     this.propPipeline = pipelines.props;
     this.cityLightPipeline = pipelines.cityLights;
     this.rainPipeline = pipelines.rain;
+    this.lifePipeline = pipelines.townLife;
     this.linePipeline = pipelines.lines;
     this.artilleryTargetPipeline = pipelines.artilleryTargets;
     this.mapMarkerPipeline = pipelines.mapMarkers;
@@ -1714,6 +1726,11 @@ export class WorldRenderer {
   }
 
   private render(visibleLabels: number, visibleLabelGlyphs: number): void {
+    const life = this.showProps && this.performanceLayers.buildings && !this.debugView && this.scene.particles
+      ? this.townLife : undefined;
+    if (life) life.sample(this.camera, this.qualityPreset.propDistanceScale,
+      (x,z,r) => this.isWorldPointVisible(x,z,r), this.scene.ambient(this.elapsed),
+      this.environment.rainIntensity, this.environment.lighting.daylight, !!this.canvas2d);
     const fogChanged = this.campaignFog.flush();
     const fogImage = this.campaignFog.image;
     if (fogChanged && fogImage && this.campaignFogTexture && this.deviceReady) {
@@ -1723,6 +1740,7 @@ export class WorldRenderer {
     }
     if (this.canvas2d) {
       this.frameWorkload = this.canvas2d.render({
+        life,
         quality: this.qualityPreset, layers: this.performanceLayers, mapMode: this.coreTerritoryView ? 'political' : this.mapMode,
         countryOverlay: this.showCountryOverlay, borders: this.showBorders, roads: this.showRoads,
         hiddenConnections: this.showHiddenConnections, waterways: this.showWaterways, props: this.showProps,
@@ -1738,7 +1756,7 @@ export class WorldRenderer {
     const target = this.resolve.prepare(mode, this.depthTexture);
     const frame = this.frameSubmission.begin(this.context, this.depthTexture, this.environment.skyColor,
       encoder => this.shadows.draw(encoder, pass => this.drawSun(pass)), target);
-    this.drawScene(frame.pass);
+    this.drawScene(frame.pass, life);
     const passes = this.resolve.finish(mode, frame, this.context);
     for(let i=0;i<passes;i++) this.recordTriangleDraw('resolve', 1, 1);
     this.drawAnnotations(frame.pass, visibleLabelGlyphs);
@@ -1796,7 +1814,7 @@ export class WorldRenderer {
     }, this.armyModelDrawDistance, this.drawCopies, this.drawIndexedCopies);
   }
 
-  private drawScene(pass: GPURenderPassEncoder): void {
+  private drawScene(pass: GPURenderPassEncoder, life?: TownLife): void {
     pass.setBindGroup(0, this.shadows.world);
     if (this.manifest.world.wrapX) {
       const { width, height }=this.manifest.world;
@@ -1892,6 +1910,21 @@ export class WorldRenderer {
     this.armyOverlays?.drawActors(
       pass, this.armyPipelines, this.armyModelDrawDistance, this.debugView, this.drawCopies, this.drawIndexedCopies,
     );
+    if (life && (life.puffs || life.birds)) {
+      this.lifeBuffer ??= this.device.createBuffer({ size: life.records.byteLength,
+        usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST, label: 'town life instances' });
+      this.device.queue.writeBuffer(this.lifeBuffer, 0, life.records, 0, (life.puffs + life.birds) * LIFE_STRIDE);
+      pass.setPipeline(this.lifePipeline);
+      pass.setVertexBuffer(0, this.lifeBuffer);
+      if (life.puffs) {
+        pass.draw(6, life.puffs);
+        this.recordTriangleDraw('buildings', life.puffs * 2, life.puffs);
+      }
+      if (life.birds) {
+        pass.draw(GULL_VERTICES, life.birds, 0, life.puffs);
+        this.recordTriangleDraw('buildings', life.birds * GULL_VERTICES / 3, life.birds);
+      }
+    }
     this.drawRain(pass);
   }
 

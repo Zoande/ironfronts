@@ -27,6 +27,7 @@ export function cargo(b: Kit, x: number, y: number, z: number, w = 0.94, d = 0.8
 
 export function chimney(b: Kit, x: number, y: number, z: number, h: number, radius: number): void {
   b.post(x, y, z, radius, h, M.brick, b.fine ? 12 : 6, radius * 0.68);
+  b.flues.push({ x, y: y + h + .067, z, radius: radius * .54 });
   if (b.medium) {
     b.post(x, y + h - 0.28, z, radius * 0.84, 0.32, M.eave, 8);
     b.post(x, y + h + 0.046, z, radius * 0.54, 0.021, M.coal, 8);

@@ -6,7 +6,7 @@ import { create, globals } from 'webgpu';
 import { artilleryTargetShader } from '../../src/shaders/artillery-targets';
 import {
   armyMarkerShader, armyModelShader, cityLightShader, combatEffectShader, countryLabelShader, landModelShader, landShadowShader, infrastructureShader, lineShader, mapMarkerShader, meadowShader, polarCapShader, propShader,
-  rainShader, skyShader, terrainShader, waterShader, waterwayShader,
+  rainShader, townLifeShader, skyShader, terrainShader, waterShader, waterwayShader,
 } from '../../src/shaders';
 
 describe('WGSL programs', () => {
@@ -225,6 +225,7 @@ describe('WGSL programs', () => {
     ['infrastructure', infrastructureShader, ['infrastructureVertex'], ['infrastructureFragment']],
     ['props', propShader, ['propVertex'], ['propFragment']],
     ['city lights', cityLightShader, ['cityLightVertex'], ['cityLightFragment']],
+    ['town life', townLifeShader, ['lifeVertex'], ['lifeFragment']],
     ['rain', rainShader, ['rainVertex'], ['rainFragment']],
     ['lines', lineShader, ['lineVertex'], ['lineFragment']],
     ['army markers', armyMarkerShader,
@@ -253,7 +254,7 @@ describe('WGSL programs', () => {
     if (!adapter) return;
     const device = await adapter.requestDevice();
     for (const [label, source] of [
-      ['scene resolve', resolveShader], ['terrain', terrainShader], ['meadow', meadowShader], ['sky', skyShader], ['polar caps', polarCapShader], ['water', waterShader], ['waterways', waterwayShader], ['infrastructure', infrastructureShader], ['props', propShader], ['city lights', cityLightShader], ['rain', rainShader], ['lines', lineShader], ['artillery targets', artilleryTargetShader], ['map markers', mapMarkerShader], ['army markers', armyMarkerShader], ['army models', armyModelShader], ['land model', landModelShader], ['land shadows',landShadowShader], ['combat effects', combatEffectShader], ['country labels', countryLabelShader],
+      ['scene resolve', resolveShader], ['terrain', terrainShader], ['meadow', meadowShader], ['sky', skyShader], ['polar caps', polarCapShader], ['water', waterShader], ['waterways', waterwayShader], ['infrastructure', infrastructureShader], ['props', propShader], ['city lights', cityLightShader], ['rain', rainShader], ['town life', townLifeShader], ['lines', lineShader], ['artillery targets', artilleryTargetShader], ['map markers', mapMarkerShader], ['army markers', armyMarkerShader], ['army models', armyModelShader], ['land model', landModelShader], ['land shadows',landShadowShader], ['combat effects', combatEffectShader], ['country labels', countryLabelShader],
     ] as const) {
       const module = device.createShaderModule({ label, code: source });
       const compilation = await module.getCompilationInfo();

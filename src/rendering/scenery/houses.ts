@@ -14,6 +14,7 @@ function dormer(b: Kit, x: number, y: number, z: number, cover: number): void {
 function pots(b: Kit, x: number, y: number, z: number): void {
   if (!b.medium) return;
   b.box(x, y, z, 0.76, 1.52, 0.54, M.brick);
+  b.flues.push({ x: x + .19, y: y + 1.94, z, radius: .12 });
   if (!b.fine) return;
   b.box(x, y + 1.46, z, 0.91, 0.14, 0.68, M.trim);
   for (const s of [-1, 1]) b.post(x + 0.19 * s, y + 1.56, z, 0.15, 0.38, M.eave, 7, 0.14);
