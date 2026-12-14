@@ -18,6 +18,11 @@ struct InfrastructureOutput {
   @location(4) visibility: f32,
 };
 
+fn masonry(blocks:vec3f, worn:f32, grit:f32, road:f32) -> vec3f {
+  return mix(vec3f(.459,.401,.332), vec3f(.635,.572,.459), worn)
+    * (.984 + blocks.b + .21 * (grit-.5) + .052 * road);
+}
+
 @vertex
 fn infrastructureVertex(input: InfrastructureInput, @builtin(instance_index) instanceIndex: u32) -> InfrastructureOutput {
   let copyOffset = f32(i32(instanceIndex) - 1) * uniforms.map.x;
@@ -71,18 +76,28 @@ fn infrastructureFragment(input: InfrastructureOutput) -> @location(0) vec4f {
     alpha *= 1.0 - smoothstep(0.77, 1.0, dotDistance);
     color = mix(vec3f(1.0, 0.836, 0.442), vec3f(0.31, 0.182, 0.089), smoothstep(0.48, 0.7, dotDistance));
   } else if (input.kind < 1.5) {
-    if (landAt(mapUv) < 0.43 && roadAt(mapUv).r < 0.49) { discard; }
-    let verge = smoothstep(0.58, 0.98, crossRoad + variation);
-    let ruts = 1.0 - smoothstep(0.061, 0.18, abs(crossRoad - 0.448 + variation * 0.23));
-    let median = 1.0 - smoothstep(0.0, 0.35, crossRoad);
-    let dust = 0.98 + (dirt.b - 0.5) * 0.87 + (grit.b - 0.5) * 0.28 + (grit.r - 0.5) * .17;
-    color = mix(color, vec3f(0.811, 0.684, 0.476), worn.y) * dust;
-    color = mix(color, vec3f(0.53, 0.411, 0.276), ruts * closeUp * 0.54);
-    color = mix(color, vec3f(0.556, 0.53, 0.265), median * worn.g * closeUp * 0.6);
-    color = mix(color, vec3f(0.452, 0.385, 0.219), verge * 0.82);
-    let street = pavingAmount(coverAt(mapUv));
+    let road = roadAt(mapUv);
+    if (landAt(mapUv) < 0.43 && road.r < 0.49) { discard; }
+    // Carry the bridge paving down the sloped abutments and tie every
+    // side street into the same turning circle above the retaining wall.
+    let apron = smoothstep(.491,.541,road.r);
+    // The local lane coordinate counts in from *both* ends. Fade ruts
+    // and grass as the individual tracks enter a shared turning space.
+    let lane = smoothstep(2.84,7.63,input.roadUv.x + (worn.r-.5)*1.3);
+    let coverage = coverAt(mapUv);
+    let mountain = clamp(smoothstep(8.,39.,p.y)*.71 + coverage.y*.52,0.,1.);
+    let verge = smoothstep(.56,.94,crossRoad + variation + (grit.b-.5)*.24);
+    let ruts = (1. - smoothstep(.044,.193,abs(crossRoad - .438 + variation * .37))) * lane;
+    let median = (1. - smoothstep(0.,.35,crossRoad)) * lane;
+    let dust = .97 + (dirt.b-.5)*.81 + (grit.b-.5)*.46 + (grit.r-.5)*.26;
+    let sand = mix(vec3f(.591,.453,.316),vec3f(.792,.693,.487),worn.y);
+    color = mix(sand,vec3f(.477,.422,.36),mountain) * dust;
+    color *= 1. - ruts * closeUp * (.17 + .198*worn.x);
+    color = mix(color, vec3f(.452,.467,.237)*dust, median*worn.g*closeUp*.68*(1.-mountain));
+    color = mix(color, vec3f(.421,.344,.21)*dust, verge*.78*lane);
+    let street = pavingAmount(coverage);
     let blocks = courtyard(p.xz, radius);
-    var rim = closeUp * smoothstep(0.48,3.8,input.roadUv.x);
+    var rim = closeUp * lane;
     if(street * rim > 0.01) {
       // The road mask widens at a cross street. End the gutters and kerb
       // before sweeping them right across the adjacent lane.
@@ -102,22 +117,35 @@ fn infrastructureFragment(input: InfrastructureOutput) -> @location(0) vec4f {
     let stone = vec3f(.508,.465,.395) * (1.0 + blocks.b + variation - ruts * .11
       + rim * (kerb * (.34-.30*joint) - gutter*.27));
     color = mix(color, stone, street * .97);
+    color = mix(color,masonry(blocks,worn.x,grit.b,road.g),apron);
     color *= mix(vec3f(1.),vec3f(.83,.82,.775),region);
-    let rough = mix(dirt.xy - .5,blocks.xy,street);
+    let rough = mix(dirt.xy - .5,blocks.xy,max(street,apron));
     grade = normalize(grade + vec3f(rough.x, 0.0, rough.y)*.484*closeUp);
     alpha *= (1.0 - smoothstep(0.68 - region * 0.27, 1.0, crossRoad + variation * 0.52))
       * (0.928 - 0.78 * region) * (1. - .43 * smoothstep(530.,1250.,uniforms.interaction.y));
+    alpha = mix(alpha, input.visibility, apron * (1.-smoothstep(.85,1.,crossRoad)));
     if (alpha < 0.038) { discard; }
   } else {
-    let top = input.kind < 2.5;
-    let stoneUv = select(vec2f(input.roadUv.x * 1.02, p.y * 2.94), vec2f(input.roadUv.x * 2.4, input.roadUv.y * 16.0), top);
-    let row = floor(stoneUv.y);
-    let local = abs(fract(stoneUv + vec2f(row * 0.5, 0.0)) - 0.5) * 2.0;
-    let joint = smoothstep(0.81, 0.986, max(local.x, local.y));
-    let brick = noiseHash(floor(stoneUv + vec2f(row * 0.5, 0.0)));
-    color = select(vec3f(0.617, 0.543, 0.417), vec3f(0.835, 0.744, 0.597), input.kind > 3.5);
-    color *= (0.92 + brick * 0.13 - joint * 0.32 * closeUp);
-    if (input.kind > 4.5) { color *= 0.41; }
+    let top = input.kind < 2.5 || input.kind > 5.5;
+    // In a bifurcation the two lanes share the paving. Sample it in map
+    // coordinates so seams between the component slabs cannot shimmer.
+    if (top) {
+      let blocks = courtyard(p.xz,radius);
+      let road = roadAt(mapUv);
+      color = masonry(blocks,worn.x,grit.b,road.g);
+      grade = normalize(grade + vec3f(blocks.x,0.,blocks.y)*.53*closeUp);
+    } else {
+      let stoneUv = vec2f(input.roadUv.x * 1.25, p.y * 2.94);
+      let row = floor(stoneUv.y);
+      let cell = stoneUv + vec2f(row*.5,0.);
+      let local = abs(fract(cell)-.5)*2.;
+      let joint = smoothstep(.81,.985,max(local.x,local.y));
+      let brick = noiseHash(floor(cell));
+      color = select(vec3f(.56,.49,.383), vec3f(.823,.736,.592), input.kind > 3.5);
+      let dampLine = .65 + .35 * smoothstep(.32,1.98,p.y+grit.g*.37);
+      color *= (.91 + brick*.18 - joint*.32*closeUp) * dampLine;
+      if (input.kind > 4.5) { color *= .41; }
+    }
   }
   color *= 1.0 + variation;
   color *= mix(vec3f(1.0), vec3f(0.66, 0.72, 0.77), uniforms.weather.x);

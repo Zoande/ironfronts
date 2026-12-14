@@ -509,7 +509,7 @@ async function compileMap(output, hydrology) {
       ...(hydrology && { sceneryVersion: 1,
         // Reference published samples so a flat client can draw the same
         // physical spans without fetching the road mesh or the audit.
-        bridgeSpans: infrastructure.bridges.map(({ edge, from, to }) => ({ edge, from, to })),
+        bridgeSpans: infrastructure.bridges.map(({ edge, from, to, gaps }) => ({ edge, from, to, gaps })),
         shorelineChunks: findShorelineChunks(terrainTopology, riverMask, ID_WIDTH, ID_HEIGHT, 32, 16, !EUROPE) }),
     },
     infrastructureChunks: { ...infrastructure.chunkRanges, waterways: waterways.chunkRanges },

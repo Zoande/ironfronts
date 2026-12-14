@@ -90,3 +90,33 @@ it('preserves water mesh samples and town footprints while breaking up the shape
   const pass = h.slice(80*size + 15, 81*size);
   expect(Math.max(...pass) - Math.min(...pass)).toBeGreaterThan(6);
 });
+
+it('joins the raised approaches and leaves the inside of a bridge fork free of walls', () => {
+  const input = fixture();
+  const centers = [];
+  const nodes = [{ id: 0, x: 27.5, z: 31.5 }];
+  const edges = [];
+  for (const [stepX,stepZ,count] of [[1,0,39],[1,.36,39],[-1,0,24],[1,.1,37]]) {
+    const id = edges.length;
+    edges.push({id, from:0, to:id+1, pointOffset:centers.length / 2, pointCount:count, dotted:id===3});
+    for (let k=0; k<count; k++) centers.push(27.5+stepX*k,31.5+stepZ*k);
+    nodes.push({id:id+1,x:centers.at(-2),z:centers.at(-1)});
+  }
+  input.network = {edges,nodes};
+  input.centers = new Float32Array(centers);
+  const road = buildCampaignRoads(input);
+  const [a,b] = road.bridges;
+  expect(road.bridges.map(t => t.edge)).toEqual([0,1]);
+  expect(a.crest).toBe(b.crest);
+  expect(a.gaps.length).toBe(a.to-a.from);
+  expect(b.gaps.length).toBe(b.to-b.from);
+  expect(a.gaps).toContain(2);
+  expect(b.gaps).toContain(1);
+  expect(a.gaps.every(mask => mask < 4)).toBe(true);
+  const surface = (x,z) => 5 + Math.max(0, road.roadField[(z*72+x)*2]-128) / 12.7;
+  expect(surface(27,31)).toBeCloseTo(a.crest,1);
+  expect(surface(25,31)).toBeCloseTo(a.crest,1);
+  expect(surface(9,31)).toBeLessThan(5.5);
+  expect(road.roadVertices.every(Number.isFinite)).toBe(true);
+  expect(road.roadIndices.every(i => i < road.roadVertices.length / 9)).toBe(true);
+});

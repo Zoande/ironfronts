@@ -62,9 +62,10 @@ export function crossingPaths(manifest: WorldManifest, network: CanonicalRoadNet
           }
         }
         const u = x + nx * 2.45, v = z + nz * 2.45;
-        if (i) rails.lineTo(u,v);
+        const isOpen = ((span.gaps?.[i-1] ?? 0) & (sign < 0 ? 1 : 2)) !== 0;
+        if (i && !isOpen) rails.lineTo(u,v);
         else rails.moveTo(u,v);
-        if (!i || i === end) {
+        if ((!i && !((span.gaps?.[0] ?? 0) & (sign < 0 ? 1 : 2))) || (i === end && !isOpen)) {
           ends.moveTo(u-.44*nx, v-.44*nz);
           ends.lineTo(u+.44*nx, v+.44*nz);
         }
@@ -88,18 +89,24 @@ export function drawCrossings(ctx: CanvasRenderingContext2D, view: MapView, worl
     ctx.lineCap = 'butt';
     ctx.lineJoin = 'round';
     ctx.globalAlpha = Math.min(1, view.scale * 2.27);
-    for (const s of spans) {
-      if (!view.visible(s.x + offset, s.z, s.radius)) continue;
+    const visible = spans.filter(s => view.visible(s.x + offset, s.z, s.radius));
+    // Paint each layer across the whole junction. The second branch
+    // must not cast a shadow or draw a retaining wall on the first.
+    for (const s of visible) {
       ctx.save();
       ctx.translate(.76, 1.21);
       stroke(s.deck, 6.24, 'rgba(23,21,19,.46)');
       ctx.restore();
-      stroke(s.deck, Math.max(5.62, 2.35 / view.scale), '#403529');
+    }
+    for (const s of visible) stroke(s.deck, Math.max(5.62, 2.35 / view.scale), '#403529');
+    for (const s of visible) {
       stroke(s.deck, Math.max(4.87, 1.18 / view.scale), '#95816a');
       if (view.scale < .72) continue;
       stroke(s.deck, 3.92, '#ac987e');
       stroke(s.deck, 1.36, '#b7a084');
       if (view.scale > 2.13) stroke(s.joints, .042, '#726451');
+    }
+    if (view.scale >= .72) for (const s of visible) {
       stroke(s.rails, .79, '#54493c');
       stroke(s.rails, .45, '#ecdbbb');
       ctx.setLineDash([.92,.17]);

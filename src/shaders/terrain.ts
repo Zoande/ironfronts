@@ -159,7 +159,7 @@ fn terrainFragment(input: TerrainVertexOutput) -> @location(0) vec4f {
   // away from water, streets and the relatively flat cultivated foothills.
   let high = smoothstep(7.,23.,elevation) * (.41 + .59*coverage.y);
   let stone = smoothstep(0.052, 0.32, slope + coverage.y * 0.195 + high*.103 + (roughness.b - 0.61) * 0.068)
-    * (1.0 - smoothstep(0.53, 0.94, bankField.g)) * (1.0 - roadData.g * (.76 - .58*region));
+    * (1.0 - smoothstep(0.53, 0.94, bankField.g)) * (1.0 - roadData.g * (.47 - .42*region)*(1.-.85*high));
   let eroded = smoothstep(0.38, 0.82, roughness.b * 0.66 + cracks.b * 0.34);
   let micro = (roughness.xy - 0.5) * 0.71 + (cracks.rg - 0.5) * 0.54;
   var relief = normal.xz * (1.62 + stone * 0.92) + micro * (0.18 + stone * 0.74);
@@ -244,7 +244,7 @@ fn terrainFragment(input: TerrainVertexOutput) -> @location(0) vec4f {
   // antialiased ground trace continue through the transition to the atlas.
   let verge = max(roadData.g * 0.64, roadData.r) * (1.0 - overview);
   let worn = vec3f(0.725, 0.591, 0.393) * (0.85 + roughness.y * 0.31);
-  baseColor = mix(baseColor, worn, verge * .145);
+  baseColor = mix(baseColor, worn, verge * .145 * (1.-.77*high));
   baseColor *= 1. - (1. - bakedSurface.a) * (.75 - .17*region);
   // Exaggerate the *light* on long landforms as the view rises. Keep
   // the mesh, shorelines, foundations and route samples exactly in place.
