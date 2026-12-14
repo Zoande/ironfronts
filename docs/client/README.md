@@ -140,7 +140,7 @@ Storage reads/writes are guarded so privacy modes or unavailable local storage d
 | Wheel / Ctrl+wheel / pinch | Zoom around the pointer or gesture center |
 | Two-finger trackpad scroll | Pan |
 | WASD / arrow keys | Pan relative to the camera |
-| F or Follow | Follow one selected, identified army. Pan or press F again to release the camera. |
+| F | Follow one selected, identified army. Pan or press F again to release the camera. |
 | `+` / `-` | Zoom |
 | N | Arm a strategic strike when a warhead is ready |
 | Escape | Cancel targeting or close the active selection |
