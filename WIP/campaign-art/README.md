@@ -1,6 +1,8 @@
 # Ironfronts · From atlas to street level
 
-**Visual proposal for development** · [All 109 unit and convoy designs](roster.md) · [Buildings and landscapes](#cities-that-grow-around-the-player) · [Production plan](production.md)
+[In-game comparisons](../assets/campaign/compare/README.md) · [Buildings in play](../assets/campaign/README.md) · [Every unit level](../assets/collection/README.md)
+
+**Original visual proposal for development** · [All 109 unit and convoy designs](roster.md) · [Buildings and landscapes](#cities-that-grow-around-the-player) · [Production plan](production.md)
 
 ![Regional concept with a port, a river crossing and armies below the mountain frontier](atlas.png)
 

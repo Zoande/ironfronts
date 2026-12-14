@@ -1,6 +1,6 @@
 # Ironfronts · Campaign in progress
 
-[Original art direction](../../campaign-art/README.md) · [Collection checklist](../../campaign-art/roster.md) · [Capture tool](../../../scripts/qa/campaign/capture.mjs)
+[Before and after](compare/README.md) · [Unit collection](../collection/README.md) · [Original art direction](../../campaign-art/README.md) · [Collection checklist](../../campaign-art/roster.md) · [Capture tool](../../../scripts/qa/campaign/capture.mjs)
 
 These are in-engine captures of World at War on the development branch. The capture tool supplies a small test projection of known buildings at real province sites. It hides the HUD and uses a fixed camera, afternoon light and the High preset. The images here were rendered in Chromium with WebGPU on SwiftShader.
 
