@@ -101,13 +101,18 @@ export class Geography {
         const paths = this.borderPaths[chunk] ??= this.buildBorderPaths(chunk);
         visible++;
         if (provinces) {
-          stroke(ctx, paths.province, 'rgba(20,25,22,.58)', 0.82 / view.scale);
-          stroke(ctx, paths.coast, 'rgba(159,174,154,.25)', 0.72 / view.scale);
+          ctx.globalAlpha = Math.min(1, .17 + view.distance / 508) * Math.max(0, 1 - view.distance / 3520);
+          stroke(ctx, paths.province, 'rgba(241,218,162,.64)', .94 / view.scale);
+          stroke(ctx, paths.coast, 'rgba(231,222,174,.29)', .78 / view.scale);
+          ctx.globalAlpha = 1;
         }
         if (countries) {
-          stroke(ctx, paths.country, 'rgba(10,15,14,.82)', 2.05 / view.scale);
-          stroke(ctx, paths.country, 'rgba(254,239,211,.81)', 1.09 / view.scale);
-          stroke(ctx, paths.player, '#bca474', 1.2 / view.scale);
+          ctx.globalAlpha = Math.min(1, .33 + view.distance / 480);
+          stroke(ctx, paths.country, 'rgba(31,21,17,.86)', 2.8 / view.scale);
+          stroke(ctx, paths.country, 'rgba(255,221,158,.95)', 1.36 / view.scale);
+          stroke(ctx, paths.player, '#632005', 3.2 / view.scale);
+          stroke(ctx, paths.player, '#ffdc50', 1.65 / view.scale);
+          ctx.globalAlpha = 1;
         }
       }
       ctx.restore();

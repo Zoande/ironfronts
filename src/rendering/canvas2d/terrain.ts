@@ -1,10 +1,10 @@
 import type { BinaryField, WorldManifest } from '../types';
 import type { WorldAssetBuffers } from '../world-assets';
 import { TERRAIN_CLASS } from '../../game/world-data';
+import { FRONTIER_TILE as TILE_SIZE, FrontierField } from '../frontier-field';
 import { Landscape } from './landscape';
 import { createRaster, type MapView } from './map-view';
 
-const TILE_SIZE = 256;
 const TERRAIN_CLASSES = [[102, 173, 82], [171, 148, 79], [148, 145, 140], [31, 107, 51], [135, 122, 110]];
 const OCEAN = [7, 33, 54];
 const NAVIGATION_BG = [8, 13, 14];
@@ -24,7 +24,7 @@ function waterDepth(surface: Uint8Array, texel: number): number {
 }
 
 type TerrainBuffers = Pick<WorldAssetBuffers, 'heightBuffer' | 'surfaceBuffer' | 'terrainNormalBuffer'
-  | 'terrainAlbedoBuffer' | 'navigationBuffer' | 'coastBuffer'>;
+  | 'borderBuffer' | 'terrainAlbedoBuffer' | 'navigationBuffer' | 'coastBuffer'>;
 
 interface Tile {
   x: number;
@@ -34,6 +34,7 @@ interface Tile {
   terrain?: HTMLCanvasElement;
   ocean?: HTMLCanvasElement;
   waterways?: HTMLCanvasElement;
+  wash?: HTMLCanvasElement;
   political?: HTMLCanvasElement;
   diplomacy?: HTMLCanvasElement;
   diagnostic?: HTMLCanvasElement;
@@ -63,6 +64,7 @@ export class TerrainMap {
   private readonly surface: Uint8Array;
   private readonly normals: Int8Array;
   private readonly close: Landscape;
+  private readonly frontier: FrontierField;
   private readonly albedo: Uint8Array;
   private readonly navigation: Uint8Array;
   private readonly coast: Uint8Array;
@@ -94,6 +96,7 @@ export class TerrainMap {
     this.albedo = new Uint8Array(buffers.terrainAlbedoBuffer);
     this.navigation = new Uint8Array(buffers.navigationBuffer);
     this.coast = new Uint8Array(buffers.coastBuffer);
+    this.frontier = new FrontierField(manifest, new Float32Array(buffers.borderBuffer), owners);
     this.close = new Landscape(manifest, this.surface, this.albedo, this.normals, this.heights, this.coast);
     this.tileColumns = Math.ceil(this.width / TILE_SIZE);
 
@@ -105,9 +108,14 @@ export class TerrainMap {
   }
 
   updateOwnership(encodedIds: readonly number[]): void {
+    // Changing ownership can affect the colour falloff on either bank,
+    // including the next tile even if it contains none of the new owner.
+    this.frontier.update(encodedIds, ({x, y}) => {
+      this.tiles[y / TILE_SIZE * this.tileColumns + x / TILE_SIZE].wash = undefined;
+    });
     for (const id of encodedIds) {
       for (const tile of this.provinceTiles.get(id) ?? []) {
-        tile.political = undefined;
+        tile.political = tile.wash = undefined;
         tile.diplomacy = undefined;
       }
     }
@@ -115,13 +123,13 @@ export class TerrainMap {
 
   updateDiplomacy(colors: Uint8Array): void {
     this.diplomacyColors = colors;
-    for (const tile of this.tiles) tile.diplomacy = undefined;
+    for (const tile of this.tiles) tile.diplomacy = tile.political = tile.wash = undefined;
   }
 
   draw(
     ctx: CanvasRenderingContext2D,
     view: MapView,
-    options: { terrain: boolean; ocean: boolean; waterways: boolean; tint: 'none' | 'political' | 'diplomacy'; tintAlpha: number; debug: number },
+    options: { terrain: boolean; ocean: boolean; waterways: boolean; tint: 'none' | 'political' | 'diplomacy'; tintAlpha: number; wash: number; debug: number },
   ): number {
     if (options.debug !== this.diagnosticMode) {
       this.diagnosticMode = options.debug;
@@ -163,6 +171,11 @@ export class TerrainMap {
             const overlay = tile[options.tint] ??= this.paint(tile, options.tint);
             ctx.globalAlpha = options.tintAlpha;
             ctx.drawImage(overlay, dx, dz, dw, dh);
+            if (options.wash > 0) {
+              tile.wash ??= this.paint(tile, 'wash');
+              ctx.globalAlpha = options.wash;
+              ctx.drawImage(tile.wash, dx, dz, dw, dh);
+            }
             ctx.globalAlpha = 1;
           }
           if (options.waterways) {
@@ -176,11 +189,11 @@ export class TerrainMap {
     return visibleTiles;
   }
 
-  private paint(tile: Tile, layer: 'terrain' | 'ocean' | 'political' | 'diplomacy' | 'diagnostic'): HTMLCanvasElement {
+  private paint(tile: Tile, layer: 'terrain' | 'ocean' | 'political' | 'diplomacy' | 'wash' | 'diagnostic'): HTMLCanvasElement {
     const ctx = createRaster(tile.width, tile.height);
     const image = ctx.createImageData(tile.width, tile.height);
     const pixels = image.data;
-    const tint = layer === 'political' || layer === 'diplomacy';
+    const tint = layer === 'political' || layer === 'diplomacy' || layer === 'wash';
     const ids = tint ? new Set<number>() : undefined;
     let offset = 0;
     for (let y = tile.y; y < tile.y + tile.height; y++) {
@@ -194,13 +207,16 @@ export class TerrainMap {
           const owner = this.owners[province];
           if (!owner) continue;
           ids?.add(province);
-          const colors = layer === 'diplomacy' ? this.diplomacyColors : this.countryColors;
-          const scale = layer === 'diplomacy' ? 1 : 255;
           const color = owner * 4;
+          const reserved = layer === 'diplomacy' || this.diplomacyColors[color + 3] > 0;
+          const colors = reserved ? this.diplomacyColors : this.countryColors;
+          const scale = reserved ? 1 : 255;
+          const near = this.frontier.pixels[y * this.width + x] / 255;
           for (let channel = 0; channel < 3; channel++) {
-            pixels[offset + channel] = 26 + colors[color + channel] * scale * 0.59;
+            const v = colors[color + channel] * scale;
+            pixels[offset + channel] = layer === 'wash' ? v * 1.16 - 49 : v * .86;
           }
-          pixels[offset + 3] = 255;
+          pixels[offset + 3] = layer === 'wash' ? 255 * near * near : 255;
         } else if (layer === 'ocean') {
           const depth = waterDepth(this.surface, this.surfaceAt(x, y));
           paintWaterPixel(pixels, offset, depth, 255);

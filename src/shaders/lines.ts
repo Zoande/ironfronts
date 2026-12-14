@@ -84,8 +84,8 @@ fn lineVertex(@builtin(vertex_index) vertexIndex: u32, @builtin(instance_index) 
   let selected = selectedId > 0.5 && (abs(line.b.x - selectedId) < 0.5 || abs(line.b.y - selectedId) < 0.5);
   let nearFactor = 1.0 - smoothstep(700.0, 8200.0, uniforms.interaction.y);
   let detail = smoothstep(90.0, 330.0, uniforms.interaction.y);
-  var widthPixels = (0.72 + nearFactor * 0.36) * uniforms.viewport.z;
-  var color = vec4f(1.0, 0.928, 0.68, mix(0.13, 0.73, detail));
+  var widthPixels = (0.55 + nearFactor * 0.37) * uniforms.viewport.z;
+  var color = vec4f(1.0, 0.928, 0.68, mix(0.067, 0.59, detail));
   var innerColor = color;
   var countryCasing = 0.0;
   var ownBorderCandidate = 0.0;
@@ -101,9 +101,9 @@ fn lineVertex(@builtin(vertex_index) vertexIndex: u32, @builtin(instance_index) 
     let countryBoundary = line.b.z < 0.0 && (line.b.y > 0.5 || coreBorders);
     if (countryBoundary && countryBordersVisible) {
       // Weights are screen-space half widths including a feathered edge.
-      widthPixels = (1.16 + nearFactor * 1.12) * uniforms.viewport.z;
-      color = vec4f(0.18, 0.107, 0.063, mix(0.52, 0.84, detail));
-      innerColor = vec4f(1.0, 0.858, 0.596, mix(0.74, 0.98, detail));
+      widthPixels = (1.22 + nearFactor * 1.15) * uniforms.viewport.z;
+      color = vec4f(0.18, 0.107, 0.063, mix(0.32, 0.94, detail));
+      innerColor = vec4f(1.0, 0.858, 0.596, mix(0.39, 0.99, detail));
       countryCasing = 1.0;
       // Precompute two probe points a few world units either side of the
       // border line (not on the line itself, which sits exactly on the seam)
@@ -181,6 +181,7 @@ fn lineVertex(@builtin(vertex_index) vertexIndex: u32, @builtin(instance_index) 
       color.a *= 1.0 - overviewFade * 0.08;
     } else {
       color.a *= 1.0 - overviewFade;
+      color.a *= (1. - .58*smoothstep(530.,1930.,uniforms.interaction.y)) * (1. - .32 * uniforms.lighting.z);
     }
   }
 
@@ -265,7 +266,7 @@ fn lineFragment(input: LineOutput) -> @location(0) vec4f {
     let sideBIsPlayer = sideOwnerB > 0u
       && diplomacyColorFor(sideOwnerB).a > 0.25 && diplomacyColorFor(sideOwnerB).a < 0.75;
     let nationalColor = politicalColorAt(input.mapUv).rgb;
-    let rim = mix(input.outerColor.rgb, nationalColor * 0.68, 0.53);
+    let rim = mix(input.outerColor.rgb, nationalColor * 0.43, 0.47);
     styledColor = mix(vec4f(rim, input.outerColor.a), input.innerColor, centerCoverage);
     if (sideAIsPlayer || sideBIsPlayer) {
       // The player's own frontier reads as unmistakably "mine": a bright warm

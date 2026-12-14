@@ -1,3 +1,4 @@
+import { FrontierField } from './frontier-field';
 import type { WorldManifest } from './types';
 
 interface PixelBounds {
@@ -10,6 +11,7 @@ interface PixelBounds {
 export class PoliticalCache {
   readonly width: number;
   readonly height: number;
+  readonly frontier: FrontierField;
   readonly colors: Uint8Array;
 
   private readonly provinceIds: Uint16Array;
@@ -47,6 +49,7 @@ export class PoliticalCache {
     }
 
     this.borderData = new Float32Array(borderBuffer);
+    this.frontier = new FrontierField(manifest, this.borderData, provinceOwners);
     this.borderSegmentsByProvince = Array.from({ length: provinceOwners.length }, () => [] as number[]);
     for (let segment = 0; segment < manifest.buffers.borders.count; segment += 1) {
       const offset = segment * 8;
@@ -68,7 +71,7 @@ export class PoliticalCache {
     device.queue.writeBuffer(borderBuffer, 0, this.borderData.buffer as ArrayBuffer);
   }
 
-  update(provinceIds: number[], device: GPUDevice, colorTexture: GPUTexture, borderBuffer: GPUBuffer): void {
+  update(provinceIds: number[], device: GPUDevice, colorTexture: GPUTexture, frontierTexture: GPUTexture, borderBuffer: GPUBuffer): void {
     if (!provinceIds.length) return;
     const affectedSegments = new Set<number>();
     for (const provinceId of provinceIds) {
@@ -94,6 +97,14 @@ export class PoliticalCache {
       for (const segment of this.borderSegmentsByProvince[provinceId] ?? []) affectedSegments.add(segment);
     }
 
+    this.frontier.update(provinceIds, ({ x, y, width, height }) => {
+      device.queue.writeTexture(
+        { texture: frontierTexture, origin: [x, y] },
+        this.frontier.pixels.buffer as ArrayBuffer,
+        { offset: y * this.width + x, bytesPerRow: this.width },
+        [width, height],
+      );
+    });
     const sortedSegments = [...affectedSegments].sort((a, b) => a - b);
     for (const segment of sortedSegments) this.updateBorderSegment(segment);
     let start = 0;

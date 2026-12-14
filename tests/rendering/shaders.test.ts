@@ -1,3 +1,4 @@
+import { createRendererLayouts, createRendererPipelines } from '../../src/rendering/renderer-pipelines';
 import { resolveShader } from '../../src/shaders/resolve';
 import { describe, expect, it } from 'vitest';
 import { WgslReflect } from 'wgsl_reflect/wgsl_reflect.module.js';
@@ -245,151 +246,22 @@ describe('WGSL programs', () => {
     expect(adapter).not.toBeNull();
     if (!adapter) return;
     const device = await adapter.requestDevice();
-    const modules = new Map<string, GPUShaderModule>();
     for (const [label, source] of [
       ['scene resolve', resolveShader], ['terrain', terrainShader], ['meadow', meadowShader], ['sky', skyShader], ['polar caps', polarCapShader], ['water', waterShader], ['waterways', waterwayShader], ['infrastructure', infrastructureShader], ['props', propShader], ['city lights', cityLightShader], ['rain', rainShader], ['lines', lineShader], ['artillery targets', artilleryTargetShader], ['map markers', mapMarkerShader], ['army markers', armyMarkerShader], ['army models', armyModelShader], ['land model', landModelShader], ['land shadows',landShadowShader], ['combat effects', combatEffectShader], ['country labels', countryLabelShader],
     ] as const) {
       const module = device.createShaderModule({ label, code: source });
-      modules.set(label, module);
       const compilation = await module.getCompilationInfo();
       const errors = compilation.messages.filter((message) => message.type === 'error');
       expect(errors.map((message) => `${message.lineNum}:${message.linePos} ${message.message}`)).toEqual([]);
     }
 
-    const common = device.createBindGroupLayout({ entries: [
-      { binding: 0, visibility: GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT, buffer: { type: 'uniform' } },
-      { binding: 1, visibility: GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT, texture: { sampleType: 'unfilterable-float' } },
-      { binding: 2, visibility: GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT, texture: { sampleType: 'uint' } },
-      { binding: 3, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'uint' } },
-      { binding: 4, visibility: GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT, texture: { sampleType: 'float', viewDimension: '2d-array' } },
-      { binding: 5, visibility: GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT, sampler: { type: 'filtering' } },
-      { binding: 6, visibility: GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT, texture: { sampleType: 'float' } },
-      { binding: 7, visibility: GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT, texture: { sampleType: 'float' } },
-      { binding: 8, visibility: GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT, texture: { sampleType: 'float' } },
-      { binding: 9, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'depth' } },
-      { binding: 19, visibility: GPUShaderStage.FRAGMENT, sampler: { type: 'comparison' } },
-      { binding: 20, visibility: GPUShaderStage.FRAGMENT, buffer: { type: 'uniform' } },
-      { binding: 10, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'float' } },
-      { binding: 11, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'float' } },
-      { binding: 12, visibility: GPUShaderStage.VERTEX, buffer: { type: 'read-only-storage' } },
-      { binding: 13, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'float' } },
-      { binding: 15, visibility: GPUShaderStage.FRAGMENT, sampler: { type: 'filtering' } },
-      { binding: 16, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'float' } },
-      { binding: 18, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'float' } },
-    ] });
-    const layer = device.createBindGroupLayout({ entries: [
-      { binding: 0, visibility: GPUShaderStage.VERTEX, buffer: { type: 'read-only-storage' } },
-      { binding: 1, visibility: GPUShaderStage.VERTEX, buffer: { type: 'uniform' } },
-      { binding: 2, visibility: GPUShaderStage.VERTEX, buffer: { type: 'read-only-storage' } },
-    ] });
-    const labelLayer = device.createBindGroupLayout({ entries: [
-      { binding: 0, visibility: GPUShaderStage.VERTEX, buffer: { type: 'read-only-storage' } },
-      { binding: 1, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'float' } },
-      { binding: 2, visibility: GPUShaderStage.FRAGMENT, sampler: { type: 'filtering' } },
-      { binding: 3, visibility: GPUShaderStage.VERTEX, buffer: { type: 'uniform' } },
-    ] });
-    const depthStencil: GPUDepthStencilState = { format: 'depth24plus', depthWriteEnabled: true, depthCompare: 'less' };
-    await expect(device.createRenderPipelineAsync({
-      layout: device.createPipelineLayout({ bindGroupLayouts: [common] }),
-      vertex: { module: modules.get('infrastructure')!, entryPoint: 'infrastructureVertex', buffers: [{ arrayStride: 36, attributes: [
-        { shaderLocation: 0, offset: 0, format: 'float32x3' }, { shaderLocation: 1, offset: 12, format: 'float32x3' },
-        { shaderLocation: 2, offset: 24, format: 'float32x2' }, { shaderLocation: 3, offset: 32, format: 'float32' },
-      ] }] },
-      fragment: { module: modules.get('infrastructure')!, entryPoint: 'infrastructureFragment', targets: [{ format: 'bgra8unorm' }] },
-      primitive: { topology: 'triangle-list', cullMode: 'none' }, depthStencil,
-    })).resolves.toBeDefined();
-    await expect(device.createRenderPipelineAsync({
-      layout: device.createPipelineLayout({ bindGroupLayouts: [common] }),
-      vertex: { module: modules.get('terrain')!, entryPoint: 'terrainVertex', buffers: [{ arrayStride: 12, attributes: [
-        { shaderLocation: 0, offset: 0, format: 'float32x2' }, { shaderLocation: 1, offset: 8, format: 'float32' },
-      ] }] },
-      fragment: { module: modules.get('terrain')!, entryPoint: 'terrainFragment', targets: [{ format: 'bgra8unorm' }] },
-      primitive: { topology: 'triangle-list', cullMode: 'back' }, depthStencil,
-    })).resolves.toBeDefined();
-    await expect(device.createRenderPipelineAsync({
-      layout: device.createPipelineLayout({ bindGroupLayouts: [common] }),
-      vertex: { module: modules.get('polar caps')!, entryPoint: 'polarCapVertex', buffers: [{ arrayStride: 12, attributes: [
-        { shaderLocation: 0, offset: 0, format: 'float32x2' }, { shaderLocation: 1, offset: 8, format: 'float32' },
-      ] }] },
-      fragment: { module: modules.get('polar caps')!, entryPoint: 'polarCapFragment', targets: [{ format: 'bgra8unorm' }] },
-      primitive: { topology: 'triangle-list', cullMode: 'none' }, depthStencil,
-    })).resolves.toBeDefined();
-    await expect(device.createRenderPipelineAsync({
-      layout: device.createPipelineLayout({ bindGroupLayouts: [common] }),
-      vertex: { module: modules.get('water')!, entryPoint: 'waterVertex', buffers: [{ arrayStride: 12, attributes: [
-        { shaderLocation: 0, offset: 0, format: 'float32x2' }, { shaderLocation: 1, offset: 8, format: 'float32' },
-      ] }] },
-      fragment: { module: modules.get('water')!, entryPoint: 'waterFragment', targets: [{ format: 'bgra8unorm' }] },
-      primitive: { topology: 'triangle-list' }, depthStencil,
-    })).resolves.toBeDefined();
-    await expect(device.createRenderPipelineAsync({
-      layout: device.createPipelineLayout({ bindGroupLayouts: [common] }),
-      vertex: { module: modules.get('waterways')!, entryPoint: 'waterwayVertex', buffers: [{ arrayStride: 40, attributes: [
-        { shaderLocation: 0, offset: 0, format: 'float32x3' }, { shaderLocation: 1, offset: 12, format: 'float32x2' },
-        { shaderLocation: 2, offset: 20, format: 'float32' }, { shaderLocation: 3, offset: 24, format: 'float32' },
-        { shaderLocation: 4, offset: 28, format: 'float32x2' }, { shaderLocation: 5, offset: 36, format: 'float32' },
-      ] }] },
-      fragment: { module: modules.get('waterways')!, entryPoint: 'waterwayFragment', targets: [{ format: 'bgra8unorm' }] },
-      primitive: { topology: 'triangle-list', cullMode: 'none' }, depthStencil,
-    })).resolves.toBeDefined();
-    await expect(device.createRenderPipelineAsync({
-      layout: device.createPipelineLayout({ bindGroupLayouts: [common, layer] }),
-      vertex: { module: modules.get('props')!, entryPoint: 'propVertex', buffers: [{ arrayStride: 28, attributes: [
-        { shaderLocation: 0, offset: 0, format: 'float32x3' }, { shaderLocation: 1, offset: 12, format: 'float32x3' }, { shaderLocation: 2, offset: 24, format: 'float32' },
-      ] }] },
-      fragment: { module: modules.get('props')!, entryPoint: 'propFragment', targets: [{ format: 'bgra8unorm' }] },
-      primitive: { topology: 'triangle-list', cullMode: 'back' }, depthStencil,
-    })).resolves.toBeDefined();
-    await expect(device.createRenderPipelineAsync({
-      layout: device.createPipelineLayout({ bindGroupLayouts: [common, layer] }),
-      vertex: { module: modules.get('city lights')!, entryPoint: 'cityLightVertex' },
-      fragment: { module: modules.get('city lights')!, entryPoint: 'cityLightFragment', targets: [{ format: 'bgra8unorm' }] },
-      primitive: { topology: 'triangle-list' },
-      depthStencil: { ...depthStencil, depthWriteEnabled: false, depthCompare: 'less-equal' },
-    })).resolves.toBeDefined();
-    await expect(device.createRenderPipelineAsync({
-      layout: device.createPipelineLayout({ bindGroupLayouts: [common] }),
-      vertex: { module: modules.get('rain')!, entryPoint: 'rainVertex' },
-      fragment: { module: modules.get('rain')!, entryPoint: 'rainFragment', targets: [{ format: 'bgra8unorm' }] },
-      primitive: { topology: 'triangle-list' },
-      depthStencil: { ...depthStencil, depthWriteEnabled: false, depthCompare: 'less-equal' },
-    })).resolves.toBeDefined();
-    await expect(device.createRenderPipelineAsync({
-      layout: device.createPipelineLayout({ bindGroupLayouts: [common, layer] }),
-      vertex: { module: modules.get('lines')!, entryPoint: 'lineVertex' },
-      fragment: { module: modules.get('lines')!, entryPoint: 'lineFragment', targets: [{ format: 'bgra8unorm' }] },
-      primitive: { topology: 'triangle-list' }, depthStencil: { ...depthStencil, depthWriteEnabled: false, depthCompare: 'less-equal' },
-    })).resolves.toBeDefined();
-    await expect(device.createRenderPipelineAsync({
-      layout: device.createPipelineLayout({ bindGroupLayouts: [common, layer] }),
-      vertex: { module: modules.get('artillery targets')!, entryPoint: 'artilleryTargetVertex' },
-      fragment: { module: modules.get('artillery targets')!, entryPoint: 'artilleryTargetFragment', targets: [{ format: 'bgra8unorm' }] },
-      primitive: { topology: 'triangle-list' }, depthStencil: { ...depthStencil, depthWriteEnabled: false, depthCompare: 'less-equal' },
-    })).resolves.toBeDefined();
-    await expect(device.createRenderPipelineAsync({
-      layout: device.createPipelineLayout({ bindGroupLayouts: [common, layer] }),
-      vertex: { module: modules.get('map markers')!, entryPoint: 'mapMarkerVertex' },
-      fragment: { module: modules.get('map markers')!, entryPoint: 'mapMarkerFragment', targets: [{ format: 'bgra8unorm' }] },
-      primitive: { topology: 'triangle-list' },
-      depthStencil: { ...depthStencil, depthWriteEnabled: false, depthCompare: 'always' },
-    })).resolves.toBeDefined();
-    await expect(device.createRenderPipelineAsync({
-      layout: device.createPipelineLayout({ bindGroupLayouts: [common, layer, device.createBindGroupLayout({entries:[
-        {binding:0,visibility:GPUShaderStage.FRAGMENT,texture:{sampleType:'float'}},
-        {binding:1,visibility:GPUShaderStage.FRAGMENT,sampler:{type:'filtering'}},
-      ]})] }),
-      vertex: { module: modules.get('combat effects')!, entryPoint: 'combatEffectVertex' },
-      fragment: { module: modules.get('combat effects')!, entryPoint: 'combatEffectFragment', targets: [{ format: 'bgra8unorm' }] },
-      primitive: { topology: 'triangle-list' },
-      depthStencil: { ...depthStencil, depthWriteEnabled: false, depthCompare: 'always' },
-    })).resolves.toBeDefined();
-    await expect(device.createRenderPipelineAsync({
-      layout: device.createPipelineLayout({ bindGroupLayouts: [common, labelLayer] }),
-      vertex: { module: modules.get('country labels')!, entryPoint: 'countryLabelVertex' },
-      fragment: { module: modules.get('country labels')!, entryPoint: 'countryLabelFragment', targets: [{ format: 'bgra8unorm' }] },
-      primitive: { topology: 'triangle-list' },
-      depthStencil: { ...depthStencil, depthWriteEnabled: false, depthCompare: 'always' },
-    })).resolves.toBeDefined();
+    // Validate the same layouts, vertex buffers, depth and blend state the
+    // game actually submits, including secondary passes and shadow casters.
+    device.pushErrorScope('validation');
+    const pipelines = createRendererPipelines(device, 'bgra8unorm', createRendererLayouts(device));
+    const error = await device.popErrorScope();
+    expect(error?.message ?? null).toBeNull();
+    expect(Object.keys(pipelines.sun).sort()).toEqual(['armyModels', 'infrastructure', 'landModels', 'props', 'terrain']);
     device.destroy();
   }, 20_000);
 });

@@ -185,9 +185,13 @@ export class CanvasMapRenderer {
     const tint = this.coreTerritoryView ? 'political'
       : !frame.countryOverlay || !frame.layers.countryTint || frame.mapMode === 'clear' ? 'none'
         : frame.mapMode === 'diplomacy' ? 'diplomacy' : 'political';
+    const distance = this.camera.distance;
+    const balanced = frame.mapMode === 'balanced' && !this.coreTerritoryView;
+    const frontier = frame.layers.countryBorders && !this.coreTerritoryView && tint === 'political';
     work.visibleChunks.terrain = this.terrain.draw(ctx, view, {
       terrain: frame.layers.terrain, ocean: frame.layers.ocean, waterways: frame.waterways,
-      tint, tintAlpha: frame.mapMode === 'balanced' ? 0.12 + Math.min(0.26, 0.12 / view.scale) : frame.mapMode === 'political' ? 0.73 : 0.68,
+      tint, tintAlpha: balanced ? Math.min(.82, .033 + Math.max(0, distance - 160) / 4150) : .81,
+      wash: frontier ? Math.min(balanced ? .8 : .36, Math.max(0, distance - 140) / 870) : 0,
       debug: frame.debugView,
     });
     if (frame.wireframe) this.drawGrid(ctx, view, frame.wireframe);

@@ -164,6 +164,7 @@ export class WorldRenderer {
   private terrainNormalTexture!: GPUTexture;
   private materialTexture!: GPUTexture;
   private provincePoliticalColorTexture!: GPUTexture;
+  private frontierTexture!: GPUTexture;
   private diplomacyColorTexture!: GPUTexture;
   private armyUnitSilhouettesTexture!: GPUTexture;
   private politicalCache!: PoliticalCache;
@@ -716,6 +717,10 @@ export class WorldRenderer {
       'province political colors', this.politicalCache.width, this.politicalCache.height,
       'rgba8unorm', this.politicalCache.colors, this.politicalCache.width * 4,
     );
+    const field = this.politicalCache.frontier;
+    this.frontierTexture = uploadTexture(this.device,
+      'national border wash', field.width, field.height, 'r8unorm', field.pixels, field.width,
+    );
     const diplomacyColors = buildDiplomacyColorData(
       this.manifest.politics.countries,
       this.diplomaticRelations,
@@ -765,6 +770,7 @@ export class WorldRenderer {
       { binding: 11, resource: this.diplomacyColorTexture.createView() },
       { binding: 12, resource: { buffer: this.visibleTerrainBuffer } },
       { binding: 13, resource: this.terrainAlbedoTexture.createView() },
+      { binding: 14, resource: this.frontierTexture.createView() },
       { binding: 15, resource: this.device.createSampler({
         magFilter: 'linear', minFilter: 'linear', mipmapFilter: 'linear',
       }) },
@@ -1002,7 +1008,7 @@ export class WorldRenderer {
     const encodedIds = ownershipChanges.map((change) => change.provinceId);
     if (this.canvas2d) this.canvas2d.updateOwnership(encodedIds, this.playerCountryId);
     else if (this.deviceReady) {
-      this.politicalCache.update(encodedIds, this.device, this.provincePoliticalColorTexture, this.borders.buffer);
+      this.politicalCache.update(encodedIds, this.device, this.provincePoliticalColorTexture, this.frontierTexture, this.borders.buffer);
     }
     this.countryLabels?.refreshOwnership(ownershipChanges);
     if (this.hoveredId) this.updateHover(this.hoveredId, true);
@@ -1665,7 +1671,8 @@ export class WorldRenderer {
     const tintMode = this.coreTerritoryView ? 2 : this.showCountryOverlay && this.performanceLayers.countryTint
       ? this.mapMode === 'diplomacy' ? 3 : this.mapMode === 'political' ? 2 : this.mapMode === 'balanced' ? 1 : 0
       : 0;
-    const countryBordersEnabled = this.showCountryBorders ? 1 : 0;
+    // The core picker shows scenario frontiers, not the live ownership wash.
+    const countryBordersEnabled = this.coreTerritoryView ? 2 : this.showCountryBorders ? 1 : 0;
     const lighting = this.environment.lighting;
     const skyColor = this.environment.skyColor;
     const values = packFrameUniforms({

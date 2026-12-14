@@ -10,6 +10,8 @@ export const POLITICAL_MAP_TINT_STRENGTH = 0.85;
 export const DIPLOMACY_CLOSE_TINT_STRENGTH = 0.3;
 
 export const terrainShader = commonWgsl + groundMaterials + tileGridWgsl + /* wgsl */ `
+@group(0) @binding(14) var frontierTexture: texture_2d<f32>;
+
 struct TerrainVertexInput {
   @location(0) grid: vec2f,
   @location(1) skirt: f32,
@@ -86,19 +88,35 @@ fn campaignTint(uv: vec2f, base: vec3f, night: f32) -> vec3f {
   let accent = select(politicalColor.rgb, diplomacyColor.rgb, diplomacyMode || isPlayer || hasRelationship);
   let luma = dot(base, vec3f(0.25, 0.65, 0.10));
   let tintLuma = max(dot(accent, vec3f(0.25, 0.65, 0.10)), 0.12);
-  let wash = min(accent * (0.32 + luma * 0.68 / tintLuma), vec3f(1.0));
-  let solid = accent * (0.78 + (luma - 0.35) * 0.64);
-  let visibility = smoothstep(110.0, 1650.0, uniforms.interaction.y);
-  var strength = ${POLITICAL_CLOSE_TINT_STRENGTH.toFixed(2)} * (0.36 + visibility * 1.8);
-  if (isPlayer) { strength = 0.13 + visibility * 0.21; }
-  if (hasRelationship) { strength = ${DIPLOMACY_CLOSE_TINT_STRENGTH.toFixed(2)} + visibility * 0.2; }
+  let wash = min(accent * (0.19 + luma * 0.81 / tintLuma), vec3f(1.0));
+  let solid = accent * (0.82 + (luma - 0.35) * 0.90);
+  let visibility = smoothstep(230.0, 2180.0, uniforms.interaction.y);
+  var strength = ${POLITICAL_CLOSE_TINT_STRENGTH.toFixed(2)} * (0.27 + visibility * 4.12);
+  if (isPlayer) { strength = 0.092 + visibility * 0.46; }
+  if (hasRelationship) { strength = ${DIPLOMACY_CLOSE_TINT_STRENGTH.toFixed(2)} + visibility * 0.31; }
   strength = mix(strength, ${POLITICAL_OVERVIEW_MAX_STRENGTH.toFixed(2)}, overview);
   if (politicalMode || diplomacyMode) { strength = ${POLITICAL_MAP_TINT_STRENGTH.toFixed(2)}; }
   let legibility = max(overview, select(0.0, 1.0, politicalMode || diplomacyMode));
   let tint = mix(wash, solid, legibility * 0.85);
   let nightMapCompensation = night * legibility * 0.52;
   let readableCountryColor = min(accent * (0.46 / tintLuma), vec3f(1.0));
-  return mix(base, mix(tint, readableCountryColor, nightMapCompensation), strength);
+  var dyed = mix(base, mix(tint, readableCountryColor, nightMapCompensation), strength);
+  // A hand-coloured edge beside the engraved keyline, on each country's
+  // own side. At street scale let the ground take over completely.
+  let distance = uniforms.interaction.y;
+  if (uniforms.interaction.w == 1.0 && distance > 112.) {
+    let edge = 0.5 / vec2f(textureDimensions(frontierTexture));
+    let safeUv = clamp(uv,vec2f(select(0.,edge.x,uniforms.sky.w>0.),edge.y),
+      vec2f(select(1.,1.-edge.x,uniforms.sky.w>0.),1.-edge.y));
+    let reach = textureSampleLevel(frontierTexture,materialSampler,safeUv,0.).r;
+    let spread = mix(.29, 1., smoothstep(380.,2170.,distance));
+    let pigment = 1. - smoothstep(.02,1.,(1.-reach)/spread);
+    let weight = pigment * smoothstep(112.,470.,distance) * (1.-.46*legibility);
+    let hue = max(vec3f(0.), accent*1.72-tintLuma*.72);
+    let edgeColor = mix(hue * (.64 + luma*.39), readableCountryColor*.74, night);
+    dyed = mix(dyed, edgeColor, weight * .84) * (1. - weight*.22);
+  }
+  return dyed;
 }
 
 @fragment
