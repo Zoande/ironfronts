@@ -1,7 +1,7 @@
 import { createArmyPresentation } from '/src/app/army-presentation.ts';
 import { wrappedDeltaX } from '/src/game/geometry.ts';
 
-function road(r, center) {
+export function road(r, center) {
   const edges = r.roadNetwork.edges;
   const data = r.roadCenterlines;
   const width = r.manifest.world.wrapX ? r.worldWidth : 0;
@@ -42,6 +42,17 @@ function road(r, center) {
   };
 }
 
+export function march(army,route,t,speed,sign,turnAt) {
+  const back=turnAt!==undefined && t>=turnAt;
+  const sample=route((back?2*turnAt-t:t)*speed*sign,back?-sign:sign);
+  const {x,z,route:points}=sample;
+  const p=points.find(p=>Math.hypot(p.x-x,p.z-z)>.002);
+  Object.assign(army,{x,z,status:!p?'idle':back?'retreating':'moving',moveOrder:p && points.at(-1),moveRoute:points,
+    motion:p && {targetX:p.x,targetZ:p.z,durationMs:Math.hypot(p.x-x,p.z-z)*1000/speed,
+      sampledAtEpochMs:Date.now(),route:points,generation:back?2:1}});
+  return sample;
+}
+
 /** Run actual marker syncs on the nearest campaign road, including the
  * section behind the current position. This also covers tight corners. */
 export function sampleColumn(r, scene, center) {
@@ -62,13 +73,7 @@ export function sampleColumn(r, scene, center) {
       const t=step+i*.2;
       r.elapsed=time+i*.2;
       Date.now=()=>1748782800000+1000*t;
-      const back=turnAt!==undefined && t>=turnAt;
-      sample=route((back?2*turnAt-t:t)*speed*sign,back?-sign:sign);
-      const {x,z,route:points}=sample;
-      const p=points.find(p=>Math.hypot(p.x-x,p.z-z)>.002);
-      Object.assign(army,{x,z,status:!p?'idle':back?'retreating':'moving',moveOrder:p && points.at(-1),moveRoute:points,
-        motion:p && {targetX:p.x,targetZ:p.z,durationMs:Math.hypot(p.x-x,p.z-z)*1000/speed,
-          sampledAtEpochMs:Date.now(),route:points,generation:back?2:1}});
+      sample=march(army,route,t,speed,sign,turnAt);
       presenter.syncArmyMarkers();
     }
     presenter.renderFrame();

@@ -222,7 +222,10 @@ try {
     return { ms: performance.now() - start, backend: r.backend, showcases: r.manifest.showcases };
   }, { quality, map, canvas, samples });
   console.log(report.startup);
-  for (const name of names.length ? names : Object.keys(views)) {
+  if (process.env.IRONFRONTS_REEL === '1') {
+    const { record } = await import('./record.mjs');
+    await record(page, out, report, names);
+  } else for (const name of names.length ? names : Object.keys(views)) {
     const view = views[name];
     if (!view) throw Error('Unknown view ' + name);
     const durations = [];
