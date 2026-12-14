@@ -372,7 +372,8 @@ export class ArmyOverlays {
         const visible=projected ? sphereIntersectsFrustum(view.frustumPlanes,px,this.poses[i*POSE_SIZE+4],z,18)
           || sphereIntersectsFrustum(view.frustumPlanes,px + (source[k+12]-x),this.poses[i*POSE_SIZE+8],source[k+13],18)
           || view.chunkIntersectsView(px,z,36) : isAircraftKind(kind) ? view.chunkIntersectsView(px,z,48) :
-          isShipKind(kind) ? sphereIntersectsFrustum(view.frustumPlanes,px,.35,z,22) :
+          isShipKind(kind) ? sphereIntersectsFrustum(view.frustumPlanes,px,
+            this.poses[i*POSE_SIZE]===SUPPORT.river ? this.poses[i*POSE_SIZE+4] : .35,z,22) :
             view.chunkIntersectsView(px,z,12);
         if(visible) mask |= 1<<copy;
       }

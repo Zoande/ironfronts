@@ -26,7 +26,7 @@ The world descriptor comes from the authenticated game handshake. `configureWorl
 
 The client chooses Canvas 2D when the browser lacks WebGPU or when WebGPU device, canvas, or resource initialization fails. Add `?renderer=canvas2d` to the main page after sign-in to force it. The Renderer tab of the World Inspector shows the active backend.
 
-The fallback draws an orthographic relief map from the generated elevation, albedo, coast, and navigation fields. It draws canonical road centerlines, province and country borders, waterways, urban ground, and army counters. WebGPU road and waterway meshes, materials, and unit models are skipped. The country label atlas and ownership, diplomatic color, fog contact, movement, and combat presentations use the same in-session data as the WebGPU view. Map modes, overlays, quality presets, frame rate caps, debug views, weather, and the civil clock are available in either backend.
+The fallback draws an orthographic relief map from the generated elevation, albedo, coast, and navigation fields. It draws road centerlines, bridges, borders and waterways, caches settlement miniatures by chunk and loads transparent unit sheets on demand. The flat map consumes the same designs and pose records for motion, attachments and selection. It skips WebGPU mesh and material downloads. The country label atlas and ownership, diplomatic color, fog contact, movement, and combat presentations use the same in-session data as the WebGPU view. Map modes, overlays, quality presets, frame rate caps, debug views, weather, and the civil clock are available in either backend.
 
 Map inputs and army commands share the same selection logic across renderers. If an active WebGPU device is lost, the renderer changes to Canvas 2D in place and retains the camera target, campaign, and game connection. [Controls](README.md#controls)
 
@@ -66,7 +66,14 @@ Four skirted terrain-grid resolutions reduce geometry with distance. Chunk visib
 
 ## Props and infrastructure
 
-Trees use broadleaf/conifer families with three mesh LODs. Buildings use five archetypes with two LODs. Lamps, barriers, and signs are distinct furniture layers.
+The [scenery catalog](../../unit-art/scene/catalog.ts) defines regional structures, vegetation and rocks. The [mesh builders](../../src/rendering/scenery/) use these dimensions for each level of detail. Lamps, barriers and signs are distinct furniture layers.
+
+Each map keeps the verified campaign package at its root. The optional `hydrology/` manifest supplies the corresponding render scene. Run `npm run build:world -- --water-presentation` or `npm run build:europe -- --water-presentation` to rebuild that scene against an existing map. The scene must match the campaign ID, version and seed. Two additional buffers serve both renderers.
+
+- `sites.f32` stores potential facility plots. `CampaignDistricts` activates only those present in the filtered projection and masks displaced scenery. The previous tier continues operating during upgrades.
+- `channels.f32` stores six floats per navigable river station. They give X, Z, water elevation, the left and right bank distances and a start-of-edge flag. `RiverChannels` uses these to position ships and ramps above the carved bed. The simulation owns routes and timing.
+
+Use `npm run check:harbor-clearance` and `npm run check:flight-clearance` after changing the footprint, terrain or placement code. The [campaign QA guide](../../scripts/qa/campaign/README.md) includes the map comparison command.
 
 Generated instance records are spatially chunked. Camera changes rebuild compact visible-index buffers; unchanged views reuse cached GPU buffers/draw lists. Quality presets cap trees/buildings and alter prop/terrain distances. Roads and waterways use indexed generated meshes and one packed navigation texture.
 
@@ -84,7 +91,9 @@ Army presentation uploads bounded instance buffers for models, map counters, and
 
 Fog draws full-vision areas at their normal brightness, contacts through a muted tint, and undiscovered areas darker. The projection independently controls which armies and composition can be rendered. Selected artillery shows its current range and a dotted range at its destination. Active ranged targets use the same red link for artillery and battleships.
 
-The client orchestration determines visual slot allocation; the renderer only consumes the resulting records.
+The presenter assigns visible formation slots. The 16-float motion record, separate design index and 12-float support record must stay aligned. See `actor-support.ts` for the shader layout and `visible-actor.ts` for the CPU sampler used by effects, picking, the follow camera and Canvas. A cargo attachment inherits its carrier’s trajectory and contributes no extra unit to the counter.
+
+`ModelStream` starts with locally generated distant geometry and requests detailed GLBs for visible designs. The [model workshop](../../unit-art/collection/README.md) covers regeneration, the joint and material conventions, portraits, overhead sprites and their bounds. The dossier uses its own on-demand turntable and can fall back to a still portrait.
 
 ## Picking and interaction
 
@@ -103,7 +112,7 @@ Backing scale is absolute relative to CSS pixels—not multiplied by device pixe
 | High | 1.0 | 0.85 | 40,000 | 26,000 | On | 0.92 | 0.85 | 0.60 |
 | Ultra | 1.35 | 1.15 | 120,000 | 90,000 | On | 1.10 | 1.0 | 1.0 |
 
-Changing quality updates render scale, budgets, distances, furniture, rain count, and shader detail. WebGPU adapter selection happens at launch. Frame pacing uses a separate 30 FPS, 60 FPS, or uncapped setting.
+Changing quality updates render scale, budgets, distances, furniture, rain count, and shader detail. WebGPU adapter selection happens at launch. Frame pacing uses a separate 30 FPS, 60 FPS, or uncapped setting. At most two WebGPU frames can wait for completion. Motion and effects preferences control camera movement, ambient animation and cosmetic particles while preserving orders and the simulation clock.
 
 ## Diagnostics and performance
 

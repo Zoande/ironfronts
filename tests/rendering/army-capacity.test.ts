@@ -81,3 +81,29 @@ describe('growing army presentation capacity', () => {
     expect(overlays.modelCount).toBe(10);
   });
 });
+
+it('culls an inland ship at its river height even when the sea is below the camera',async()=>{
+  const {POSE_SIZE,SUPPORT}=await import('../../src/shaders/actor-support');
+  vi.stubGlobal('GPUBufferUsage',{STORAGE:1,COPY_DST:2,UNIFORM:4});
+  const device={
+    createBuffer:(descriptor:object)=>({...descriptor,destroy:vi.fn()}),
+    createBindGroup:vi.fn(),queue:{writeBuffer:vi.fn()},
+  };
+  const overlays=new ArmyOverlays(device as never,{} as never,{revision:1,distance:36} as never,
+    {width:1024,wrapX:false} as never,'low');
+  overlays.initialize();
+  const planes=new Float32Array(24);
+  planes.set([0,1,0,-33]);
+  const view={frustumPlanes:planes,chunkIntersectsView:()=>false};
+  const hull=Float32Array.of(60,40,0,5,1,1,0,0,0,0,0,0,60,40,0,0);
+  const pose=new Float32Array(POSE_SIZE);
+  const update=()=>{
+    overlays.setArmyMarkers(new Float32Array(),0,[],1,hull,1,undefined,undefined,pose);
+    overlays.updateVisibleUnitModels(view);
+    return Reflect.get(overlays,'landUnits').some((batch:{layer:{count:number}})=>batch.layer.count);
+  };
+  expect(update()).toBe(false);
+  pose[0]=SUPPORT.river;
+  pose[4]=pose[8]=42;
+  expect(update()).toBe(true);
+});
