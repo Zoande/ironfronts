@@ -304,6 +304,29 @@ describe('technology progression', () => {
     expect(parseGameState(ctx.state).countries[1].technologies?.mediumTank).toBe(2);
   });
 
+  it('grants saved campaigns Transport Ships Level I and refunds redundant research once', () => {
+    const { state } = fixture();
+    const country = state.countries[1];
+    country.technologies = { ...initialTechnologyLevels(), navy: 0 };
+    country.researchSlots = [
+      { branch: 'navy', targetLevel: 1, progressHours: 0.5, totalHours: 1 },
+      { branch: 'submarine', targetLevel: 1, progressHours: 0.1, totalHours: 0.25 },
+    ];
+    const before = { ...country.stockpile };
+    const restored = parseGameState(state);
+    const migrated = restored.countries[1];
+    expect(migrated.technologies).toMatchObject({ navy: 1, battleship: 0, destroyer: 0, submarine: 0 });
+    expect(migrated.stockpile).toMatchObject({ funds: before.funds + 200, metal: before.metal + 40 });
+    expect(migrated.researchSlots).toEqual([null, country.researchSlots[1]]);
+    expect(parseGameState(restored).countries[1].stockpile).toEqual(migrated.stockpile);
+
+    migrated.technologies!.navy = 3;
+    migrated.researchSlots![0] = { branch: 'navy', targetLevel: 4, progressHours: 1, totalHours: 16 };
+    const upgraded = parseGameState(restored).countries[1];
+    expect(upgraded.technologies?.navy).toBe(3);
+    expect(upgraded.researchSlots).toEqual(migrated.researchSlots);
+  });
+
   it('refunds retired facility research once and preserves ongoing unit research', () => {
     const ctx = fixture();
     const before = ctx.state.countries[1].stockpile;

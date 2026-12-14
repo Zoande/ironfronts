@@ -399,8 +399,7 @@ describe('native fleet and stealth rules', () => {
     c.state.provinceBuildings[10].shipyard = 1;
     Object.assign(country.stockpile, { funds: 2_500, manpower: 1_000, metal: 500, oil: 100 });
     expect(queueUnit(c, 10, 'submarine', 1)).toMatchObject({ ok: false, reason: 'Requires Submarines Level 1.' });
-    expect(applyCommand(c, { type: 'research', countryId: 1, branch: 'navy' }).ok).toBe(true);
-    stepTechnology(c.state.countries, 1);
+    expect(country.technologies.navy).toBe(1);
     expect(producibleUnits(c, 10, 1)).not.toContain('submarine');
     expect(applyCommand(c, { type: 'research', countryId: 1, branch: 'submarine' }).ok).toBe(true);
     stepTechnology(c.state.countries, 0.25);

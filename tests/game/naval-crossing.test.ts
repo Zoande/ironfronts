@@ -14,7 +14,7 @@ import { makeGroup, type ArmyStack } from '../../src/game/units/army';
 import { validateWorldState } from '../../src/game/state-invariants';
 import { orderRouteForClient } from '../../apps/game-server/src/projection';
 import { stepAirMovement } from '../../src/game/air/operations';
-import { initialTechnologyLevels, startResearch, stepTechnology } from '../../src/game/technology';
+import { initialTechnologyLevels } from '../../src/game/technology';
 import { advanceQueuedArmyOrders, applyCommand } from '../../src/game/commands';
 
 /** Stride-8 connection record helper: [x1,y1,x2,y2,medium,0,0,0]. */
@@ -73,20 +73,13 @@ function ctx(army: ArmyStack): SimContext {
 }
 
 describe('naval crossing (embark / at sea / disembark)', () => {
-  it('locks ferry routes and open-water orders until Transport Ships is researched', () => {
+  it('can embark on day one with Level I Transport Ships', () => {
     const army = seaArmy();
     const c = ctx(army);
     const country = c.state.countries[1];
     country.technologies = initialTechnologyLevels();
-    Object.assign(country.stockpile, { funds: 200, metal: 40 });
     Object.assign(c.world, { provinceAt: (x: number) => x < 100 ? 10 : x > 900 ? 20 : -1 });
-    expect(issueMoveOrder(c, army.id, 1000, 0).ok).toBe(false);
-    expect(issueMoveOrder(c, army.id, 500, 0)).toMatchObject({
-      ok: false, reason: 'Research Transport Ships to move land armies by sea.',
-    });
-    expect(startResearch(country, 'navy').ok).toBe(true);
-    expect(issueMoveOrder(c, army.id, 1000, 0).ok).toBe(false);
-    stepTechnology(c.state.countries, 1);
+    expect(country.technologies.navy).toBe(1);
     expect(issueMoveOrder(c, army.id, 1000, 0).ok).toBe(true);
     stepMovement(c, 1);
     expect(army.status).toBe('embarking');

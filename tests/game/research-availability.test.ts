@@ -27,7 +27,7 @@ describe('sequential research', () => {
 describe('level-one campaign unlocks', () => {
   it.each([
     ['militia', 1], ['lightFighter', 5], ['antiAir', 10], ['destroyer', 10], ['submarine', 15],
-    ['mediumBomber', 30], ['cruiser', 30], ['heavyBomber', 60], ['navalBomber', 60], ['battleship', 60], ['navy', 60],
+    ['mediumBomber', 30], ['cruiser', 30], ['heavyBomber', 60], ['navalBomber', 60], ['battleship', 60],
   ] as const)('starts %s unresearched and unlocks it after %i real minutes', (branch, minutes) => {
     const { state } = fixture();
     const country = state.countries[1];

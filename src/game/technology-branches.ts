@@ -5,6 +5,7 @@ export type TechnologyBranch = (typeof TECHNOLOGY_BRANCHES)[number];
 export type TechnologyLevels = Record<TechnologyBranch, number>;
 
 export const TECHNOLOGY_MAX_LEVEL = 8;
+export const STARTING_TRANSPORT_LEVEL = 1;
 const TECHNOLOGY_LEVEL_CAPS: Partial<Record<TechnologyBranch, number>> = {
   infantry: 7,
   militia: 4,
@@ -29,7 +30,7 @@ export function initialTechnologyLevels(mode: 'campaign' | 'unlocked' = 'campaig
   return {
     infantry: 1, armoredCar: 1, artillery: 1, lightTank: 1, mediumTank: 1, heavyTank: 1,
     militia: startingUnlock, antiAir: startingUnlock,
-    navy: startingUnlock, battleship: startingUnlock, destroyer: startingUnlock, submarine: startingUnlock, cruiser: startingUnlock,
+    navy: STARTING_TRANSPORT_LEVEL, battleship: startingUnlock, destroyer: startingUnlock, submarine: startingUnlock, cruiser: startingUnlock,
     lightFighter: startingUnlock, mediumBomber: startingUnlock, heavyBomber: startingUnlock, navalBomber: startingUnlock,
   };
 }
