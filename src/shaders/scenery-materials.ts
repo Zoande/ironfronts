@@ -15,7 +15,7 @@ export const scenerySwatches = {
   ochre: 0xd68d1d, line: 0xf2dda0, sunbleached: 0xc9bb94, tar: 0x30353b,
   pennant: 0xc33c28, cable: 0x343a3a, seat: 0x543b32, khaki: 0x8a8550,
   frond: 0x42633c, clay: 0xb98c66, eave: 0x6e3522, plaster: 0xf2dbae,
-  shadow: 0x605944, rubber: 0x242522, block: 0x857a66, rope: 0xcca466,
+  shadow: 0x605944, rubber: 0x242522, block: 0x857a66, rope: 0xcca466, verge: 0x9ca85e,
 } as const;
 export const M = Object.fromEntries(Object.keys(scenerySwatches).map((name, id) => [name, id])) as Record<keyof typeof scenerySwatches, number>;
 const triples = Object.values(scenerySwatches).map(hex => [16, 8, 0].map(k => (((hex >> k) & 255) / 255).toFixed(4)));

@@ -137,6 +137,10 @@ fn propVertex(input: PropVertexInput, @builtin(instance_index) index: u32) -> Pr
       local.y += max(0.0, cos(beat * 10.0) * k * cos(beat)) * 0.114 / size.y;
     }
   }
+  if (id == ${M.road}u) {
+    // Restore design space even on a compacted runway.
+    spray = vec3f(local.xz * vec2f(52.,select(22.,23.,size.z>size.x*.433)),0.);
+  }
   local *= size;
   normal = normalize(normal / size);
   var offset = spinY(local, angle);
@@ -146,6 +150,11 @@ fn propVertex(input: PropVertexInput, @builtin(instance_index) index: u32) -> Pr
     let bend = min(1.0, local.y * 0.14);
     let ripple = select(0.0, (.015+.038*spray.z)*sin(wave*2.71+local.x*1.15+local.z*.82), isLeaf(id));
     offset += vec3f(sway * bend * ((0.039 + 0.061 * sin(wave)) * bend + ripple), 0.0).xzy;
+  }
+  if(id == ${M.verge}u && local.y < 0.) {
+    let edge = heightAt((centre+offset.xz)/uniforms.map.xy);
+    offset.y = min(-.12,edge-ground-.29);
+    normal = normalize(vec3f(normal.x,normal.y/max(.63,-offset.y*1.83),normal.z));
   }
   let p = vec3f(centre + vec2f(copyOffset,0.0), ground).xzy + offset;
   let maxRange = min(sceneryRange(),select(3250.0, 3020.0, kind == 0u));
@@ -225,7 +234,42 @@ fn propFragment(input: PropVertexOutput) -> @location(0) vec4f {
     let timber = id == ${M.bark}u || id == ${M.wood}u || id == ${M.oak}u || id == ${M.fence}u;
     if (detail > 0.001 && !window) {
       let patina = detailMap(st + input.seed * 5.4, 9, 6.62, footprint);
-      color *= 1.0 + detail * (patina.b - 0.51) * 0.51;
+      let slab = id == ${M.concrete}u;
+      let strip = id == ${M.road}u;
+      let earth = id == ${M.turf}u || id == ${M.verge}u;
+      if (earth) {
+        let grass = detailMap(st + input.local.y * vec2f(.32,.68),0,4.76,footprint);
+        let coverNoise = detailMap(st+input.seed*36.,9,12.61,footprint).b;
+        let cover = clamp(.52 + .85 * (grass.b-.44) + .62 * (coverNoise-.31), 0., 1.);
+        let soil = vec3f(.64,.484,.284);
+        color = mix(color, mix(soil, color * vec3f(.88,1.016,.86),cover) *
+          (.86 + (grass.b-.38)*.75 + .23*patina.r),detail);
+      } else if (slab || strip || id == ${M.granite}u) {
+        // Low-contrast aggregate. The large patch map alone reads as
+        // pits in a slab, particularly under a low afternoon sun.
+        let sand = detailMap(st,1,1.19,footprint);
+        let grain = (sand.b-.44)*.42 + (patina.b-.37)*.205;
+        var weathering = 1.073 + grain;
+        if(slab && n.y > .83) {
+          let cell = st / vec2f(3.12,2.78) + .5;
+          let gap = abs(fract(cell)-.5);
+          let joint = smoothstep(.482-.16*footprint,.498,max(gap.x,gap.y));
+          weathering *= .958+.093*noiseHash(floor(cell)+input.seed)-joint*.232;
+        }
+        if(strip && n.y > .83) {
+          let uv = abs(input.spray.xy-vec2f(0.,6.3));
+          // Weathered wheel paths fade by the time the aircraft turns.
+          let rubber = detailMap(input.spray.xy*vec2f(.37,3.8),9,4.3,footprint).b;
+          let contact = smoothstep(5.,17.,uv.x)*(1.-smoothstep(19.,23.,uv.x));
+          let tracks = 1.-smoothstep(.017,.47,abs(uv.y-.89)+rubber*.21);
+          let shoulder = smoothstep(2.94,3.71,uv.y);
+          weathering *= 1.02 - (.05+.27*contact)*tracks*(.51 +rubber*.89) + .23*shoulder;
+          weathering -= .07 * smoothstep(.484,.5,abs(fract(uv.x/4.28)-.5));
+        }
+        color *= mix(1., weathering, detail);
+      } else {
+        color *= 1.0 + detail * (patina.b - 0.51) * 0.45;
+      }
       if (timber) {
         color *= mix(1.0, 0.69 + detailMap(st, 4, 2.1, footprint).r * 0.79, detail);
       }

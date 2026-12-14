@@ -1,6 +1,7 @@
 import { M } from '../../shaders/scenery-materials';
 import { cargo, facade, hall, lightPost } from './architecture';
-import { garden, GRADE, sash, terrace } from './grounds';
+import { garden, GRADE, sash } from './grounds';
+import { airfieldBed, serviceIsland, turningCourts } from './apron';
 import { Kit, type Point } from './kit';
 import { handcart } from './steelwork';
 
@@ -51,7 +52,8 @@ function strip(b: Kit, grass: boolean, fuelCourt: boolean): void {
     b.box(x, 0.06, 0.74, 0.115, 0.029, 2.89, M.line);
   }
   if (fuelCourt) {
-    for (const s of [-1, 1]) b.post(20.84 * s, 0, -0.46, 2.38, 0.073, M.granite, 12);
+    serviceIsland(b);
+    turningCourts(b);
     if (b.fine) for (let i = 0; i < 3; i++) {
       b.post(23.98, 0.01, -4.62 - i * 0.95, 0.39, 1.04, M.copper);
       b.post(23.98, 0.37, -4.62 - i * 0.95, 0.397, 0.19, M.line);
@@ -142,7 +144,7 @@ function tower(b: Kit, masonry: boolean): void {
 
 function field(b: Kit, level: number, factory: boolean): void {
   const depth = factory ? 23 : 22;
-  terrace(b, 0, 0, 51.9, depth - 0.19, M.olive);
+  airfieldBed(b, depth);
   b.place(0, GRADE, 0, 0, 1, () => {
     windsock(b, depth);
     strip(b, !factory && level === 1, level >= 3);
