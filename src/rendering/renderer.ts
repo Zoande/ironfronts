@@ -1313,6 +1313,7 @@ export class WorldRenderer {
     const site = locateBerth(anchor,!!port,occupied,{
       width, land:(x,z)=>this.provinceIdAtWorld(x,z),
       clear:(x,z,h,k)=>this.clearGroundPose(x,z,h,k),
+      space:(x,z,h,w,l)=>this.groundClearance.clearDeck(x,z,h,w,l),
       height:(x,z)=>this.sampleHeight(x,z),
     },this.navalModelWater,this.gates,this.districts?.hidden.buildings,this.districts?.lots);
     if(port && !occupied.length)this.staticQuays.set(port,site);

@@ -422,6 +422,10 @@ export function createArmyPresentation(
         Object.assign(armyMotion,marker,{targetX:marker.x,targetZ:marker.z,remainingMs:0});
         if(selected && selectedArmyIds.size===1)selectedCenter=armyMotion;
         if (pierCount < 256) writeGangway(embarkationPiers, pierCount++, crossing);
+        if (site.platform && pierCount<256) {
+          embarkationPiers.set([site.stage.x,site.stage.z,5,16,site.height+.064,1,0,site.heading,
+            0,0,crossing.now,0,0,0,0,0],16*pierCount++);
+        }
       }
       const squadron = squadrons.get(army.id);
       const sortie = squadron && projectFlight(flightMotion,army,squadron,renderer,armyMotionRaw,motionNow,
@@ -717,7 +721,9 @@ export function createArmyPresentation(
               const target = shorePoint(site, -apron - 6 - row * 8, lane * (unloading ? 6.4 : 3.2));
               const gate = shorePoint(site, -apron, 0);
               const radius = Math.hypot(...contactSize(group.kind,group.design));
-              const legal = nearestClearSlot({ ...target, heading }, { ...target, heading },
+              const bay = passengers===1 ? 0 : (passenger%2 ? 4.5 : -4.5);
+              const legal = site.platform ? { ...shorePoint(site,-8,bay),heading }
+                : nearestClearSlot({ ...target, heading }, { ...target, heading },
                 (qx,qz,h,pad)=>renderer.clearGroundPose(qx,qz,h,group.kind,pad,group.design)
                   && assigned.every(other=>wrappedDistance(qx,qz,other.x,other.z,routeWidth)>radius+other.radius+.5))
                 ?? { ...gate, heading };

@@ -87,3 +87,46 @@ it('uses a broadside when a transport cannot turn and looks past blocked slipway
   expect(island.mooring(fixed.berth.x,fixed.berth.z)).toBe(true);
   expect(shorePoint(fixed,fixed.length,0).x).toBeCloseTo(fixed.berth.x);
 });
+
+it('builds a dry staging apron on an islet and avoids facing into a building', async()=>{
+  const {islandLanding}=await import('../../src/rendering/shore-transfer');
+  const shore={land:(x:number,z:number)=>Math.hypot(x,z)<4,water:(x:number,z:number)=>Math.hypot(x,z)>20,
+    height:()=>.84,clear:(_x:number,_z:number,_yaw:number,k:number)=>k===0,
+    space:(_x:number,z:number)=>z>2};
+  const anchor={x:0,z:0};
+  expect(findTransferSite(anchor,true,shore,[],0)).toBeNull();
+  const landing=islandLanding(anchor,shore,[],0)!;
+  expect(landing.platform).toBe(true);
+  expect(landing.stage.z).toBeGreaterThan(2);
+  expect(shore.land(landing.stage.x,landing.stage.z)).toBe(false);
+  const tie=shorePoint(landing,-13.8,0);
+  expect(shore.land(tie.x,tie.z)).toBe(true);
+  expect(shore.water(landing.berth.x,landing.berth.z)).toBe(true);
+  expect(islandLanding(anchor,{...shore,land:()=>false},[],0)).toBeNull();
+});
+
+it('limits a small landing to two waiting bays and hands off a long queue in both directions',async()=>{
+  const {passengerLeg}=await import('../../src/rendering/shore-convoy');
+  const landing={...findTransferSite({x:50,z:8},false,surfaces,[],500)!,platform:true};
+  const queue={...shorePoint(landing,-8,4.5),heading:0};
+  for(const unloading of [false,true]){
+    const c={site:landing,level:3,progress:unloading?1:0,duration:20_000,unloading,now:1};
+    const legs=Array.from({length:6},(_,i)=>passengerLeg(c,queue,i,6,false,.35,()=>0));
+    expect(legs.filter(leg=>leg.start.visible)).toHaveLength(2);
+    expect(legs[0].a).toBeCloseTo(landing.height+.064);
+    for(let i=0;i<6;i++) {
+      const poses=Array.from({length:61},(_,n)=>transferActor(landing,queue,i,6,false,n/60,c.duration,unloading,.35,3));
+      expect(poses.some(p=>p.visible && p.wave>.1 && p.wave<.9)).toBe(true);
+    }
+  }
+});
+
+it('checks timber over water against the same visible scenery as the road columns',async()=>{
+  const {GroundClearance}=await import('../../src/rendering/ground-clearance');
+  const world={width:64,height:64,wrapX:false};
+  const buildings=Float32Array.of(11,24,7,5,6,0,0,1);
+  const surface=new GroundClearance(world,world,new Uint8Array(64*64*2),new Float32Array(),buildings);
+  expect(surface.clear(32,32,0,6)).toBe(false);
+  expect(surface.clearDeck(32,32,0,9.52,8)).toBe(true);
+  expect(surface.clearDeck(18,30,0,9.52,8)).toBe(false);
+});

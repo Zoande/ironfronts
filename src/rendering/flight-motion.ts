@@ -330,7 +330,10 @@ export class FlightMotion {
     }
     // Account for obstacles along the actual leg, including a diversion
     // in the middle of a bank. Only use scenery the player can already see.
-    const rolling = stage === 'arrival' && p.now + duration - since - index * spacing >= -2;
+    // Keep checking the swept wings until the end of the leg is over
+    // the graded approach. A wide airframe can still clip the last row
+    // of trees while turning into a short runway.
+    const rolling = stage === 'arrival' && p.now + duration - since - index * spacing >= -1.52;
     if (p.obstruction && goal.flying > .29 && !rolling) {
       const dx=wrappedDeltaX(start.x,goal.x,p.width), dz=goal.z-start.z;
       const r=goal.size*(kind===14?4.6:6.8)+2.48;

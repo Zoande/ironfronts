@@ -107,7 +107,7 @@ export function passengerLeg(crossing: Crossing, queue: GroundPose, index: numbe
   const start = sample(progress), end = sample(later(crossing));
   // A freshly observed operation starts at its projected progress. For a
   // column already on screen keep its exact pose while making for the queue.
-  if (!unloading && approach && start.onLand) {
+  if (!site.platform && !unloading && approach && start.onLand) {
     const {motion,key,width,group,clear}=approach;
     const previous=motion.current(key,crossing.now);
     const lane=boardingLane(site,level);
@@ -129,7 +129,7 @@ export function passengerLeg(crossing: Crossing, queue: GroundPose, index: numbe
     }
   }
   const grade = (at: typeof start) => {
-    if (!at.onLand) return at.deck;
+    if (site.platform || !at.onLand) return at.deck;
     const gate = shorePoint(site, -(site.apron ?? 0), 0);
     const approach = Math.min(1, Math.hypot(at.x - gate.x, at.z - gate.z) / 3.65);
     return at.deck + (Math.max(.7, height(at.x, at.z)) - at.deck) * approach;

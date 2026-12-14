@@ -26,7 +26,53 @@ fn transferProp(vertex:u32,m:ArmyModel,copy:f32)->ModelOut {
   var size=vec3f(0);
   var off=vec3f(0);
   var local=vec3f(0);
-  if(m.a.z==4.){
+  if(m.a.z==5.){
+    // Timber loading apron. Independently striped bays lie on the two
+    // sides of the through lane, with fenders, mooring posts and lights.
+    let side=select(-1.,1.,part%2u==1u);
+    let far=part%4u>=2u;
+    if(part<40u){
+      size=vec3f(9.359,.15,.194);
+      off=vec3f(0.,-.15,.20+f32(part)*.4);
+      tint=oak*(.87+.246*fract(f32(part)*.61803));
+    }else if(part<60u){
+      let u=f32((part-40u)/2u)/9.;
+      size=vec3f(.22,1.66,.214);
+      off=vec3f(9.*side,-1.47,.29+u*15.42);
+      tint=frame;
+    }else if(part<64u){
+      size=vec3f(.184,.233,7.99);
+      off=vec3f(select(9.34,4.41,far)*side,-.355,8.);
+      tint=iron;
+    }else if(part<80u){
+      let col=f32((part-64u)/2u);
+      size=vec3f(.128,.25,.71);
+      off=vec3f(side*9.39,-.059,1.+2.*col);
+      tint=select(iron,stripe,far);
+    }else if(part<96u){
+      let col=f32((part-80u)/2u);
+      size=vec3f(.061,.012,.482);
+      off=vec3f(side*4.52,.012,1.+2.*col);
+      tint=ivory;
+    }else if(part<100u){
+      size=vec3f(2.94,.014,.078);
+      off=vec3f(side*5.96,.014,select(.59,15.41,far));
+      tint=stripe;
+    }else if(part<104u){
+      size=vec3f(.095,.963,.096);
+      off=vec3f(side*8.935,.953,select(.266,15.734,far));
+      tint=frame;
+    }else if(part<108u){
+      size=vec3f(.171,.21,.172);
+      off=vec3f(side*8.935,2.073,select(.266,15.734,far));
+      tint=vec3f(.976,.76,.306);
+    }else{
+      size=vec3f(.256,.057,.257);
+      off=vec3f(side*8.935,2.34,select(.266,15.734,far));
+      tint=iron;
+    }
+    local=off+v*size+vec3f(0,m.b.x,0);
+  }else if(m.a.z==4.){
     // Dockhand and handcart. The grade follows the same hinge and wave
     // sample as the boards. Distance drives the steps even when backing up.
     let phase=fract(m.c.w+clamp(time-m.c.z,0.,.46)*m.d.x);

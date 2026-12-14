@@ -1,7 +1,7 @@
 import { STRUCTURE_ID, STRUCTURES } from '../../../unit-art/scene/catalog';
 import { wrappedDeltaX, wrappedDistance } from '../../game/geometry';
 import type { NavalModelWater } from '../naval-model-placement';
-import { findTransferSite, pierReach, type Surfaces, type TransferSite } from '../shore-transfer';
+import { findTransferSite, islandLanding, pierReach, type Surfaces, type TransferSite } from '../shore-transfer';
 import { lotPoint, operatingTier, type FacilityLot } from './districts';
 import { GRADE } from './grounds';
 import { QUAY, WHARF } from './waterfront';
@@ -96,13 +96,14 @@ export function workingBerth(anchor: Point, coast: Coast, occupied: readonly Poi
 
 /** One entry point for the client and the campaign-wide clearance audit. */
 export function locateBerth(anchor: Point, quay: boolean, occupied: readonly Point[],
-  world: Pick<Coast,'width'|'land'> & Pick<Surfaces,'height'|'clear'>,
+  world: Pick<Coast,'width'|'land'> & Pick<Surfaces,'height'|'clear'|'space'>,
   water: NavalModelWater, gates: readonly Gate[], hidden?: Uint8Array, lots?: Iterable<FacilityLot>) {
-  const { width, land, height, clear } = world;
+  const { width, land, height, clear, space } = world;
   const fits = (x:number,z:number) => water.fitsHull(x,z,14.5);
   const mooring = (x:number,z:number,heading:number) => water.fitsMooring(x,z,heading);
-  const surfaces:Surfaces={land:(x,z)=>land(x,z)>=0,clear,water:fits,mooring,height};
+  const surfaces:Surfaces={land:(x,z)=>land(x,z)>=0,clear,space,water:fits,mooring,height};
   return workingBerth(anchor,{width,land,fits,mooring},occupied,gates,hidden,lots)
     ?? water.channels?.landing(anchor,quay,surfaces,occupied)
-    ?? findTransferSite(anchor,quay,surfaces,occupied,width);
+    ?? findTransferSite(anchor,quay,surfaces,occupied,width)
+    ?? (quay ? islandLanding(anchor,surfaces,occupied,width) : null);
 }

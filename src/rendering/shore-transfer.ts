@@ -11,6 +11,8 @@ export interface TransferSite {
   apron?:number;
   /** A river landing sits on the local graded channel, above the sea. */
   waterLevel?: number;
+  /** A pile-supported apron extends a small island's usable dry land. */
+  platform?: boolean;
   /** Limited swing room. Keep the broadside at its tested position. */
   sheltered?:boolean;
   source?:'shipyard'|'quay'|'wharf';
@@ -19,6 +21,7 @@ export interface Surfaces {
   land:(x:number,z:number)=>boolean;
   clear:(x:number,z:number,heading:number,kind:number)=>boolean;
   water:(x:number,z:number)=>boolean;
+  space?:(x:number,z:number,heading:number,halfWidth:number,halfLength:number)=>boolean;
   mooring?:(x:number,z:number,heading:number)=>boolean;
   height:(x:number,z:number)=>number;
 }
@@ -56,7 +59,8 @@ export function findTransferSite(anchor:Point,quay:boolean,surface:Surfaces,occu
         if(!surface.land(stage.x,stage.z) || !surface.clear(stage.x,stage.z,heading,6))continue;
         const height = Math.max(.73,surface.height(stage.x,stage.z));
         const needed = pierReach(height);
-        let setbackRisk=0;
+        const mid=setback*.5;
+        let setbackRisk = surface.space && !surface.space(stage.x+mid*dx,stage.z+mid*dz,heading,2.7,mid+1) ? 5 : 0;
         for(let d=3;d<setback-1;d+=3) {
           const y = surface.height(stage.x+dx*d,stage.z+dz*d);
           setbackRisk = Math.max(setbackRisk,y-height);
@@ -100,6 +104,39 @@ export function findTransferSite(anchor:Point,quay:boolean,surface:Surfaces,occu
     if(bestCost<distance*1.45+64)break;
   }
   return best;
+}
+
+/** When even a single vehicle cannot stand on a small islet, start
+ * with a foot-sized dry connection, extend a loading apron towards
+ * open water, and check the whole ship at its far end. */
+export function islandLanding(anchor: Point, surface: Surfaces,
+  occupied: readonly Point[], width: number): TransferSite | null {
+  let fallback: TransferSite | null = null;
+  for (let distance=0;distance<=12;distance+=1.5) {
+    const samples=distance ? 16 : 1;
+    for (let k=0;k<samples;k++) {
+      const angle=k*2*Math.PI/samples;
+      const x=anchor.x+Math.sin(angle)*distance, z=anchor.z-Math.cos(angle)*distance;
+      if (!surface.land(x,z) || !surface.clear(x,z,0,0)) continue;
+      const height=Math.max(1.47,surface.height(x,z)+.23);
+      for (let i=0;i<32;i++) {
+        const heading=i*Math.PI/16, dx=Math.sin(heading), dz=-Math.cos(heading);
+        const stage={x:x+dx*13.8,z:z+dz*13.8};
+        if (surface.land(stage.x,stage.z) || surface.land(x+dx*7,z+dz*7)) continue;
+        for (let length=Math.max(11,pierReach(height));length<34;length+=2) {
+          const berth={x:stage.x+dx*length,z:stage.z+dz*length};
+          if (surface.land(berth.x,berth.z)) break;
+          if (!surface.water(berth.x,berth.z)) continue;
+          if (occupied.some(p=>wrappedDistance(p.x,p.z,berth.x,berth.z,width)<32)) continue;
+          const site={stage,berth,heading,length,height,quay:true,platform:true};
+          if(!surface.space || surface.space(stage.x-8*dx,stage.z-8*dz,heading,9.52,8))return site;
+          fallback ??= site;
+          break;
+        }
+      }
+    }
+  }
+  return fallback;
 }
 
 const clamp=(t:number)=>Math.max(0,Math.min(1,t));
@@ -203,6 +240,15 @@ export function transferActor(site: TransferSite, queue: Point, index: number, c
     road = 1 - ease((t - .72) / .28);
     heading = turn(turn(parked, inbound, steering), approach + Math.PI, ease((t - .70) / .23));
   }
+  // Two parallel bays share a compact jetty. The next representative
+  // appears at the back only after the previous one has cleared its bay.
+  const neighbor=index-2;
+  let visible=drop<1;
+  if(site.platform && neighbor>=0) {
+    const other=passageWindow(neighbor,count,foot,durationMs,unloading,ramp);
+    visible=visible && (unloading ? elapsed<other.begin+other.duration*.63
+      : elapsed>other.begin+other.duration*.5);
+  }
   const onLand = road < 1;
   const point = shorePoint(site, along, side);
   const x = point.x + (queue.x - gate.x) * (1 - road);
@@ -211,7 +257,7 @@ export function transferActor(site: TransferSite, queue: Point, index: number, c
   const run = ease((along + 1.53) / 3.06) * (1 - ease((along - ramp + 1.53) / 3.06));
   const pitch = foot || !run ? 0 : (unloading ? -1 : 1) * run * Math.atan2(deck - shore, ramp);
   return { x, z, heading, wave: site.waterLevel === undefined ? contact : 0, deck: shore + (deck - shore) * contact,
-    pitch, onLand, drop, visible: drop < 1,
+    pitch, onLand, drop, visible,
     crate: foot && !lead && drop < .08 && t > .01 && t < .99 };
 }
 

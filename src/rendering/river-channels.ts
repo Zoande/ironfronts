@@ -131,7 +131,8 @@ export class RiverChannels {
           const height=Math.max(.73,surface.height(stage.x,stage.z));
           const reach=pierReach(height,s.y);
           if(length-3.13<(reach-3.13)*.81 || !surface.clear(stage.x,stage.z,heading,6))continue;
-          const price=score+Math.max(0,reach-length)*5;
+          const clear=surface.space?.(s.x+nx*length*.5,s.z+nz*length*.5,heading,2.7,length*.5);
+          const price=score+Math.max(0,reach-length)*5+(clear===false ? 175 : 0);
           if(price>=cost)continue;
           cost=price;
           best={stage,berth:{x:s.x,z:s.z},heading,length,height,quay,sheltered:true,waterLevel:s.y};

@@ -110,6 +110,27 @@ function trolley(ctx:CanvasRenderingContext2D, r:Float32Array, i:number, age:num
   ctx.fill();
 }
 
+function islandApron(ctx: CanvasRenderingContext2D) {
+  ctx.fillStyle='#18202aaf';
+  ctx.fillRect(-9.5,0,19.5,16.5);
+  for(let i=0;i<40;i++){
+    ctx.fillStyle=i%3===0 ? '#826247' : '#9d7954';
+    ctx.fillRect(-9.36,.4*i,18.72,.395);
+  }
+  for(const s of [-1,1]){
+    for (let i=0;i<8;i++){
+      ctx.fillStyle='#eddbba';
+      ctx.fillRect(s*4.52-.061,2*i+.5,.122,1);
+      ctx.fillStyle=i%2 ? '#373333' : '#ddb041';
+      ctx.fillRect(s*9.39-.16,2*i+.29,.32,1.42);
+    }
+    for(const z of [.29,15.71]){
+      ctx.fillStyle='#ffc157';
+      ctx.fillRect(s*8.935-.23,z-.23,.46,.46);
+    }
+  }
+}
+
 function gangway(ctx: CanvasRenderingContext2D, ramp:number, open:number, beach:boolean) {
   const hinge=Math.max(0,ramp-Math.min(8.47,.69*ramp));
   const shortening=Math.cos(.94*(1-open));
@@ -179,6 +200,7 @@ export function paintWork(ctx:CanvasRenderingContext2D, view: MapView, x: number
   if (!kind) sandbags(ctx,now-r[i+4]);
   else if(parcel)crate(ctx,0,-.396,.546,.388);
   else if(kind===4)trolley(ctx,r,i,age);
+  else if(kind===5)islandApron(ctx);
   else gangway(ctx,r[i+3],r[i+11]*(1-t)+r[i+12]*t,kind===2);
   ctx.restore();
 }

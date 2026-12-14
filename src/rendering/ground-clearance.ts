@@ -173,14 +173,24 @@ export class GroundClearance {
   }
 
   clear(x:number,z:number,heading:number,kind:number,pad=0,design?: Design,parked=false):boolean{
-    const [w,l]=contactSize(kind,design,parked),a=w+pad,b=l+pad;
+    const [w,l]=contactSize(kind,design,parked);
+    return this.clearRect(x,z,heading,w+pad,l+pad,true);
+  }
+
+  /** The footprint of a pier can span water. Its piles and lane must
+   * still avoid the same buildings and trunks as a vehicle on a road. */
+  clearDeck(x:number,z:number,heading:number,halfWidth:number,halfLength:number):boolean {
+    return this.clearRect(x,z,heading,halfWidth,halfLength,false);
+  }
+
+  private clearRect(x:number,z:number,heading:number,a:number,b:number,dry:boolean):boolean {
     const c=Math.cos(heading),s=Math.sin(heading);
     const rx=Math.abs(c)*a+Math.abs(s)*b,rz=Math.abs(s)*a+Math.abs(c)*b;
     const world=this.world;
     if(z-rz<0||z+rz>=world.height||(!world.wrapX&&(x-rx<0||x+rx>=world.width)))return false;
     x=((x%world.width)+world.width)%world.width;
     const pw=world.width/this.field.width,ph=world.height/this.field.height;
-    for(let j=Math.floor((z-rz)/ph);j<=Math.floor((z+rz)/ph);j++){
+    if(dry)for(let j=Math.floor((z-rz)/ph);j<=Math.floor((z+rz)/ph);j++){
       for(let i=Math.floor((x-rx)/pw);i<=Math.floor((x+rx)/pw);i++){
         const ix=(i+this.field.width)%this.field.width;
         if(this.coast[2*(j*this.field.width+ix)]>=128)continue;

@@ -9,6 +9,7 @@ IRONFRONTS_CANVAS=1 node scripts/qa/campaign/capture.mjs artifacts/flat europe l
 node scripts/qa/campaign/catalogue.mjs
 node scripts/qa/campaign/controls.mjs
 npm run check:flight-clearance
+npm run check:harbor-clearance
 ```
 
 To compare a fresh build with the same campaign before visual changes, run
