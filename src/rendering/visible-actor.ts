@@ -68,8 +68,10 @@ export function sampleActor(frame: ActorFrame, index: number, now: number,
   } else if((flags&8) && (!(flags&2) || (flags&2048) || (kind>=9 && kind<=12)) && ![0,5,7,11].includes(kind)){
     heading=records[i+11];
   }
-  const ground=isShipKind(kind) ? .35 : Math.max(.35,terrain(point.x,point.z));
-  const root=support===SUPPORT.cargo ? .35+poses![offset+2]
+  const river=support===SUPPORT.river || (support===SUPPORT.cargo && poses![offset+3]===1);
+  const ground=isShipKind(kind) && !river ? .35 : Math.max(.35,terrain(point.x,point.z));
+  const root=support===SUPPORT.cargo ? (river?channel(0):.35)+poses![offset+2]
+    : river ? channel(0)
     : support===SUPPORT.flight || support===SUPPORT.ramp || support===SUPPORT.apron
     ? channel(0) : support===SUPPORT.chassis ? Math.max(.73,ground)+channel(2) : ground + flying*17;
   const height=Math.max(.12,root-ground+(plane ? size*(kind===14 ? 1.17 : 1.4) : .4));
@@ -110,6 +112,8 @@ export function lossFrame(frame: ActorFrame | undefined, now: number, terrain: H
     variants[n]=actor.design;
     if (isAircraftKind(kind)) {
       supports.set([SUPPORT.flight,size,size,0,root,flying,bank,pitch,root,flying,0,0],n*POSE_SIZE);
+    } else if(frame.poses?.[i*POSE_SIZE]===SUPPORT.river) {
+      supports.set([SUPPORT.river,0,0,0,root,0,0,0,root,0,0,0],n*POSE_SIZE);
     } else if(frame.poses?.[i*POSE_SIZE]===SUPPORT.chassis) {
       const o=i*POSE_SIZE;
       const age=Math.max(0,frame.synced===undefined ? (wallMs-frame.at)/1000 : now-frame.synced);

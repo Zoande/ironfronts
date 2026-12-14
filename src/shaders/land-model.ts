@@ -87,6 +87,7 @@ fn landModelVertex(
   let engaged = (flags & 8u) != 0u;
   let legTravel = select(0.0, clamp((uniforms.sunTime.w-model.d.w)/max(model.d.z,.0001),0.0,1.0),model.d.z>0.0);
   let attached=model.anchor.x==${SUPPORT.cargo}.;
+  let river=model.anchor.x==${SUPPORT.river}. || (attached && model.anchor.w>.5);
   let crossing=model.anchor.x==${SUPPORT.ramp}.;
   let pose=mix(model.first,model.last,legTravel);
   if(sortie){flight.z=select(pose.y,pose.y*(1.-descent*descent),falling);}
@@ -230,7 +231,7 @@ fn landModelVertex(
   }
   if(ship || attached){
     if(attached) { local+=vec3f(model.anchor.y,model.anchor.z,0); }
-    let attitude=deckSway(origin,(flags&64u)!=0u);
+    let attitude=deckSway(origin,river || (flags&64u)!=0u);
     let roll=attitude.x;let pitch=attitude.y;
     local=vec3f(local.x*cos(roll)-local.y*sin(roll),local.x*sin(roll)+local.y*cos(roll),local.z);
     localNormal=vec3f(localNormal.x*cos(roll)-localNormal.y*sin(roll),localNormal.x*sin(roll)+localNormal.y*cos(roll),localNormal.z);
@@ -277,7 +278,8 @@ fn landModelVertex(
   }
   if(chassis){ground+=pose.z;}
   if(crossing){ground=crossingGrade(model,pose);}
-  if(ship||attached){ground=SEA_LEVEL+oceanWaveHeight(centerXZ,1.0-bankAt(centerXZ/uniforms.map.xy));}
+  if(river){ground=pose.x;}
+  else if(ship||attached){ground=SEA_LEVEL+oceanWaveHeight(centerXZ,1.0-bankAt(centerXZ/uniforms.map.xy));}
   let clearance=select(select(.022,.028,aircraft),0.,ship);
   let aboveHatch=rotated.y+clearance-select(0.,pose.z*5.2,crossing);
   let worldPosition = vec3f(centerXZ.x + copyOffset + rotated.x, ground + aboveHatch, centerXZ.y + rotated.z);

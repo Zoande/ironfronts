@@ -1,3 +1,4 @@
+import { SUPPORT } from '../../shaders/actor-support';
 import { displayedYaw } from '../exchange-pose';
 import { createRaster, type MapView } from './map-view';
 
@@ -44,7 +45,8 @@ export function paintWash(ctx:CanvasRenderingContext2D, poses:Float32Array, o:nu
   if (!strength || half<.1) return;
   const control = (k:number) => (poses[o+4+k]*(1-t)+poses[o+8+k]*t)*half;
   const x=control(2), z=control(3);
-  const x2=x*.396*.66+control(0)*.34, z2=half*1.587*.15+control(1)*.85;
+  const narrow=poses[o]===SUPPORT.river;
+  const x2=narrow ? x*.396 : x*.396*.66+control(0)*.34, z2=half*1.587*.15+control(1)*.85;
   const length=Math.max(.1,Math.hypot(z-z2,x-x2));
   const acrossX=(z-z2)/length, acrossZ=(x2-x)/length;
   ctx.save();
@@ -59,12 +61,12 @@ export function paintWash(ctx:CanvasRenderingContext2D, poses:Float32Array, o:nu
     for(let i=1;i<=steps;i++){
       const along=a+(4.26-a)*i/steps;
       const t=Math.max(0,(along-.25)/4.01), u=1-t;
-      const spread=beam*Math.min(1,Math.max(0,(along+1.02)*1.61))+half*.173*(along+1.02);
+      const spread=beam*Math.min(1,Math.max(0,(along+1.02)*1.61))+half*(narrow?.019:.173)*(along+1.02);
       const px=3*u*t*t*x2+t*t*t*x+side*spread*(1+(acrossX-1)*t);
       const pz=(t>0 ? half*(u*u*u*.25+3*u*u*t*1.587)+3*u*t*t*z2+t*t*t*z : half*along)
         +side*spread*acrossZ*t;
       const dx=px-lastX,dz=pz-lastZ,d=Math.max(.001,Math.hypot(dx,dz));
-      const width=beam*(side ? 1.01+1.24*t : 1.92+1.16*t);
+      const width=beam*(side ? 1.01+1.24*t : 1.92+1.16*t)*(narrow?.62:1);
       const s=width*dz/d,c=-width*dx/d;
       ctx.save();
       ctx.globalAlpha=alpha*(side?.72:.69)*u;

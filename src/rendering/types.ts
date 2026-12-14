@@ -72,6 +72,7 @@ export interface WorldManifest {
     trees: BinaryBufferDescriptor;
     buildings: BinaryBufferDescriptor;
     sites?: BinaryBufferDescriptor;
+    channels?: BinaryBufferDescriptor;
     lamps: BinaryBufferDescriptor;
     barriers: BinaryBufferDescriptor;
     signs: BinaryBufferDescriptor;

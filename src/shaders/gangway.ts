@@ -30,7 +30,7 @@ fn transferProp(vertex:u32,m:ArmyModel,copy:f32)->ModelOut {
     // Dockhand and handcart. The grade follows the same hinge and wave
     // sample as the boards. Distance drives the steps even when backing up.
     let phase=fract(m.c.w+clamp(time-m.c.z,0.,.46)*m.d.x);
-    let wave=oceanWaveHeight(m.c.xy,1.-bankAt(m.c.xy/uniforms.map.xy));
+    let wave=oceanWaveHeight(m.c.xy,1.-bankAt(m.c.xy/uniforms.map.xy))*(1.-m.d.z);
     let ramp=m.a.w;
     let slope=(m.b.z+wave-m.b.x)/ramp;
     let run=smoothstep(.062,.44,min(phase,1.-phase));
@@ -104,7 +104,7 @@ fn transferProp(vertex:u32,m:ArmyModel,copy:f32)->ModelOut {
   }else{
     let ramp=m.a.w;
     let open=mix(m.c.w,m.d.x,t);
-    let wave=oceanWaveHeight(m.c.xy,1.-bankAt(m.c.xy/uniforms.map.xy));
+    let wave=oceanWaveHeight(m.c.xy,1.-bankAt(m.c.xy/uniforms.map.xy))*abs(m.d.z);
     let slope=(m.b.z+wave-m.b.x)/ramp;
     let hinge=max(0.,ramp-min(8.47,.69*ramp));
     let side=select(-1.,1.,part%2u==1u);

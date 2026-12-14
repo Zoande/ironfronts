@@ -403,7 +403,7 @@ export class UnitMap {
           ctx.translate(x,z);
           ctx.rotate(heading);
           ctx.globalAlpha*=alpha;
-          if(support===SUPPORT.vessel)paintWash(ctx,this.poses!,o,t,scene?.ambient(elapsed) ?? elapsed);
+          if(support===SUPPORT.vessel || support===SUPPORT.river)paintWash(ctx,this.poses!,o,t,scene?.ambient(elapsed) ?? elapsed);
           paintModel(ctx,sheet,{flags,elapsed:(flags & 10) ? elapsed : scene?.ambient(elapsed) ?? elapsed,phase:this.models[i+9],travelled,age:elapsed-this.models[i+10],
             attached,flight:flying},span,depth*(c+.58*s),depth*(.58*c-s),drop,bank);
           if(!attached && drop===0 && distance<196) {

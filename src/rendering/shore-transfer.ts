@@ -9,11 +9,13 @@ interface Point {x:number;z:number}
 export interface TransferSite {
   stage:Point; berth:Point; heading:number; length:number; height:number; quay:boolean;
   apron?:number;
+  /** A river landing sits on the local graded channel, above the sea. */
+  waterLevel?: number;
   /** Limited swing room. Keep the broadside at its tested position. */
   sheltered?:boolean;
   source?:'shipyard'|'quay'|'wharf';
 }
-interface Surfaces {
+export interface Surfaces {
   land:(x:number,z:number)=>boolean;
   clear:(x:number,z:number,heading:number,kind:number)=>boolean;
   water:(x:number,z:number)=>boolean;
@@ -24,8 +26,8 @@ interface Surfaces {
 /** Measure the shortest useful pier against both low and high decks.
  * Keep extra piles in the water when a cliff would make a short ramp
  * climb like a ladder. All positions are presentation-only. */
-export function pierReach(y: number): number {
-  const fall = Math.max(Math.abs(y - 1.61), Math.abs(y - 2.384));
+export function pierReach(y: number, waterLevel = .35): number {
+  const fall = Math.max(Math.abs(y - waterLevel - 1.254), Math.abs(y - waterLevel - 2.034));
   return Math.max(8, 3.13 + fall / .262);
 }
 
@@ -131,7 +133,7 @@ export function crossingClock(progress: number, durationMs: number, unloading: b
 export function boardingLane(site: TransferSite, level: number) {
   const ship = transportSize(level);
   const ramp = site.length - ship.beam * .5;
-  return { ramp, parking: site.length - STOW_X, deck: .35 + ship.deck + .058, shore: site.height + .064 };
+  return { ramp, parking: site.length - STOW_X, deck: (site.waterLevel ?? .35) + ship.deck + .058, shore: site.height + .064 };
 }
 
 export interface CrossingPose extends GroundPose {
@@ -208,7 +210,7 @@ export function transferActor(site: TransferSite, queue: Point, index: number, c
   const contact = clamp(along / ramp);
   const run = ease((along + 1.53) / 3.06) * (1 - ease((along - ramp + 1.53) / 3.06));
   const pitch = foot || !run ? 0 : (unloading ? -1 : 1) * run * Math.atan2(deck - shore, ramp);
-  return { x, z, heading, wave: contact, deck: shore + (deck - shore) * contact,
+  return { x, z, heading, wave: site.waterLevel === undefined ? contact : 0, deck: shore + (deck - shore) * contact,
     pitch, onLand, drop, visible: drop < 1,
     crate: foot && !lead && drop < .08 && t > .01 && t < .99 };
 }

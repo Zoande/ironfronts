@@ -30,7 +30,8 @@ struct ShadowOut {
   var local=corner*radii[min(family,3u)]*${TROOP_MODEL_SCALE};
   let travel=select(0.0,clamp((uniforms.sunTime.w-unit.d.w)/max(.0001,unit.d.z),0.0,1.0),unit.d.z>0.0);
   if(unit.anchor.x==${SUPPORT.chassis}.){local=corner*unit.anchor.yz*vec2f(1.59,1.31);}
-  let watercraft=unit.anchor.x==${SUPPORT.vessel}.;
+  let river=unit.anchor.x==${SUPPORT.river}.;
+  let watercraft=river || unit.anchor.x==${SUPPORT.vessel}.;
   let halfLength=max(1.,unit.anchor.z);
   let breadth=unit.anchor.y/halfLength;
   var current=vec2f(0.);
@@ -52,7 +53,7 @@ struct ShadowOut {
       let p1=vec2f(0.,1.587);
       // A long shoulder curve carries the bow wave into the prop wash.
       // Ease toward the old bearing without folding the inner bank over.
-      let p2=vec2f(mix(course.z*.396,course.x,.34),mix(1.587,course.y,.85));
+      let p2=vec2f(select(mix(course.z*.396,course.x,.34),course.z*.396,river),mix(1.587,course.y,.85));
       let a=mix(p0,p1,t);
       let b=mix(p1,p2,t);
       let c=mix(p2,course.zw,t);
@@ -63,7 +64,8 @@ struct ShadowOut {
       side=normalize(mix(side,vec2f(tangent.y,-tangent.x),smoothstep(.0,.91,t)*.84));
     }
     current=vec2f(width,aft);
-    local=(path+side*width)*halfLength;
+    let flare=select(1.,1.-.72*smoothstep(-.23,1.53,aft),river);
+    local=(path+side*width*flare)*halfLength;
   }
   let aircraft=(kind>=14u&&kind<=16u)||kind==19u;
   let sortie=unit.anchor.x==${SUPPORT.flight}.;
@@ -98,7 +100,10 @@ struct ShadowOut {
     grade=max(grade,seaSurface+.035);
     if((u32(unit.b.z)&16u)==0u){grade=mix(max(grade,pose.x+.02),grade,smoothstep(.0,.08,flight.z));}
   }
-  if (attached) { grade=SEA_LEVEL+oceanWaveHeight(origin,1.-bankAt(origin/uniforms.map.xy))+unit.anchor.z+.012; }
+  if (river) { grade=pose.x+.061; }
+  if (attached) {
+    grade=select(SEA_LEVEL+oceanWaveHeight(origin,1.-bankAt(origin/uniforms.map.xy)),pose.x,unit.anchor.w>.5)+unit.anchor.z+.012;
+  }
   if (crossing) { grade=crossingGrade(unit,pose)+.024-local.y*sin(pose.w); }
   if (unit.anchor.x==${SUPPORT.apron}.) { grade=pose.x+.012; }
   output.position=uniforms.viewProjection*vec4f(xz.x,grade,xz.y,1);
@@ -109,7 +114,7 @@ struct ShadowOut {
   if(crossing){output.alpha*=1.-smoothstep(.0,.47,pose.z);}
   if(aircraft){output.alpha*=1.0-.52*flight.z;}
   if(kind==18u){output.alpha=0.0;}
-  output.ship=select(0.0,1.0,ship);
+  output.ship=select(select(0.0,1.0,ship),2.,river);
   if(sortie){output.ship=3.;}
   if(ship){
     let wake=select(0.,unit.anchor.w,watercraft);
@@ -131,7 +136,8 @@ struct ShadowOut {
   if(input.ship>.5) {
     // Foam belongs to the observed ship and ends exactly at the bank.
     let xz=input.water.xy;
-    if(input.alpha<.004 || landAt(xz/uniforms.map.xy)>.41){discard;}
+    let water=select(1.-landAt(xz/uniforms.map.xy),waterwayAt(xz/uniforms.map.xy),input.ship>1.5);
+    if(input.alpha<.004 || water<.59){discard;}
     let time=uniforms.scene.x;
     let aft=input.uv.y;
     let beam=input.water.z;

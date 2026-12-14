@@ -2,6 +2,7 @@ import type { Design } from '../../unit-art/collection/catalog';
 import { hullSize } from '../../unit-art/collection/tonnage';
 import { wrappedDeltaX, wrappedDistance } from '../game/geometry';
 import { POSE_SIZE, SUPPORT } from '../shaders/actor-support';
+import type { RiverLeg } from './river-channels';
 import type { GroundPose } from './ground-clearance';
 import { displayedVessel, type VesselLeg } from './shore-transfer';
 
@@ -61,10 +62,13 @@ export class SeaTrails {
   private readonly paths = new Map<string,Track>();
 
   write(out:Float32Array,index:number,key:string,design:Design,leg:VesselLeg,
-    width:number,moving:boolean,moored:boolean) {
+    width:number,moving:boolean,moored:boolean,river?:RiverLeg) {
     const hull=hullSize(design);
     if(!hull)return;
     const now=leg.at, half=hull.length*.5;
+    // A ship at rest still needs its river level even with no visible wake.
+    if(river)out.set([SUPPORT.river,hull.beam*.5,half,0,river.first,3.16,0,4.26,
+      river.last,3.16,0,4.26],index*POSE_SIZE);
     let track=this.paths.get(key);
     const prev=track?.samples[0];
     const distance=prev ? wrappedDistance(prev.x,prev.z,leg.x,leg.z,width) : 0;
@@ -97,7 +101,13 @@ export class SeaTrails {
       if(track.samples.length>61)track.samples.pop();
     }
     const last=controls(end,track.samples,half,width);
-    out.set([SUPPORT.vessel,hull.beam*.5,half,track.strength,...first,...last],index*POSE_SIZE);
+    if(river){
+      // Compress the wake in narrow channels. Use the far tangent to
+      // reconstruct its lateral bend and keep the first float for water Y.
+      first[0]=river.first;
+      last[0]=river.last;
+    }
+    out.set([river ? SUPPORT.river : SUPPORT.vessel,hull.beam*.5,half,track.strength,...first,...last],index*POSE_SIZE);
     track.last=now;
   }
 

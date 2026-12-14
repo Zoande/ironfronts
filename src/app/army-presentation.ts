@@ -1,4 +1,5 @@
 import { GroundTraces } from '../rendering/ground-traces';
+import type { RiverLeg } from '../rendering/river-channels';
 import { SeaTrails } from '../rendering/sea-trails';
 import { EFFECT_KIND } from '../rendering/combat-effects';
 import { airFacilityLevel } from '../game/air/bases';
@@ -677,6 +678,7 @@ export function createArmyPresentation(
           let targetZ=motionTarget.z+rightZ*right+forwardZ*offset(endOffset);
           let legSeconds=armyMotion.remainingMs/1000;
           let placing=false, traversing=false;
+          let river: RiverLeg | undefined;
           let modelHeading=heading,fromHeading=previousHeading??heading;
           const handling=!!crossing && !isEscort(group.kind);
           const flight = sortie?.legs[index];
@@ -699,9 +701,12 @@ export function createArmyPresentation(
               const { start, end }=vessel;
               x=start.x;z=start.z;targetX=end.x;targetZ=end.z;
               fromHeading=start.heading;modelHeading=end.heading;
+              if(site.waterLevel!==undefined){
+                river={first:site.waterLevel,last:site.waterLevel,heading:fromHeading,turnTo:modelHeading};
+              }
               if(tied) {
                 passenger++;
-                lashCargo(poses,modelCount,crossing.level);
+                lashCargo(poses,modelCount,crossing.level,river);
               } else lastVessels.set(army.id, { x, z, endX: targetX, endZ: targetZ, heading: fromHeading,
                 turnTo: modelHeading, at: now, duration: legSeconds });
             } else {
@@ -798,17 +803,19 @@ export function createArmyPresentation(
             if (!placement) continue;
             ({ x, z } = placement.start);
             ({ x: targetX, z: targetZ } = placement.end);
+            river=placement.river;
+            if(river){fromHeading=river.heading;modelHeading=river.turnTo;}
           }
           if(!handling && group.kind===5 && ordinal===0){
             const prev=lastVessels.get(army.id),now=renderer.unitAnimationTime;
-            if(prev && now-prev.at<1.6){
+            if(!river && prev && now-prev.at<1.6){
               const start=displayedVessel(prev,now,worldW);
               const d=wrappedDistance(start.x,start.z,targetX,targetZ,worldW);
               const speed=legSeconds>.01?wrappedDistance(x,z,targetX,targetZ,worldW)/legSeconds:0;
               const fraction=Math.min(1,.46*Math.max(14,speed*1.35+d*.6)/Math.max(.001,d));
               const next={x:start.x+wrappedDeltaX(start.x,targetX,worldW)*fraction,z:start.z+(targetZ-start.z)*fraction};
               const safe=renderer.placeNavalModel(5,{start,end:next},{start,end:start},{x:forwardX,z:forwardZ},group.design);
-              if(safe){
+              if(safe && !safe.river){
                 x=safe.start.x;z=safe.start.z;targetX=safe.end.x;targetZ=safe.end.z;legSeconds=.46;
                 fromHeading=start.heading;
                 modelHeading=dampAngle(fromHeading,modelHeading,.55);
@@ -880,7 +887,7 @@ export function createArmyPresentation(
             seaTrails.write(poses,modelCount,modelKey,group.design,{
               x,z,endX:targetX,endZ:targetZ,heading:fromHeading,turnTo:firing?fromHeading:modelHeading,
               at:renderer.unitAnimationTime,duration:legSeconds,
-            },worldW,modelMarching,handling);
+            },worldW,modelMarching,handling,river);
           }
           landTravel.set(modelKey, travelled);
           armyModelScratch[modelCursor + 8] = flakTarget?.contact==='visible'?elevation:travelled;
@@ -912,7 +919,7 @@ export function createArmyPresentation(
             armyModelScratch[modelCursor+9]=hashUnit(army.id+'/deck');
             meshDetails.set([0,1],modelCount*2);
             designs[modelCount]=passengerDesign.design.index;
-            lashCargo(poses,modelCount,group.design.level);
+            lashCargo(poses,modelCount,group.design.level,river);
             modelCursor+=16;
             modelCount++;
           }

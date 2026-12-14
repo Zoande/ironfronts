@@ -1,10 +1,12 @@
 import { wrappedDeltaX } from '../game/geometry';
+import type { RiverChannels, RiverLeg } from './river-channels';
 import type { WorldManifest } from './types';
 
 type Point = { x: number; z: number };
 export interface NavalModelLeg {
   start: Point;
   end: Point;
+  river?: RiverLeg;
 }
 
 /** Places visual hulls over water using the same shoreline raster as WebGPU. */
@@ -17,6 +19,7 @@ export class NavalModelWater {
     private readonly world: WorldManifest['world'],
     private readonly field: WorldManifest['fields']['coast'],
     private readonly coast: Uint8Array,
+    readonly channels?: RiverChannels,
   ) {
     this.pixelWidth = world.width / field.width;
     this.pixelHeight = world.height / field.height;
@@ -54,6 +57,10 @@ export class NavalModelWater {
 
   place(preferred: NavalModelLeg, anchor: NavalModelLeg, forward: Point, hullRadius: number): NavalModelLeg | null {
     const clearance = hullRadius + this.edgePadding;
+    if (this.channels && !this.clear(anchor.start, anchor.start, clearance)) {
+      const river = this.channels.place(preferred, anchor, forward);
+      if (river) return river;
+    }
     const start = this.fit(preferred.start, anchor.start, forward, clearance);
     if (!start) return null;
     const end = this.fit(preferred.end, anchor.end, forward, clearance);

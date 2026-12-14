@@ -77,3 +77,25 @@ it('retains the narrow edges of an upland basin and keeps a coastal inlet open',
   expect(coastal.retainedUplandComponents).toBe(0);
   expect(coastal.joinedUplandPixels).toBe(0);
 });
+
+it('prevents an inlet across a watershed from lifting a navigable river above a low valley', () => {
+  const width = 151, height = 7, size = width * height;
+  const heights = new Float32Array(size);
+  const provinceIds = new Uint16Array(size).fill(1);
+  const movementMask = new Uint8Array(size);
+  for (let i = 0; i < size; i += 1) {
+    const x = i % width;
+    if (x < 3) provinceIds[i] = 0;
+    else heights[i] = Math.min(20, 1 + (x - 3) * .52, 4 + Math.max(0, 130 - x) * .49);
+    if (x >= 3 && Math.floor(i / width) === 3) movementMask[i] = 255;
+  }
+  const profile = solveRiverProfiles({
+    provinceIds, movementMask, visualMask: new Uint8Array(size), heights, heightWidth: width, heightHeight: height,
+    width, height, worldWidth: width, worldHeight: height, wrapX: false,
+  });
+  expect(profile.report.bankLimited).toBeGreaterThan(0);
+  expect(profile.report.maximumDrainageGrade).toBeLessThanOrEqual(profile.report.gradeLimit + .00001);
+  expect(profile.levelAt(142.5, 3.5)).toBeCloseTo(3.4);
+  expect(profile.levelAt(74.5, 3.5)).toBeGreaterThan(18);
+  expect(profile.levelAt(3.5, 3.5)).toBeCloseTo(SEA_LEVEL);
+});

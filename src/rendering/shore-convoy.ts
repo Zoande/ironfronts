@@ -4,6 +4,7 @@ import { wrappedDeltaX, wrappedDistance } from '../game/geometry';
 import { POSE_SIZE, SUPPORT } from '../shaders/actor-support';
 import type { ArmyFormationGroup, ProjectedTroopGroup } from './army-map-presentation';
 import { isFoot } from './engagement-motion';
+import type { RiverLeg } from './river-channels';
 import { turnDelta } from './exchange-pose';
 import type { ClearPose, GroundMotion, GroundPose } from './ground-clearance';
 import { boardingLane, crossingClock, passageWindow, shorePoint, transferActor, type TransferSite } from './shore-transfer';
@@ -28,9 +29,9 @@ export function boardingOrder(formation: readonly ArmyFormationGroup[]) {
   return formation.slice().sort((a, b) => score(a) - score(b));
 }
 
-export function lashCargo(poses: Float32Array, index: number, level: number) {
-  poses.set([SUPPORT.cargo, STOW_X, transportSize(level).deck + .058, 0,
-    0, 0, 0, 0, 0, 0, 0, 0], index * POSE_SIZE);
+export function lashCargo(poses: Float32Array, index: number, level: number, river?: RiverLeg) {
+  poses.set([SUPPORT.cargo, STOW_X, transportSize(level).deck + .058, river ? 1 : 0,
+    river?.first ?? 0, 0, 0, 0, river?.last ?? 0, 0, 0, 0], index * POSE_SIZE);
 }
 
 export interface Crossing {
@@ -53,7 +54,7 @@ export function writeGangway(records: Float32Array, index: number, crossing: Cro
   const a = crossingClock(progress, duration, unloading);
   const b = crossingClock(later(crossing), duration, unloading);
   records.set([site.stage.x, site.stage.z, site.quay ? 1 : 2, ramp, shore, 1, deck, site.heading,
-    site.berth.x, site.berth.z, now, a.open, b.open, site.length, unloading ? -1 : 1, site.apron ?? 0], 16 * index);
+    site.berth.x, site.berth.z, now, a.open, b.open, site.length, site.waterLevel !== undefined ? 0 : unloading ? -1 : 1, site.apron ?? 0], 16 * index);
 }
 
 /** Return a nominal leg for the water solver. On rejoin a ship with no
@@ -160,5 +161,5 @@ export function dockShift(crossing: Crossing, passengers: readonly ArmyFormation
   const phase=(elapsed-start)*roundTrips/span;
   const alpha=Math.min(1,(elapsed-start)/770,(finish-elapsed)/770);
   return [site.stage.x,site.stage.z,4,ramp,shore,alpha,deck,site.heading,
-    site.berth.x,site.berth.z,now,phase-Math.floor(phase),1000*roundTrips/span,unloading?1:0,0,0];
+    site.berth.x,site.berth.z,now,phase-Math.floor(phase),1000*roundTrips/span,unloading?1:0,site.waterLevel !== undefined ? 1 : 0,0];
 }

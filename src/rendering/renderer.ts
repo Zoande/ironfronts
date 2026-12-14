@@ -10,7 +10,7 @@ import { createCounterTexture } from './army-textures';
 import type { CanvasMapRenderer } from './canvas2d/renderer';
 import { requestWebGpuDevice } from './gpu-device';
 import { createInstanceLayer, releaseInstanceLayer } from './instance-layer';
-import { civilianGates, workingBerth } from './scenery/berths';
+import { civilianGates, locateBerth } from './scenery/berths';
 import { CampaignDistricts } from './scenery/districts';
 import { hullClearance } from '../../unit-art/collection/tonnage';
 import type { Design } from '../../unit-art/collection/catalog';
@@ -62,9 +62,10 @@ import {
 } from './visibility';
 import { BridgeDecks, sampleElevation, sampleWrappedField } from './world-sampling';
 import { collectMapNavigation } from '../graphics/map-navigation';
-import { findTransferSite, type TransferSite } from './shore-transfer';
+import type { TransferSite } from './shore-transfer';
 import { runningGear } from './running-gear';
 import { GroundClearance, contactSize } from './ground-clearance';
+import { RiverChannels } from './river-channels';
 import { NavalModelWater, type NavalModelLeg } from './naval-model-placement';
 import { defaultWorldAssetReader, type CanvasWorldAssetBuffers, type WorldAssetBuffers, type WorldAssetReader } from './world-assets';
 import { getVisibleInstanceView, updateVisibleInstanceView } from './visible-instance-cache';
@@ -563,19 +564,25 @@ export class WorldRenderer {
     if (this.manifest.terrain.sceneryVersion) {
       this.gates = civilianGates(new Float32Array(buffers.buildingBuffer), this.buildingFoundations);
     }
-    this.navalModelWater = new NavalModelWater(
-      this.manifest.world, this.manifest.fields.coast, new Uint8Array(buffers.coastBuffer),
-    );
     const siteFile = this.manifest.buffers.sites;
-    const [network, connections, details, sites] = await Promise.all([
+    const channelFile = this.manifest.buffers.channels;
+    const [network, connections, details, sites, channels] = await Promise.all([
       this.assets.fetchWorldJson<CanonicalRoadNetworkMetadata>(this.manifest.sidecars.roadNetwork.url),
       this.assets.fetchWorldBinary(this.manifest.buffers.connections.url).catch(() => undefined),
       this.assets.fetchWorldJson<{
         provinces: Array<{ id: number; center: [number, number]; population: number }>;
       }>(this.manifest.sidecars.provinceDetails.url),
       siteFile ? this.assets.fetchWorldBinary(siteFile.url) : undefined,
+      channelFile ? this.assets.fetchWorldBinary(channelFile.url) : undefined,
     ]);
     this.ensureLive();
+    if (channelFile && (channelFile.stride !== 6 || channels?.byteLength !== channelFile.count * 24)) {
+      throw new Error('Invalid river channel layout');
+    }
+    this.navalModelWater = new NavalModelWater(
+      this.manifest.world, this.manifest.fields.coast, new Uint8Array(buffers.coastBuffer),
+      channels && new RiverChannels(new Float32Array(channels), this.manifest.world.wrapX ? this.manifest.world.width : 0),
+    );
     if (siteFile && sites) {
       if (siteFile.stride !== 5 || sites.byteLength !== siteFile.count * siteFile.stride * 4) {
         throw new Error('Invalid district layout');
@@ -1303,16 +1310,11 @@ export class WorldRenderer {
     }
     if(port && !occupied.length && this.staticQuays.has(port))return this.staticQuays.get(port)??null;
     const anchor = port ?? { x, z };
-    const fits = (x: number, z: number) => this.navalModelWater.fitsHull(x, z, 14.5);
-    const mooring = (x:number,z:number,heading:number) => this.navalModelWater.fitsMooring(x,z,heading);
-    const site = workingBerth(anchor, { width, fits, mooring, land: (x, z) => this.provinceIdAtWorld(x, z) },
-      occupied, this.gates, this.districts?.hidden.buildings, this.districts?.lots)
-      ?? findTransferSite(anchor,!!port,{
-      land:(x,z)=>this.provinceIdAtWorld(x,z)>=0,
+    const site = locateBerth(anchor,!!port,occupied,{
+      width, land:(x,z)=>this.provinceIdAtWorld(x,z),
       clear:(x,z,h,k)=>this.clearGroundPose(x,z,h,k),
-      water:fits, mooring,
       height:(x,z)=>this.sampleHeight(x,z),
-    },occupied,width);
+    },this.navalModelWater,this.gates,this.districts?.hidden.buildings,this.districts?.lots);
     if(port && !occupied.length)this.staticQuays.set(port,site);
     return site;
   }

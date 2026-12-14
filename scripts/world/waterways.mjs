@@ -172,6 +172,7 @@ export function buildWaterways({
   }
 
   const vertices = [];
+  const channels = [];
   const indices = [];
   const batches = [];
   const clearance = new Uint8Array(idWidth * idHeight);
@@ -253,6 +254,12 @@ export function buildWaterways({
     for (let index = 0; index < samples.length; index += 1) {
       const { x, z, t, section } = samples[index];
       const y = surfaceLevel(x, z);
+      // A compact CPU copy of the *navigable* ribbon for placing hulls,
+      // independent of the much larger visual mesh and decorative streams.
+      // Keep every bend, the true water elevation and both bank distances.
+      if (index % 4 === 0 || index === segments) {
+        channels.push(x, z, surfaceLevel(x, z, true), section.left, section.right, index === 0 ? 1 : 0);
+      }
       const directionLength = Math.max(0.001, Math.hypot(dx, dz));
       const downhillSign = aSurface.y >= bSurface.y ? 1 : -1;
       const flow = [dx / directionLength * downhillSign, dz / directionLength * downhillSign];
@@ -371,6 +378,7 @@ export function buildWaterways({
     vertices: new Float32Array(vertices),
     indices: sorted.indices,
     networkLines: new Float32Array(networkLines),
+    channels: new Float32Array(channels),
     chunkRanges: sorted.ranges,
     clearance,
     mask,

@@ -118,8 +118,10 @@ export function createWorldAssetReader(url = '/world', expectedHashes: Readonly<
       fields[name] = { ...field, url: directory + field.url };
     }
     const buffers = { ...campaign.buffers };
-    const sites = scene.buffers.sites;
-    if (sites) buffers.sites = { ...sites, url: directory + sites.url };
+    for (const name of ['sites', 'channels'] as const) {
+      const buffer = scene.buffers[name];
+      if (buffer) buffers[name] = { ...buffer, url: directory + buffer.url };
+    }
     for (const name of [
       'borders', 'roadVertices', 'roadIndices', 'hiddenConnectionVertices', 'hiddenConnectionIndices',
       'waterwayVertices', 'waterwayIndices', 'waterwayNetworkLines', 'trees', 'buildings', 'lamps', 'barriers', 'signs',

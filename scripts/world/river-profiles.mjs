@@ -80,7 +80,7 @@ export function solveRiverProfiles({
     const level = outlet ? SEA_LEVEL : Math.max(SEA_LEVEL, terrain - 0.6);
     slots.set(index, samples.length);
     queue.push(samples.length, level);
-    samples.push({ x, y, worldX, worldZ, level, minimumLevel, outlet, neighbors: [] });
+    samples.push({ x, y, worldX, worldZ, level, ceiling: level, minimumLevel, outlet, neighbors: [] });
   }
   for (const sample of samples) {
     for (const [dx, dy] of NEIGHBORS) {
@@ -91,17 +91,20 @@ export function solveRiverProfiles({
 
   // Spread the grade limits uphill from outlets and low terrain. Starting
   // from every sample gives the highest profile within the terrain bounds.
-  while (queue.entries.length) {
-    const { index, level } = queue.pop();
-    if (level !== samples[index].level) continue;
-    for (const neighbor of samples[index].neighbors) {
-      const next = samples[neighbor.index];
-      const limit = level + neighbor.limit;
-      if (next.level <= limit) continue;
-      next.level = limit;
-      queue.push(neighbor.index, limit);
+  function grade() {
+    while (queue.entries.length) {
+      const { index, level } = queue.pop();
+      if (level !== samples[index].level) continue;
+      for (const neighbor of samples[index].neighbors) {
+        const next = samples[neighbor.index];
+        const limit = level + neighbor.limit;
+        if (next.level <= limit) continue;
+        next.level = limit;
+        queue.push(neighbor.index, limit);
+      }
     }
   }
+  grade();
 
   const visited = new Uint8Array(samples.length);
   const outlets = samples.filter((sample) => sample.outlet).length;
@@ -132,6 +135,18 @@ export function solveRiverProfiles({
     seed(index);
     drain();
   }
+  // Some movement rivers run across a watershed into a second basin.
+  // Flooding solely from the outlet raises the entire basin to the pass
+  // elevation, leaving a floating ribbon above the towns. Allow a local
+  // low point here, then propagate the grade limit through its neighbours.
+  let bankLimited = 0;
+  for (const [index, sample] of samples.entries()) {
+    if (sample.level <= sample.ceiling) continue;
+    sample.level = sample.ceiling;
+    queue.push(index, sample.level);
+    bankLimited += 1;
+  }
+  grade();
   let maximumDrainageGrade = 0;
   let maximumGrade = 0;
   let reliefFollowingSamples = 0;
@@ -173,7 +188,7 @@ export function solveRiverProfiles({
     samples,
     levelAt,
     report: {
-      samples: samples.length, outlets, closedComponents, maximumGrade, maximumDrainageGrade,
+      samples: samples.length, outlets, closedComponents, bankLimited, maximumGrade, maximumDrainageGrade,
       gradeLimit: MAXIMUM_RIVER_GRADE, reliefFollowingSamples, seaLevel: SEA_LEVEL,
     },
   };

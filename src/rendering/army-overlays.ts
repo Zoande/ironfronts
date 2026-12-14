@@ -389,7 +389,7 @@ export class ArmyOverlays {
       if(isShipKind(kind)){
         // Scripted replays and previews have no motion history. Use the
         // actual hull dimensions for the straight wake on those records.
-        if(unit.scratch[offset+16]!==SUPPORT.vessel && unit.design && (flags&2)){
+        if(unit.scratch[offset+16]===SUPPORT.ground && unit.design && (flags&2)){
           const size=hullSize(unit.design);
           if(size)unit.scratch.set([SUPPORT.vessel,size.beam*.5,size.length*.5,.92,
             0,3.16,0,4.26,0,3.16,0,4.26],offset+16);
