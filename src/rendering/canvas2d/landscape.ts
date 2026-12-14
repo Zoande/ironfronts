@@ -35,22 +35,26 @@ export class Landscape {
   private cache = new Map<number, HTMLCanvasElement>();
   constructor(private readonly manifest: WorldManifest, private readonly surface: Uint8Array,
     private readonly albedo: Uint8Array, private readonly normals: Int8Array,
-    private readonly heights: Float32Array, private readonly coast: Uint8Array) {}
+    private readonly heights: Float32Array, private readonly coast: Uint8Array,
+    private readonly navigation: Uint8Array) {}
 
-  draw(ctx: CanvasRenderingContext2D, view: MapView, offset: number, tx: number, tz: number, w: number, h: number) {
-    const n = view.scale > 4.2 ? 16 : 8;
+  draw(ctx: CanvasRenderingContext2D, view: MapView, offset: number, tx: number, tz: number, w: number, h: number, rivers: boolean) {
+    // At street scale keep the pattern anchored, subdividing the block
+    // instead of increasing the maximum size of each cached image.
+    const level = view.scale > 8.3 ? 2 : view.scale > 4.2 ? 1 : 0;
+    const n = 8 << level;
     const field = this.manifest.fields.terrainAlbedo;
     const dx = this.manifest.world.width / field.width, dz = this.manifest.world.height / field.height;
-    const size = 16;
+    const size = level === 2 ? 8 : 16;
     const startX = Math.max(tx, Math.floor((view.bounds.left - offset) / (dx * size)) * size);
     const startZ = Math.max(tz, Math.floor(view.bounds.top / (dz * size)) * size);
     const endX = Math.min(tx + w, (view.bounds.right - offset) / dx);
     const endZ = Math.min(tz + h, view.bounds.bottom / dz);
     for (let z = startZ; z < endZ; z += size) for (let x = startX; x < endX; x += size) {
-      const key = ((z * field.width + x) * 2) + (n === 16 ? 1 : 0);
+      const key = (z * field.width + x) * 6 + level * 2 + Number(rivers);
       let tile = this.cache.get(key);
       if (!tile) {
-        const pixels = this.render(x * n, z * n, Math.min(size, field.width - x) * n, Math.min(size, field.height - z) * n, n);
+        const pixels = this.render(x * n, z * n, Math.min(size, field.width - x) * n, Math.min(size, field.height - z) * n, n, rivers);
         const t = createRaster(pixels.width, pixels.height);
         t.putImageData(pixels, 0, 0);
         tile = t.canvas;
@@ -62,11 +66,13 @@ export class Landscape {
     }
   }
 
-  private render(x0: number, z0: number, w: number, h: number, n: number): ImageData {
+  private render(x0: number, z0: number, w: number, h: number, n: number, rivers: boolean): ImageData {
     const image = new ImageData(w + 2, h + 2);
     const out = image.data, { fields, world } = this.manifest;
     const W = fields.terrainAlbedo.width, H = fields.terrainAlbedo.height;
     const p = sampler(), q = sampler();
+    const nav = fields.navigation;
+    const channel = nav.width === fields.coast.width && nav.height === fields.coast.height ? q : sampler();
     let k = 0;
     for (let row = z0 - 1; row <= z0 + h; row++) {
       const v = clamp((row + 0.5) / (n * H)), z = world.height * v;
@@ -114,6 +120,23 @@ export class Landscape {
             value = mix(value, c === 0 ? 211 : c === 1 ? 187 : 141, beach);
             value = mix(value, (c === 0 ? 173 : c === 1 ? 151 : 124) + paving, town * 0.88);
             out[k + c] = (value + sun + grainLight) * ao;
+          }
+        }
+        if (rivers) {
+          if (channel !== q) pick(channel, u, v, nav.width, nav.height, world.wrapX);
+          const flow = Math.max(sample(channel, this.navigation, 4, 2), sample(channel, this.navigation, 4, 3));
+          if (flow > 31) {
+            // Recover a crisp shoreline from the packed water field before
+            // compositing the deck and vehicles. Use the same threshold as
+            // the 3D bank and keep the open end of a delta transparent.
+            const reach = flow / 255 + fine * .048 + wind * .016;
+            const coverage = clamp((reach - .21) * 5.26);
+            const shallow = clamp((.941 - reach) * 1.53);
+            const foam = Math.max(0, 1 - Math.abs(reach - .37) * 6.4) * (22 + 15 * wind);
+            const fleck = fine * 12 + wind * 2 + foam;
+            out[k] = mix(out[k], 9 + shallow * 59 + fleck, coverage);
+            out[k+1] = mix(out[k+1], 72 + shallow * 72 + fleck, coverage);
+            out[k+2] = mix(out[k+2], 85 + shallow * 37 + fleck, coverage);
           }
         }
         out[k + 3] = 255;

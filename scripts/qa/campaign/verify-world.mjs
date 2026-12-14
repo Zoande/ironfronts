@@ -51,6 +51,7 @@ for (const map of campaign ? [campaign] : ['world', 'europe']) {
   assert.equal(scene.counts.emittedRoads, network.edges.filter(e => !e.dotted).length);
   assert.equal(master.counts.roadCenterlinePoints, scene.counts.roadCenterlinePoints);
   assert.equal(scene.counts.bridges, report.roads.bridges.length);
+  assert.deepEqual(scene.terrain.bridgeSpans, report.roads.bridges.map(({edge, from, to}) => ({edge, from, to})));
   for (const span of report.roads.bridges) {
     const edge = network.edges[span.edge];
     assert(edge && !edge.dotted && span.from >= 0 && span.to < edge.pointCount && span.from < span.to);

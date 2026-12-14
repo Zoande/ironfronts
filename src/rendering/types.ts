@@ -83,6 +83,7 @@ export interface WorldManifest {
     maxHeight: number;
     shorelineChunks?: number[];
     sceneryVersion?: number;
+    bridgeSpans?: Array<{ edge: number; from: number; to: number }>;
   };
   infrastructureChunks: {
     chunksX: number;

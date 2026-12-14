@@ -97,7 +97,7 @@ export class TerrainMap {
     this.navigation = new Uint8Array(buffers.navigationBuffer);
     this.coast = new Uint8Array(buffers.coastBuffer);
     this.frontier = new FrontierField(manifest, new Float32Array(buffers.borderBuffer), owners);
-    this.close = new Landscape(manifest, this.surface, this.albedo, this.normals, this.heights, this.coast);
+    this.close = new Landscape(manifest, this.surface, this.albedo, this.normals, this.heights, this.coast, this.navigation);
     this.tileColumns = Math.ceil(this.width / TILE_SIZE);
 
     for (let y = 0; y < this.height; y += TILE_SIZE) {
@@ -158,7 +158,7 @@ export class TerrainMap {
             continue;
           }
           const detailed = options.ocean && options.terrain && this.manifest.terrain.sceneryVersion && view.scale >= 1.65;
-          if (detailed) this.close.draw(ctx, view, offset, tile.x, tile.y, tile.width, tile.height);
+          if (detailed) this.close.draw(ctx, view, offset, tile.x, tile.y, tile.width, tile.height, options.waterways);
           if (!detailed && options.ocean) {
             tile.ocean ??= this.paint(tile, 'ocean');
             ctx.drawImage(tile.ocean, dx, dz, dw, dh);
@@ -178,7 +178,7 @@ export class TerrainMap {
             }
             ctx.globalAlpha = 1;
           }
-          if (options.waterways) {
+          if (options.waterways && !detailed) {
             tile.waterways ??= this.paintWaterways(tile);
             ctx.drawImage(tile.waterways, dx, dz, dw, dh);
           }

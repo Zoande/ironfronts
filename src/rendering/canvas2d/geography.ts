@@ -4,6 +4,7 @@ import { LABEL_GLYPH_STRIDE } from '../../country-labels/layout';
 import type { PerformanceLayerVisibility } from '../renderer-types';
 import type { CanonicalRoadNetworkMetadata, PropChunkRange, WorldManifest } from '../types';
 import type { WorldAssetBuffers } from '../world-assets';
+import { crossingPaths, drawCrossings, roadSurface } from './crossings';
 import { Settlements } from './settlements';
 import type { CampaignDistricts } from '../scenery/districts';
 import { type MapView, unwrapMapX } from './map-view';
@@ -35,6 +36,9 @@ export class Geography {
   private readonly settlements: Settlements;
   private readonly borderPaths: Array<Borders | undefined>;
   private readonly boundariesByProvince = new Map<number, Path2D>();
+  private readonly spans: ReturnType<typeof crossingPaths>;
+  private earth?: CanvasPattern | null;
+  private readonly squares = new Map<number, Path2D>();
   private readonly roads: [Map<number, Path2D>, Map<number, Path2D>] = [new Map(), new Map()];
   private readonly props: Record<PropKind, Float32Array>;
   private connections?: Path2D;
@@ -52,7 +56,9 @@ export class Geography {
     this.settlements = new Settlements(manifest, buffers.buildingBuffer, districts);
     this.borders = new Float32Array(buffers.borderBuffer);
     this.borderPaths = new Array(manifest.borderChunks.ranges.length);
-    this.buildRoadPaths(network, new Float32Array(buffers.roadCenterlineBuffer));
+    const points = new Float32Array(buffers.roadCenterlineBuffer);
+    this.buildRoadPaths(network, points);
+    this.spans = crossingPaths(manifest, network, points);
     this.props = {
       trees: new Float32Array(buffers.treeBuffer),
       lamps: new Float32Array(buffers.lampBuffer), barriers: new Float32Array(buffers.barrierBuffer),
@@ -153,17 +159,34 @@ export class Geography {
       view.apply(ctx, offset);
       const chunks = this.visibleChunks(view, offset, chunksX, chunksY);
       if (roads) {
-        ctx.globalAlpha = Math.min(1, 0.24 + view.scale * 0.51);
+        const strength = Math.min(1, Math.max(0, (2440 - view.distance) / 1430));
+        const detail = Math.min(1, Math.max(0, (view.scale - .36) / 2.45));
+        if (detail >= .47 && this.earth === undefined) this.earth = roadSurface(ctx);
+        const lanes: Path2D[] = [];
         for (const chunk of chunks) {
           const road = this.roads[0].get(chunk);
-          if (!road) continue;
-          counts[0]++;
-          stroke(ctx, road, 'rgba(57,43,32,.65)', Math.max(1.7 / view.scale, 4.29));
-          stroke(ctx, road, '#c39d64', Math.max(0.82 / view.scale, 3.94));
-          if (view.scale > 0.68) {
-            stroke(ctx, road, '#d3b282', 3.12);
-            stroke(ctx, road, '#b99369', 2.19);
-            stroke(ctx, road, '#c9aa76', 1.26);
+          if (road && strength > .002) lanes.push(road);
+        }
+        counts[0] += lanes.length;
+        // Stroke all verges before any of the beds. Otherwise round end
+        // caps stamp a dark half circle at each chunk boundary.
+        ctx.globalAlpha = (.18 + .62 * detail) * strength;
+        for (const road of lanes) stroke(ctx, road, 'rgba(63,47,29,.65)', Math.max(1.11 / view.scale, 4.65));
+        if (detail < .47 || !this.earth) {
+          for (const road of lanes) stroke(ctx, road, '#bc9d75', Math.max(.66 / view.scale, 3.14));
+        } else {
+          ctx.globalAlpha = .94 * detail;
+          ctx.strokeStyle = ctx.fillStyle = this.earth;
+          ctx.lineWidth = 3.88;
+          for (const road of lanes) ctx.stroke(road);
+          for (const road of lanes) stroke(ctx, road, 'rgba(111,83,56,.29)', 2.65);
+          for (const road of lanes) stroke(ctx, road, 'rgba(224,202,152,.39)', 1.51);
+          for (const road of lanes) stroke(ctx, road, 'rgba(108,105,60,.18)', .76);
+          for (const chunk of chunks) {
+            const square = this.squares.get(chunk);
+            if (!square) continue;
+            ctx.fill(square);
+            stroke(ctx, square, 'rgba(218,192,147,.14)', .53);
           }
         }
       }
@@ -179,6 +202,7 @@ export class Geography {
       }
       ctx.restore();
     }
+    if (roads) drawCrossings(ctx, view, this.manifest.world, this.spans);
     return counts;
   }
 
@@ -318,7 +342,9 @@ export class Geography {
       const row = Math.min(chunksY - 1, Math.max(0, Math.floor(z / height * chunksY)));
       return row * chunksX + col;
     };
+    const degree = new Uint16Array(network.nodes.length);
     for (const edge of network.edges) {
+      if (!edge.dotted) { degree[edge.from]++; degree[edge.to]++; }
       const bins = this.roads[edge.dotted ? 1 : 0];
       const end = (edge.pointOffset + edge.pointCount - 1) * 2;
       let x = points[edge.pointOffset * 2], z = points[edge.pointOffset * 2 + 1];
@@ -326,7 +352,7 @@ export class Geography {
       let priorCopy = 0;
       for (let i = edge.pointOffset * 2 + 2; i <= end; i += 2) {
         const nextX = unwrapMapX(points[i], x, width, wrapX), nextZ = points[i + 1];
-        if (i !== end && Math.hypot(nextX - x, nextZ - z) < 8) continue;
+        if (i !== end && Math.hypot(nextX - x, nextZ - z) < 4.6) continue;
         const chunk = chunkFor((x + nextX) * 0.5, (z + nextZ) * 0.5);
         let path = bins.get(chunk);
         if (!path) bins.set(chunk, path = new Path2D());
@@ -338,6 +364,14 @@ export class Geography {
         x = points[i];
         z = nextZ;
       }
+    }
+    for (const {id, x, z} of network.nodes) {
+      if (degree[id] < 3) continue;
+      const key = chunkFor(x, z);
+      let square = this.squares.get(key);
+      if (!square) this.squares.set(key, square = new Path2D());
+      square.moveTo(x + 3.46, z);
+      square.arc(x, z, 3.46, 0, Math.PI * 2);
     }
   }
 }
