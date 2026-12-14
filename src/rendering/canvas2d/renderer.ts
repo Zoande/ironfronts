@@ -1,3 +1,4 @@
+import type { ScenePlayback } from '../../graphics/scene-preferences';
 import type { CampaignDistricts } from '../scenery/districts';
 import type { QualityPreset } from '../../graphics/quality';
 import type { StrategyCamera } from '../camera';
@@ -38,6 +39,7 @@ interface CanvasFrame {
   hovered: number;
   selected: number;
   elapsed: number;
+  scene: ScenePlayback;
 }
 
 export class CanvasMapRenderer {
@@ -163,7 +165,7 @@ export class CanvasMapRenderer {
     if (frame.borders || frame.countryOverlay && frame.layers.countryBorders) {
       this.geography.drawHighlights(ctx, view, frame.hovered, frame.selected);
     }
-    const units = this.units.draw(ctx, view, this.camera.distance, frame.elapsed, frame.debugView === 0, !!this.camera.follow.id);
+    const units = this.units.draw(ctx, view, this.camera.distance, frame.elapsed, frame.debugView === 0, !!this.camera.follow.id, frame.scene);
     return { ...this.staticWorkload, instances: this.staticWorkload.instances + units };
   }
 
@@ -292,7 +294,7 @@ export class CanvasMapRenderer {
       ctx.fillStyle = `rgba(5,14,24,${shade})`;
       ctx.fillRect(0, 0, view.width, view.height);
     }
-    if (rain < 0.01) return;
+    if (rain < 0.01 || !frame.scene.rain) return;
     const drops = Math.min(240, Math.ceil(view.width * view.height / 5_000)) * frame.quality.rainScale;
     ctx.strokeStyle = `rgba(173,204,205,${rain * 0.32})`;
     ctx.lineWidth = 0.8;

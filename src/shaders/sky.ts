@@ -61,7 +61,7 @@ fn stars(ray:vec3f)->f32 {
 
   // The cumulus banks and high veil are separate cloud decks. They move
   // with the same wind and at the same scale as shadows on the ground.
-  let drift=vec2f(2.84,1.06)*uniforms.sunTime.w;
+  let drift=vec2f(2.84,1.06)*uniforms.scene.x;
   let flow=uniforms.camera.xz-drift;
   let cloud=flow+ray.xz*(150.-min(114.,uniforms.camera.y))/max(.062,alt+.069);
   let pixel=max(.38,uniforms.viewport.w*59./max(.007,(alt+.069)*(alt+.069)));

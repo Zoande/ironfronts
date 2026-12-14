@@ -47,9 +47,20 @@ function ring(ctx:CanvasRenderingContext2D,r:number,a:number,color:string,w:numb
   ctx.arc(0,0,r,0,Math.PI*2);
   ctx.stroke();
 }
-export function breakUp(ctx:CanvasRenderingContext2D,x:number,y:number,r:number,age:number,seed:number) {
+export function breakUp(ctx:CanvasRenderingContext2D,x:number,y:number,r:number,age:number,seed:number,quiet=false) {
   ctx.save();
   ctx.translate(x,y);
+  if (quiet) {
+    ctx.globalAlpha=1-age;
+    const half=Math.min(13,r*.63);
+    ctx.beginPath();
+    ctx.moveTo(-half,-half);ctx.lineTo(half,half);
+    ctx.moveTo(-half,half);ctx.lineTo(half,-half);
+    ctx.strokeStyle='#301817';ctx.lineWidth=5;ctx.stroke();
+    ctx.strokeStyle='#ec936d';ctx.lineWidth=2;ctx.stroke();
+    ctx.restore();
+    return;
+  }
   const flash=Math.max(0,1-1.6*age);
   ring(ctx,r*(.58+1.6*age),flash*.76,'#fcdaa2',1.8);
   for(let i=0;i<6;i++) {
@@ -78,7 +89,13 @@ export function paintExchange(ctx:CanvasRenderingContext2D,view:MapView,data:Flo
   ctx.save();
   ctx.translate(px,py);
   ctx.globalAlpha=Math.min(1,Math.max(0,fade));
-  if(kind===FX.battleMarker) {
+  if(kind===FX.hitCue) {
+    ctx.setLineDash([12.53,3.18]);
+    ctx.rotate(.16);
+    const a=1-Math.max(0,age-.55)/.45;
+    ring(ctx,10,a,'#30241c',4);
+    ring(ctx,10,a,'#f9c974',2);
+  } else if(kind===FX.battleMarker) {
     ring(ctx,9+Math.sin(now*7)*1.5,.87,'#ffb585',1.7);
     ctx.beginPath();
     ctx.moveTo(-4,-4); ctx.lineTo(4,4);

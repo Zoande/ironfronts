@@ -21,7 +21,7 @@ fn crossingGrade(actor:Actor, pose:vec4f) -> f32 {
   return pose.x + pose.y * oceanWaveHeight(actor.anchor.yz, 1.-bankAt(actor.anchor.yz/uniforms.map.xy));
 }
 fn deckSway(center:vec2f, docked:bool) -> vec2f {
-  let t=uniforms.sunTime.w;
+  let t=uniforms.scene.x;
   // Share one pivot between a hull and everything it carries. Mooring
   // restricts rotation, while the assembly still rises with the tide.
   let sea=(1.0-bankAt(center/uniforms.map.xy));

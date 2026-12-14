@@ -6,6 +6,7 @@ import { projectFor } from '../../apps/game-server/src/projection';
 import { fixture, army } from '../../tests/helpers/simulation';
 import { unitType } from '../../src/game/units/unit-catalog';
 
+import { ScenePlayback } from '../../src/graphics/scene-preferences';
 import { StrategyCamera } from '../../src/rendering/camera';
 
 it('keeps follow local to the selected, disclosed single stack and releases for orders or contact loss',()=>{
@@ -24,12 +25,16 @@ it('keeps follow local to the selected, disclosed single stack and releases for 
    pendingForProvince:()=>false,pendingForArmy:()=>false,unit:unitType,speedFor:()=>1,serverNow:()=>0,
   };
   const picks = ['a', 'b', 'c'];
-  const renderer = {camera:new StrategyCamera(),pickArmyAt:()=> picks[0],pickArmiesAt:()=>picks,clearProvinceSelection:()=>{}};
+  const renderer = {camera:new StrategyCamera(),scene:new ScenePlayback(),pickArmyAt:()=> picks[0],pickArmiesAt:()=>picks,clearProvinceSelection:()=>{}};
   const store=createUiStore(createInitialState());
   const selection=createSelection(session as any,renderer as any,store,{playUiCue:()=>Promise.resolve()} as any,()=>{},()=>{},new AbortController().signal);
   const view=renderer.camera.follow;
   selection.mapClick(10,10,false);
+  renderer.scene.configure({motion:'reduced',effects:'full'},false,0);
   selection.handleArmyCommand('follow');
+  view.observe({x:40,z:30,y:4,distance:54});
+  view.update(renderer.camera,0,false,0);
+  expect([renderer.camera.target[0],view.height,renderer.camera.target[2]]).toEqual([40,4,30]);
   expect(view.id).toBe('a');
   expect(store.get().selectedArmy?.following).toBe(true);
   selection.handleArmyCommand('move');

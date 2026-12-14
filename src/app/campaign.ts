@@ -1,3 +1,4 @@
+import { saveScene } from '../graphics/scene-preferences';
 import { describeOrderFailure } from '../ui/order-feedback';
 import { AudioManager } from '../audio/audio-manager';
 import { MusicDirector } from '../audio/music-director';
@@ -64,6 +65,10 @@ export async function startCampaign(
   const { WorldRenderer } = await attempt.waitFor(import('../renderer'), 30_000, 'Loading the renderer');
   const renderer = new WorldRenderer(canvas, countryLabels, loadQuality(), assets);
   renderer.setFrameRateCap(loadFrameRateCap());
+  const motion = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
+  const applyScene = () => renderer.configureScene(uiStore.get().scene, motion?.matches ?? false);
+  applyScene();
+  motion?.addEventListener?.('change', applyScene, { signal: attempt.signal });
   attempt.renderer = renderer;
   attempt.onDispose(() => renderer.dispose());
 
@@ -192,6 +197,12 @@ export async function startCampaign(
       renderer.setQuality(level);
       saveQuality(level);
       uiStore.patch({ quality: level, effectiveRenderScale: renderer.effectiveRenderScale });
+    },
+    setScene: change => {
+      const scene = { ...uiStore.get().scene, ...change };
+      uiStore.patch({ scene });
+      saveScene(scene);
+      applyScene();
     },
     setFrameRateCap: (cap) => {
       renderer.setFrameRateCap(cap);

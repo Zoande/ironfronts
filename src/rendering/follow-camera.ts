@@ -69,6 +69,7 @@ export class ArmyFollow {
   observe(subject: CameraSubject) {
     if(this.tracked!==undefined)this.focus=subject;
   }
+  setReduced(reduced:boolean){this.reduced=reduced;}
   orbit(){this.automaticPitch=false;}
   zoom(){this.automaticZoom=false;}
   stop() {

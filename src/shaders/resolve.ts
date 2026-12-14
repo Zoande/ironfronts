@@ -66,7 +66,7 @@ fn harbourReflection(uv:vec2f, depth:f32) -> vec4f {
   let p=world.xyz/world.w;
   let incident=normalize(p-uniforms.camera.xyz);
   if (incident.y<-.93 || incident.y>-.027) { return vec4f(0); }
-  let t=uniforms.sunTime.w;
+  let t=uniforms.scene.x;
   let swell=sin(dot(p.xz,vec2f(3.41,4.27))+t*1.41);
   let chop=sin(dot(p.xz,vec2f(-5.41,9.43))-t*1.82);
   let wind=(.011+.016*uniforms.weather.x);

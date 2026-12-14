@@ -1,3 +1,4 @@
+import { ScenePlayback, type ScenePreferences } from '../graphics/scene-preferences';
 import { wingtip, effectOrigin } from './effect-anchors';
 import { perspectivePointer } from './army-hits';
 import { sceneryRange, terrainRange } from '../shaders/horizon';
@@ -222,6 +223,12 @@ export class WorldRenderer {
    *  restarts the loop on return; network and audio run independently. */
   private renderingSuspended = typeof document !== 'undefined' && document.hidden;
   private quality: QualityLevel = DEFAULT_QUALITY;
+  readonly scene = new ScenePlayback();
+
+  configureScene(value: ScenePreferences, systemReduced: boolean): void {
+    this.scene.configure(value, systemReduced, this.elapsed);
+    this.camera.follow.setReduced(this.scene.reduced);
+  }
   /** Frame pacing is independent of graphics quality, and skipped frames
    * never advance previousTime (so movement still follows real elapsed time). */
   private readonly framePacer = new FramePacer();
@@ -1680,6 +1687,7 @@ export class WorldRenderer {
       inverseViewProjection: this.camera.inverseViewProjection,
       camera: [this.camera.position[0], this.camera.position[1], this.camera.position[2], this.camera.target[0]],
       sunTime: [...lighting.sunDirection, this.elapsed],
+      scene: [this.scene.ambient(this.elapsed), Number(this.scene.reduced), Number(this.scene.particles), 0],
       // .z carries the backing-store scale (graphics-quality preset, 0.75..1.5)
       // so HUD-scale overlays — army markers, count badges, combat FX — can
       // keep a constant on-screen size instead of ballooning at low render
@@ -1720,7 +1728,7 @@ export class WorldRenderer {
         hiddenConnections: this.showHiddenConnections, waterways: this.showWaterways, props: this.showProps,
         connections: this.showConnections, waterwayNetwork: this.showWaterwayNetwork,
         wireframe: this.showWireframe, debugView: this.debugView, hovered: this.hoveredId,
-        selected: this.selectedId, elapsed: this.elapsed,
+        selected: this.selectedId, elapsed: this.elapsed, scene: this.scene,
       }, this.environment, this.countryLabels, this.campaignFog.active ? fogImage : undefined);
       return;
     }
@@ -1934,7 +1942,7 @@ export class WorldRenderer {
   }
 
   private drawRain(pass: GPURenderPassEncoder): void {
-    if (this.environment.rainIntensity < 0.005 || this.debugView !== 0) return;
+    if (!this.scene.rain || this.environment.rainIntensity < 0.005 || this.debugView !== 0) return;
     const viewportParticles = Math.ceil(
       this.canvas.width * this.canvas.height / 2_200 * this.qualityPreset.rainScale,
     );

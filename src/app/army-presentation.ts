@@ -1205,7 +1205,7 @@ export function createArmyPresentation(
       }
     }
     feedback.releaseAir();
-    if(renderer.manifest && renderer.camera.distance<380) {
+    if(renderer.scene?.particles!==false && renderer.manifest && renderer.camera.distance<380) {
       flightTrails.update(combatEffects,renderer.unitAnimationTime,
         renderer.manifest.world.wrapX?renderer.manifest.world.width:0,
         design=>renderer.aircraftTip?.(design),(x,z)=>renderer.sampleHeight(x,z));
@@ -1214,7 +1214,7 @@ export function createArmyPresentation(
     lastCombatCameraDistance = renderer.camera.distance;
     const packed = combatEffects.collect(
       Date.now(), { x: renderer.camera.target[0], z: renderer.camera.target[2] },
-      renderer.combatEffectMaxDistance, undefined, (x, z) => renderer.isWorldPointVisible(x, z, 160), renderer.manifest?.world.wrapX?renderer.manifest.world.width:0,
+      renderer.combatEffectMaxDistance, undefined, (x, z) => renderer.isWorldPointVisible(x, z, 160), renderer.manifest?.world.wrapX?renderer.manifest.world.width:0, renderer.scene,
     );
     renderer.setCombatEffects(packed.floats, packed.count);
   }

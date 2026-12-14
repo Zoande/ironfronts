@@ -1,3 +1,4 @@
+import { loadScene } from '../graphics/scene-preferences';
 import '../styles.css';
 import '@fontsource/bitter/700.css';
 import '@fontsource/bitter/latin-ext-800.css';
@@ -15,7 +16,7 @@ import { createCampaignLauncher } from './campaign-launcher';
 import { required, safeLocalStorage } from './dom';
 
 // The single typed channel between renderer/game systems and the player HUD.
-const uiStore = createUiStore(createInitialState({ quality: loadQuality(), frameRateCap: loadFrameRateCap() }));
+const uiStore = createUiStore(createInitialState({ quality: loadQuality(), frameRateCap: loadFrameRateCap(), scene: loadScene() }));
 
 const audio = new AudioManager(safeLocalStorage());
 const music = new MusicDirector(audio, {

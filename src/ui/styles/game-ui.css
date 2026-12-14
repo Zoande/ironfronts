@@ -1602,8 +1602,12 @@
   background: rgba(6, 8, 7, 0.6);
 }
 .ifg-overlay__card {
-  width: 336px;
-  padding: 22px;
+  width: min(660px, calc(100% - 24px));
+  max-height: calc(100% - 24px);
+  overscroll-behavior: contain;
+  overflow-y: auto;
+  box-sizing: border-box;
+  padding: clamp(14px, 3vw, 22px);
   display: flex;
   flex-direction: column;
   gap: 14px;
@@ -1624,6 +1628,21 @@
   font-size: 12px;
 }
 .ifg-overlay__primary:hover { background: rgba(201, 164, 99, 0.34); }
+.ifg-overlay__options {
+  display: grid;
+  gap: 20px 24px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 258px), 1fr));
+  padding: 6px 0;
+}
+.ifg-overlay__card > * { flex-shrink: 0; }
+.ifg-overlay__card button:focus-visible { outline: 2px solid var(--ifg-brass-lit); outline-offset: -2px; }
+.ifg-overlay__options .ifg-seg__item { min-height: 34px; min-width: 0; padding: 4px 2px; letter-spacing: .04em; }
+.ifg-overlay__options [data-quality="medium"],
+.ifg-overlay__options [data-frame-rate-cap="0"] { flex-grow: 1.24; }
+.ifg-overlay__options .ifg-overlay__blurb { line-height: 1.42; }
+@media (pointer: coarse) {
+  .ifg-overlay__options .ifg-seg__item { min-height: 44px; }
+}
 .ifg-overlay__group { display: flex; flex-direction: column; gap: 7px; }
 .ifg-overlay__group small { font-size: 9.5px; letter-spacing: 0.18em; text-transform: uppercase; color: var(--ifg-dim); }
 .ifg-overlay__blurb { margin: 0; font-size: 11px; color: var(--ifg-dim); }

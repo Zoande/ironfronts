@@ -132,7 +132,7 @@ struct ShadowOut {
     // Foam belongs to the observed ship and ends exactly at the bank.
     let xz=input.water.xy;
     if(input.alpha<.004 || landAt(xz/uniforms.map.xy)>.41){discard;}
-    let time=uniforms.sunTime.w;
+    let time=uniforms.scene.x;
     let aft=input.uv.y;
     let beam=input.water.z;
     let radius=texelFootprint(vec3f(xz.x,SEA_LEVEL,xz.y));

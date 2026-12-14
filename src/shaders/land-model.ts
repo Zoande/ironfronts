@@ -93,7 +93,7 @@ fn landModelVertex(
   let travelled = model.c.x + distance(model.d.xy,model.a.xy)*legTravel;
   let phase = model.c.y;
   var state = 0u;
-  var clock = uniforms.sunTime.w / 2.0 + phase;
+  var clock = uniforms.scene.x / 2.0 + phase;
   if (moving) {
     state = select(1u,2u,retreating);
     clock = travelled / max(.01,animationParams.sizing.y*animationParams.sizing.x) + phase;
@@ -164,7 +164,7 @@ fn landModelVertex(
     skin=park*(1.-arrive)+skin*arrive;
   } else if(!dead && !inTransit && blend<1.0 && !(joints.x>=animationParams.firstLink && joints.x<animationParams.pastLinks)){
     // Do not crossfade a belt link with a different point on its path.
-    var previousClock=uniforms.sunTime.w/2.0+phase;
+    var previousClock=uniforms.scene.x/2.0+phase;
     if(previous==1u||previous==2u){previousClock=travelled/max(.01,animationParams.sizing.x*animationParams.sizing.y)+phase;}
     skin=landSkin(previous,previousClock,joints,weights)*(1.0-blend)+skin*blend;
   }

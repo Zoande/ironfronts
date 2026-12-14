@@ -67,7 +67,7 @@ struct Stem {
   let corners=array<vec2f,6>(vec2f(0.,0.),vec2f(1.,0.),vec2f(0.,1.),vec2f(0.,1.),vec2f(1.,0.),vec2f(1.,1.));
   let st=corners[vertex%6u];
   let phase=dot(origin.xz,vec2f(-.51,-.186));
-  let breeze=windAt(origin.xz)*(.098+.123*sin(uniforms.sunTime.w*2.7+phase))*
+  let breeze=windAt(origin.xz)*(.098+.123*sin(uniforms.scene.x*2.7+phase))*
     select(1.,.37,pattern==3u);
   let across=vec2f(-crosswise.y,crosswise.x);
   let spread=select(-1.,1.,blade==1u);

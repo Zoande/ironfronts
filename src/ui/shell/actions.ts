@@ -1,3 +1,4 @@
+import type { ScenePreferences } from '../../graphics/scene-preferences';
 import type { FrameRateCap, QualityLevel } from '../../graphics/quality';
 import type { ArmyPanelCommand } from '../army';
 import type { MapMode, NavId, TechnologyBranch } from '../ui-state';
@@ -8,6 +9,7 @@ export interface GameUiActions {
   setMapMode(mode: MapMode): void;
   clearSelection(): void;
   setQuality(level: QualityLevel): void;
+  setScene(change: Partial<ScenePreferences>): void;
   setFrameRateCap(cap: FrameRateCap): void;
   navSelect(id: NavId): void;
   selectDiplomacyCountry(countryId: number): void;

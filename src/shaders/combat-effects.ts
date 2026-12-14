@@ -11,7 +11,7 @@ import { commonWgsl } from './common';
  *
  * kind: 0 muzzle flash, 1 tracer, 2 projectile, 3 impact, 4 dust, 5 smoke,
  *       6 explosion, 7 target flash, 8 battle marker (age01 = pulse phase),
- *       9 debris, 10 spray, 11 wake, 12 falling store, 13 wing vapor, 14 ash.
+ *       9 debris, 10 spray, 11 wake, 12 falling store, 13 wing vapor, 14 ash, 15 quiet hit cue.
  *
  * Alpha-blended (same as every other overlay pipeline) — "heat" comes from
  * bright cores and soft edges, not additive accumulation, so an effect over
@@ -47,6 +47,7 @@ fn effectPixelSize(kind: i32) -> f32 {
     case 5: { return 44.0; }   // smoke
     case 6: { return 52.0; }   // explosion
     case 7: { return 30.0; }   // target flash
+    case 15: { return 12.0; }  // reduced-effects hit cue
     case 9: { return 8.0; }    // debris
     default: { return 32.0; }  // battle marker
   }
@@ -97,6 +98,7 @@ fn combatEffectVertex(
     if(drop){shotSlope*=.16+1.68*age;}
   }
   if(kind==10 || kind==11){ground=SEA_LEVEL;}
+  if(kind==15){ground=roadSurfaceAt(uvGround);}
   var rise = select(0.0, age * select(26.0,effect.c.w*1.3,effect.c.w>0.0), kind == 4 || kind == 5); // dust / smoke drift up
   if (kind == 9) { rise = max(0.0, sin(age * 3.14159265) * 34.0 - age * 5.0); }
   if(kind==5){rise*=1.83;}
@@ -108,7 +110,7 @@ fn combatEffectVertex(
     height=mix(effect.c.x,endHeight,vertical)+sin(age*3.14159265)*max(0.0,effect.c.z); }
   if (kind == 9 && effect.c.w > 0.0) { rise=sin(age*3.14159265)*effect.c.z; }
   if(kind==4 || kind==5){
-    worldXZ+=vec2f(.53,-.19)*age*effect.c.w;
+    worldXZ+=windAt(worldXZ)*age*effect.c.w*select(.66,.27,uniforms.scene.y>.5);
   }
   let worldPos = vec3f(worldXZ.x + copyOffset, ground + height + rise, worldXZ.y);
   let clip = uniforms.viewProjection * vec4f(worldPos, 1.0);
@@ -137,6 +139,8 @@ fn combatEffectVertex(
     half=length((upClip.xy/max(.001,upClip.w)-clip.xy/max(.001,clip.w))*uniforms.viewport.xy*.5)*sizeAge;
     half=clamp(half,.4,100.0);
   }
+
+  if(kind==8 && uniforms.scene.z<.5){half=14.*markerZoomScale*uniforms.viewport.z;}
 
   // Fade: transients fade over their life; the battle marker holds (its pulse
   // is size + fragment glow) and — unlike every transient — stays at full
@@ -312,6 +316,19 @@ fn combatEffectFragment(input: EffectOut) -> @location(0) vec4f {
     let box = max(abs(p.x) * 0.85, abs(p.y) * 2.2);
     a = 1.0 - smoothstep(0.45, 0.82, box);
     rgb = mix(vec3f(0.12, 0.105, 0.085), vec3f(0.28, 0.22, 0.15), input.seed);
+  } else if (kind==15 || (kind==8 && uniforms.scene.z<.5)) {
+    // Concentric corner marks for a hit. A cross inside denotes a battle
+    // that is still in progress. Both stay readable without a light pulse.
+    let hit=kind==15;
+    let dist=abs(r-.717);
+    let notch=select(0.,.128,hit);
+    let around=max(dist,notch-min(abs(uv.x),abs(uv.y)));
+    let inside=abs(abs(uv.x)-abs(uv.y))*.7071;
+    let xmark=select(max(inside,r-.395),1.,hit);
+    let d=min(around,xmark);
+    a=1.-smoothstep(.119,.165,d);
+    let gold=select(vec3f(1.,.559,.267),vec3f(.978,.787,.455),hit);
+    rgb=mix(gold,vec3f(.119,.084,.063),smoothstep(.045,.09,d));
   } else if (kind == 8) {                  // battle marker — a smouldering smoke plume, no ring or cross
     // A pulsing ring / crossed-blades "X" both read as HUD chrome. A turbulent
     // dark smoke puff with a flickering ember core reads as "fighting here"

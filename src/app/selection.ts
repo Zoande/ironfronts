@@ -539,8 +539,7 @@ export function createSelection(
     const army=session.army(id);
     if(follow.id===id) { follow.stop(); return; }
     if(!army?.composition || army.contact!=='visible')return;
-    const reduced=globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches??false;
-    follow.start(id,reduced,()=>{
+    follow.start(id,renderer.scene.reduced,()=>{
       const card=uiStore.get().selectedArmy;
       if(card && 'id' in card && card.id===id && card.following) {
         uiStore.patch({selectedArmy:{...card,following:false}});

@@ -105,13 +105,13 @@ fn propVertex(input: PropVertexInput, @builtin(instance_index) index: u32) -> Pr
   } else {
     color = townColor(id, min(u32(floor(record.b.z)), 5u), seed);
     if (rig == 1u) {
-      let spinAngle = seed * 5.2 + uniforms.sunTime.w * (0.44 + uniforms.weather.x * 0.23);
+      let spinAngle = seed * 5.2 + uniforms.scene.x * (0.44 + uniforms.weather.x * 0.23);
       let blade = spin((local.xy - vec2f(0.0,1.0)) * size.xy, spinAngle);
       local = vec3f(blade / size.xy + vec2f(0.0,1.0), local.z);
       normal = vec3f(spin(normal.xy / size.xy, spinAngle) * size.xy, normal.z);
     }
     if (rig == 2u) {
-      let wave = sin(11.0 * local.x - uniforms.sunTime.w * 4.7 + seed * 5.3);
+      let wave = sin(11.0 * local.x - uniforms.scene.x * 4.7 + seed * 5.3);
       local.z += wave * (0.035 + uniforms.weather.x * 0.029) / size.z;
     }
     if (rig == 3u) {
@@ -119,17 +119,17 @@ fn propVertex(input: PropVertexInput, @builtin(instance_index) index: u32) -> Pr
       let v = (local.xz - pivot) * size.xz;
       let wind = windAt(centre);
       let angleWind = atan2(wind.y, wind.x) - angle;
-      let wave = uniforms.sunTime.w * 4.9 - v.x * 1.4 + seed * 5.3;
+      let wave = uniforms.scene.x * 4.9 - v.x * 1.4 + seed * 5.3;
       let flutter = vec2f(0.0, v.x * 0.069 * sin(wave));
       local = vec3f(spin(v + flutter, angleWind) / size.xz + pivot,
         local.y + v.x * (sin(wave * 0.83) * 0.04 + uniforms.weather.x * 0.084) / size.y).xzy;
       normal = spinY(normal / size, angleWind) * size;
     }
     if (rig == 4u) {
-      local.x += 0.076 * sin(uniforms.sunTime.w * 0.32 + seed * 6.28);
+      local.x += 0.076 * sin(uniforms.scene.x * 0.32 + seed * 6.28);
     }
     if (rig >= 5u && rig <= 7u) {
-      let beat = uniforms.sunTime.w * 0.52 + 3.71 * seed;
+      let beat = uniforms.scene.x * 0.52 + 3.71 * seed;
       let shift = sin(beat) * 1.25;
       let sign = select(-1.0, 1.0, rig == 5u);
       let k = select(0.0, sign * clamp(1.12 - local.y * 8.77, 0.0, 1.0), rig != 6u);
@@ -142,7 +142,7 @@ fn propVertex(input: PropVertexInput, @builtin(instance_index) index: u32) -> Pr
   var offset = spinY(local, angle);
   if (kind == 0u && local.y > 0.0 && id != ${M.granite}u && id != ${M.block}u) {
     let sway = windAt(centre);
-    let wave = dot(centre, vec2f(0.49,0.071)) - uniforms.sunTime.w * 1.64;
+    let wave = dot(centre, vec2f(0.49,0.071)) - uniforms.scene.x * 1.64;
     let bend = min(1.0, local.y * 0.14);
     let ripple = select(0.0, (.015+.038*spray.z)*sin(wave*2.71+local.x*1.15+local.z*.82), isLeaf(id));
     offset += vec3f(sway * bend * ((0.039 + 0.061 * sin(wave)) * bend + ripple), 0.0).xzy;

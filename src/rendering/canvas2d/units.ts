@@ -1,3 +1,4 @@
+import type { ScenePlayback } from '../../graphics/scene-preferences';
 import { displayedHit, includeStackMates, type HitView } from '../army-hits';
 import { ActorTransitions } from '../land-animation';
 import { growFloat32Buffer } from '../buffer-capacity';
@@ -129,15 +130,15 @@ export class UnitMap {
     return includeStackMates(ids,this.picks,ms,screen);
   }
 
-  draw(ctx: CanvasRenderingContext2D, view: MapView, distance: number, elapsed: number, beauty: boolean, following = false): number {
+  draw(ctx: CanvasRenderingContext2D, view: MapView, distance: number, elapsed: number, beauty: boolean, following = false, scene?: ScenePlayback): number {
     let count = 0;
     const routes = following && distance < ROUTE_FOLLOW_HIDE ? 0 : orderVisibility(distance);
-    if (routes > 0 && distance < 6_400) this.drawRoutes(ctx, view, elapsed, routes);
+    if (routes > 0 && distance < 6_400) this.drawRoutes(ctx, view, scene?.ambient(elapsed) ?? elapsed, routes);
     if (beauty && distance < 7_200) this.drawArtilleryTargets(ctx, view, distance);
     if (distance >= ARMY_COUNTER_DISTANCE) return count;
     if (beauty) {
-      if (distance < 700) count+=this.drawFormations(ctx,view,elapsed,distance);
-      this.drawCombat(ctx, view, elapsed);
+      if (distance < 700) count+=this.drawFormations(ctx,view,elapsed,distance,scene);
+      this.drawCombat(ctx, view, elapsed, scene);
     }
     const counterOpacity = armyMarkerOpacity(distance);
     for (const offset of view.copies) {
@@ -308,7 +309,7 @@ export class UnitMap {
     ctx.restore();
   }
 
-  private drawFormations(ctx: CanvasRenderingContext2D, view: MapView, elapsed: number, distance:number) {
+  private drawFormations(ctx: CanvasRenderingContext2D, view: MapView, elapsed: number, distance:number, scene?: ScenePlayback) {
     if (!this.models.length && !this.fieldworks.length && !this.piers.length) return 0;
     const frame:ActorFrame={records:this.models,designs:this.designs,poses:this.poses,at:0,synced:this.markerTime};
     const age=Math.max(0,elapsed-this.markerTime);
@@ -369,8 +370,8 @@ export class UnitMap {
           ctx.translate(x,z);
           ctx.rotate(heading);
           ctx.globalAlpha*=alpha;
-          if(support===SUPPORT.vessel)paintWash(ctx,this.poses!,o,t,elapsed);
-          paintModel(ctx,sheet,{flags,elapsed,phase:this.models[i+9],travelled,age:elapsed-this.models[i+10],
+          if(support===SUPPORT.vessel)paintWash(ctx,this.poses!,o,t,scene?.ambient(elapsed) ?? elapsed);
+          paintModel(ctx,sheet,{flags,elapsed:(flags & 10) ? elapsed : scene?.ambient(elapsed) ?? elapsed,phase:this.models[i+9],travelled,age:elapsed-this.models[i+10],
             attached,flight:flying},span,depth*(c+.58*s),depth*(.58*c-s),drop,bank);
           if(!attached && drop===0 && distance<196) {
             const unit=1/view.scale;
@@ -397,16 +398,16 @@ export class UnitMap {
     return count;
   }
 
-  private drawCombat(ctx: CanvasRenderingContext2D, view: MapView, elapsed: number): void {
+  private drawCombat(ctx: CanvasRenderingContext2D, view: MapView, elapsed: number, scene?: ScenePlayback): void {
     if (!this.losses.length && !this.effects.length) return;
     this.losses = this.losses.filter((loss) => elapsed - loss.time < 1.8);
     for (const offset of view.extendedCopies(this.world,100)) {
       for (const loss of this.losses) {
         const [x,y]=view.point(normalizeX(loss.x,this.world)+offset,loss.z);
-        breakUp(ctx,x,y,Math.min(76,6+view.scale*2.2),(elapsed-loss.time)/1.8,loss.x+loss.z);
+        breakUp(ctx,x,y,Math.min(76,6+view.scale*2.2),(elapsed-loss.time)/1.8,loss.x+loss.z,!!scene?.reduced || scene?.particles===false);
       }
       for (let i=0;i<this.effects.length;i+=EFFECT_STRIDE) {
-        paintExchange(ctx,view,this.effects,i,normalizeX(this.effects[i],this.world)+offset,this.effects[i+1],elapsed);
+        paintExchange(ctx,view,this.effects,i,normalizeX(this.effects[i],this.world)+offset,this.effects[i+1],scene?.ambient(elapsed) ?? elapsed);
       }
     }
   }

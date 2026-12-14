@@ -70,7 +70,7 @@ fn waterwayFragment(input: WaterwayOutput) -> @location(0) vec4f {
   let riverInfluence = smoothstep(0.0, 0.90, riseAboveReceivingWater);
   let flow = normalize(input.flow + vec2f(0.00001, 0.0));
   let across = vec2f(-flow.y, flow.x);
-  let time = uniforms.sunTime.w;
+  let time = uniforms.scene.x;
   let world = input.worldPosition.xz;
   let ripple = valueNoise((world - flow * time * input.speed * 2.0) / 12.0) * 2.0 - 1.0;
   let crossRipple = valueNoise((world + vec2f(63.0, -37.0) - flow * time * input.speed) / 6.0) * 2.0 - 1.0;

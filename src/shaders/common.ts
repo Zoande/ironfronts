@@ -14,6 +14,7 @@ struct Uniforms {
   lighting: vec4f,
   sky: vec4f,
   weather: vec4f,
+  scene: vec4f, // scenery clock, reduced motion, full effects, reserved
 };
 
 @group(0) @binding(0) var<uniform> uniforms: Uniforms;
@@ -188,11 +189,11 @@ fn texelFootprint(pos: vec3f) -> f32 {
 fn windAt(pos: vec2f) -> vec2f {
   // One prevailing west wind for smoke, tree crowns, surface and clouds.
   return vec2f(0.94, 0.34) * (1.0 + 1.1 * uniforms.weather.x)
-    * (0.90 + 0.10 * sin(uniforms.sunTime.w * 1.3 + dot(pos, vec2f(0.013, 0.052))));
+    * (0.90 + 0.10 * sin(uniforms.scene.x * 1.3 + dot(pos, vec2f(0.013, 0.052))));
 }
 
 fn cloudLight(pos: vec3f) -> f32 {
-  let drift = vec2f(2.84, 1.06) * uniforms.sunTime.w;
+  let drift = vec2f(2.84, 1.06) * uniforms.scene.x;
   let p = pos.xz - drift + uniforms.sunTime.xz * (150.0 - pos.y);
   let large = textureSampleLevel(materialTexture, materialSampler,
     marineUv(p,vec2f(1.,0.),1840.) / 1840.0, 9, 0.0).r;
@@ -304,7 +305,7 @@ fn marineAxis(dir:vec2f,period:f32)->vec2f {
 }
 
 fn oceanWaveHeight(world: vec2f, openWater: f32) -> f32 {
-  let t = uniforms.sunTime.w;
+  let t = uniforms.scene.x;
   let main = dot(world,marineAxis(vec2f(.934,.357),158.)) * 6.2831853 - t*.92;
   let crossed = dot(world,marineAxis(vec2f(.531,-.847),103.)) * 6.2831853 - t*1.14;
   let low = dot(world,marineAxis(vec2f(.991,.133),274.)) * 6.2831853 - t*.56;
@@ -327,7 +328,7 @@ fn waveBand(world:vec2f, direction:vec2f, period:f32, radius:f32)->vec3f {
 fn waterSurfaceColor(
   worldPosition: vec3f, depth: f32, shoreline: f32, riverInfluence: f32, flowRipples: vec2f,
 ) -> vec3f {
-  let time = uniforms.sunTime.w;
+  let time = uniforms.scene.x;
   let world = worldPosition.xz;
   let v = normalize(uniforms.camera.xyz - worldPosition);
   let radius = texelFootprint(worldPosition);

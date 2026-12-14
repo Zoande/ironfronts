@@ -234,7 +234,7 @@ fn lineFragment(input: LineOutput) -> @location(0) vec4f {
   if (input.countryCasing > 0.5) {
     styledColor = mix(input.outerColor, input.innerColor, centerCoverage);
   }
-  let phase = input.ribbon.x + uniforms.sunTime.w*.53;
+  let phase = input.ribbon.x + uniforms.scene.x*.53;
   let softness = min(.1, max(.012, fwidth(phase)*.55));
   if (input.ribbon.y > .5) {
     if (input.ribbon.y < 1.5) {

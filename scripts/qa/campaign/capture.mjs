@@ -92,6 +92,7 @@ try {
       const pan = scene.pan ?? [0, 0];
       r.focus(coords[0] + pan[0] * frame, coords[1] + pan[1] * frame, zoom, yaw - orientation, pitch);
       r.elapsed = 14 + frame / 30;
+      r.configureScene({ motion: scene.motion ?? 'full', effects: scene.effects ?? 'full' }, false);
       if (scene.actors || scene.operation || scene.counters || window.hadActors) {
         // Each named view starts independently. Two different lineups can
         // otherwise share a phase and inherit each other's travel state.
