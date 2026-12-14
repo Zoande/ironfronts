@@ -1611,7 +1611,7 @@ export class WorldRenderer {
     if (!this.running) return;
     this.frameHandle = 0;
     if (this.renderingSuspended) return;
-    if (!this.framePacer.shouldRender(time)) {
+    if (this.frameSubmission?.saturated || !this.framePacer.shouldRender(time)) {
       this.frameHandle = requestAnimationFrame(this.frame);
       return;
     }

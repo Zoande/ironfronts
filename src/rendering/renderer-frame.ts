@@ -63,6 +63,14 @@ export class FrameSubmission {
   private readonly resolveBuffer?: GPUBuffer;
   private readonly readBuffer?: GPUBuffer;
   private readPending = false;
+  private pending = 0;
+
+  // A slow driver can accept commands faster than it presents them. Keep
+  // one frame rendering and at most one waiting. Never block camera input
+  // on a promise, and never submit a backlog of obsolete camera positions.
+  get saturated(): boolean { return this.pending >= 2; }
+
+  private readonly retired = () => { this.pending--; };
   private countdown = 0;
   private epoch = 0;
   private disposed = false;
@@ -92,6 +100,10 @@ export class FrameSubmission {
 
   submit(frame: WorldFrame): void {
     submitWorldFrame(this.device, frame, frame.timestampQuerySet, this.resolveBuffer, this.readBuffer);
+    this.pending++;
+    // A lost device also settles these fences. Its replacement owns a
+    // separate FrameSubmission, so late retirements cannot debit it.
+    void this.device.queue.onSubmittedWorkDone().then(this.retired, this.retired);
     if (frame.timestampQuerySet) void this.readTiming();
   }
 
