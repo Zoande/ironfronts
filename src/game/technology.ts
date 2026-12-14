@@ -39,6 +39,7 @@ const FIRST_LEVEL_RESEARCH: Partial<Record<TechnologyBranch, { minutes: number; 
   cruiser: { minutes: 30, cost: { funds: 175, metal: 40 } },
   heavyBomber: { minutes: 60, cost: { funds: 150, metal: 35 } },
   navalBomber: { minutes: 60, cost: { funds: 150, metal: 35 } },
+  // Retain the old price to refund pending Level I projects when loading a save.
   navy: { minutes: 60, cost: { funds: 200, metal: 40 } },
   battleship: { minutes: 60, cost: { funds: 200, metal: 60 } },
 };

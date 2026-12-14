@@ -118,8 +118,6 @@ describe.each([
     const move = () => runtime.command(owner.id, { type: 'moveArmy', armyId: infantry.id,
       x: goal.center[0], z: goal.center[1] });
 
-    expect(move().ok).toBe(false);
-    owner.technologies = initialTechnologyLevels('unlocked');
     expect(move().ok).toBe(true);
     const phases = [infantry.status];
     for (let i = 0; i < 100 && infantry.order; i++) {

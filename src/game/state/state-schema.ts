@@ -3,6 +3,7 @@ import { STARTING_COUNTRY_REPUTATION, type GameState, type ResearchState } from 
 import { INITIAL_GAME_EPOCH_MS } from '../time';
 import { baseUnitId, legacyAircraftMaxHp, legacyTrainingCost, retiredUnitLevel, UNIT_TYPE_BY_ID, unitLevelCap, unitMaxHpAtLevel, unitType } from '../units/unit-catalog';
 import { inferLegacyTechnologyLevels, legacyResearchCovers, scaledTechnologyCost, technologyCost } from '../technology';
+import { STARTING_TRANSPORT_LEVEL } from '../technology-branches';
 import { technologyLevelCap, TECHNOLOGY_BRANCHES } from '../technology-branches';
 import { BUILDING_IDS, BUILDING_MAX_LEVEL, FACILITY_IDS } from '../building-ids';
 import { migrateBuildingTiers } from './building-migration';
@@ -243,6 +244,8 @@ export function parseGameState(input: unknown, initialEpochMs = INITIAL_GAME_EPO
       const currentLevel = country.technologies[branch];
       if (currentLevel !== undefined) country.technologies[branch] = Math.min(currentLevel, technologyLevelCap(branch));
     }
+    const grantStartingTransport = country.technologies.navy < STARTING_TRANSPORT_LEVEL;
+    country.technologies.navy = Math.max(country.technologies.navy, STARTING_TRANSPORT_LEVEL);
     const slots = country.researchSlots ?? [country.research ?? null, null];
     const activeSlots = slots.map(project => {
       if (!project || project.branch === 'resources' || project.branch === 'resourceBuildings') return null;
@@ -262,6 +265,12 @@ export function parseGameState(input: unknown, initialEpochMs = INITIAL_GAME_EPO
         ...(sharedMilitia && branch === 'infantry' ? { legacyUnitUnlock: 'militia' as const } : {}),
         ...(sharedSubmarine && branch === 'navy' ? { legacyUnitUnlock: 'submarine' as const } : {}),
       };
+      if (grantStartingTransport && branch === 'navy' && project.targetLevel === STARTING_TRANSPORT_LEVEL
+        && !migrated.legacyFleetUnlock && !migrated.legacyUnitUnlock) {
+        const cost = technologyCost(branch, project.targetLevel);
+        for (const resource of resourceKey.options) country.stockpile[resource] += cost[resource] ?? 0;
+        return null;
+      }
       if (project.targetLevel <= technologyLevelCap(branch)) return migrated;
 
       // Preserve older shared projects when another branch can still reach the paid level.
