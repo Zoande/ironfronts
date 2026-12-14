@@ -147,3 +147,15 @@ it('runs stores only in a clear interval and yields the gangway before each pass
     }
   }
 });
+
+it('does not swing a moored transport or drift off the end of a confined berth',async()=>{
+  const {fittedDock}=await import('../../src/rendering/shore-convoy');
+  const fit=vi.fn();
+  const c={site:{...site,sheltered:true},level:4,duration:20_000,unloading:true,now:1};
+  for(const progress of [0,.03,.24,.92,1]) {
+    const {start,end}=fittedDock({...c,progress},{x:52,z:43,heading:1.2},180,fit);
+    expect(start).toEqual({...site.berth,heading:Math.PI*.5});
+    expect(end).toEqual(start);
+  }
+  expect(fit).not.toHaveBeenCalled();
+});

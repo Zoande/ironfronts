@@ -9,44 +9,97 @@ interface Point {x:number;z:number}
 export interface TransferSite {
   stage:Point; berth:Point; heading:number; length:number; height:number; quay:boolean;
   apron?:number;
+  /** Limited swing room. Keep the broadside at its tested position. */
+  sheltered?:boolean;
   source?:'shipyard'|'quay'|'wharf';
 }
 interface Surfaces {
   land:(x:number,z:number)=>boolean;
   clear:(x:number,z:number,heading:number,kind:number)=>boolean;
   water:(x:number,z:number)=>boolean;
+  mooring?:(x:number,z:number,heading:number)=>boolean;
   height:(x:number,z:number)=>number;
 }
 
-/** Find both ends together. Reject a narrow inlet if the whole transport cannot berth. */
+/** Measure the shortest useful pier against both low and high decks.
+ * Keep extra piles in the water when a cliff would make a short ramp
+ * climb like a ladder. All positions are presentation-only. */
+export function pierReach(y: number): number {
+  const fall = Math.max(Math.abs(y - 1.61), Math.abs(y - 2.384));
+  return Math.max(8, 3.13 + fall / .262);
+}
+
+/** Find the two ends of the landing together. Prefer a local, straight
+ * approach with enough water to turn, then a stationary berth. A small
+ * number of coves need a search along the adjoining shore. */
 export function findTransferSite(anchor:Point,quay:boolean,surface:Surfaces,occupied:readonly Point[],width:number):TransferSite|null {
-  let best:TransferSite|null=null,bestCost=Infinity;
-  const inland=surface.land(anchor.x,anchor.z);
-  for(let i=0;i<32;i++){
-    const heading=2*Math.PI*i/32,dx=Math.sin(heading),dz=-Math.cos(heading);
-    const sign=inland?1:-1;
-    let shore:number|undefined;
-    for(let d=0;d<=280;d+=4){
-      if(surface.land(anchor.x+dx*d*sign,anchor.z+dz*d*sign)!==inland){shore=d*sign;break;}
-    }
-    if(shore===undefined || Math.abs(shore)>bestCost+20)continue;
-    for(let setback=8;setback<=28;setback+=4){
-      const stage={x:anchor.x+(shore-setback)*dx,z:anchor.z+(shore-setback)*dz};
-      if(!surface.clear(stage.x,stage.z,heading,6))continue;
-      for(let off=12;off<=82;off+=4){
-        const berth={x:anchor.x+(shore+off)*dx,z:anchor.z+(shore+off)*dz};
-        if(!surface.water(berth.x,berth.z))continue;
-        if(occupied.some(p=>wrappedDistance(p.x,p.z,berth.x,berth.z,width)<32))continue;
-        const cost=Math.abs(shore)+setback+off;
-        if(cost<bestCost){
-          bestCost=cost;best={stage,berth,heading,length:setback+off,height:surface.height(stage.x,stage.z),quay};
+  let best: TransferSite | null = null, bestCost = Infinity;
+  function scan(origin: Point, distance: number, reach: number, rays: number) {
+    const inland = surface.land(origin.x,origin.z);
+    const sign = inland ? 1 : -1;
+    for (let i=0;i<rays;i++) {
+      const heading = 2*Math.PI*i/rays, dx = Math.sin(heading), dz = -Math.cos(heading);
+      let shore: number | undefined;
+      for(let d=0;d<=reach;d+=3) {
+        if(surface.land(origin.x+dx*d*sign,origin.z+dz*d*sign)!==inland) {shore = d*sign; break;}
+      }
+      if(shore===undefined || distance+Math.abs(shore)>bestCost)continue;
+      const edgeX = origin.x+shore*dx, edgeZ = origin.z+shore*dz;
+      // These radii stay close to the high-water mark. At a cliff, choose
+      // between a longer deck and an alternative lower point on the beach.
+      for(let setback=5;setback<=30;setback+=4) {
+        const stage = {x:edgeX-setback*dx,z:edgeZ-setback*dz};
+        const base = distance+Math.abs(shore)+setback;
+        if(base+8>=bestCost)break;
+        if(!surface.land(stage.x,stage.z) || !surface.clear(stage.x,stage.z,heading,6))continue;
+        const height = Math.max(.73,surface.height(stage.x,stage.z));
+        const needed = pierReach(height);
+        let setbackRisk=0;
+        for(let d=3;d<setback-1;d+=3) {
+          const y = surface.height(stage.x+dx*d,stage.z+dz*d);
+          setbackRisk = Math.max(setbackRisk,y-height);
         }
-        break;
+        let fixed = false;
+        for(let off=7;off<=Math.min(126,Math.max(82,needed+6));off+=3) {
+          if(base+off>=bestCost)break;
+          const berth={x:edgeX+off*dx,z:edgeZ+off*dz};
+          if(surface.land(berth.x,berth.z))break;
+          const length = setback+off;
+          if(length-3.13<(needed-3.13)*.81)continue;
+          const price = base+off+setbackRisk*21+Math.max(0,needed-length)*5;
+          if(price>=bestCost)continue;
+          const swing = surface.water(berth.x,berth.z);
+          if(!swing && (fixed || !surface.mooring?.(berth.x,berth.z,heading)))continue;
+          if(occupied.some(p=>wrappedDistance(p.x,p.z,berth.x,berth.z,width)<32))continue;
+          const cost = price+(swing?0:24);
+          if(cost<bestCost) {
+            bestCost=cost;
+            best={stage,berth,heading,length,height,quay,...(swing?{}:{sheltered:true})};
+          }
+          if(length>=needed) {
+            if(swing)break;
+            fixed=true;
+          }
+        }
       }
     }
   }
+  scan(anchor,0,280,32);
+  if(!surface.mooring || bestCost<64)return best;
+  // Search past a warehouse, wooded point or projecting rock. Stop at
+  // the closest viable stretch, not a berth at the opposite end of the bay.
+  for(const distance of [16,32,54,78,108]) {
+    if(distance*1.45+12>=bestCost)break;
+    const steps=Math.ceil(distance*.36)+4;
+    for(let i=0;i<steps;i++) {
+      const a=i/steps*Math.PI*2;
+      scan({x:anchor.x+distance*Math.sin(a),z:anchor.z-distance*Math.cos(a)},distance*1.45,39,12);
+    }
+    if(bestCost<distance*1.45+64)break;
+  }
   return best;
 }
+
 const clamp=(t:number)=>Math.max(0,Math.min(1,t));
 const ease=(t:number)=>{const a=clamp(t);return a*a*(3-2*a);};
 

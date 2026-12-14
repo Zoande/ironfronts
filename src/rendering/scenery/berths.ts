@@ -1,6 +1,6 @@
 import { STRUCTURE_ID, STRUCTURES } from '../../../unit-art/scene/catalog';
 import { wrappedDeltaX, wrappedDistance } from '../../game/geometry';
-import type { TransferSite } from '../shore-transfer';
+import { pierReach, type TransferSite } from '../shore-transfer';
 import { lotPoint, operatingTier, type FacilityLot } from './districts';
 import { GRADE } from './grounds';
 import { QUAY, WHARF } from './waterfront';
@@ -40,6 +40,7 @@ export interface Coast {
   width: number;
   land(x: number, z: number): number;
   fits(x: number, z: number): boolean;
+  mooring?(x: number, z: number, heading: number): boolean;
 }
 
 /** Use the actual edge and orientation of the nearest accessible building.
@@ -66,17 +67,21 @@ export function workingBerth(anchor: Point, coast: Coast, occupied: readonly Poi
       }
     }
     const penalty = source === 'shipyard' ? 0 : source === 'quay' ? 7 : 12;
-    for (let length = 8; length <= 38; length += 2) {
+    const needed = pierReach(gate.y);
+    for (let length = 8; length <= Math.min(126,Math.max(38,needed+4)); length += 2) {
       const berth = { x: x + length * dx, z: z + length * dz };
       if (coast.land(berth.x, berth.z) >= 0) break;
-      const price = length + distance + penalty;
-      if (price >= cost) break;
+      if (length + distance + penalty >= cost && length >= needed) break;
+      if (length - 3.13 < (needed - 3.13) * .81) continue;
+      const price = length + distance + penalty + Math.max(0,needed-length)*5;
+      if (price >= cost) continue;
       if (occupied.some(p => wrappedDistance(p.x, p.z, berth.x, berth.z, width) < 32)) return;
-      if (!coast.fits(berth.x, berth.z)) continue;
-      cost = price;
+      const swing = coast.fits(berth.x, berth.z);
+      if (!swing && (price+24>=cost || !coast.mooring?.(berth.x,berth.z,yaw+Math.PI))) continue;
+      cost = price + (swing ? 0 : 24);
       best = { stage: { x, z }, berth, heading: yaw + Math.PI, height: gate.y,
-        length, quay: true, source, apron };
-      return;
+        length, quay: true, source, apron, ...(swing?{}:{sheltered:true}) };
+      if (swing && length >= needed) return;
     }
   }
   if (lots) for (const lot of lots) {

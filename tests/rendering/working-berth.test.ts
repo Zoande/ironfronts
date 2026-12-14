@@ -48,3 +48,12 @@ it('projects across the World seam only on maps that wrap', () => {
   expect(workingBerth(landing, { ...coast, width: 0 }, [], [gate])).toBeNull();
   expect(workingBerth(landing, coast, [{ x: 198, z: 57 }], [gate])).toBeNull();
 });
+
+it('gives cliffside gates a longer approach or declines a pitch too steep to drive', () => {
+  const cliff={...gates[0],y:15.5};
+  expect(workingBerth(anchor,coast,[],[cliff])!.length).toBeGreaterThan(54);
+  const cove={...coast,land:(x:number,z:number)=>z>74 ? 12 : coast.land(x,z)};
+  expect(workingBerth(anchor,cove,[],[cliff])).toBeNull();
+  const narrow={...coast,fits:()=>false,mooring:()=>true};
+  expect(workingBerth(anchor,narrow,[],gates)?.sheltered).toBe(true);
+});

@@ -28,6 +28,30 @@ export class NavalModelWater {
     return this.clear({x,z},{x,z},radius+this.edgePadding);
   }
 
+  /** A vessel tied broadside can enter narrower water than a rotating
+   * one. Check each land cell against the full footprint of the longest
+   * and widest transport, including half a texel for filtered edges. */
+  fitsMooring(x: number, z: number, seaward: number): boolean {
+    const { pixelWidth: pw, pixelHeight: ph, field, world } = this;
+    const c = Math.cos(seaward), s = Math.sin(seaward);
+    const length = 13.85, beam = 3.46;
+    const rx = length * Math.abs(c) + beam * Math.abs(s) + pw * .5;
+    const rz = length * Math.abs(s) + beam * Math.abs(c) + ph * .5;
+    if (z < rz || z + rz >= world.height || (!world.wrapX && (x < rx || x + rx >= world.width))) return false;
+    const a = length + pw * Math.abs(c) + ph * Math.abs(s);
+    const b = beam + pw * Math.abs(s) + ph * Math.abs(c);
+    const right = Math.floor((x + rx) / pw), bottom = Math.floor((z + rz) / ph);
+    for (let j = Math.floor((z-rz)/ph); j <= bottom; j++) {
+      for (let i = Math.floor((x-rx)/pw); i <= right; i++) {
+        const col = ((i % field.width) + field.width) % field.width;
+        if (this.coast[2*(j*field.width + col)] < 128) continue;
+        const dx = (i+.5)*pw - x, dz = (j+.5)*ph - z;
+        if (Math.abs(dx*c + dz*s) <= a && Math.abs(dx*s - dz*c) <= b) return false;
+      }
+    }
+    return true;
+  }
+
   place(preferred: NavalModelLeg, anchor: NavalModelLeg, forward: Point, hullRadius: number): NavalModelLeg | null {
     const clearance = hullRadius + this.edgePadding;
     const start = this.fit(preferred.start, anchor.start, forward, clearance);

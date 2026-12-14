@@ -62,6 +62,7 @@ export function dockingLeg(crossing: Crossing, approach: GroundPose | undefined,
   const { site, progress, duration, unloading } = crossing;
   const { berth } = site;
   const heading = site.heading + Math.PI * .5;
+  if (site.sheltered) return { start:{...berth,heading}, end:{...berth,heading} };
   const arrival = approach && wrappedDistance(approach.x, approach.z, berth.x, berth.z, width) < 70 ? approach
     : { ...shorePoint(site, site.length + (unloading ? 0 : 7), unloading ? 0 : -14), heading };
   const dock = (t: number) => {
@@ -82,6 +83,7 @@ export function fittedDock(crossing: Crossing, approach: GroundPose | undefined,
   fit: (leg: HullLeg, fallback: HullLeg, forward: Point) => HullLeg | null) {
   const { berth }=crossing.site;
   const { start, end }=dockingLeg(crossing,approach,width);
+  if (crossing.site.sheltered) return {start,end};
   const fallback={start:berth,end:berth};
   const solved=fit({start,end},fallback,{x:Math.sin(start.heading),z:-Math.cos(start.heading)}) ?? fallback;
   return {start:{...solved.start,heading:start.heading},end:{...solved.end,heading:end.heading}};

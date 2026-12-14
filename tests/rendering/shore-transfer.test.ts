@@ -77,3 +77,13 @@ it.each([700,6000,18_000,1_800_000])('keeps actors off the moving leaf at a dwel
     }
   }
 });
+
+it('uses a broadside when a transport cannot turn and looks past blocked slipways', () => {
+  const island={...surfaces,water:()=>false,mooring:(_:number,z:number)=>z<-6 && z>-14,
+    clear:(x:number,z:number)=>x>84 && z>6 && z<14};
+  const fixed=findTransferSite({x:4,z:0},true,island,[],0)!;
+  expect(fixed.sheltered).toBe(true);
+  expect(island.clear(fixed.stage.x,fixed.stage.z)).toBe(true);
+  expect(island.mooring(fixed.berth.x,fixed.berth.z)).toBe(true);
+  expect(shorePoint(fixed,fixed.length,0).x).toBeCloseTo(fixed.berth.x);
+});

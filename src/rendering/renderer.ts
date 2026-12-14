@@ -1304,12 +1304,13 @@ export class WorldRenderer {
     if(port && !occupied.length && this.staticQuays.has(port))return this.staticQuays.get(port)??null;
     const anchor = port ?? { x, z };
     const fits = (x: number, z: number) => this.navalModelWater.fitsHull(x, z, 14.5);
-    const site = workingBerth(anchor, { width, fits, land: (x, z) => this.provinceIdAtWorld(x, z) },
+    const mooring = (x:number,z:number,heading:number) => this.navalModelWater.fitsMooring(x,z,heading);
+    const site = workingBerth(anchor, { width, fits, mooring, land: (x, z) => this.provinceIdAtWorld(x, z) },
       occupied, this.gates, this.districts?.hidden.buildings, this.districts?.lots)
       ?? findTransferSite(anchor,!!port,{
       land:(x,z)=>this.provinceIdAtWorld(x,z)>=0,
       clear:(x,z,h,k)=>this.clearGroundPose(x,z,h,k),
-      water:fits,
+      water:fits, mooring,
       height:(x,z)=>this.sampleHeight(x,z),
     },occupied,width);
     if(port && !occupied.length)this.staticQuays.set(port,site);
