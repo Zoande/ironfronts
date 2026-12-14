@@ -5,6 +5,7 @@ import { ArmyPicker } from '../../src/client/army-picker';
 import type { WorldRenderer } from '../../src/renderer';
 import { FlightMotion, visibleFlight, writeFlightPose, type FlightPlan } from '../../src/rendering/flight-motion';
 import { POSE_SIZE, SUPPORT } from '../../src/shaders/actor-support';
+import { GroundClearance } from '../../src/rendering/ground-clearance';
 import { RUNWAY } from '../../src/rendering/scenery/airfields';
 import { lotPoint, type FacilityLot } from '../../src/rendering/scenery/districts';
 import { footprint } from '../../unit-art/scene/plots';
@@ -115,6 +116,46 @@ describe('projected air operations', () => {
     expect(buf[POSE_SIZE+10]).toBeCloseTo(b.end.bank);
     const parked=motion.follow('one',0,14,sample(250,{airborne:false}));
     expect(parked.start.flying).toBe(0);
+  });
+
+  it('keeps the glide above the roof at the threshold before turning off the strip',()=>{
+    const motion=new FlightMotion(),lot=base();
+    const heights:number[]=[];
+    const roof=(x:number,_z:number,r:number)=>Math.abs(x-48)<r+4?15:3;
+    let lastX=-Infinity;
+    for(let i=-25;i<=5;i++){
+      const now=i*.2,airborne=now<0, x=80+(airborne?7*now:0);
+      const leg=motion.follow('wing',0,14,sample(now,{lot,airborne,
+        mission:airborne?'return':undefined,eta:-now,obstruction:roof,
+        center:{x,z:50,targetX:x+3.5,targetZ:50,remainingMs:airborne?500:0}}));
+      for(let j=0;j<4;j++){
+        const pose=visibleFlight(leg,now+j*.05);
+        if(now<-2)continue;
+        if (now===0 && j===0) expect(pose.y).toBeCloseTo(lot.elevation+RUNWAY.y,4);
+        if(pose.x<56) expect(pose.y).toBeGreaterThan(roof(pose.x,pose.z,3.83*pose.size));
+        if(now<.5) expect(pose.x).toBeGreaterThanOrEqual(lastX-.001);
+        lastX=pose.x;
+        heights.push(pose.y);
+      }
+    }
+    expect(heights.at(-1)).toBeCloseTo(lot.elevation+RUNWAY.y,2);
+  });
+
+  it('shares the wrapped building and tree masks and omits the active runway platform',()=>{
+    const buildings=Float32Array.of(298,35,3,7,5,.24,0,2);
+    const trees=Float32Array.of(3,34,1,2,0,1.1,0,0);
+    const hidden={trees:new Uint8Array(1),buildings:new Uint8Array(1)};
+    const scene=new GroundClearance({width:300,height:180,wrapX:true},{width:1,height:1},new Uint8Array(),trees,buildings,hidden);
+    const terrain=()=>2;
+    const top=scene.flightFloor(1,35,4,terrain);
+    expect(top).toBeGreaterThan(11);
+    hidden.buildings[0]=1;
+    expect(scene.flightFloor(1,35,4,terrain)).toBeLessThan(top);
+    expect(scene.flightFloor(1,35,4,terrain)).toBeGreaterThan(10);
+    hidden.trees[0]=1;
+    scene.setFacilities(Float32Array.of(299,35,29,6,14,.32,.6,3));
+    expect(scene.flightFloor(1,35,4,terrain)).toBeGreaterThan(12);
+    expect(scene.flightFloor(1,35,4,terrain,{x:299,z:35})).toBe(2);
   });
 
   it('reserves different stands without depending on selection and never looks up an unknown contact',()=>{

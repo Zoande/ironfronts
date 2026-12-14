@@ -43,6 +43,7 @@ export interface FlightPlan {
   phase: number;
   lot?: FacilityLot;
   terrain: Terrain;
+  obstruction?: (x:number,z:number,radius:number,strip?:FacilityLot) => number;
   /** Neighboring squadrons share the apron. Order is independent of selection. */
   firstStand: number;
   stands: number;
@@ -142,7 +143,7 @@ function departure(p: FlightPlan, strip: Strip, t: number): FlightPose {
   }
   const roll = clamp((t - 1.96) / 2.48, 0, 1.55);
   const distance = 4 * roll + 42 * roll * roll;
-  const height = ease(2.94, 5.79, t) * 18;
+  const height = ease(2.94, 5.3, t) * 18;
   const pitch = ease(3.21, 3.78, t) * (1 - ease(4.52, 5.62, t)) * .231;
   return runway(p, strip, start + distance, z, HALF_PI, height, pitch);
 }
@@ -151,15 +152,31 @@ function departure(p: FlightPlan, strip: Strip, t: number): FlightPose {
  * path is the very same stand used by the next departure. */
 function arrival(p: FlightPlan, strip: Strip, t: number): FlightPose {
   const x = strip.stand, z = RUNWAY.z;
-  const touchdown = -RUNWAY.threshold;
+  const touchdown = -RUNWAY.threshold + 10;
   if (t < 0) {
     const f = clamp(-t / 2.96);
-    return runway(p, strip, touchdown - 42 * f, z, HALF_PI, 16 * f * f,
-      -.13 * ease(.12, .48, f) + .073 * ease(.02, .09, f) * (1 - ease(.14, .3, f)));
+    // Cross the threshold above the painted bars, then flare on the
+    // runway. The trees at the edge of a short island site are full size.
+    const x = touchdown - 53*f;
+    let lift = 16*f*f;
+    if (p.obstruction && strip.lot) {
+      // Probe the whole approach. Keep the same glide profile between
+      // network samples, even if the wing has just passed the tallest roof.
+      for (let d=29;d<=56;d+=9) {
+        const probe = lotPoint(strip.lot,-d,z);
+        const floor = p.obstruction(probe.x,probe.z,7.8,strip.lot);
+        lift = Math.max(lift, (floor+2.86-strip.ground) * ease(11, Math.max(19,d-17), -x));
+      }
+    }
+    const pose = runway(p, strip, x, z, HALF_PI, lift,
+      -.13 * ease(.12, .48, f) + .073 * ease(.02, .09, f) * (1 - ease(.14, .3, f))
+        - .18 * ease(1,6,lift) * (1-ease(.19,.35,f)));
+    pose.size = mix(strip.size,1,ease(21,46,-x));
+    return pose;
   }
   // Peel off beside this stand. Driving every returning plane to the far
   // end first would send incoming aircraft through a queue on the apron.
-  const exit = Math.min(20.8, x + 7);
+  const exit = clamp(x+7,touchdown+4.9,20.8);
   const brake = .9 + .72 * (exit - touchdown) / (2 * RUNWAY.threshold);
   if (t < brake) {
     const phase = t / brake;
@@ -288,9 +305,17 @@ export class FlightMotion {
     }
     const path = { stage, since, strip, hold };
     const start = old ? visibleFlight(old.leg, p.now) : sample(p, path, index, 0);
+    if (!old && p.obstruction && start.flying>.82 && stage==='cruise') {
+      start.y=Math.max(start.y,p.obstruction(start.x,start.z,7)+2.55);
+    }
     // Keep shader interpolation on one copy of the world at the date line.
     start.x = p.center.x + wrappedDeltaX(p.center.x, start.x, p.width);
-    let goal = sample(p, path, index, LOOK_AHEAD);
+    // Finish the final glide on the declared touchdown beat. Restarting a
+    // fixed-length leg every packet would leave the wheels easing toward the
+    // asphalt even while the aircraft was turning off the runway.
+    const untilTouch = stage==='arrival' ? since+index*spacing-p.now : 0;
+    const duration = untilTouch>.001 ? Math.min(untilTouch,LOOK_AHEAD) : LOOK_AHEAD;
+    let goal = sample(p, path, index, duration);
     const flyover = stage==='cruise' && old?.flyover && p.now-old.flyover.at<2.9 ? old.flyover : undefined;
     if(flyover){
       const {origin,bearing}=flyover;
@@ -303,10 +328,22 @@ export class FlightMotion {
         y: Math.max(p.terrain(x,z)+8.7,origin.y - 2*ease(0,.67,t) + 4.65*flare),pitch:mix(-.12,.24,flare) };
       goal=t<1.46?flight:join(flight,goal,(t-1.46)/1.44,p.width);
     }
+    // Account for obstacles along the actual leg, including a diversion
+    // in the middle of a bank. Only use scenery the player can already see.
+    const rolling = stage === 'arrival' && p.now + duration - since - index * spacing >= -2;
+    if (p.obstruction && goal.flying > .29 && !rolling) {
+      const dx=wrappedDeltaX(start.x,goal.x,p.width), dz=goal.z-start.z;
+      const r=goal.size*(kind===14?4.6:6.8)+2.48;
+      const height=p.obstruction(goal.x,goal.z,r,strip?.lot);
+      const middle=p.obstruction(start.x+dx*.5,start.z+dz*.5,r,strip?.lot);
+      const cover=Math.max(height,middle)+3.42;
+      const weight=stage==='departure' ? ease(3.29,3.98,p.now+LOOK_AHEAD-since-index*spacing) : 1;
+      goal.y=Math.max(goal.y,mix(goal.y,cover,weight));
+    }
     const dx = wrappedDeltaX(start.x, goal.x, p.width), dz = goal.z - start.z;
     const distance = Math.hypot(dx, dz);
     const speed = Math.max(31, (p.speed ?? 0) * 1.5);
-    const end = tween(start, goal, Math.min(1, speed * LOOK_AHEAD / Math.max(distance,.001)), p.width);
+    const end = tween(start, goal, Math.min(1, speed * duration / Math.max(distance,.001)), p.width);
     // Finish the gear transition exactly. Otherwise a final subpixel
     // residual would keep both skinning clips active for an entire flight.
     if (Math.abs(end.flying-goal.flying) < .001) end.flying = goal.flying;
@@ -323,7 +360,7 @@ export class FlightMotion {
     end.heading = start.heading + delta;
     const bank = Math.abs(delta) > .27 ? clamp(delta * 1.57,-1,1) : end.bank;
     end.bank = mix(start.bank, bank, .71) * end.flying;
-    const leg = { start, end, at: p.now, duration: LOOK_AHEAD };
+    const leg = { start, end, at: p.now, duration };
     this.tracks.set(key, { airborne: p.airborne, squadron: p.squadron, flyover, ...path, leg });
     return leg;
   }

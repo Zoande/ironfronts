@@ -58,6 +58,7 @@ export function projectFlight(motion: FlightMotion, army: ProjectedArmy, squadro
     speed: leg && leg.durationMs > 0
       ? 1000 * wrappedDistance(army.x, army.z, leg.targetX, leg.targetZ, width) / leg.durationMs : undefined,
     terrain: (x,z) => renderer.sampleHeight?.(x,z) ?? .5,
+    obstruction: renderer.flightFloor && ((x,z,r,lot) => renderer.flightFloor(x,z,r,lot)),
     firstStand: squadron.firstStand, stands: squadron.apron.stands,
   };
   const repeats = new Map<string, number>();

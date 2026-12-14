@@ -1320,6 +1320,10 @@ export class WorldRenderer {
     return this.groundClearance.clear(x,z,heading,kind,pad,design,parked);
   }
 
+  flightFloor(x:number,z:number,radius:number,strip?:{ rect: { x:number; z:number } }) {
+    return this.groundClearance.flightFloor(x,z,radius,(u,v)=>this.sampleHeight(u,v),strip?.rect);
+  }
+
   sampleRoadHeight(x: number, z: number) {
     const { width, height } = this.manifest.world;
     return Math.max(.73,this.sampleHeight(x,z)) + (this.bridgeDecks?.lift(x/width,z/height) ?? 0);

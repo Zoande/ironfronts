@@ -71,6 +71,44 @@ export class GroundClearance {
     return batch;
   }
 
+  /** Highest disclosed surface inside a flight corridor. Use the same
+   * hidden masks as the model batches and never probe inactive plots. */
+  flightFloor(x:number,z:number,radius:number,terrain:(x:number,z:number)=>number, airfield?:{x:number;z:number}):number {
+    const { width, wrapX }=this.world;
+    if(wrapX)x=(x%width+width)%width;
+    let high=Math.max(.35,terrain(x,z));
+    const pad=radius+5;
+    const shift=x-pad<0?width:x+pad>=width?-width:0;
+    const bottom=Math.floor((z+pad)/BUCKET);
+    for(let copy=0;copy<(wrapX&&shift?2:1);copy++){
+      const left=Math.max(0,Math.floor((x+copy*shift-pad)/BUCKET));
+      const right=Math.min(this.columns-1,Math.floor((x+copy*shift+pad)/BUCKET));
+      for(let j=Math.floor((z-pad)/BUCKET);j<=bottom;j++)for(let i=left;i<=right;i++)for(const batch of this.batches){
+        const bucket=batch.cells.get(j*this.columns+i);
+        if(!bucket)continue;
+        const a=batch.records;
+        for(const n of bucket){
+          if(batch.hidden?.[n/8])continue;
+          const dx=wrapX?wrappedDeltaX(x,a[n],width):a[n]-x,dz=a[n+1]-z;
+          if(batch.trees) {
+            const species=a[n+3],scale=a[n+2];
+            const reach=radius+scale*(crownRadii[species]??2);
+            if(dx*dx+dz*dz>reach*reach)continue;
+            high=Math.max(high,terrain(a[n],a[n+1])+scale*a[n+5]*(crownHeights[species]??6));
+          } else {
+            if(batch===this.facilityBatch && airfield && a[n]===airfield.x && a[n+1]===airfield.z)continue;
+            const c=Math.cos(a[n+5]),s=Math.sin(a[n+5]);
+            const u=Math.max(0,Math.abs(dx*c+dz*s)-a[n+2]*.5);
+            const v=Math.max(0,Math.abs(dz*c-dx*s)-a[n+4]*.5);
+            if(u*u+v*v>radius*radius)continue;
+            high=Math.max(high,a[n+7]+a[n+3]+(batch===this.facilityBatch?4.7:2.22));
+          }
+        }
+      }
+    }
+    return high;
+  }
+
   /** Short segment from the subject to the eye. Stay above the roof
    * nearest the actor, including its eaves, instead of steering sideways
    * at every house. The buildings and masks are the same ones as clear(). */

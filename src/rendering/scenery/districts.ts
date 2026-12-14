@@ -3,6 +3,7 @@ import { FACILITY_ORDER, FACILITY_SIZE, footprint, overlaps, siteOffset, SITE_ST
 import type { PropChunkRange, WorldManifest } from '../types';
 import type { CanvasWorldAssetBuffers } from '../world-assets';
 import { maxFacilityTier, type FacilityDesign, type WorkStage } from './facilities';
+import { RUNWAY } from './airfields';
 import { foundationHeight } from './foundation';
 
 const layers = ['trees', 'buildings', 'lamps', 'barriers', 'signs'] as const;
@@ -113,7 +114,7 @@ export class CampaignDistricts {
           const rect = footprint(x, z, w * scale, d * scale, yaw);
           const elevation = foundationHeight(x, z, w * scale, d * scale, yaw, this.sampleHeight);
           this.active.set(offset, { rect, yaw, elevation, style: this.sites[offset + 4], scale, provinceId, type, stage, tier });
-          this.mask(offset, rect, 1);
+          this.mask(offset, rect, 1, type);
           occupancy = true;
         }
         changed = true;
@@ -122,7 +123,7 @@ export class CampaignDistricts {
     for (const [offset, lot] of this.active) {
       if (keep.has(offset)) continue;
       this.active.delete(offset);
-      this.mask(offset, lot.rect, -1);
+      this.mask(offset, lot.rect, -1, lot.type);
       occupancy = changed = true;
     }
     if (occupancy) this.occupancyRevision++;
@@ -130,15 +131,19 @@ export class CampaignDistricts {
     return changed;
   }
 
-  private mask(offset: number, box: Rect, delta: number): void {
+  private mask(offset: number, box: Rect, delta: number, type: Facility): void {
     let hits = this.covered.get(offset);
     if (!hits) {
       this.covered.set(offset, hits = []);
       const { world, propChunks: chunks } = this.manifest;
       const cw = world.width / chunks.chunksX, ch = world.height / chunks.chunksY;
-      const i0 = Math.floor((box.x - box.rx - 17) / cw), i1 = Math.floor((box.x + box.rx + 17) / cw);
-      const j0 = Math.max(0, Math.floor((box.z - box.rz - 17) / ch));
-      const j1 = Math.min(chunks.chunksY - 1, Math.floor((box.z + box.rz + 17) / ch));
+      const strip = type === 'airbase' || type === 'aircraftFactory';
+      const scale = box.u/26;
+      const reach = 12*Math.sqrt(scale);
+      const margin = strip ? 26 : 17;
+      const i0 = Math.floor((box.x - box.rx - margin) / cw), i1 = Math.floor((box.x + box.rx + margin) / cw);
+      const j0 = Math.max(0, Math.floor((box.z - box.rz - margin) / ch));
+      const j1 = Math.min(chunks.chunksY - 1, Math.floor((box.z + box.rz + margin) / ch));
       for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
         const wrap = Math.floor(i / chunks.chunksX);
         if (wrap && !world.wrapX) continue;
@@ -150,14 +155,19 @@ export class CampaignDistricts {
           const end = range.firstInstance + range.instanceCount;
           for (let id = range.firstInstance; id < end; id++) {
             const k = id * 8, dx = a[k] + wrap * world.width - box.x, dz = a[k + 1] - box.z;
-            if (Math.abs(dx) > box.rx + 17 || Math.abs(dz) > box.rz + 17) continue;
+            if (Math.abs(dx) > box.rx + margin || Math.abs(dz) > box.rz + margin) continue;
             if (name === 'buildings') {
               const other = footprint(a[k], a[k + 1], a[k + 2], a[k + 4], a[k + 5]);
               if (!overlaps(box, other, 0.13, dx, dz)) continue;
             } else {
               const radius = name === 'trees' ? a[k + 2] * 1.42 : name === 'barriers' ? 1.22 : 0.33;
-              if (Math.abs(dx * box.c + dz * box.s) > box.u + radius ||
-                  Math.abs(dz * box.c - dx * box.s) > box.v + radius) continue;
+              const along = Math.abs(dx * box.c + dz * box.s);
+              const across = dz * box.c - dx * box.s;
+              // Trim only crowns and small verge details in line with the
+              // runway. Keep the houses, streets and rest of the woodland.
+              const approach = strip && along < box.u + reach + radius &&
+                Math.abs(across - scale * RUNWAY.z) < scale * 4.1 + radius * 1.77;
+              if (!approach && (along > box.u + radius || Math.abs(across) > box.v + radius)) continue;
             }
             hits.push([name, id, chunk]);
           }
