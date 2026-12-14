@@ -16,12 +16,11 @@ describe('WGSL programs', () => {
     expect(armyModelShader).toContain('mix(model.a.xy, model.d.xy, travel)');
     expect(armyMarkerShader).toContain('fn unitKindIcon');
     expect(armyMarkerShader).toContain('armyUnitSilhouettes');
-    expect(armyMarkerShader).toContain('fn enamelFrame');
-    expect(armyMarkerShader).not.toContain('armyRosterPlate');
+    expect(armyMarkerShader).toContain('fn armyMarkerPlate');
+    expect(armyMarkerShader).toContain('fn armyRosterPlate');
     expect(armyMarkerShader).toContain('fn glyphCoveragePx');
     expect(armyMarkerShader).toContain('fn squareLocal');
-    expect(armyMarkerShader).toContain('for (var index = 2u; index < 6u');
-    expect(armyMarkerShader).toContain('fn inkSample');
+    expect(armyMarkerShader).toContain('for (var index = 0u; index < 6u');
     expect(armyMarkerShader).toContain('fn armyCompositionVertex');
     expect(armyMarkerShader).toContain('fn armyCompositionFragment');
     expect(armyMarkerShader).toContain('identified && needsManifest && selected');

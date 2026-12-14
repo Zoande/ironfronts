@@ -13,8 +13,7 @@ import { armyMarkerOpacity } from '../../shaders/army-marker-visibility';
 import { presentedArmyPosition, type ArmyPickEntry } from '../army-motion';
 import { breakUp, paintExchange } from './plumes';
 import { EFFECT_STRIDE } from '../combat-effects';
-import { counterAtlas } from '../counter-ink';
-import { paintCounter } from './counters';
+import { counterAtlas, INK_TILE, paintSilhouettes } from '../counter-ink';
 import type { WorldManifest } from '../types';
 import { type MapView, unwrapMapX } from './map-view';
 
@@ -46,7 +45,9 @@ export class UnitMap {
   private fieldworks:Float32Array = new Float32Array();
   private piers:Float32Array = new Float32Array();
   constructor(private readonly world: WorldManifest['world'],
-    private readonly terrain:(x:number,z:number)=>number = () => .35) {}
+    private readonly terrain:(x:number,z:number)=>number = () => .35) {
+    if (this.counterAtlas) void paintSilhouettes(this.counterAtlas);
+  }
 
   setFieldworks(records:Float32Array,count:number,piers?:Float32Array,pierCount=0) {
     this.fieldworks=records.subarray(0,count*16);
@@ -161,7 +162,7 @@ export class UnitMap {
             const opacity = state === 4 ? 1 : counterOpacity;
             if (opacity === 0) continue;
             const [px, py] = view.point(x, z);
-            this.drawCounter(ctx, px, py, i, state, distance, opacity);
+            this.drawCounter(ctx, px, py, i, state, flags, distance, elapsed, opacity);
           }
           count++;
         }
@@ -170,13 +171,19 @@ export class UnitMap {
     return count;
   }
 
+  private drawCounterIcon(ctx: CanvasRenderingContext2D, kind: number, x: number, y: number): void {
+    if (!this.counterAtlas || kind < 0 || kind * INK_TILE >= this.counterAtlas.width) return;
+    ctx.drawImage(this.counterAtlas, kind * INK_TILE, 0, INK_TILE, INK_TILE, x - 8, y - 8, 16, 16);
+  }
+
   private drawCounter(
-    ctx: CanvasRenderingContext2D, x: number, y: number, i: number, state: number, distance: number, opacity: number,
+    ctx: CanvasRenderingContext2D, x: number, y: number, i: number, state: number, flags: number, distance: number, elapsed: number, opacity: number,
   ): void {
     ctx.save();
     ctx.globalAlpha *= opacity;
     ctx.translate(Math.round(x), Math.round(y));
     const accent = color(this.markers[i + 2]);
+    const selected = (flags & 1) !== 0, engaged = (flags & 2) !== 0, clustered = (flags & 4) !== 0;
     if (state === 4) {
       ctx.strokeStyle = '#e0c58f';
       ctx.lineWidth = 1.4;
@@ -192,7 +199,86 @@ export class UnitMap {
       ctx.restore();
       return;
     }
-    if (this.counterAtlas) paintCounter(ctx,this.counterAtlas,this.markers,i,accent,distance);
+    const contact = state === 2;
+    const width = contact ? 40 : 57, height = 26;
+    const left = -width / 2, top = -height / 2;
+    ctx.fillStyle = 'rgba(5,9,10,.65)';
+    ctx.fillRect(left - 2, top + 2, width + 4, height + 3);
+    if (clustered) {
+      ctx.fillStyle = '#353c37';
+      ctx.fillRect(left + 3, top - 4, width - 6, 3);
+    }
+    ctx.fillStyle = contact ? '#20272a' : '#18201f';
+    ctx.fillRect(left, top, width, height);
+    const foreign = (flags & 16) !== 0;
+    if (foreign) {
+      const currentAlpha = ctx.globalAlpha;
+      ctx.globalAlpha *= 0.45;
+      ctx.fillStyle = accent;
+      ctx.fillRect(left, top, width, height);
+      ctx.globalAlpha = currentAlpha;
+    }
+    ctx.strokeStyle = selected ? '#f5d894' : contact && !foreign ? '#8b9895' : accent;
+    ctx.lineWidth = selected ? 2 : 1.4;
+    if (contact) ctx.setLineDash([3, 2]);
+    ctx.strokeRect(left, top, width, height);
+    ctx.setLineDash([]);
+    ctx.fillStyle = selected ? '#e5c27e' : accent;
+    ctx.fillRect(left + 2, top + 2, 3, height - 4);
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#eee5ce';
+    ctx.font = 'bold 12px monospace';
+    if (contact) {
+      ctx.fillText('?', 1, 0);
+    } else {
+      ctx.strokeStyle = '#c9c7ae';
+      ctx.lineWidth = 1.25;
+      ctx.strokeRect(left + 8, -8, 19, 13);
+      this.drawCounterIcon(ctx, this.markers[i + 16], left + 17.5, -1.5);
+      ctx.fillText(String(Math.round(this.markers[i + 4])), 14, -1, 23);
+      ctx.fillStyle = '#343b30';
+      ctx.fillRect(left + 8, 8, width - 13, 2);
+      ctx.fillStyle = this.markers[i + 5] < 0.35 ? '#be7462' : '#a9bd84';
+      ctx.fillRect(left + 8, 8, (width - 13) * Math.max(0, Math.min(1, this.markers[i + 5])), 2);
+      if (engaged) {
+        const counterAlpha = ctx.globalAlpha;
+        ctx.globalAlpha *= 0.68 + Math.sin(elapsed * 9) * 0.3;
+        ctx.fillStyle = '#eb8b68';
+        ctx.fillRect(width / 2 - 4, top - 4, 6, 6);
+        ctx.globalAlpha = counterAlpha;
+      }
+      if ((flags & 8) !== 0) {
+        const cx = width / 2 - 9;
+        const cy = top + 1;
+        ctx.fillStyle = '#24231b';
+        ctx.strokeStyle = '#dab67a';
+        ctx.lineWidth = 1.25;
+        ctx.beginPath();
+        ctx.arc(cx, cy, 5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(cx, cy - 3);
+        ctx.lineTo(cx, cy);
+        ctx.lineTo(cx + 2.5, cy);
+        ctx.stroke();
+      }
+    }
+    const rows = selected && !contact && distance < 1_900 ? this.markers[i + 7] : 0;
+    for (let row = 0; row < rows; row++) {
+      const y = top + height + 3 + row * 17;
+      const lane = row % 4;
+      const kind = this.markers[i + (row < 4 ? 16 : 20) + lane];
+      const count = this.markers[i + (row < 4 ? 8 : 12) + lane];
+      ctx.fillStyle = '#1f2724';
+      ctx.fillRect(left + 2, y, width - 4, 16);
+      ctx.strokeStyle = '#80785a';
+      ctx.strokeRect(left + 2, y, width - 4, 16);
+      this.drawCounterIcon(ctx, kind, left + 16, y + 8);
+      ctx.fillStyle = '#eee5ce';
+      ctx.fillText(String(count), 12, y + 8, 24);
+    }
     ctx.restore();
   }
 
