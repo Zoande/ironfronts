@@ -106,7 +106,7 @@ fn infrastructureFragment(input: InfrastructureOutput) -> @location(0) vec4f {
     let rough = mix(dirt.xy - .5,blocks.xy,street);
     grade = normalize(grade + vec3f(rough.x, 0.0, rough.y)*.484*closeUp);
     alpha *= (1.0 - smoothstep(0.68 - region * 0.27, 1.0, crossRoad + variation * 0.52))
-      * (0.936 - 0.715 * region);
+      * (0.928 - 0.78 * region) * (1. - .43 * smoothstep(530.,1250.,uniforms.interaction.y));
     if (alpha < 0.038) { discard; }
   } else {
     let top = input.kind < 2.5;

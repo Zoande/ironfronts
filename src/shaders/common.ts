@@ -271,7 +271,10 @@ fn atmosphere(color: vec3f, p: vec3f) -> vec3f {
   let near = 1.0 - smoothstep(400.0, 3100.0, range);
   let ray = delta/max(.01,d);
   let skyline = smoothstep(-.148,.031,ray.y)*smoothstep(220.,820.,depth)*near;
-  let amount = min(.954,fog * (.263 + near*.427 + uniforms.weather.x*.25) + .14*skyline);
+  // A high, nearly vertical atlas view has little air between the
+  // subject and its reference plane. Keep mist on the oblique skyline.
+  let overhead = smoothstep(271.,1310.,range) * smoothstep(.33,.86,-ray.y);
+  let amount = min(.954,fog * ((.263 + near*.427)*(1.-overhead*.72) + uniforms.weather.x*.23) + .14*skyline);
   let forward=max(0.,dot(ray,uniforms.sunTime.xyz));
   let corona=pow(forward,39.)*uniforms.lighting.x*(1.-uniforms.weather.x);
   let limit = terrainRange();
@@ -332,6 +335,7 @@ fn waterSurfaceColor(
   let day = uniforms.lighting.x;
   let twilight = uniforms.lighting.y;
   let overview = smoothstep(1700.0, 5900.0, uniforms.interaction.y);
+  let atlas = smoothstep(215.,1210.,uniforms.interaction.y);
   let wind = vec2f(0.94, 0.34) * time * (1.0 + rain * 0.53);
   let large = marineUv(world,vec2f(.952,.306),312.);
   let warp = detailMap(large,9,312.,radius)-.5;
@@ -360,11 +364,11 @@ fn waterSurfaceColor(
   let edge = (1.0 - shoreline) * 22.0;
   let shelf = smoothstep(0.005, mix(0.34, 0.12, overview), depth);
   let trench=smoothstep(.04,.74,depth);
-  let deep=mix(vec3f(.018,.19,.272),vec3f(.014,.081,.152),trench);
-  let blue=mix(vec3f(.018,.234,.29),deep,shelf);
+  let deep=mix(vec3f(.016,.175,.237),vec3f(.009,.068,.134),trench);
+  let blue=mix(vec3f(.018,.226,.286),deep,shelf);
   let green=mix(vec3f(.059,.475,.436),vec3f(.126,.413,.363),noise.g);
   let shoal=1.-smoothstep(.0,.148,depth+(warp.x*.036));
-  let reef=mix(blue,green,shoal*.8*(1.-overview*.61));
+  let reef=mix(blue,green,shoal*.79*(1.-atlas*.32)*(1.-overview*.51));
   let bank=mix(vec3f(.043,.297,.326),vec3f(.318,.467,.36),shoreline);
   let sediment=smoothstep(.624,.989,shoreline);
   var bottom=mix(reef,bank,riverInfluence);
@@ -379,7 +383,10 @@ fn waterSurfaceColor(
   let steel=vec3f(.049,.109,.138)*rain*day;
   var color=mix(surface+steel,sky,min(.862,fresnel+.066*rain));
   let glint=mix(vec3f(1.,.945,.794),vec3f(1.,.604,.284),twilight);
-  color += (glint*sun*day + vec3f(.63,.814,1.)*silver)*light*(1.-rain*.871);
+  // At sea level, individual moving glints break up the reflection.
+  // From the map the same lobe would wash out whole bays and names.
+  let sparkle = mix(sun, sun/(1. + 13.*sun)*.72, atlas);
+  color += (glint*sparkle*day + vec3f(.63,.814,1.)*silver*(1.-atlas*.87))*light*(1.-rain*.871);
   // Steep open-water crests show occasional flecks, more in a squall.
   let crestHeight=.56*swell.z+.44*crest.z+.157*chop.z;
   let caps=smoothstep(.348-.127*rain,.6-.09*rain,crestHeight);
@@ -405,12 +412,13 @@ fn waterSurfaceColor(
 
   // Visible only when it reads as engraved cartography. Screen-space line
   // thickness and the minification fade keep contours from aliasing.
-  let level = depth * 14.0;
-  let width = clamp(radius / (uniforms.map.x / f32(textureDimensions(surfaceTexture).x) * 3.0), 0.026, 0.48);
-  let contour = 1.0 - smoothstep(width * 0.12, width, abs(fract(level) - 0.5));
-  let mask = smoothstep(210.0, 840.0, uniforms.interaction.y) * (1.0 - smoothstep(0.24, 0.49, width))
-    * (1.0 - smoothstep(0.52, 0.95, depth)) * (1.0 - riverInfluence);
-  color += vec3f(0.07, 0.165, 0.156) * contour * mask * (0.42 + day * 0.58);
+  let level = depth * 8.6;
+  let width = clamp(radius / (uniforms.map.x / f32(textureDimensions(surfaceTexture).x) * 4.12), 0.015, 0.48);
+  let contour = 1.0 - smoothstep(width * 0.09, width, abs(fract(level) - 0.5));
+  let indexLine = select(.55, 1., fract(floor(level)/3.) < .14);
+  let mask = smoothstep(210.0, 840.0, uniforms.interaction.y) * (1.0 - smoothstep(0.15, 0.41, width))
+    * (1.0 - smoothstep(0.32, 0.88, depth)) * (1.0 - riverInfluence);
+  color += vec3f(.045, .117, .109) * contour * mask * indexLine * (0.42 + day * 0.58);
   return color * (0.72 + 0.28 * sunlit);
 }
 
