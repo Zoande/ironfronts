@@ -1,3 +1,4 @@
+import { terrainRange } from '../shaders/horizon';
 import { vec3 } from 'gl-matrix';
 import type { StrategyCamera } from './camera';
 import type { CountryRecord, HoverInfo, ProvinceRecord } from './types';
@@ -12,12 +13,36 @@ export function pickTerrainPoint(
   result: vec3,
 ): vec3 | null {
   const ray = camera.screenRay(clientX, clientY);
-  if (ray.direction[1] >= -0.0001) return null;
+  // The new low orbit can aim above the horizontal. A ray may still
+  // strike a nearby ridge, but must never pick through the sky or haze.
+  const top = maximumTerrainHeight + 12;
+  const dy = ray.direction[1], y = ray.origin[1];
+  if (dy>=0 && y>top) return null;
+  let low = dy<0 ? Math.max(0,(top-y)/dy) : 0;
+  let high = terrainRange(camera.distance ?? 9000)*.91;
+  if (dy<0) high = Math.min(high,(-2-y)/dy);
+  if (dy>0) high = Math.min(high,(top-y)/dy);
+  if (low>=high) return null;
 
-  const topY = maximumTerrainHeight + 12;
-  let low = Math.max(0, (topY - ray.origin[1]) / ray.direction[1]);
-  let high = Math.max(0, (-2 - ray.origin[1]) / ray.direction[1]);
-  if (high < low) [low, high] = [high, low];
+  // Bracket the first crossing before refining. Concentrate samples on
+  // the near relief even if the ray skims the whole visible landscape.
+  if (dy > -0.85) {
+    const start=low, span=high-low;
+    const steps=Math.min(192,Math.max(3,Math.ceil(span/2.5)));
+    let found=false;
+    for(let i=1;i<=steps;i++){
+      const u=i/steps;
+      const t=start+span*u*(.13+.87*u);
+      vec3.scaleAndAdd(result,ray.origin,ray.direction,t);
+      if(result[1]<=sampleHeight(result[0],result[2])){
+        high=t;
+        found=true;
+        break;
+      }
+      low=t;
+    }
+    if(!found)return null;
+  }
 
   // Twelve bisections keep close-zoom orders pinned to the visible terrain
   // pixel instead of drifting several world units on steep ground.

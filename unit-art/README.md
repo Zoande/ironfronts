@@ -1,6 +1,12 @@
-# Ironfronts 3D overhaul
+# Ironfronts campaign art
 
-The assets directory contains the militia and infantry art review packages and a separate motion package with rigged Blender sources and animated GLBs. The campaign uses the reviewed infantry, militia, wheeled vehicles, armor, artillery and naval families at every quality setting. See the [road engagement](#road-engagement) for the in-game infantry sequence.
+Use the [collection build instructions](collection/README.md) to edit the current unit meshes, animation rigs, portraits and overhead sprites. The [catalog](collection/catalog.ts) assigns a separate design to each research level. The renderer streams the matching files from `public/models/campaign`.
+
+For buildings and vegetation, start with the [scene dimensions](scene/catalog.ts), [plot definitions](scene/plots.ts) and [mesh builders](../src/rendering/scenery/). See [campaign rendering](../docs/client/rendering.md#props-and-infrastructure) for map generation and clearance checks.
+
+## Earlier Blender assets
+
+The instructions below document the original Blender sources and their standalone previews. Their mesh counts and level assignments describe the earlier roster. The client still uses the older airfield model for maps without district sites.
 
 The source directory contains the Blender generators, texture and revision scripts, comparison renderers, and review page scripts used for these figures. The current militia generator is centered.py. The current infantry generator is make.py with refine.py. Each character uses a packed preview texture.
 
@@ -25,7 +31,7 @@ To rebuild the bundled preview player, run `npm install` and `npm run build` ins
 
 ## Armored cars
 
-The enclosed tan utility car is the proposed Level 1–3 design. Its assets are in `assets/armored-car/utility/`. The turreted scout car is the Level 4–8 design and lives in `assets/armored-car/`. Each has an editable Blender scene and three independently downloadable animated GLBs. The campaign maps these tiers to separate resident models.
+The enclosed tan utility car is the proposed Level 1–3 design. Its assets are in `assets/armored-car/utility/`. The turreted scout car is the Level 4–8 design and lives in `assets/armored-car/`. Each has an editable Blender scene and three independently downloadable animated GLBs. These two exports belong to the original roster.
 
 | Vehicle | Near chassis triangles | Mid | Far |
 | --- | ---: | ---: | ---: |
@@ -138,7 +144,7 @@ The same capture accepts `vehicles` for a sampled armor encounter. It asserts th
 
 ## Development roster
 
-The production registry in `src/rendering/army-map-presentation.ts` covers the land formations, transport, six aircraft-related representations (four flight families, airplane truck and airbase), and four native warships. Packed campaign meshes are served from `public/models/land`. The maritime flying boat uses a shared blue atlas across its three LODs. [Blender master](assets/aircraft/naval-bomber/naval-bomber.blend) · [Generator](source/naval-bomber/build.py)
+The original registry covered the land formations, transport, six aircraft-related representations (four flight families, airplane truck and airbase), and four native warships. The earlier model pack lives in `public/models/land`. The maritime flying boat uses a shared blue atlas across its three LODs. [Blender master](assets/aircraft/naval-bomber/naval-bomber.blend) · [Generator](source/naval-bomber/build.py)
 
 Aircraft use independent propellers, authored left and right banks and animated control surfaces. The campaign extends the landing gear on approach, blends between flight and the patrol orbit, and parks with the wheels on the terrain. The airplane truck carries wing panels in cradles. The cruiser uses a separate hull, recoil rig and animated screw. Its wake follows the hull dimensions. The anti-air vehicle uses its own four-wheel chassis and elevated twin mount.
 

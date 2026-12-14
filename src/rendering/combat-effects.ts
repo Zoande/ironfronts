@@ -29,6 +29,10 @@ export const EFFECT_KIND = {
   debris: 9,
   splash: 10,
   ripple: 11,
+  falling: 12,
+  vapor: 13,
+  ash: 14,
+  hitCue: 15,
 } as const;
 export type EffectKind = (typeof EFFECT_KIND)[keyof typeof EFFECT_KIND];
 
@@ -48,6 +52,10 @@ const DEFAULT_LIFETIME_MS: Record<number, number> = {
   [EFFECT_KIND.debris]: 900,
   [EFFECT_KIND.splash]: 650,
   [EFFECT_KIND.ripple]: 1250,
+  [EFFECT_KIND.falling]: 860,
+  [EFFECT_KIND.vapor]: 780,
+  [EFFECT_KIND.ash]: 5700,
+  [EFFECT_KIND.hitCue]: 580,
 };
 
 interface Transient {
@@ -417,7 +425,10 @@ export class CombatEffectPool {
     budget = this.capacity,
     isVisible?: (x: number, z: number) => boolean,
     wrapWidth = 0,
+    scene?: { readonly particles: boolean; readonly reduced: boolean },
   ): CollectResult {
+    const essential = scene?.particles === false;
+    const quiet = essential || scene?.reduced;
     const cap = Math.min(budget, this.capacity);
     const out = this.packed;
     let count = 0;
@@ -438,16 +449,25 @@ export class CombatEffectPool {
       if (count >= cap) break;
       if (isVisible && !isVisible(b.x, b.z)) continue;
       // A gentle pulse so the marker breathes; the shader reads age01 as phase.
-      const phase = ((now * 0.001) % 2) / 2;
+      const phase = quiet ? .25 : ((now * 0.001) % 2) / 2;
       write(EFFECT_KIND.battleMarker, b.x, b.z, phase, b.seed, 1, b.intensity, b.dir);
     }
 
     const maxSq = maxDistance * maxDistance;
     for (const r of this.ring) {
       if (count >= cap) break;
+      // A single, non-flashing contact cue survives when particles are
+      // disabled. Keep time of arrival, visibility, moving bodies and
+      // persistent battle markers on the original event timeline.
+      const k = r.kind;
+      if (quiet && (k === EFFECT_KIND.muzzleFlash || k === EFFECT_KIND.tracer)) continue;
+      const cue = quiet && (k === EFFECT_KIND.impact || k === EFFECT_KIND.explosion ||
+        k === EFFECT_KIND.targetFlash || k === EFFECT_KIND.splash);
+      if (essential && !cue && k !== EFFECT_KIND.projectile && k !== EFFECT_KIND.falling && k !== EFFECT_KIND.hitCue) continue;
       const age = now - r.birth;
-      if (age < 0 || age >= r.lifetime) continue;
-      const distance=(r.kind===EFFECT_KIND.tracer || r.kind===EFFECT_KIND.projectile) && Number.isFinite(r.dir)
+      const lifetime = cue ? DEFAULT_LIFETIME_MS[EFFECT_KIND.hitCue] : r.lifetime;
+      if (age < 0 || age >= lifetime) continue;
+      const distance=(r.kind===EFFECT_KIND.tracer || r.kind===EFFECT_KIND.projectile || r.kind===EFFECT_KIND.falling) && Number.isFinite(r.dir)
         ? r.travel*age/r.lifetime : 0;
       const x=distance?r.x+Math.cos(r.dir)*distance:r.x,z=distance?r.z+Math.sin(r.dir)*distance:r.z;
       let dx=x-camera.x;
@@ -455,8 +475,21 @@ export class CombatEffectPool {
       const dz=z-camera.z;
       if (dx * dx + dz * dz > maxSq) continue;
       if (isVisible && !isVisible(x,z)) continue;
-      write(r.kind, r.x, r.z, age / r.lifetime, r.seed, r.scale, r.intensity, r.dir,
-        r.height, r.travel, r.arc, r.worldSize);
+      if (cue) {
+        // Several visual layers can describe one impact at the same spot.
+        let exists = false;
+        for (let i=count*EFFECT_STRIDE-EFFECT_STRIDE; i>=0; i-=EFFECT_STRIDE) {
+          if (out[i+2] === EFFECT_KIND.hitCue && Math.abs(out[i]-x)<.35 && Math.abs(out[i+1]-z)<.35) {
+            out[i+3] = Math.min(out[i+3],age/lifetime);
+            exists = true;
+            break;
+          }
+        }
+        if (!exists) write(EFFECT_KIND.hitCue, x, z, age/lifetime, 0, 1, 1, NaN, Math.max(r.height,1.9));
+      } else {
+        write(k, r.x, r.z, age/lifetime, r.seed, r.scale, r.intensity, r.dir,
+          r.height, r.travel, r.arc, r.worldSize);
+      }
     }
     return { floats: out, count };
   }

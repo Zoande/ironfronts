@@ -56,7 +56,10 @@ fn mapReferenceVertex(@builtin(vertex_index) vertex: u32, @builtin(instance_inde
   var output: ReferenceOut;
   output.position = uniforms.viewProjection * vec4f(position, 1.0);
   output.color = select(select(bronze, silver, isSea), army, isArmy) * light;
-  output.opacity = opacity * (1.0 - mapFog(position.xz));
+  // At street scale the real waterfront and selected actor replace the
+  // survey studs. Otherwise a sea waypoint appears through the hull.
+  output.opacity = opacity * smoothstep(82.0, 285.0, zoom) * (1.0 - mapFog(position.xz))
+    * (1.-smoothstep(1.47,2.78,distance(position.xyz,uniforms.camera.xyz)/max(1.,zoom)));
   return output;
 }
 

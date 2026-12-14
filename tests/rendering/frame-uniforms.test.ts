@@ -19,6 +19,7 @@ describe('frame uniform contract', () => {
       lighting: [801, 802, 803, 804],
       sky: [901, 902, 903, 0],
       weather: [1, 0, 0, 0],
+      scene: [5, 1, 0, 0],
     });
 
     expect(packed).toHaveLength(FRAME_UNIFORM_FLOATS);
@@ -27,7 +28,8 @@ describe('frame uniform contract', () => {
       .toEqual(inverse);
     expect([...packed.slice(FRAME_UNIFORM_OFFSETS.sky, FRAME_UNIFORM_OFFSETS.weather)])
       .toEqual([901, 902, 903, 0]);
-    expect([...packed.slice(FRAME_UNIFORM_OFFSETS.weather)]).toEqual([1, 0, 0, 0]);
+    expect([...packed.slice(FRAME_UNIFORM_OFFSETS.weather, FRAME_UNIFORM_OFFSETS.scene)]).toEqual([1, 0, 0, 0]);
+    expect([...packed.slice(FRAME_UNIFORM_OFFSETS.scene)]).toEqual([5, 1, 0, 0]);
   });
 
   it('rejects buffers and matrices that do not match the shader contract', () => {
@@ -35,9 +37,9 @@ describe('frame uniform contract', () => {
       viewProjection: new Float32Array(16), inverseViewProjection: new Float32Array(16),
       camera: [0, 0, 0, 0], sunTime: [0, 0, 0, 0], viewport: [0, 0, 0, 0], map: [0, 0, 0, 0],
       interaction: [0, 0, 0, 0], terrainInfo: [0, 0, 0, 0], lighting: [0, 0, 0, 0],
-      sky: [0, 0, 0, 0], weather: [0, 0, 0, 0],
+      sky: [0, 0, 0, 0], weather: [0, 0, 0, 0], scene: [0, 0, 0, 0],
     } as const;
-    expect(() => packFrameUniforms(valid, new Float32Array(64))).toThrow(/68 floats/);
+    expect(() => packFrameUniforms(valid, new Float32Array(64))).toThrow(/72 floats/);
     expect(() => packFrameUniforms({ ...valid, viewProjection: new Float32Array(15) })).toThrow(/16 floats/);
   });
 });

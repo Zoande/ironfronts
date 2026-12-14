@@ -92,3 +92,13 @@ it('samples all four track corners on a slope in the chassis coordinate frame',a
   expect(Math.tan(side)).toBeCloseTo(.25);
   expect(Math.tan(back)).toBeCloseTo(-.12);
 });
+
+it('reconstructs from the current projection after a long gap instead of racing from the old spot',()=>{
+  const motion=new GroundMotion();
+  const a={x:22,z:80,heading:Math.PI};
+  const b={x:64,z:36,heading:0};
+  motion.rebase('car',a,1,{...a,z:84});
+  expect(motion.current('car',1.23)?.z).toBeCloseTo(82);
+  const resumed=motion.follow('car',b,{...b,z:6},70,100,6,1,()=>true)!;
+  expect(resumed.start).toEqual(b);
+});

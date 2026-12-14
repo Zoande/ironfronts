@@ -3,7 +3,9 @@ import { createIcon, RESOURCE_ICON, type IconName } from '../icons';
 import type { ProvinceQueueKind } from '@ironfronts/protocol';
 import { bindTooltip } from '../tooltip';
 import { createUnitPortrait } from '../unit-portraits';
-import { BUILDING_ICON, type CatalogDossier } from '../catalog-dossier';
+import { createBuildingPortrait } from '../building-portraits';
+import type { BuildingId } from '../../game/building-ids';
+import type { CatalogDossier } from '../catalog-dossier';
 import type { QueueItem, StrategicUiState, UiStore } from '../ui-state';
 import type { GameUiActions } from './actions';
 import { el, formatEta, numberFormat } from './dom';
@@ -15,7 +17,7 @@ const PROVINCE_FIELDS = ['Allegiance', 'Terrain'] as const;
 type ProvinceFieldKey = (typeof PROVINCE_FIELDS)[number];
 
 const FACILITY_CHIPS: ReadonlyArray<{
-  key: keyof typeof BUILDING_ICON; label: string;
+  key: BuildingId; label: string;
 }> = [
   { key: 'barracks', label: 'Barracks' },
   { key: 'tankPlant', label: 'Tank plant' },
@@ -28,17 +30,6 @@ const FACILITY_CHIPS: ReadonlyArray<{
   { key: 'airbase', label: 'Airbase' },
   { key: 'aircraftFactory', label: 'Aircraft Factory' },
 ];
-
-/** Use the same facility artwork in the picker, queue, and dossier. */
-const FACILITY_ICON: Record<string, IconName> = BUILDING_ICON;
-
-/** Compact painted marks for production types that lacked button icons. */
-const UNIT_PRODUCTION_ICON: Readonly<Partial<Record<string, IconName>>> = {
-  'armored-car': 'unit-armored-car',
-  'light-tank': 'unit-light-tank',
-  'medium-tank': 'unit-medium-tank',
-  'heavy-tank': 'unit-heavy-tank',
-};
 
 export function createProvincePanel(
   store: Pick<UiStore, 'get'>,
@@ -103,15 +94,16 @@ export function createProvincePanel(
   const pvFacilities = el('div', 'ifg-card__facilities');
   pvFacilities.append(el('small', 'ifg-card__restitle', 'Buildings'));
   const pvFacChips = el('div', 'ifg-card__facchips');
-  const pvFacChipByKey = new Map<string, { card: HTMLElement; level: HTMLElement }>();
+  const pvFacChipByKey = new Map<string, { card: HTMLElement; level: HTMLElement; art: HTMLElement }>();
   for (const { key, label } of FACILITY_CHIPS) {
     const card = el('button', 'ifg-facility-card');
     card.type = 'button';
     card.title = label;
     const level = el('small', 'ifg-facility-card__level', 'L1');
-    card.append(createIcon(BUILDING_ICON[key], 'ifg-facility-card__icon'), el('b', 'ifg-facility-card__name', label), level);
+    const art = el('span', 'ifg-facility-card__icon');
+    card.append(art, el('b', 'ifg-facility-card__name', label), level);
     card.addEventListener('click', () => dossier.openBuilding(key, Number(level.dataset.level ?? 1)));
-    pvFacChipByKey.set(key, { card, level });
+    pvFacChipByKey.set(key, { card, level, art });
     pvFacChips.append(card);
   }
   const unknownBuildings = el('div', 'ifg-facility-card ifg-facility-card--unknown');
@@ -147,7 +139,7 @@ export function createProvincePanel(
     (item) => createUnitPortrait(item.id, item.label),
     (orderId) => cancelOrder('training', orderId));
   const constructionQueue = createProvinceQueue('Construction', createIcon('structure-plant'),
-    (item) => createIcon(FACILITY_ICON[item.id] ?? 'structure-plant'),
+    (item) => createBuildingPortrait(item.id, item.targetTier ?? 1, item.label),
     (orderId) => cancelOrder('construction', orderId));
 
   const pvDetails = el('div', 'ifg-card__province-details');
@@ -180,13 +172,13 @@ export function createProvincePanel(
     progress.append(fill);
     button.append(artwork, copy, progress);
 
-    const render = (active?: QueueItem, itemIcon?: IconName): void => {
-      const nextArtworkKey = itemIcon ?? (active ? `portrait:${active.id}` : defaultIcon);
+    const render = (active?: QueueItem): void => {
+      const nextArtworkKey = active ? `portrait:${active.id}:${active.targetTier ?? 1}` : defaultIcon;
       if (nextArtworkKey !== artworkKey) {
         artworkKey = nextArtworkKey;
-        artwork.replaceChildren(itemIcon ? createIcon(itemIcon)
-          : active ? createUnitPortrait(active.id, active.label)
-          : createIcon(defaultIcon));
+        artwork.replaceChildren(!active ? createIcon(defaultIcon)
+          : label === 'Build' ? createBuildingPortrait(active.id, active.targetTier ?? 1, active.label)
+          : createUnitPortrait(active.id, active.label));
       }
       detail.hidden = !active;
       progress.hidden = !active;
@@ -264,10 +256,13 @@ export function createProvincePanel(
     unknownBuildingCount.textContent = buildingCount === undefined ? 'Buildings unknown'
       : `${buildingCount} ${buildingCount === 1 ? 'building' : 'buildings'}`;
     emptyFacilities.hidden = buildingCount !== 0;
-    for (const { key } of FACILITY_CHIPS) {
+    for (const { key, label } of FACILITY_CHIPS) {
       const chip = pvFacChipByKey.get(key)!;
       const level = buildings?.[key] ?? 0;
+      if (chip.level.dataset.level === String(level)) continue;
       chip.card.hidden = level <= 0;
+      if (level > 0) chip.art.replaceChildren(createBuildingPortrait(key, level, label));
+      else chip.art.replaceChildren();
       chip.level.textContent = `Level ${level}`;
       chip.level.dataset.level = String(level);
     }
@@ -284,8 +279,8 @@ export function createProvincePanel(
 
     const trainingHead = isOwn ? training[0] : undefined;
     const constructionHead = isOwn ? construction[0] : undefined;
-    trainCommand.render(trainingHead, trainingHead ? UNIT_PRODUCTION_ICON[trainingHead.id.replace(/-l[2-8]$/, '')] : undefined);
-    buildCommand.render(constructionHead, constructionHead ? FACILITY_ICON[constructionHead.id] : undefined);
+    trainCommand.render(trainingHead);
+    buildCommand.render(constructionHead);
     trainCommand.button.disabled = pending;
     buildCommand.button.disabled = pending;
   }

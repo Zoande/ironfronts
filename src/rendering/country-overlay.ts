@@ -1,7 +1,7 @@
 import type { CountryRecord } from './types';
 import { CountryLabelAtlas } from '../country-labels/atlas';
 import {
-  LABEL_GLYPH_STRIDE, layoutCountryLabelWithinTerritory, placeCountryLabelOnTerrain,
+  LABEL_GLYPH_STRIDE, layoutCountryLabelWithinTerritory, placeCountryLabelOnTerrain, reverseLabel,
 } from '../country-labels/layout';
 import { createCountryAnchor, type CountryAnchor } from '../country-labels/topology';
 
@@ -17,11 +17,16 @@ export class CountryLabelLayer {
   private readonly countryById = new Map<number, CountryRecord>();
   private readonly atlas: CountryLabelAtlas;
   readonly atlasCanvas: HTMLCanvasElement;
+  private reversedInk?:HTMLCanvasElement;
   readonly maximumGlyphCount: number;
   private readonly neighbors: number[][];
   private readonly provincesByCountry = new Map<number, Set<number>>();
   private readonly anchors = new Map<number, CountryAnchor>();
-  private readonly glyphsByCountry = new Map<number, Float32Array>();
+  private readonly glyphsByCountry = new Map<number, {
+    normal:Float32Array; reverse:Float32Array; flipped?:boolean;
+  }>();
+  private rightX=1;
+  private rightZ=0;
   private readonly visitMarks: Uint32Array;
   private visitEpoch = 0;
   private visible = true;
@@ -75,6 +80,40 @@ export class CountryLabelLayer {
     this.visible = visible;
   }
 
+  /** The atlas is immutable. Rotation only exchanges pre-fitted runs and
+   * updates the GPU buffer when a name crosses its orientation threshold. */
+  orient(matrix:ArrayLike<number>) {
+    if(!this.visible)return;
+    const x=matrix[0],z=matrix[8];
+    const length=Math.hypot(x,z);
+    if(length<.0000001)return;
+    if(Math.abs(this.rightX-x/length)+Math.abs(this.rightZ-z/length)<.00001)return;
+    this.rightX=x/length;
+    this.rightZ=z/length;
+    let changed=false;
+    for(const [id,run] of this.glyphsByCountry) {
+      const {axisX,axisZ}=this.anchors.get(id)!;
+      const flipped=reverseLabel(axisX,axisZ,this.rightX,this.rightZ,run.flipped);
+      if(flipped!==run.flipped){run.flipped=flipped;changed=true;}
+    }
+    if(changed)this.rebuildInstances();
+  }
+
+  distanceField() { return this.atlas.distanceField(); }
+
+  get nightAtlas() {
+    if(!this.reversedInk) {
+      const canvas=document.createElement('canvas');
+      canvas.width=this.atlasCanvas.width;
+      canvas.height=this.atlasCanvas.height;
+      const ctx=canvas.getContext('2d')!;
+      ctx.filter='invert(1) sepia(.49) brightness(1.13)';
+      ctx.drawImage(this.atlasCanvas,0,0);
+      this.reversedInk=canvas;
+    }
+    return this.reversedInk;
+  }
+
   get renderData(): Float32Array { return this.instanceData; }
 
   get renderRevision(): number { return this.instanceRevision; }
@@ -107,12 +146,13 @@ export class CountryLabelLayer {
   }
 
   private rebuildInstances(): void {
-    const totalLength = [...this.glyphsByCountry.values()].reduce((sum, data) => sum + data.length, 0);
+    const totalLength = [...this.glyphsByCountry.values()].reduce((sum, data) => sum + data.normal.length, 0);
     const data = new Float32Array(totalLength);
     let cursor = 0;
     for (const country of this.countryById.values()) {
-      const glyphs = this.glyphsByCountry.get(country.id);
-      if (!glyphs) continue;
+      const run = this.glyphsByCountry.get(country.id);
+      if (!run) continue;
+      const glyphs=run.flipped ? run.reverse : run.normal;
       data.set(glyphs, cursor);
       cursor += glyphs.length;
     }
@@ -171,26 +211,23 @@ export class CountryLabelLayer {
       }
       this.anchors.set(countryId, anchor);
       const candidates = this.countryLabelCandidates(anchor, largestComponent);
+      let backwards:Float32Array | undefined;
       const glyphs = layoutCountryLabelWithinTerritory(
-        country.name,
-        anchor,
-        this.atlas,
-        candidates,
-        (x, z) => this.ownsPoint(countryId, x, z),
-        this.territorySampleSpacing,
+        country.name,anchor,this.atlas,candidates,
+        (x,z)=>this.ownsPoint(countryId,x,z),this.territorySampleSpacing,
+        data=>{backwards=data;},
       );
-      if (glyphs.length) {
-        const placed = placeCountryLabelOnTerrain(
-          glyphs,
-          this.sampleHeight,
-          this.heightSampleSpacing,
-        );
-        // c.w was reserved (always 0); stow the owning country id here so the
-        // label shader can look up its diplomacy tint per glyph.
-        for (let offset = 0; offset < placed.length; offset += LABEL_GLYPH_STRIDE) {
-          placed[offset + 11] = countryId;
-        }
-        this.glyphsByCountry.set(countryId, placed);
+      if (glyphs.length && backwards) {
+        const place=(data:Float32Array)=>{
+          const placed=placeCountryLabelOnTerrain(data,this.sampleHeight,this.heightSampleSpacing);
+          for(let offset=0;offset<placed.length;offset+=LABEL_GLYPH_STRIDE)placed[offset+11]=countryId;
+          return placed;
+        };
+        const before=this.glyphsByCountry.get(countryId);
+        this.glyphsByCountry.set(countryId,{
+          normal:place(glyphs),reverse:place(backwards),
+          flipped:reverseLabel(anchor.axisX,anchor.axisZ,this.rightX,this.rightZ,before?.flipped),
+        });
       }
       else this.glyphsByCountry.delete(countryId);
     } else {

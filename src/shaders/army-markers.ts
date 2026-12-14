@@ -20,10 +20,10 @@ import { ARMY_MARKER_HIDDEN_ALTITUDE, ARMY_MARKER_FADE_ALTITUDE } from './army-m
  * ArmyMarker.kindsA/kindsB = atlas indices for those rows (-1 for no icon)
  * ArmyMarker.motion = (nextWaypointX, nextWaypointZ, remainingSeconds, sampleTime)
  *
- * The counter shows a painted strategic plaque with the two largest exact unit
+ * The counter shows a cut-corner enamel plate with the two largest unit
  * categories and their counts, or a "?" for an unidentified contact, plus its
  * condition and selection state. Selecting a close-zoom stack opens a
- * two-column field roster with all six exact icon-and-amount entries.
+ * side tab with any remaining entries, up to six in total.
  */
 export const armyMarkerShader = commonWgsl + /* wgsl */ `
 fn armyMarkerCloseFade(altitude: f32) -> f32 {
@@ -42,10 +42,8 @@ struct ArmyMarker {
 struct ArmyParams { count: u32, mode: u32, pad0: u32, pad1: u32 };
 @group(1) @binding(0) var<storage, read> armyMarkers: array<ArmyMarker>;
 @group(1) @binding(1) var<uniform> armyParams: ArmyParams;
-@group(0) @binding(14) var armyMarkerPlate: texture_2d<f32>;
-@group(0) @binding(15) var armyMarkerPlateSampler: sampler;
+@group(0) @binding(15) var inkSampler: sampler;
 @group(0) @binding(16) var armyUnitSilhouettes: texture_2d<f32>;
-@group(0) @binding(17) var armyRosterPlate: texture_2d<f32>;
 
 struct ArmyOut {
   @builtin(position) position: vec4f,
@@ -74,11 +72,6 @@ fn unpackRgb(packed: f32) -> vec3f {
   return vec3f(r, g, b);
 }
 
-fn armyDiplomacyTint(leather: vec3f, accent: vec3f) -> vec3f {
-  let shade = dot(leather, vec3f(0.299, 0.587, 0.114));
-  return mix(vec3f(shade * 0.52), accent * (0.32 + shade * 0.70), 0.84);
-}
-
 fn markerWorldPosition(marker: ArmyMarker) -> vec2f {
   let travel = select(
     0.0,
@@ -88,8 +81,9 @@ fn markerWorldPosition(marker: ArmyMarker) -> vec2f {
   return mix(marker.a.xy, marker.motion.xy, travel);
 }
 
+fn counterScale(zoom:f32) -> f32 { return 1.04-.167*smoothstep(1190.,4650.,zoom); }
 fn selectedBadgeLift(selected: bool, zoom: f32) -> f32 {
-  let scale = mix(1.0, 1.28, smoothstep(4600.0, 900.0, zoom));
+  let scale = counterScale(zoom);
   return select(0.0, (24.75 * scale + 12.0) * uniforms.viewport.z, selected);
 }
 
@@ -127,13 +121,10 @@ fn armyMarkerVertex(
   let zoom = uniforms.interaction.y;
   let closeFade = armyMarkerCloseFade(zoom);
   let rangeFade = closeFade * (1.0 - smoothstep(7600.0, 9200.0, zoom));
-  let zoomScale = mix(1.0, 1.28, smoothstep(4600.0, 900.0, zoom));
-  // Fixed 4:3 proportions match the generated cartouche so neither its
-  // painted surface nor its live silhouettes are stretched.
-  // viewport.z (render-scale) keeps the on-screen size constant across
-  // graphics presets so it never balloons at low quality.
+  let zoomScale = counterScale(zoom);
+  let contact = marker.a.w > 1.5 && marker.a.w < 2.5;
   let half = select(
-    vec2f(33.0, 24.75) * zoomScale * uniforms.viewport.z,
+    select(vec2f(37.,27.),vec2f(21.,27.),contact) * zoomScale * uniforms.viewport.z,
     vec2f(15.0, 15.0) * uniforms.viewport.z,
     rally,
   );
@@ -170,79 +161,68 @@ fn armyMarkerVertex(
   return output;
 }
 
-// 3x5 bitmap digits 0-9 and '?' (index 10). Bit 0 = top-left, row-major.
-fn glyphBit(glyph: i32, col: i32, row: i32) -> f32 {
-  if (col < 0 || col > 2 || row < 0 || row > 4) { return 0.0; }
-  // 3x5 masks, bit = row*3 + col, bit 0 = top-left.
-  var mask = 0u;
-  switch (glyph) {
-    case 0:  { mask = 0x7B6Fu; }   // XXX X.X X.X X.X XXX
-    case 1:  { mask = 0x2492u; }   // .X. .X. .X. .X. .X.
-    case 2:  { mask = 0x73E7u; }   // XXX ..X XXX X.. XXX
-    case 3:  { mask = 0x79E7u; }   // XXX ..X XXX ..X XXX
-    case 4:  { mask = 0x49EDu; }   // X.X X.X XXX ..X ..X
-    case 5:  { mask = 0x79CFu; }   // XXX X.. XXX ..X XXX
-    case 6:  { mask = 0x7BCFu; }   // XXX X.. XXX X.X XXX
-    case 7:  { mask = 0x24A7u; }   // XXX ..X .X. .X. .X.
-    case 8:  { mask = 0x7BEFu; }   // XXX X.X XXX X.X XXX
-    case 9:  { mask = 0x79EFu; }   // XXX X.X XXX ..X XXX
-    default: { mask = 0x21A7u; }   // ? : XXX ..X .XX ... .X.
-  }
-  let bit = u32(row * 3 + col);
-  return select(0.0, 1.0, (mask & (1u << bit)) != 0u);
-}
-
-// Coverage of one glyph rendered into the box spanning [-w,w] x [-h,h] in uv.
-fn glyphCoveragePx(
-  glyph: i32,
-  p: vec2f,
-  center: vec2f,
-  panelHalf: vec2f,
-  cellSize: f32,
-) -> f32 {
-  // A 3x5 stencil uses square pixel cells in framebuffer space. This avoids
-  // the wide, stretched numerals caused by measuring the glyph in panel UVs.
-  let pixel = (p - center) * panelHalf;
-  let local = vec2f(pixel.x / (cellSize * 1.5), pixel.y / (cellSize * 2.5));
-  if (abs(local.x) > 1.0 || abs(local.y) > 1.0) { return 0.0; }
-  let col = i32(floor((local.x * 0.5 + 0.5) * 3.0));
-  let row = i32(floor((0.5 - local.y * 0.5) * 5.0));
-  return glyphBit(glyph, col, row);
-}
-
-fn amountCoverage(value: i32, p: vec2f, center: vec2f, panelHalf: vec2f, cellSize: f32) -> f32 {
-  let amount = clamp(value, 0, 999);
-  if (amount < 10) {
-    return glyphCoveragePx(amount, p, center, panelHalf, cellSize);
-  }
-  if (amount < 100) {
-    let offset = 2.0 * cellSize / panelHalf.x;
-    return glyphCoveragePx(amount / 10, p, center - vec2f(offset, 0.0), panelHalf, cellSize)
-      + glyphCoveragePx(amount % 10, p, center + vec2f(offset, 0.0), panelHalf, cellSize);
-  }
-  let offset = 4.0 * cellSize / panelHalf.x;
-  return glyphCoveragePx(amount / 100, p, center - vec2f(offset, 0.0), panelHalf, cellSize)
-    + glyphCoveragePx((amount / 10) % 10, p, center, panelHalf, cellSize)
-    + glyphCoveragePx(amount % 10, p, center + vec2f(offset, 0.0), panelHalf, cellSize);
-}
-
 fn squareLocal(p: vec2f, center: vec2f, panelHalf: vec2f, radiusPx: f32) -> vec2f {
   return (p - center) * panelHalf / vec2f(radiusPx);
 }
 
+// The last eleven cells are 0–9 and the unknown-contact mark.
+fn inkSample(column: i32, q: vec2f) -> f32 {
+  let size = textureDimensions(armyUnitSilhouettes);
+  let columns = f32(size.x / size.y);
+  if (column < 0 || f32(column) >= columns || any(abs(q) > vec2f(1.0))) { return 0.; }
+  let u = (q * vec2f(.5,-.5) + .5);
+  let inset = 1.0 / f32(size.y);
+  let uv = (vec2f(f32(column),0.) + clamp(u,vec2f(inset),vec2f(1.-inset))) / vec2f(columns,1.);
+  let d = .51 / vec2f(size);
+  return .25*(textureSampleLevel(armyUnitSilhouettes,inkSampler,uv+d,0.).a
+    + textureSampleLevel(armyUnitSilhouettes,inkSampler,uv-d,0.).a
+    + textureSampleLevel(armyUnitSilhouettes,inkSampler,uv+vec2f(-d.x,d.y),0.).a
+    + textureSampleLevel(armyUnitSilhouettes,inkSampler,uv+vec2f(d.x,-d.y),0.).a);
+}
 fn unitKindIcon(kind: i32, q: vec2f) -> f32 {
-  // The atlas is a single horizontal row of square cells.
-  let atlasSize = textureDimensions(armyUnitSilhouettes);
-  let columns = atlasSize.x / atlasSize.y;
-  if (kind < 0 || kind >= i32(columns) || abs(q.x) > 1.0 || abs(q.y) > 1.0) { return 0.0; }
-  // Keep the filter half a texel inside the cell.
-  let inset = 0.5 / f32(atlasSize.y);
-  let cellUv = clamp(q * vec2f(0.5, -0.5) + vec2f(0.5), vec2f(inset), vec2f(1.0 - inset));
-  let atlasUv = vec2f(
-    (f32(kind) + cellUv.x) / f32(columns),
-    cellUv.y,
-  );
-  return textureSampleLevel(armyUnitSilhouettes, armyMarkerPlateSampler, atlasUv, 0.0).a;
+  return inkSample(kind,q);
+}
+fn glyphCoveragePx(glyph:i32, q:vec2f) -> f32 {
+  let size = textureDimensions(armyUnitSilhouettes);
+  return inkSample(i32(size.x / size.y)-11+glyph,q);
+}
+fn amountCoverage(value:i32, p:vec2f, h:f32) -> f32 {
+  let amount = clamp(value,0,999);
+  let count = select(select(1,2,amount >= 10),3,amount >= 100);
+  let q = p / h;
+  let index = i32(floor(q.x/.714 + f32(count)*.5));
+  if (index < 0 || index >= count) { return 0.; }
+  let place = count-1-index;
+  let digit = (amount / select(select(1,10,place == 1),100,place == 2)) % 10;
+  let x = q.x-(f32(index)-f32(count-1)*.5)*.714;
+  return glyphCoveragePx(digit,vec2f(x,q.y)*1.78);
+}
+
+fn enamelFrame(p:vec2f, extent:vec2f, accent:vec3f, selected:f32, foreign:bool) -> vec4f {
+  // Chamfered corners, dark edging and a sliver of reflected light on top.
+  let edge = abs(p)-extent;
+  let dist = max(max(edge.x,edge.y),(edge.x+edge.y+4.)*.7071);
+  let under = abs(p+vec2f(0,1.8))-extent;
+  let shadow = max(max(under.x,under.y),(under.x+under.y+4.)*.7071);
+  let brass = mix(vec3f(.595,.505,.324),vec3f(1.,.844,.472),selected);
+  let pigment = mix(vec3f(.083,.138,.141),accent,select(.091,.316,foreign));
+  var enamel = pigment*(1.+p.y/extent.y*.225);
+  let edgeLight = .89+.19*p.y/extent.y;
+  let highlight = 1.-smoothstep(.15,.83,abs(p.y-extent.y+2.6));
+  enamel += vec3f(.106,.13,.115)*highlight;
+  let rim = smoothstep(-1.95,-.94,dist)*(1.-smoothstep(-.8,.11+selected*.81,dist));
+  let base = mix(enamel,vec3f(.046,.047,.036),smoothstep(-2.,-1.,dist));
+  let paint = mix(base,brass*edgeLight,rim);
+  let frame = 1.-smoothstep(.04+selected*.87,1.1+selected*.97,dist);
+  let shade = (1.-smoothstep(-.1,2.4,shadow))*.63;
+  return vec4f(mix(vec3f(.036,.045,.04),paint,frame),max(frame,shade));
+}
+fn counterBand(health:f32) -> vec3f {
+  return select(select(vec3f(.94,.313,.203),vec3f(.99,.672,.238),health>=.34),
+    vec3f(.537,.811,.528),health>=.67);
+}
+fn factionStripe(p:vec2f, size:vec2f) -> f32 {
+  return (1.-smoothstep(.86,1.68,abs(p.y-size.y+3.46))) * (1.-smoothstep(-6.,-4.,abs(p.x)-size.x));
 }
 
 struct CompositionOut {
@@ -286,14 +266,14 @@ fn armyCompositionVertex(
   let corner = corners[vertexIndex];
   let markerXZ = markerWorldPosition(marker);
   let worldXZ = vec2f(markerXZ.x + copyOffset, markerXZ.y);
-  let worldPos = vec3f(worldXZ.x, heightAt(markerXZ / uniforms.map.xy) + 17.0, worldXZ.y);
+  let worldPos = vec3f(worldXZ.x, heightAt(markerXZ / uniforms.map.xy) + 4.0, worldXZ.y);
   let clip = uniforms.viewProjection * vec4f(worldPos, 1.0);
   let rows = compositionRowCount(marker.countsA, marker.countsB);
-  // This generated shield has one fixed 4:5 aspect. A fixed pixel frame also
-  // means a six-row roster never distorts when the composition count changes.
-  let half = vec2f(38.4, 48.0) * uniforms.viewport.z;
-  let pixelCenter = vec2f(58.0, -2.0) * uniforms.viewport.z;
-
+  // Only the overflow rows go on the tab. Its inner edge clears the
+  // main counter even when selected at the closest visible map scale.
+  let scale = counterScale(uniforms.interaction.y)*uniforms.viewport.z;
+  let half = vec2f(29., 8.+max(1.,rows-2.)*9.5) * scale;
+  let pixelCenter = vec2f(62., 2.) * scale;
   var output: CompositionOut;
   output.uv = corner;
   output.rgb = unpackRgb(marker.a.z);
@@ -328,52 +308,27 @@ fn armyCompositionVertex(
 @fragment
 fn armyCompositionFragment(input: CompositionOut) -> @location(0) vec4f {
   if (input.alpha <= 0.0) { discard; }
-  let uv = input.uv;
-  let plateUv = vec2f(uv.x * 0.5 + 0.5, 0.5 - uv.y * 0.5);
-  let plaque = textureSampleLevel(armyRosterPlate, armyMarkerPlateSampler, plateUv, 0.0);
-  let expandedUv = vec2f(uv.x * 0.46 + 0.5, 0.5 - uv.y * 0.46);
-  let expandedAlpha = textureSampleLevel(armyRosterPlate, armyMarkerPlateSampler, expandedUv, 0.0).a;
-  let selectedRing = max(0.0, expandedAlpha - plaque.a) * input.selected;
-  let plateCoverage = plaque.a;
-  if (plateCoverage + selectedRing < 0.02) { discard; }
-
-  let ownColour = mix(plaque.rgb * 0.90, plaque.rgb * 0.74 + input.rgb * 0.26, plateCoverage * 0.22);
-  var rgb = select(ownColour, armyDiplomacyTint(plaque.rgb, input.rgb), input.foreignBadge != 0u);
-
   let entries = u32(compositionRowCount(input.countsA, input.countsB));
-  let rows = (entries + 1u) / 2u;
-  let startY = f32(rows - 1u) * 0.22;
-  for (var index = 0u; index < 6u; index += 1u) {
+  let rows = max(1.,f32(entries)-2.);
+  let size = vec2f(25.,4.+rows*9.5);
+  let p = input.uv*(size+4.);
+  let frame = enamelFrame(p,size,input.rgb,input.selected,input.foreignBadge!=0u);
+  if (frame.a < .012) { discard; }
+  var rgb = frame.rgb;
+  for (var index = 2u; index < 6u; index += 1u) {
     if (index >= entries) { break; }
-    let amount = i32(clamp(compositionValue(input.countsA, input.countsB, index) + 0.5, 1.0, 999.0));
-    let kind = i32(compositionValue(input.kindsA, input.kindsB, index));
-    let column = index % 2u;
-    let row = index / 2u;
-    var centerX = select(-0.34, 0.34, column == 1u);
-    if (entries % 2u == 1u && index + 1u == entries) { centerX = 0.0; }
-    let centerY = startY - f32(row) * 0.44;
-    let icon = unitKindIcon(kind, squareLocal(
-      uv, vec2f(centerX - 0.12, centerY + 0.015), input.panelHalf,
-      6.8 * uniforms.viewport.z,
-    ));
-    let digits = amountCoverage(
-      amount, uv, vec2f(centerX + 0.14, centerY), input.panelHalf,
-      1.22 * uniforms.viewport.z,
-    );
-    rgb = mix(rgb, vec3f(0.94, 0.92, 0.82), clamp(icon, 0.0, 1.0) * plateCoverage);
-    rgb = mix(rgb, vec3f(0.99, 0.98, 0.93), clamp(digits, 0.0, 1.0) * plateCoverage);
+    let y = (rows-1.)*9.5 - f32(index-2u)*19.;
+    let dx = vec2f(-11.,y);
+    let kind = i32(compositionValue(input.kindsA,input.kindsB,index));
+    let amount = i32(compositionValue(input.countsA,input.countsB,index)+.5);
+    let icon = unitKindIcon(kind,squareLocal(p,dx,vec2f(1.),9.72));
+    let digits = amountCoverage(amount,p-vec2f(10.,y),10.);
+    rgb = mix(rgb,vec3f(.985,.946,.844),max(icon,digits));
+    if (index+1u<entries && abs(p.x)<20. && abs(p.y-y+9.5)<.51) {
+      rgb = mix(rgb,vec3f(.89,.82,.59),.28);
+    }
   }
-
-  let barY = -0.79;
-  let inBarBand = step(abs(uv.y - barY), 0.045) * step(abs(uv.x), 0.66) * plateCoverage;
-  let filled = step(uv.x, -0.66 + 1.32 * input.health);
-  let barCol = mix(vec3f(0.86, 0.24, 0.16), vec3f(0.42, 0.78, 0.34), input.health);
-  rgb = mix(rgb, vec3f(0.05), inBarBand * (1.0 - filled) * 0.82);
-  rgb = mix(rgb, barCol, inBarBand * filled);
-
-  rgb = mix(rgb, vec3f(1.0, 0.92, 0.55), selectedRing);
-  let coverage = max(plateCoverage, selectedRing);
-  return vec4f(rgb, coverage * 0.98 * input.alpha);
+  return vec4f(rgb,frame.a*input.alpha);
 }
 
 @fragment
@@ -404,92 +359,57 @@ fn armyMarkerFragment(input: ArmyOut) -> @location(0) vec4f {
   }
 
   let contact = input.state > 1.5;
-  let plateUv = vec2f(uv.x * 0.5 + 0.5, 0.5 - uv.y * 0.5);
-  // textureSampleLevel (not textureSample): this fragment has already taken
-  // conditional discards/returns above, so implicit-derivative sampling is not
-  // in uniform control flow. The plate is a fixed-size HUD sprite — LOD 0 is fine.
-  let plate = textureSampleLevel(armyMarkerPlate, armyMarkerPlateSampler, plateUv, 0.0);
-  let expandedUv = vec2f(uv.x * 0.46 + 0.5, 0.5 - uv.y * 0.46);
-  let expandedAlpha = textureSampleLevel(armyMarkerPlate, armyMarkerPlateSampler, expandedUv, 0.0).a;
-  let selectedRing = max(0.0, expandedAlpha - plate.a) * input.selected;
-  let plateCoverage = plate.a;
-  let clock = squareLocal(uv, vec2f(0.66, 0.72), input.panelHalf, 7.0 * uniforms.viewport.z);
+  let size = select(vec2f(33.,21.),vec2f(17.,21.),contact);
+  let p = uv * (size+vec2f(4.,6.));
+  let accent = input.rgb;
   let waiting = (input.markerStatus & 2u) != 0u;
-  let clockDisk = select(0.0, 1.0 - smoothstep(0.85, 1.0, length(clock)), waiting);
-  if (plateCoverage + selectedRing + clockDisk < 0.02) { discard; }
-
-  let ownColour = mix(plate.rgb * 0.88, plate.rgb * 0.72 + input.rgb * 0.28, plateCoverage * 0.25);
-  let useDiplomacyTint = (input.markerStatus & 4u) != 0u;
-  var rgb = select(ownColour, armyDiplomacyTint(plate.rgb, input.rgb), useDiplomacyTint);
-
-  // Like Call of War's compact counters, the main plaque combines the two
-  // largest unit types with their own amounts. Selecting it at close range
-  // opens the companion manifest with all six exact categories.
-  var liveMarks = 0.0;
+  let foreign = (input.markerStatus & 4u) != 0u;
+  let clustered = (input.markerStatus & 1u) != 0u;
+  let enamel = enamelFrame(p,size,accent,input.selected,foreign);
+  var rgb = mix(enamel.rgb,accent*.84+vec3f(.155),factionStripe(p,size));
+  var coverage = enamel.a;
+  var ink = 0.;
   if (contact) {
-    liveMarks = glyphCoveragePx(
-      10, uv, vec2f(0.0, 0.05), input.panelHalf, 2.05 * uniforms.viewport.z,
-    );
+    ink = glyphCoveragePx(10,p/10.);
   } else {
-    let shownRows = min(2u, u32(input.rows + 0.5));
-    for (var index = 0u; index < 2u; index += 1u) {
-      if (index >= shownRows) { break; }
-      let centerX = select(0.0, -0.30 + f32(index) * 0.60, shownRows > 1u);
-      let amount = i32(clamp(compositionValue(input.countsA, input.countsB, index) + 0.5, 1.0, 999.0));
-      let kind = i32(compositionValue(input.kindsA, input.kindsB, index));
-      let icon = unitKindIcon(kind, squareLocal(
-        uv, vec2f(centerX, 0.19), input.panelHalf, 6.4 * uniforms.viewport.z,
-      ));
-      let digits = amountCoverage(
-        amount, uv, vec2f(centerX, -0.13), input.panelHalf, 1.22 * uniforms.viewport.z,
-      );
-      liveMarks = max(liveMarks, clamp(icon + digits, 0.0, 1.0));
+    let count = clamp(u32(input.rows+.5),1u,2u);
+    let pair = count == 2u && !clustered;
+    if (pair && abs(p.y)<12.) {
+      rgb = mix(rgb,vec3f(.95,.90,.72),.22*(1.-smoothstep(0.,1.,abs(p.x))));
     }
+    let i = select(0u,1u,pair && p.x>=0.);
+    let x = (f32(i)-.5)*30.;
+    let center = select(vec2f(-14.65,0.),vec2f(x,6.51),pair);
+    let amount = select(vec2f(12.37,-.3),vec2f(x,-8.25),pair);
+    let kind = i32(compositionValue(input.kindsA,input.kindsB,i));
+    let value = i32(select(compositionValue(input.countsA,input.countsB,i),input.count,clustered)+.5);
+    let symbol = unitKindIcon(kind, squareLocal(p,center,vec2f(1.),select(13.,10.45,pair)));
+    let digits = amountCoverage(value,p-amount,select(select(13.5,11.86,value>99),10.5,pair));
+    ink = max(symbol,digits);
+    let channel = (1.-smoothstep(.973,1.61,abs(p.y+17.)))
+        * (1.-smoothstep(27.,28.,abs(p.x)));
+    let filled = 1.-smoothstep(-.47,.47,p.x+27.5-55.*input.health);
+    rgb = mix(rgb,mix(vec3f(.031,.052,.045),counterBand(input.health),filled),channel);
   }
-  let liveInk = vec3f(0.98, 0.97, 0.89);
-  rgb = mix(rgb, vec3f(0.025), liveMarks * plateCoverage * 0.58);
-  rgb = mix(rgb, liveInk, liveMarks * plateCoverage);
-
-  // A thick, threshold-coloured condition strip fills the plate's recessed
-  // channel. Unknown contacts keep a neutral channel instead of implying 0 HP.
-  let barY = -0.61;
-  let inBarBand = step(abs(uv.y - barY), 0.065) * step(abs(uv.x), 0.56) * plateCoverage;
-  let filled = step(uv.x, -0.56 + 1.12 * input.health);
-  var barCol = mix(vec3f(0.73, 0.19, 0.14), vec3f(0.76, 0.49, 0.16), step(0.34, input.health));
-  barCol = mix(barCol, vec3f(0.37, 0.68, 0.28), step(0.67, input.health));
-  rgb = mix(rgb, vec3f(0.025), inBarBand * 0.90);
-  rgb = mix(rgb, barCol, inBarBand * filled * select(1.0, 0.0, contact));
-  rgb = mix(rgb, vec3f(0.34), inBarBand * select(0.0, 0.72, contact));
-
-  // An engaged formation gets a compact command jewel instead of another
-  // rectangular tab layered over the painted cartouche.
-  let engagedPixel = (uv - vec2f(0.72, 0.50)) * input.panelHalf;
-  let engagedJewel = (1.0 - smoothstep(2.8, 4.0, length(engagedPixel))) * input.engaged * plateCoverage;
-  rgb = mix(rgb, vec3f(0.76, 0.18, 0.12), engagedJewel * 0.92);
-
-  rgb = mix(rgb, vec3f(1.0, 0.92, 0.55), selectedRing);
-
-  // Cluster marker: a small brass "stack" mark (three short bars) in the
-  // top-left corner so an aggregated count reads as "more than one stack"
-  // rather than a single very large force (F2).
-  if ((input.markerStatus & 1u) != 0u) {
-    let s = uniforms.viewport.z;
-    let p = (uv - vec2f(-0.62, 0.5)) * input.panelHalf;
-    let inBox = step(abs(p.x), 6.0 * s) * step(abs(p.y), 6.0 * s);
-    let bars = step(0.45, fract((p.y + 6.0 * s) / (4.0 * s)));
-    let cue = inBox * bars * plateCoverage;
-    rgb = mix(rgb, vec3f(0.025), cue);
-    rgb = mix(rgb, vec3f(0.98, 0.84, 0.42), cue);
+  rgb = mix(rgb,vec3f(1.,.965,.864),ink);
+  if (clustered) {
+    let line = abs(p.y-size.y-3.);
+    let stack = (1.-smoothstep(.73,1.78,line))*(1.-smoothstep(-7.,-4.,abs(p.x)-size.x));
+    rgb = mix(rgb,vec3f(.988,.799,.478),stack);
+    coverage = max(coverage,stack);
   }
-
-  let clockRim = smoothstep(0.60, 0.80, length(clock));
-  let clockHands = max(
-    step(abs(clock.x), 0.10) * step(0.0, clock.y) * step(clock.y, 0.47),
-    step(abs(clock.y), 0.10) * step(0.0, clock.x) * step(clock.x, 0.38),
-  );
-  rgb = mix(rgb, mix(vec3f(0.13, 0.11, 0.08), vec3f(0.91, 0.74, 0.45), max(clockRim, clockHands)), clockDisk);
-  let coverage = max(max(plateCoverage, selectedRing), clockDisk);
-
-  return vec4f(rgb, coverage * 0.98 * input.alpha);
+  if (waiting || input.engaged > .5) {
+    let onClock = p-vec2f(size.x-2.,size.y-1.);
+    let radius = length(onClock);
+    let disk = 1.-smoothstep(5.33,6.33,radius);
+    let hands = max(step(abs(onClock.x),.774)*step(0.,onClock.y)*step(onClock.y,3.54),
+      step(abs(onClock.y),.774)*step(0.,onClock.x)*step(onClock.x,2.57));
+    let hours = mix(vec3f(.147,.12,.08),vec3f(.995,.846,.514),max(hands,smoothstep(3.69,4.89,radius)));
+    let alert = mix(vec3f(.982,.237,.086),vec3f(1.,.877,.588),smoothstep(2.4,4.74,radius));
+    rgb = mix(rgb,select(alert,hours,waiting),disk);
+    coverage = max(coverage,disk);
+  }
+  if (coverage < .012) { discard; }
+  return vec4f(rgb,coverage*input.alpha);
 }
 `;

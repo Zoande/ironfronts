@@ -1,10 +1,12 @@
+import { createRendererLayouts, createRendererPipelines } from '../../src/rendering/renderer-pipelines';
+import { resolveShader } from '../../src/shaders/resolve';
 import { describe, expect, it } from 'vitest';
 import { WgslReflect } from 'wgsl_reflect/wgsl_reflect.module.js';
 import { create, globals } from 'webgpu';
 import { artilleryTargetShader } from '../../src/shaders/artillery-targets';
 import {
-  armyMarkerShader, armyModelShader, cityLightShader, combatEffectShader, countryLabelShader, landModelShader, landShadowShader, infrastructureShader, lineShader, mapMarkerShader, polarCapShader, propShader,
-  rainShader, terrainShader, waterShader, waterwayShader,
+  armyMarkerShader, armyModelShader, cityLightShader, combatEffectShader, countryLabelShader, landModelShader, landShadowShader, infrastructureShader, lineShader, mapMarkerShader, meadowShader, polarCapShader, propShader,
+  rainShader, townLifeShader, skyShader, terrainShader, waterShader, waterwayShader,
 } from '../../src/shaders';
 
 describe('WGSL programs', () => {
@@ -14,10 +16,12 @@ describe('WGSL programs', () => {
     expect(armyModelShader).toContain('mix(model.a.xy, model.d.xy, travel)');
     expect(armyMarkerShader).toContain('fn unitKindIcon');
     expect(armyMarkerShader).toContain('armyUnitSilhouettes');
-    expect(armyMarkerShader).toContain('armyRosterPlate');
+    expect(armyMarkerShader).toContain('fn enamelFrame');
+    expect(armyMarkerShader).not.toContain('armyRosterPlate');
     expect(armyMarkerShader).toContain('fn glyphCoveragePx');
     expect(armyMarkerShader).toContain('fn squareLocal');
-    expect(armyMarkerShader).toContain('for (var index = 0u; index < 6u');
+    expect(armyMarkerShader).toContain('for (var index = 2u; index < 6u');
+    expect(armyMarkerShader).toContain('fn inkSample');
     expect(armyMarkerShader).toContain('fn armyCompositionVertex');
     expect(armyMarkerShader).toContain('fn armyCompositionFragment');
     expect(armyMarkerShader).toContain('identified && needsManifest && selected');
@@ -44,20 +48,18 @@ describe('WGSL programs', () => {
     expect(combatEffectShader).toContain('vec2f(rotated.x,-rotated.y)');
   });
 
-  it('pulls towns and forests down to a strategic map scale', () => {
-    const footprint = Number(/BUILDING_FOOTPRINT_SCALE = ([\d.]+)/.exec(propShader)?.[1]);
-    const tree = Number(/TREE_MAP_SCALE = ([\d.]+)/.exec(propShader)?.[1]);
-    expect(footprint).toBeGreaterThan(0);
-    expect(footprint).toBeLessThanOrEqual(0.45);
-    expect(tree).toBeLessThanOrEqual(0.75);
-    // landmark buildings keep more of their bulk so a capital still reads
-    expect(propShader).toContain('archetype == 4u');
+  it('scales normals and geometry using the same plot dimensions at every zoom', () => {
+    expect(propShader).toContain('var size = vec3f(record.a.zw, record.b.x)');
+    expect(propShader).toContain('local *= size;');
+    expect(propShader).toContain('normal = normalize(normal / size);');
+    expect(propShader).toContain('let p = vec3f(centre + vec2f(copyOffset,0.0), ground).xzy + offset');
   });
 
   it('draws order routes as a terrain-draped line mode with move / attack / rally / retreat colours and an end chevron', () => {
     expect(lineShader).toContain('lineParams.mode == 3u');
     // draped along terrain, not floating at a fixed height
-    expect(lineShader).toMatch(/mode == 3u\)?\s*\{[\s\S]*heightAt\(uv0\) \+ 2\.1/);
+    expect(lineShader).toContain('height0 = roadSurfaceAt(uv0)');
+    expect(lineShader).toContain('height1 = roadSurfaceAt(uv1)');
     // move (default) vs attack vs rally, plus a retreat override branch
     expect(lineShader).toContain('if (line.b.x > 1.5)');
     expect(lineShader).toMatch(/line\.b\.x > 0\.5/);
@@ -69,34 +71,39 @@ describe('WGSL programs', () => {
 
   it('limits beach material to the actual shoreline mask', () => {
     expect(terrainShader).toContain('let bankField = bankFieldAt(input.mapUv)');
-    expect(terrainShader).toContain('let shoreline = bankField.g');
+    expect(terrainShader).toContain('let strand = smoothstep');
+    expect(terrainShader).toContain('bankField.g + (roughness.r');
+    expect(terrainShader).toContain('strand * 0.91');
     expect(terrainShader).not.toContain('if (elevation < 12.0)');
   });
 
   it('extends the shoreline into the seabed for depth-tested water', () => {
     expect(terrainShader).toContain('let coastalBed = mix(-1.6, SEA_LEVEL - 0.20');
     expect(terrainShader).toContain('let dryBank = ');
-    expect(waterShader.slice(waterShader.indexOf('@fragment\nfn waterFragment'))).not.toContain('discard');
+    expect(waterShader).toContain('uniforms.interaction.y > 910.0 && bank.r >= 0.5');
+    expect(terrainShader).toContain('max(ground, SEA_LEVEL + 0.12)');
   });
 
   it('keeps terrain under river surfaces when a waterway is culled or hidden', () => {
     const terrainFragment = terrainShader.slice(terrainShader.indexOf('@fragment\nfn terrainFragment'));
     expect(terrainFragment.match(/discard/g)).toHaveLength(1);
-    expect(terrainFragment).toContain('bankField.r < 0.01 && input.worldPosition.y < -1.0');
+    expect(terrainFragment).toContain('bankField.r < max(0.001, 0.5 * explicitBank)');
     expect(waterShader).toContain('mapWaterSurfaceColor(input.worldPosition, depth, bank.g, 0.0');
   });
 
   it('tightens the shallow shelf and shoreline foam at every zoom and collapses them at overview', () => {
-    expect(waterShader).toContain('let overview = smoothstep(2400.0, 6800.0, uniforms.interaction.y)');
-    expect(waterShader).toContain('smoothstep(0.0, mix(0.44, 0.12, overview), depth)');
-    expect(waterShader).toContain('color = mix(color, deep, 0.32)');
-    expect(waterShader).toContain('color = mix(color, deep, overview * 0.45)');
-    expect(waterShader).toContain('mix(0.55, 0.12, overview)');
+    expect(waterShader).toContain('let overview = smoothstep(1700.0, 5900.0, uniforms.interaction.y)');
+    expect(waterShader).toContain('mix(0.34, 0.12, overview), depth');
+    expect(waterShader).toContain('foam + breaker');
+    expect(waterShader).toContain('* (1.0 - overview)');
+    expect(waterShader).toContain('contour * mask');
+    expect(waterShader).toContain('reflect(-v, n)');
   });
 
   it('renders suppressed-road geometry as floating dotted connectors', () => {
-    expect(infrastructureShader).toContain('dotted && fract(input.roadUv.x / 6.4) > 0.40');
-    expect(infrastructureShader).toContain('vec3f(0.96, 0.73, 0.25)');
+    expect(infrastructureShader).toContain('let dotted = input.kind > 0.5 && input.kind < 1.5');
+    expect(infrastructureShader).toContain('fract(input.roadUv.x');
+    expect(infrastructureShader).toContain('if (dotDistance > 1.0) { discard; }');
     expect(infrastructureShader).not.toContain('infrastructureLevel');
     expect(infrastructureShader).not.toContain('corridorId');
   });
@@ -122,89 +129,60 @@ describe('WGSL programs', () => {
     expect(lineShader).toContain('lineParams.mode == 2u');
   });
 
-  it('morphs five tree silhouettes and samples compact bark and foliage materials', () => {
-    expect(propShader).toContain('fn treePartCenter(variant: u32, part: u32)');
-    expect(propShader).toContain('min(u32(record.a.w + 0.5), 4u)');
-    expect(propShader).toContain('treePartVisible(variant, part)');
-    expect(propShader).toContain('textureSampleLevel(treeMaterialTexture');
+  it('samples distinct bark and foliage and uses a shared wind direction', () => {
+    expect(propShader).toContain('select(2, 3, needle)');
+    expect(propShader).toContain('detailMap(st, 4, 2.1, footprint)');
+    expect(propShader).toContain('let sway = windAt(centre);');
     expect(propShader).toContain('clamp(record.b.w, 0.0, 1.0)');
-    expect(propShader).not.toContain('input.materialPart > 8.5');
   });
 
-  it('thins and flattens city buildings at regional zoom while keeping the landmark archetype', () => {
-    expect(propShader).toContain('var buildingLod = 1.0;');
-    expect(propShader).toContain('let regionalLod = smoothstep(1400.0, 2800.0, uniforms.interaction.y)');
-    expect(propShader).toContain('if (archetype != 4u) {');
-    expect(propShader).toContain('local.y *= mix(1.0, 0.5, regionalLod)');
-    expect(propShader).toContain('let lodHash = noiseHash(vec2f(f32(visibleInstance % count), 7.31))');
-    expect(propShader).toContain('buildingLod = 1.0 - smoothstep(lodStart, lodStart + 0.25, regionalLod) * 0.6');
-    expect(propShader).toContain(') * buildingLod * treeCluster;');
-  });
-
-  it('clumps forests via a low-frequency noise field without a world rebuild', () => {
-    expect(propShader).toContain('var treeCluster = 1.0;');
-    expect(propShader).toContain('let clusterNoise = valueNoise(record.a.xy / 520.0)');
-    expect(propShader).toContain('treeCluster = smoothstep(0.50, 0.76, clusterNoise);');
-  });
-
-  it('floors the night canopy shade so forests do not crush to black specks', () => {
-    expect(propShader).toContain('let nightAmount = 1.0 - uniforms.lighting.x;');
-    expect(propShader).toContain('shade = max(litShade, mix(vec3f(0.0), vec3f(0.34, 0.40, 0.47), nightAmount));');
+  it('lights the actual occupied windows and keeps cool fill on night canopies', () => {
+    expect(propShader).toContain('let occupied = smoothstep');
+    expect(propShader).toContain('uniforms.lighting.z + uniforms.lighting.y * 0.41) * occupied');
+    expect(propShader).toContain('shade = max(litShade, mix(vec3f(0.34, 0.40, 0.47), vec3f(0.0), day))');
   });
 
   it('uses precomputed terrain normals, faithful mipmapped albedo, prop AO, and packed navigation', () => {
     expect(terrainShader).toContain('let navigation = navigationAt(input.mapUv)');
-    expect(terrainShader).toContain('let bakedSurface = textureSample(terrainAlbedoTexture');
-    expect(terrainShader).toContain('fn surfaceTransitionAt');
-    expect(terrainShader).toContain('surfaceTransition * 0.92');
-    expect(terrainShader).toContain('baseColor *= bakedSurface.a');
-    expect(terrainShader).toContain('smoothstep(3000.0, 4500.0');
-    expect(terrainShader).not.toContain('textureSampleLevel(terrainAlbedoTexture');
+    expect(terrainShader).toContain('let bakedSurface = textureSampleLevel(terrainAlbedoTexture');
+    expect(terrainShader).toContain('let normal = terrainNormal(input.mapUv)');
+    expect(terrainShader).toContain('let coverage = coverAt');
+    expect(terrainShader).toContain('coverage.x');
+    expect(terrainShader).toContain('bakedSurface.a');
+    expect(terrainShader).toContain('let fields = detailMap');
+  });
+
+  it('samples the same filtered sun map on buildings, land, sea, bridges and actors', () => {
+    for (const program of [terrainShader, propShader, infrastructureShader, landModelShader, waterShader]) {
+      expect(program).toContain('var sunDepth: texture_depth_2d');
+      expect(program).toContain('textureSampleCompareLevel(sunDepth, sunCompare');
+      expect(program).toContain('if (sunMap.sampling.x < 0.001) { return 1.0; }');
+    }
+    expect(terrainShader).toContain('lightAt(shadeNormal, p)');
+    expect(landModelShader).toContain('lightAt(normal, input.worldPosition)');
+    expect(waterShader).toContain('sunVisibility(worldPosition');
   });
 
   it('derives political tint and country borders from mutable province ownership', () => {
-    expect(terrainShader).toContain('let politicalColor = politicalColorAt(input.mapUv)');
-    expect(terrainShader).toContain('diplomacyColor.rgb, isPlayer || hasRelationship || diplomacyMode || strategicMode');
-    expect(terrainShader).toContain('diplomacyColor.rgb * 1.08');
-    // Strategic default mode also greys foreign land so ownership reads at play zoom.
-    expect(terrainShader).toContain('let strategicMode = uniforms.interaction.z > 0.5 && uniforms.interaction.z < 1.5');
-    expect(terrainShader).toContain('if (!isPlayer && !hasRelationship && strategicMode)');
-    expect(terrainShader).toContain('overlayStrength = max(overlayStrength, 0.30)');
+    expect(terrainShader).toContain('let politicalColor = politicalColorAt(uv)');
+    expect(terrainShader).toContain('diplomacyColor.rgb, diplomacyMode || isPlayer || hasRelationship');
     expect(terrainShader).toContain('let isPlayer = diplomacyColor.a > 0.25 && diplomacyColor.a < 0.75');
-    expect(terrainShader).toContain('select(0.45, 0.85, uniforms.interaction.z > 1.5)');
-    expect(terrainShader).toContain('overlayColor * (terrainLuminance / tintLuminance)');
-    expect(terrainShader).toContain('var preservation = 1.0 - overview');
-    expect(terrainShader).toContain('let biomeRetention = 0.20 * preservation');
-    expect(terrainShader).toContain('preservation *= 0.70');
-    expect(terrainShader).toContain('preservation *= 0.45');
-    expect(terrainShader).toContain('overlayStrength = 0.85');
-    expect(terrainShader).not.toContain('let provinceId = provinceAt(input.mapUv)');
-    expect(terrainShader).toContain('smoothstep(\n        3000.0,\n        3500.0,\n        uniforms.camera.y');
-    expect(terrainShader).toContain('let balancedStrength = mix(\n        0.10,\n        0.82,\n        overview');
-    expect(terrainShader).toContain('balancedStrength,\n        0.85,\n        uniforms.interaction.z > 1.5');
-    expect(terrainShader).toContain('fog * 0.39');
-    expect(terrainShader).toContain('* select(overview * 0.82, 1.0, politicalMode || diplomacyMode)');
+    expect(terrainShader).toContain('if (hasRelationship)');
+    expect(terrainShader).toContain('strength = mix(strength, 0.82, overview)');
+    expect(terrainShader).toContain('if (politicalMode || diplomacyMode) { strength = 0.85; }');
+    expect(terrainShader).toContain('nightMapCompensation = night * legibility');
     expect(lineShader).toContain('let countryBoundary = line.b.z < 0.0 && (line.b.y > 0.5 || coreBorders)');
     expect(lineShader).toContain('(lineParams.enabled & 4u) != 0u');
-    expect(lineShader).toContain('height0 = abs(line.b.z) + 0.8');
     expect(lineShader).toContain('(lineParams.enabled & 2u) != 0u');
-    expect(lineShader).toContain('mix(0.82, 0.97, nearFactor)');
     expect(lineShader).toContain('if (riverSignal >= 0.15) { discard; }');
-    expect(lineShader).toContain('styledColor = mix(input.outerColor, input.innerColor, centerCoverage)');
-    expect(lineShader).toContain('mix(0.30, 0.10, nearFactor)');
+    expect(lineShader).toContain('if (sideAIsPlayer || sideBIsPlayer)');
   });
 
-  it('ranks national over province borders at overview zoom without touching hover or other modes', () => {
-    // The overview border-ranking block still skips hover; the reconciled
-    // shader also skips a selected province (its border must not recede at
-    // overview — in-game command UI v2), so match the stable prefix.
-    expect(lineShader).toContain('if (lineParams.mode == 0u && !hovered');
-    expect(lineShader).toContain('let overviewFade = smoothstep(3200.0, 7600.0, uniforms.interaction.y)');
-    expect(lineShader).toContain('color.a = mix(color.a, 0.92, overviewFade * 0.6)');
-    expect(lineShader).toContain('color.a *= mix(1.0, 0.22, overviewFade)');
-    // The pre-existing near-zoom weights are still the baseline the fade builds on.
-    expect(lineShader).toContain('mix(0.82, 0.97, nearFactor)');
-    expect(lineShader).toContain('mix(0.30, 0.10, nearFactor)');
+  it('fades province seams at overview, preserving active borders and pixel aspect', () => {
+    expect(lineShader).toContain('if (lineParams.mode == 0u && !hovered && !selected)');
+    expect(lineShader).toContain('color.a *= 1.0 - overviewFade');
+    expect(lineShader).toContain('(ndc1 - ndc0) * uniforms.viewport.xy');
+    expect(lineShader).toContain('fwidth(input.lineSide)');
   });
 
   it('builds purely visual periodic polar shelves with water gaps and an outer fog', () => {
@@ -212,7 +190,9 @@ describe('WGSL programs', () => {
     expect(polarCapShader).toContain('let angle = mapX / uniforms.map.x * TAU');
     expect(polarCapShader).toContain('channelCut');
     expect(polarCapShader).toContain('let polarFog = smoothstep');
-    expect(polarCapShader).toContain('valueNoise(input.worldPosition.xz / 150.0)');
+    expect(polarCapShader).toContain('q.x-floor(q.x/count)*count');
+    expect(polarCapShader).toContain('sqrt(second)-sqrt(first)');
+    expect(polarCapShader).toContain('smoothstep(.049,.109,input.progress)');
     expect(polarCapShader).not.toContain('valueNoise(input.worldPosition.xz / 16.0)');
     expect(polarCapShader).not.toContain('provinceAt(input');
     expect(polarCapShader).not.toContain('navigationAt(input');
@@ -220,19 +200,24 @@ describe('WGSL programs', () => {
 
   it('generates bounded world-space rain and terrain impacts without particle buffers or CPU state', () => {
     expect(rainShader).toContain('@builtin(instance_index) instanceIndex: u32');
-    expect(rainShader).toContain('uniforms.sunTime.w * speed');
+    expect(rainShader).toContain('uniforms.scene.x * speed');
     expect(rainShader).toContain('uniforms.weather.x * strategicReadability');
     expect(rainShader).toContain('let ground = heightAt(mapUv)');
     expect(rainShader).toContain('uniforms.viewProjection * vec4f(topWorld');
-    expect(rainShader).toContain('let impact = instanceIndex % 9u == 0u');
-    expect(rainShader).toContain('output.landSurface = landAt(mapUv)');
+    expect(rainShader).toContain('let impact = noiseHash(key+vec2f(31.3,17.33)) < .232');
+    expect(rainShader).toContain('let land = landAt(mapUv)');
+    expect(rainShader).toContain('output.landSurface = land');
     expect(rainShader).toContain('let ringRadius = mix(0.18, 0.78, input.impactAge)');
-    expect(rainShader).toContain('let strategicLengthScale = clamp(uniforms.camera.y / 275.0, 1.0, 12.0)');
-    expect(rainShader).toContain('let columnHeight = clamp(uniforms.camera.y * 0.90, 125.0, 6000.0)');
+    expect(rainShader).toContain('let octave = log2(zoom/32.)');
+    expect(rainShader).toContain('cell.x-floor(cell.x/columns)*columns');
+    expect(rainShader).toContain('windAt(worldXZ)');
+    expect(rainShader).toContain('oceanWaveHeight(worldXZ');
+    expect(rainShader).toContain('let splash = impact && life>=duration');
     expect(rainShader).not.toContain('@group(1)');
   });
 
   it.each([
+    ['scene resolve', resolveShader, ['screenVertex'], ['localLight','edges','compose']],
     ['terrain', terrainShader, ['terrainVertex'], ['terrainFragment']],
     ['polar caps', polarCapShader, ['polarCapVertex'], ['polarCapFragment']],
     ['water', waterShader, ['waterVertex'], ['waterFragment']],
@@ -240,6 +225,7 @@ describe('WGSL programs', () => {
     ['infrastructure', infrastructureShader, ['infrastructureVertex'], ['infrastructureFragment']],
     ['props', propShader, ['propVertex'], ['propFragment']],
     ['city lights', cityLightShader, ['cityLightVertex'], ['cityLightFragment']],
+    ['town life', townLifeShader, ['lifeVertex'], ['lifeFragment']],
     ['rain', rainShader, ['rainVertex'], ['rainFragment']],
     ['lines', lineShader, ['lineVertex'], ['lineFragment']],
     ['army markers', armyMarkerShader,
@@ -267,151 +253,22 @@ describe('WGSL programs', () => {
     expect(adapter).not.toBeNull();
     if (!adapter) return;
     const device = await adapter.requestDevice();
-    const modules = new Map<string, GPUShaderModule>();
     for (const [label, source] of [
-      ['terrain', terrainShader], ['polar caps', polarCapShader], ['water', waterShader], ['waterways', waterwayShader], ['infrastructure', infrastructureShader], ['props', propShader], ['city lights', cityLightShader], ['rain', rainShader], ['lines', lineShader], ['artillery targets', artilleryTargetShader], ['map markers', mapMarkerShader], ['army markers', armyMarkerShader], ['army models', armyModelShader], ['land model', landModelShader], ['land shadows',landShadowShader], ['combat effects', combatEffectShader], ['country labels', countryLabelShader],
+      ['scene resolve', resolveShader], ['terrain', terrainShader], ['meadow', meadowShader], ['sky', skyShader], ['polar caps', polarCapShader], ['water', waterShader], ['waterways', waterwayShader], ['infrastructure', infrastructureShader], ['props', propShader], ['city lights', cityLightShader], ['rain', rainShader], ['town life', townLifeShader], ['lines', lineShader], ['artillery targets', artilleryTargetShader], ['map markers', mapMarkerShader], ['army markers', armyMarkerShader], ['army models', armyModelShader], ['land model', landModelShader], ['land shadows',landShadowShader], ['combat effects', combatEffectShader], ['country labels', countryLabelShader],
     ] as const) {
       const module = device.createShaderModule({ label, code: source });
-      modules.set(label, module);
       const compilation = await module.getCompilationInfo();
       const errors = compilation.messages.filter((message) => message.type === 'error');
       expect(errors.map((message) => `${message.lineNum}:${message.linePos} ${message.message}`)).toEqual([]);
     }
 
-    const common = device.createBindGroupLayout({ entries: [
-      { binding: 0, visibility: GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT, buffer: { type: 'uniform' } },
-      { binding: 1, visibility: GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT, texture: { sampleType: 'unfilterable-float' } },
-      { binding: 2, visibility: GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT, texture: { sampleType: 'uint' } },
-      { binding: 3, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'uint' } },
-      { binding: 4, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'float', viewDimension: '2d-array' } },
-      { binding: 5, visibility: GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT, sampler: { type: 'filtering' } },
-      { binding: 6, visibility: GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT, texture: { sampleType: 'float' } },
-      { binding: 7, visibility: GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT, texture: { sampleType: 'float' } },
-      { binding: 8, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'float' } },
-      { binding: 9, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'float', viewDimension: '2d-array' } },
-      { binding: 10, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'float' } },
-      { binding: 11, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'float' } },
-      { binding: 12, visibility: GPUShaderStage.VERTEX, buffer: { type: 'read-only-storage' } },
-      { binding: 13, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'float' } },
-      { binding: 14, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'float' } },
-      { binding: 15, visibility: GPUShaderStage.FRAGMENT, sampler: { type: 'filtering' } },
-      { binding: 16, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'float' } },
-      { binding: 17, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'float' } },
-      { binding: 18, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'float' } },
-    ] });
-    const layer = device.createBindGroupLayout({ entries: [
-      { binding: 0, visibility: GPUShaderStage.VERTEX, buffer: { type: 'read-only-storage' } },
-      { binding: 1, visibility: GPUShaderStage.VERTEX, buffer: { type: 'uniform' } },
-      { binding: 2, visibility: GPUShaderStage.VERTEX, buffer: { type: 'read-only-storage' } },
-    ] });
-    const labelLayer = device.createBindGroupLayout({ entries: [
-      { binding: 0, visibility: GPUShaderStage.VERTEX, buffer: { type: 'read-only-storage' } },
-      { binding: 1, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'float' } },
-      { binding: 2, visibility: GPUShaderStage.FRAGMENT, sampler: { type: 'filtering' } },
-      { binding: 3, visibility: GPUShaderStage.VERTEX, buffer: { type: 'uniform' } },
-    ] });
-    const depthStencil: GPUDepthStencilState = { format: 'depth24plus', depthWriteEnabled: true, depthCompare: 'less' };
-    await expect(device.createRenderPipelineAsync({
-      layout: device.createPipelineLayout({ bindGroupLayouts: [common] }),
-      vertex: { module: modules.get('infrastructure')!, entryPoint: 'infrastructureVertex', buffers: [{ arrayStride: 36, attributes: [
-        { shaderLocation: 0, offset: 0, format: 'float32x3' }, { shaderLocation: 1, offset: 12, format: 'float32x3' },
-        { shaderLocation: 2, offset: 24, format: 'float32x2' }, { shaderLocation: 3, offset: 32, format: 'float32' },
-      ] }] },
-      fragment: { module: modules.get('infrastructure')!, entryPoint: 'infrastructureFragment', targets: [{ format: 'bgra8unorm' }] },
-      primitive: { topology: 'triangle-list', cullMode: 'none' }, depthStencil,
-    })).resolves.toBeDefined();
-    await expect(device.createRenderPipelineAsync({
-      layout: device.createPipelineLayout({ bindGroupLayouts: [common] }),
-      vertex: { module: modules.get('terrain')!, entryPoint: 'terrainVertex', buffers: [{ arrayStride: 12, attributes: [
-        { shaderLocation: 0, offset: 0, format: 'float32x2' }, { shaderLocation: 1, offset: 8, format: 'float32' },
-      ] }] },
-      fragment: { module: modules.get('terrain')!, entryPoint: 'terrainFragment', targets: [{ format: 'bgra8unorm' }] },
-      primitive: { topology: 'triangle-list', cullMode: 'back' }, depthStencil,
-    })).resolves.toBeDefined();
-    await expect(device.createRenderPipelineAsync({
-      layout: device.createPipelineLayout({ bindGroupLayouts: [common] }),
-      vertex: { module: modules.get('polar caps')!, entryPoint: 'polarCapVertex', buffers: [{ arrayStride: 12, attributes: [
-        { shaderLocation: 0, offset: 0, format: 'float32x2' }, { shaderLocation: 1, offset: 8, format: 'float32' },
-      ] }] },
-      fragment: { module: modules.get('polar caps')!, entryPoint: 'polarCapFragment', targets: [{ format: 'bgra8unorm' }] },
-      primitive: { topology: 'triangle-list', cullMode: 'none' }, depthStencil,
-    })).resolves.toBeDefined();
-    await expect(device.createRenderPipelineAsync({
-      layout: device.createPipelineLayout({ bindGroupLayouts: [common] }),
-      vertex: { module: modules.get('water')!, entryPoint: 'waterVertex', buffers: [{ arrayStride: 12, attributes: [
-        { shaderLocation: 0, offset: 0, format: 'float32x2' }, { shaderLocation: 1, offset: 8, format: 'float32' },
-      ] }] },
-      fragment: { module: modules.get('water')!, entryPoint: 'waterFragment', targets: [{ format: 'bgra8unorm' }] },
-      primitive: { topology: 'triangle-list' }, depthStencil,
-    })).resolves.toBeDefined();
-    await expect(device.createRenderPipelineAsync({
-      layout: device.createPipelineLayout({ bindGroupLayouts: [common] }),
-      vertex: { module: modules.get('waterways')!, entryPoint: 'waterwayVertex', buffers: [{ arrayStride: 40, attributes: [
-        { shaderLocation: 0, offset: 0, format: 'float32x3' }, { shaderLocation: 1, offset: 12, format: 'float32x2' },
-        { shaderLocation: 2, offset: 20, format: 'float32' }, { shaderLocation: 3, offset: 24, format: 'float32' },
-        { shaderLocation: 4, offset: 28, format: 'float32x2' }, { shaderLocation: 5, offset: 36, format: 'float32' },
-      ] }] },
-      fragment: { module: modules.get('waterways')!, entryPoint: 'waterwayFragment', targets: [{ format: 'bgra8unorm' }] },
-      primitive: { topology: 'triangle-list', cullMode: 'none' }, depthStencil,
-    })).resolves.toBeDefined();
-    await expect(device.createRenderPipelineAsync({
-      layout: device.createPipelineLayout({ bindGroupLayouts: [common, layer] }),
-      vertex: { module: modules.get('props')!, entryPoint: 'propVertex', buffers: [{ arrayStride: 28, attributes: [
-        { shaderLocation: 0, offset: 0, format: 'float32x3' }, { shaderLocation: 1, offset: 12, format: 'float32x3' }, { shaderLocation: 2, offset: 24, format: 'float32' },
-      ] }] },
-      fragment: { module: modules.get('props')!, entryPoint: 'propFragment', targets: [{ format: 'bgra8unorm' }] },
-      primitive: { topology: 'triangle-list', cullMode: 'back' }, depthStencil,
-    })).resolves.toBeDefined();
-    await expect(device.createRenderPipelineAsync({
-      layout: device.createPipelineLayout({ bindGroupLayouts: [common, layer] }),
-      vertex: { module: modules.get('city lights')!, entryPoint: 'cityLightVertex' },
-      fragment: { module: modules.get('city lights')!, entryPoint: 'cityLightFragment', targets: [{ format: 'bgra8unorm' }] },
-      primitive: { topology: 'triangle-list' },
-      depthStencil: { ...depthStencil, depthWriteEnabled: false, depthCompare: 'less-equal' },
-    })).resolves.toBeDefined();
-    await expect(device.createRenderPipelineAsync({
-      layout: device.createPipelineLayout({ bindGroupLayouts: [common] }),
-      vertex: { module: modules.get('rain')!, entryPoint: 'rainVertex' },
-      fragment: { module: modules.get('rain')!, entryPoint: 'rainFragment', targets: [{ format: 'bgra8unorm' }] },
-      primitive: { topology: 'triangle-list' },
-      depthStencil: { ...depthStencil, depthWriteEnabled: false, depthCompare: 'less-equal' },
-    })).resolves.toBeDefined();
-    await expect(device.createRenderPipelineAsync({
-      layout: device.createPipelineLayout({ bindGroupLayouts: [common, layer] }),
-      vertex: { module: modules.get('lines')!, entryPoint: 'lineVertex' },
-      fragment: { module: modules.get('lines')!, entryPoint: 'lineFragment', targets: [{ format: 'bgra8unorm' }] },
-      primitive: { topology: 'triangle-list' }, depthStencil: { ...depthStencil, depthWriteEnabled: false, depthCompare: 'less-equal' },
-    })).resolves.toBeDefined();
-    await expect(device.createRenderPipelineAsync({
-      layout: device.createPipelineLayout({ bindGroupLayouts: [common, layer] }),
-      vertex: { module: modules.get('artillery targets')!, entryPoint: 'artilleryTargetVertex' },
-      fragment: { module: modules.get('artillery targets')!, entryPoint: 'artilleryTargetFragment', targets: [{ format: 'bgra8unorm' }] },
-      primitive: { topology: 'triangle-list' }, depthStencil: { ...depthStencil, depthWriteEnabled: false, depthCompare: 'less-equal' },
-    })).resolves.toBeDefined();
-    await expect(device.createRenderPipelineAsync({
-      layout: device.createPipelineLayout({ bindGroupLayouts: [common, layer] }),
-      vertex: { module: modules.get('map markers')!, entryPoint: 'mapMarkerVertex' },
-      fragment: { module: modules.get('map markers')!, entryPoint: 'mapMarkerFragment', targets: [{ format: 'bgra8unorm' }] },
-      primitive: { topology: 'triangle-list' },
-      depthStencil: { ...depthStencil, depthWriteEnabled: false, depthCompare: 'always' },
-    })).resolves.toBeDefined();
-    await expect(device.createRenderPipelineAsync({
-      layout: device.createPipelineLayout({ bindGroupLayouts: [common, layer, device.createBindGroupLayout({entries:[
-        {binding:0,visibility:GPUShaderStage.FRAGMENT,texture:{sampleType:'float'}},
-        {binding:1,visibility:GPUShaderStage.FRAGMENT,sampler:{type:'filtering'}},
-      ]})] }),
-      vertex: { module: modules.get('combat effects')!, entryPoint: 'combatEffectVertex' },
-      fragment: { module: modules.get('combat effects')!, entryPoint: 'combatEffectFragment', targets: [{ format: 'bgra8unorm' }] },
-      primitive: { topology: 'triangle-list' },
-      depthStencil: { ...depthStencil, depthWriteEnabled: false, depthCompare: 'always' },
-    })).resolves.toBeDefined();
-    await expect(device.createRenderPipelineAsync({
-      layout: device.createPipelineLayout({ bindGroupLayouts: [common, labelLayer] }),
-      vertex: { module: modules.get('country labels')!, entryPoint: 'countryLabelVertex' },
-      fragment: { module: modules.get('country labels')!, entryPoint: 'countryLabelFragment', targets: [{ format: 'bgra8unorm' }] },
-      primitive: { topology: 'triangle-list' },
-      depthStencil: { ...depthStencil, depthWriteEnabled: false, depthCompare: 'always' },
-    })).resolves.toBeDefined();
+    // Validate the same layouts, vertex buffers, depth and blend state the
+    // game actually submits, including secondary passes and shadow casters.
+    device.pushErrorScope('validation');
+    const pipelines = createRendererPipelines(device, 'bgra8unorm', createRendererLayouts(device));
+    const error = await device.popErrorScope();
+    expect(error?.message ?? null).toBeNull();
+    expect(Object.keys(pipelines.sun).sort()).toEqual(['armyModels', 'infrastructure', 'landModels', 'props', 'terrain']);
     device.destroy();
   }, 20_000);
 });

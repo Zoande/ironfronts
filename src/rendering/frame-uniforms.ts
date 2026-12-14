@@ -10,9 +10,10 @@ export const FRAME_UNIFORM_OFFSETS = {
   lighting: 56,
   sky: 60,
   weather: 64,
+  scene: 68,
 } as const;
 
-export const FRAME_UNIFORM_FLOATS = 68;
+export const FRAME_UNIFORM_FLOATS = 72;
 export const FRAME_UNIFORM_BYTES = FRAME_UNIFORM_FLOATS * Float32Array.BYTES_PER_ELEMENT;
 
 type Vec4 = readonly [number, number, number, number];
@@ -29,6 +30,7 @@ export interface FrameUniformValues {
   lighting: Vec4;
   sky: Vec4;
   weather: Vec4;
+  scene: Vec4;
 }
 
 export function packFrameUniforms(

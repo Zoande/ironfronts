@@ -1,3 +1,4 @@
+import { DEFAULT_SCENE, type ScenePreferences } from '../../graphics/scene-preferences';
 /**
  * Strategic in-game UI state.
  *
@@ -72,6 +73,7 @@ export interface WeatherState {
 
 /** One entry in a production or construction queue, 0 A.D.-style. */
 export interface QueueItem {
+  readonly targetTier?: number;
   readonly orderId: string;
   readonly id: string;
   readonly label: string;
@@ -267,6 +269,7 @@ export interface ArmyUnitGroupView {
 }
 
 export interface ArmyStackView {
+  readonly following?: boolean;
   readonly id: string;
   readonly country: string;
   readonly countryColor: string;
@@ -420,6 +423,7 @@ export interface StrategicUiState {
     readonly summary: NonNullable<PlayerProjection['marketSummary']>;
   };
   readonly quality: QualityLevel;
+  readonly scene: ScenePreferences;
   /** 0 = uncapped. Battery-saving opt-in, independent of graphics quality. */
   readonly frameRateCap: FrameRateCap;
   /** Backing-store scale actually in use (diagnostics / verification). */
@@ -470,6 +474,7 @@ export function createInitialState(overrides: Partial<StrategicUiState> = {}): S
     },
     market: { viewerCountryId: null, orders: {}, summary: { prices: {}, history: [] } },
     quality: 'high',
+    scene: DEFAULT_SCENE,
     frameRateCap: 0,
     effectiveRenderScale: 1,
     paused: false,

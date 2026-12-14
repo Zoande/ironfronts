@@ -19,7 +19,7 @@ it.each(['idle', 'moving'] as const)('renders every model kind in a legal nine-f
  const projected=Object.values(state.armies)[0];
  const formation=buildArmyFormation(projected.composition!.groups);
  const setArmyMarkers=vi.fn();
- const renderer={manifest:{world:{width:2000,wrapX:false}},camera:{distance:1000},
+ const renderer={clearGroundPose:()=>true,vehicleGrade:()=>[0,0],sampleHeight:()=>0,manifest:{world:{width:2000,wrapX:false}},camera:{distance:1000},
   setArmyMarkers,expandRoadRoute:()=>[],setOrderRoutes:vi.fn(),setSelectedArmyCenter:vi.fn(),setCampaignVision:vi.fn(),setArtilleryTargets:vi.fn(),
   provinceIdAtWorld:()=>10,provinceCenter:()=>[100,100],unitAnimationTime:0,isWorldPointVisible:()=>true,setFieldworks:vi.fn()};
  const presenter=createArmyPresentation({state,serverNow:()=>0} as any,renderer as any,

@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { PNG } from 'pngjs';
+import { paintLandscape } from './landscape.mjs';
 import { clamp, wrap } from './raster.mjs';
 
 const MATERIAL_NAMES = [
@@ -146,6 +147,18 @@ export async function buildBakedTerrainAlbedo({
     }
   }
 
+  return packAlbedo(output, width, height, worldWidth, worldHeight, trees, buildings);
+}
+
+export function buildSceneAlbedo(options) {
+  const { width, height, worldWidth, worldHeight, trees, buildings } = options;
+  const output = new Uint8Array(width * height * 4);
+  for (let i = 3; i < output.length; i += 4) output[i] = 255;
+  paintLandscape({ data: output, ...options });
+  return packAlbedo(output, width, height, worldWidth, worldHeight, trees, buildings);
+}
+
+function packAlbedo(output, width, height, worldWidth, worldHeight, trees, buildings) {
   bakePropAo(output, width, height, worldWidth, worldHeight, trees, buildings);
   const mipLevels = buildSrgbMipChain(output, width, height);
   const byteLength = mipLevels.reduce((sum, level) => sum + level.data.byteLength, 0);

@@ -12,12 +12,15 @@ export function beginWorldFrame(
   depthTexture: GPUTexture,
   clearColor: [number, number, number],
   timestampQuerySet?: GPUQuerySet,
+  beforeWorld?: (encoder: GPUCommandEncoder) => void,
+  destination?: GPUTextureView,
 ): WorldFrame {
   const encoder = device.createCommandEncoder({ label: 'world frame' });
+  beforeWorld?.(encoder);
   const passDescriptor: GPURenderPassDescriptor = {
     label: 'world render pass',
     colorAttachments: [{
-      view: context.getCurrentTexture().createView(),
+      view: destination ?? context.getCurrentTexture().createView(),
       clearValue: { r: clearColor[0], g: clearColor[1], b: clearColor[2], a: 1 },
       loadOp: 'clear',
       storeOp: 'store',
@@ -33,7 +36,7 @@ export function beginWorldFrame(
     passDescriptor.timestampWrites = {
       querySet: timestampQuerySet,
       beginningOfPassWriteIndex: 0,
-      endOfPassWriteIndex: 1,
+      endOfPassWriteIndex: destination ? undefined : 1,
     };
   }
   return { encoder, pass: encoder.beginRenderPass(passDescriptor), timestampQuerySet };
@@ -60,6 +63,14 @@ export class FrameSubmission {
   private readonly resolveBuffer?: GPUBuffer;
   private readonly readBuffer?: GPUBuffer;
   private readPending = false;
+  private pending = 0;
+
+  // A slow driver can accept commands faster than it presents them. Keep
+  // one frame rendering and at most one waiting. Never block camera input
+  // on a promise, and never submit a backlog of obsolete camera positions.
+  get saturated(): boolean { return this.pending >= 2; }
+
+  private readonly retired = () => { this.pending--; };
   private countdown = 0;
   private epoch = 0;
   private disposed = false;
@@ -81,13 +92,18 @@ export class FrameSubmission {
     });
   }
 
-  begin(context: GPUCanvasContext, depth: GPUTexture, color: [number, number, number]): WorldFrame {
+  begin(context: GPUCanvasContext, depth: GPUTexture, color: [number, number, number],
+    beforeWorld?: (encoder: GPUCommandEncoder) => void, destination?: GPUTextureView): WorldFrame {
     const querySet = this.querySet && !this.readPending && this.countdown++ % 4 === 0 ? this.querySet : undefined;
-    return beginWorldFrame(this.device, context, depth, color, querySet);
+    return beginWorldFrame(this.device, context, depth, color, querySet, beforeWorld, destination);
   }
 
   submit(frame: WorldFrame): void {
     submitWorldFrame(this.device, frame, frame.timestampQuerySet, this.resolveBuffer, this.readBuffer);
+    this.pending++;
+    // A lost device also settles these fences. Its replacement owns a
+    // separate FrameSubmission, so late retirements cannot debit it.
+    void this.device.queue.onSubmittedWorkDone().then(this.retired, this.retired);
     if (frame.timestampQuerySet) void this.readTiming();
   }
 

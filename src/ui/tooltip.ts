@@ -155,7 +155,10 @@ function show(anchor: HTMLElement, source: ContentSource): void {
 export function bindTooltip(
   anchor: HTMLElement, source: ContentSource, { showOnClick = true } = {},
 ): () => void {
-  const open = (): void => {
+  const open = (event: Event): void => {
+    // Touch taps have a click handler below. Entering a newly opened
+    // panel with the same finger should not leave a hover card over it.
+    if ('pointerType' in event && event.pointerType === 'touch') return;
     cancelClose(); window.clearTimeout(showTimer);
     showTimer = window.setTimeout(() => show(anchor, source), SHOW_DELAY_MS);
   };

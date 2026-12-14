@@ -1,3 +1,4 @@
+import { inkField } from './ink';
 import type { CountryRecord } from '../rendering/types';
 
 export interface CountryLabelGlyph {
@@ -15,15 +16,15 @@ export interface CountryLabelGlyph {
 export const LABEL_MEASUREMENT_SIZE = 20;
 
 const LABEL_FONT_FAMILY = '"Bitter"';
-const LABEL_FONT_WEIGHT = 800;
-const LABEL_LETTER_SPACING = 0.1;
+const LABEL_FONT_WEIGHT = 700;
+const LABEL_LETTER_SPACING = 0.21;
 const ATLAS_FONT_SIZE = 128;
 const ATLAS_WIDTH = 2048;
 const ATLAS_PADDING = 22;
 
 export async function loadCountryLabelFont(): Promise<void> {
   if (!document.fonts) return;
-  await document.fonts.load(`${LABEL_FONT_WEIGHT} ${ATLAS_FONT_SIZE}px ${LABEL_FONT_FAMILY}`);
+  await document.fonts.load(`${LABEL_FONT_WEIGHT} ${ATLAS_FONT_SIZE}px ${LABEL_FONT_FAMILY}`, 'AŁÉ');
   await document.fonts.ready;
 }
 
@@ -43,6 +44,21 @@ export class CountryLabelAtlas {
     this.lineHeightAtMeasurementSize = (ATLAS_FONT_SIZE * 1.35 + ATLAS_PADDING * 2)
       * LABEL_MEASUREMENT_SIZE / ATLAS_FONT_SIZE;
     this.build(countries);
+  }
+
+  /** Build a monochrome field only for WebGPU clients. Canvas retains
+   * the two-tone atlas for ordinary drawImage compositing. */
+  distanceField() {
+    const {width,height}=this.canvas;
+    const mask=document.createElement('canvas');
+    mask.width=width;mask.height=height;
+    const ctx=mask.getContext('2d',{alpha:true,willReadFrequently:true})!;
+    ctx.textAlign='center';
+    ctx.textBaseline='middle';
+    ctx.font=`${LABEL_FONT_WEIGHT} ${ATLAS_FONT_SIZE}px ${LABEL_FONT_FAMILY}`;
+    for(const [letter,glyph] of this.glyphs)
+      ctx.fillText(letter,(glyph.u0+glyph.u1)*width*.5,(glyph.v0+glyph.v1)*height*.5);
+    return inkField(ctx.getImageData(0,0,width,height).data,width,height);
   }
 
   getGlyph(character: string): CountryLabelGlyph | undefined {
@@ -105,13 +121,13 @@ export class CountryLabelAtlas {
     context.lineJoin = 'round';
     context.miterLimit = 2;
     context.font = `${LABEL_FONT_WEIGHT} ${ATLAS_FONT_SIZE}px ${LABEL_FONT_FAMILY}`;
-    context.lineWidth = ATLAS_FONT_SIZE * 0.095;
-    context.fillStyle = 'rgba(246, 243, 224, 0.97)';
-    context.strokeStyle = 'rgba(24, 27, 27, 0.94)';
-    context.shadowColor = 'rgba(4, 8, 8, 0.42)';
-    context.shadowBlur = ATLAS_FONT_SIZE * 0.025;
-    context.shadowOffsetX = ATLAS_FONT_SIZE * 0.025;
-    context.shadowOffsetY = ATLAS_FONT_SIZE * 0.035;
+    context.lineWidth = ATLAS_FONT_SIZE * 0.083;
+    context.fillStyle = 'rgba(31, 26, 22, 0.98)';
+    context.strokeStyle = 'rgba(255, 242, 199, 0.68)';
+    context.shadowColor = 'rgba(255, 241, 199, 0.87)';
+    context.shadowBlur = ATLAS_FONT_SIZE * 0.115;
+    context.shadowOffsetX = 0;
+    context.shadowOffsetY = 0;
     for (const placement of placements) {
       const centerX = placement.x + placement.width * 0.5;
       const centerY = placement.y + placement.height * 0.5;

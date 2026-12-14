@@ -40,6 +40,7 @@ fn waterwayVertex(input: WaterwayInput, @builtin(instance_index) instanceIndex: 
 @fragment
 fn waterwayFragment(input: WaterwayOutput) -> @location(0) vec4f {
   let longitudinalVariation = fwidth(input.waterUv.x);
+  let crossPixel = length(vec2f(dpdx(input.waterUv.y), dpdy(input.waterUv.y))) * uniforms.viewport.z;
   if (input.visibility < 0.02) { discard; }
   let mapUv = input.worldPosition.xz / uniforms.map.xy;
   let bank = bankFieldAt(mapUv);
@@ -69,33 +70,45 @@ fn waterwayFragment(input: WaterwayOutput) -> @location(0) vec4f {
   let riverInfluence = smoothstep(0.0, 0.90, riseAboveReceivingWater);
   let flow = normalize(input.flow + vec2f(0.00001, 0.0));
   let across = vec2f(-flow.y, flow.x);
-  let time = uniforms.sunTime.w;
+  let time = uniforms.scene.x;
   let world = input.worldPosition.xz;
   let ripple = valueNoise((world - flow * time * input.speed * 2.0) / 12.0) * 2.0 - 1.0;
   let crossRipple = valueNoise((world + vec2f(63.0, -37.0) - flow * time * input.speed) / 6.0) * 2.0 - 1.0;
   let flowRipples = (flow * ripple * 0.13 + across * crossRipple * 0.08) * (1.0 - input.edgeFactor * 0.50);
   let bedDepth = clamp((input.worldPosition.y - heightAt(mapUv)) / 5.0, 0.02, 0.75);
   let depth = mix(mapWaterDepth(mapUv, bank.r), bedDepth, riverInfluence);
-  let shoreline = mix(bank.g, input.edgeFactor, riverInfluence);
+  // Overlapping node caps have radial UVs. Sample the shared bank
+  // signal to prevent a false ring of foam at each bend in a river.
+  let edge = 1.0 - smoothstep(0.2, 0.87, max(visualSignal, waterwayAt(mapUv)));
+  let shoreline = mix(bank.g, edge, riverInfluence);
   var color = mapWaterSurfaceColor(input.worldPosition, depth, shoreline, riverInfluence, flowRipples);
 
   // River political borders belong to the supplied centerline, not either
   // bank. Sampling beyond both banks makes the line ownership-driven without
   // adding another mutable geometry buffer. Canals and open water never enter
   // this path, and constant-waterUv node caps are excluded with fwidth.
-  if (!canal && uniforms.interaction.w > 0.5 && longitudinalVariation > 0.000001) {
+  if (!canal && uniforms.interaction.w > 0.5 && !visualRiver && longitudinalVariation > 0.000001) {
     let bankSampleDistance = 14.0;
     let leftCountry = politicalColorAt((input.worldPosition.xz + across * bankSampleDistance) / uniforms.map.xy);
     let rightCountry = politicalColorAt((input.worldPosition.xz - across * bankSampleDistance) / uniforms.map.xy);
     let countriesDiffer = leftCountry.a > 0.0 && rightCountry.a > 0.0
       && abs(leftCountry.a - rightCountry.a) > 0.001;
     let dashVisible = fract(input.waterUv.x) < 0.54;
-    if (countriesDiffer && dashVisible) {
+    if (countriesDiffer) {
+      // Preserve the dash at the crossing. Once it is smaller than a
+      // stroke on the atlas the centreline resolves to continuous ink.
+      let atlas = smoothstep(440., 1200., uniforms.interaction.y);
+      let alpha = select(atlas, 1., dashVisible) * smoothstep(55.,260.,uniforms.interaction.y);
       let centerDistance = abs(input.waterUv.y - 0.5);
-      let casing = 1.0 - smoothstep(0.075, 0.13, centerDistance);
-      let center = 1.0 - smoothstep(0.025, 0.065, centerDistance);
-      color = mix(color, vec3f(0.035, 0.047, 0.043), casing * 0.90);
-      color = mix(color, vec3f(0.77, 0.71, 0.57), center * 0.86);
+      let unit = clamp(crossPixel, .048, .284);
+      let casing = 1.0 - smoothstep(unit*.94, unit*1.77, centerDistance);
+      let center = 1.0 - smoothstep(unit*.33, unit*1.05, centerDistance);
+      let left = diplomacyColorFor(u32(round(leftCountry.a*255.))).a;
+      let right = diplomacyColorFor(u32(round(rightCountry.a*255.))).a;
+      let ours = abs(left-.5)<.2 || abs(right-.5)<.2;
+      let core = select(vec3f(.988,.846,.599),vec3f(1.,.86,.32),ours);
+      color = mix(color, vec3f(0.083, 0.094, 0.076), casing * .92 * alpha);
+      color = mix(color, core, center * .966 * alpha);
     }
   }
   return vec4f(applyMapWaterFog(color, input.worldPosition), input.visibility * visualCoverage);

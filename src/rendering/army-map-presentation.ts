@@ -1,3 +1,4 @@
+import { designFor, designNumber, type Design } from '../../unit-art/collection/catalog';
 import { wrappedDistance } from '../game/geometry';
 import counterIcons from '../../material/metadata/army-counter-icons.json';
 
@@ -17,18 +18,29 @@ export const CAMPAIGN_MODELS = [
   'militia', 'light-tank', 'battleship', 'destroyer', 'submarine', 'cruiser', 'anti-air',
   'light-fighter', 'medium-bomber', 'heavy-bomber', 'airplane-truck', 'airbase', 'naval-bomber',
 ] as const;
+// Direct renderer previews may have no sideband. Never fill in a hidden
+// convoy level. Live armies always supply a projected design number.
+const defaults=CAMPAIGN_MODELS.map((name,kind)=>designFor(kind===4?'armored-car-l4':kind===2?'medium-tank':
+  kind===5?'transport-unknown':name));
+
+export function actorDesign(kind: number, variant: number): Design | undefined {
+  return designNumber(variant) ?? defaults[kind];
+}
+
 export type ArmyModelKind = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 19;
 export const isAircraftKind = (kind: number) => (kind >= 14 && kind <= 16) || kind === 19;
 export const isShipKind = (kind: number) => kind === 5 || (kind >= 9 && kind <= 12);
 
 export interface ProjectedTroopGroup {
   readonly typeId: string;
+  readonly truck?: boolean;
   readonly count: number;
   readonly health: number;
 }
 
 export interface ArmyFormationGroup {
   readonly kind: ArmyModelKind;
+  readonly design: Design;
   readonly count: number;
   readonly health: number;
 }
@@ -42,7 +54,7 @@ export interface ArmyCompositionRow {
 /** Index into the strategic counter atlas. Unknown families have no silhouette. */
 export function visualKindForUnit(typeId: string): number {
   const family = typeId.replace(/-l[2-8]$/, '');
-  return counterIcons.units.indexOf(family === 'heavy-tank' ? 'medium-tank' : family);
+  return counterIcons.units.indexOf(family);
 }
 
 function modelKindForUnit(typeId: string): ArmyModelKind {
@@ -73,7 +85,7 @@ export function buildArmyCompositionRows(groups: readonly ProjectedTroopGroup[])
   const buckets = new Map<number, { count: number; weightedHealth: number }>();
   for (const group of groups) {
     if (group.count <= 0) continue;
-    const kind = visualKindForUnit(group.typeId);
+    const kind = visualKindForUnit(group.truck ? 'airplane-truck' : group.typeId==='transport-unknown' ? 'transport' : group.typeId);
     const bucket = buckets.get(kind) ?? { count: 0, weightedHealth: 0 };
     bucket.count += group.count;
     bucket.weightedHealth += group.health * group.count;
@@ -84,42 +96,64 @@ export function buildArmyCompositionRows(groups: readonly ProjectedTroopGroup[])
     .sort((a, b) => b.count - a.count || a.kind - b.kind);
 }
 
-/** Represent every present family; homogeneous armies use up to four models. */
+export function transportDesign(level?: number): Design {
+  if (!level) return designFor('transport-unknown')!;
+  return designFor(level===1?'transport':'transport-l'+level) ?? designFor('transport-unknown')!;
+}
+
+/** Behavior codes drive movement and effects. Each draw keeps a separate
+ * design number, including the airframe inside a truck. Reserve one slot
+ * per family before spending spare slots on other refits, then repeats. */
 export function buildArmyFormation(groups: readonly ProjectedTroopGroup[]): ArmyFormationGroup[] {
-  const buckets = new Map<ArmyModelKind, { count: number; weightedHealth: number }>();
+  interface Bucket {
+    kind: ArmyModelKind;
+    design: Design;
+    count: number;
+    hp: number;
+    slots: number;
+  }
+  const buckets = new Map<number,Bucket>();
   for (const group of groups) {
-    if (group.count <= 0) continue;
-    const kind = modelKindForUnit(group.typeId);
-    const bucket = buckets.get(kind) ?? { count: 0, weightedHealth: 0 };
+    if (!(group.count>0)) continue;
+    const design = designFor(group.typeId,group.truck) ?? (group.truck ? designFor('airplane-truck') : undefined);
+    if (!design) continue;
+    const kind = design.packed ? 17 : design.family==='transport' ? 5 : modelKindForUnit(design.id);
+    const bucket = buckets.get(design.index) ?? {kind,design,count:0,hp:0,slots:0};
     bucket.count += group.count;
-    bucket.weightedHealth += group.health * group.count;
-    buckets.set(kind, bucket);
+    bucket.hp += group.health * group.count;
+    buckets.set(design.index,bucket);
   }
-  const categories = [...buckets.entries()]
-    .map(([kind, bucket]) => ({
-      kind, count: bucket.count, health: bucket.weightedHealth / bucket.count, slots: 1, remainder: 0,
-    }))
-    .sort((a, b) => a.kind - b.kind);
-  const totalUnits = categories.reduce((sum, category) => sum + category.count, 0);
-  const slotLimit = Math.min(Math.max(4, categories.length), totalUnits);
-  const remaining = Math.max(0, slotLimit - categories.length);
-  if (remaining > 0) {
-    let assigned = 0;
-    for (const category of categories) {
-      const exact = remaining * category.count / totalUnits;
-      const whole = Math.floor(exact);
-      category.slots += whole;
-      category.remainder = exact - whole;
-      assigned += whole;
+  const categories=[...buckets.values()].sort((a,b)=>a.kind-b.kind || b.count-a.count ||
+    b.design.level-a.design.level || a.design.index-b.design.index);
+  const families = new Set<number|string>();
+  let total=0;
+  for (const c of categories) {
+    // The two existing scout behavior codes have independent visible positions.
+    const key=c.design.packed ? c.design.family : c.kind;
+    if(!families.has(key)) c.slots=1;
+    families.add(key);
+    total+=c.count;
+  }
+  let remaining=Math.min(Math.max(4,families.size),total)-families.size;
+  if(remaining>0) {
+    const refits=categories.filter(c=>!c.slots).sort((a,b)=>b.count-a.count || b.design.level-a.design.level || a.kind-b.kind);
+    for(const c of refits) {
+      if(!remaining) break;
+      c.slots=1;
+      remaining--;
     }
-    for (const category of [...categories].sort((a, b) =>
-      b.remainder - a.remainder || b.count - a.count || a.kind - b.kind)) {
-      if (assigned >= remaining) break;
-      category.slots += 1;
-      assigned += 1;
+    while(remaining>0) {
+      let next:Bucket|undefined;
+      for(const c of categories) {
+        if(c.slots>=c.count) continue;
+        if(!next || c.count/(c.slots+.5)>next.count/(next.slots+.5)) next=c;
+      }
+      if(!next) break;
+      next.slots++;
+      remaining--;
     }
   }
-  return categories.flatMap((category) => Array.from({ length: category.slots }, () => ({
-    kind: category.kind, count: category.count, health: category.health,
+  return categories.flatMap(c=>Array.from({length:c.slots},()=>({
+    kind:c.kind,design:c.design,count:c.count,health:c.hp/c.count,
   })));
 }

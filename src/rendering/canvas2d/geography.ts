@@ -4,10 +4,13 @@ import { LABEL_GLYPH_STRIDE } from '../../country-labels/layout';
 import type { PerformanceLayerVisibility } from '../renderer-types';
 import type { CanonicalRoadNetworkMetadata, PropChunkRange, WorldManifest } from '../types';
 import type { WorldAssetBuffers } from '../world-assets';
+import { crossingPaths, drawCrossings, roadSurface } from './crossings';
+import { Settlements } from './settlements';
+import type { CampaignDistricts } from '../scenery/districts';
 import { type MapView, unwrapMapX } from './map-view';
 
 type GeographyBuffers = Pick<WorldAssetBuffers, 'borderBuffer' | 'roadCenterlineBuffer' | 'treeBuffer'
-  | 'lampBuffer' | 'barrierBuffer' | 'signBuffer'>;
+  | 'buildingBuffer' | 'lampBuffer' | 'barrierBuffer' | 'signBuffer'>;
 type PropKind = 'trees' | 'lamps' | 'barriers' | 'signs';
 
 interface Borders {
@@ -30,8 +33,12 @@ function stroke(ctx: CanvasRenderingContext2D, path: Path2D, color: string, widt
 
 export class Geography {
   private readonly borders: Float32Array;
+  private readonly settlements: Settlements;
   private readonly borderPaths: Array<Borders | undefined>;
   private readonly boundariesByProvince = new Map<number, Path2D>();
+  private readonly spans: ReturnType<typeof crossingPaths>;
+  private earth?: CanvasPattern | null;
+  private readonly squares = new Map<number, Path2D>();
   private readonly roads: [Map<number, Path2D>, Map<number, Path2D>] = [new Map(), new Map()];
   private readonly props: Record<PropKind, Float32Array>;
   private connections?: Path2D;
@@ -44,10 +51,14 @@ export class Geography {
     buffers: GeographyBuffers,
     private readonly owners: Uint32Array,
     network: CanonicalRoadNetworkMetadata,
+    districts?: CampaignDistricts,
   ) {
+    this.settlements = new Settlements(manifest, buffers.buildingBuffer, districts);
     this.borders = new Float32Array(buffers.borderBuffer);
     this.borderPaths = new Array(manifest.borderChunks.ranges.length);
-    this.buildRoadPaths(network, new Float32Array(buffers.roadCenterlineBuffer));
+    const points = new Float32Array(buffers.roadCenterlineBuffer);
+    this.buildRoadPaths(network, points);
+    this.spans = crossingPaths(manifest, network, points);
     this.props = {
       trees: new Float32Array(buffers.treeBuffer),
       lamps: new Float32Array(buffers.lampBuffer), barriers: new Float32Array(buffers.barrierBuffer),
@@ -96,13 +107,18 @@ export class Geography {
         const paths = this.borderPaths[chunk] ??= this.buildBorderPaths(chunk);
         visible++;
         if (provinces) {
-          stroke(ctx, paths.province, 'rgba(20,25,22,.58)', 0.82 / view.scale);
-          stroke(ctx, paths.coast, 'rgba(159,174,154,.25)', 0.72 / view.scale);
+          ctx.globalAlpha = Math.min(1, .17 + view.distance / 508) * Math.max(0, 1 - view.distance / 3520);
+          stroke(ctx, paths.province, 'rgba(241,218,162,.64)', .94 / view.scale);
+          stroke(ctx, paths.coast, 'rgba(231,222,174,.29)', .78 / view.scale);
+          ctx.globalAlpha = 1;
         }
         if (countries) {
-          stroke(ctx, paths.country, 'rgba(10,15,14,.82)', 2.05 / view.scale);
-          stroke(ctx, paths.country, 'rgba(182,180,146,.66)', 0.86 / view.scale);
-          stroke(ctx, paths.player, '#bca474', 1.2 / view.scale);
+          ctx.globalAlpha = Math.min(1, .33 + view.distance / 480);
+          stroke(ctx, paths.country, 'rgba(31,21,17,.86)', 2.8 / view.scale);
+          stroke(ctx, paths.country, 'rgba(255,221,158,.95)', 1.36 / view.scale);
+          stroke(ctx, paths.player, '#632005', 3.2 / view.scale);
+          stroke(ctx, paths.player, '#ffdc50', 1.65 / view.scale);
+          ctx.globalAlpha = 1;
         }
       }
       ctx.restore();
@@ -143,14 +159,38 @@ export class Geography {
       view.apply(ctx, offset);
       const chunks = this.visibleChunks(view, offset, chunksX, chunksY);
       if (roads) {
+        const strength = Math.min(1, Math.max(0, (2440 - view.distance) / 1430));
+        const detail = Math.min(1, Math.max(0, (view.scale - .36) / 2.45));
+        if (detail >= .47 && this.earth === undefined) this.earth = roadSurface(ctx);
+        const lanes: Path2D[] = [];
         for (const chunk of chunks) {
           const road = this.roads[0].get(chunk);
-          if (!road) continue;
-          counts[0]++;
-          stroke(ctx, road, '#262824', 1.85 / view.scale);
-          stroke(ctx, road, '#8a8067', 0.82 / view.scale);
+          if (road && strength > .002) lanes.push(road);
+        }
+        counts[0] += lanes.length;
+        // Stroke all verges before any of the beds. Otherwise round end
+        // caps stamp a dark half circle at each chunk boundary.
+        ctx.globalAlpha = (.18 + .62 * detail) * strength;
+        for (const road of lanes) stroke(ctx, road, 'rgba(63,47,29,.65)', Math.max(1.11 / view.scale, 4.65));
+        if (detail < .47 || !this.earth) {
+          for (const road of lanes) stroke(ctx, road, '#bc9d75', Math.max(.66 / view.scale, 3.14));
+        } else {
+          ctx.globalAlpha = .94 * detail;
+          ctx.strokeStyle = ctx.fillStyle = this.earth;
+          ctx.lineWidth = 3.88;
+          for (const road of lanes) ctx.stroke(road);
+          for (const road of lanes) stroke(ctx, road, 'rgba(111,83,56,.29)', 2.65);
+          for (const road of lanes) stroke(ctx, road, 'rgba(224,202,152,.39)', 1.51);
+          for (const road of lanes) stroke(ctx, road, 'rgba(108,105,60,.18)', .76);
+          for (const chunk of chunks) {
+            const square = this.squares.get(chunk);
+            if (!square) continue;
+            ctx.fill(square);
+            stroke(ctx, square, 'rgba(218,192,147,.14)', .53);
+          }
         }
       }
+      ctx.globalAlpha = 1;
       if (hidden) {
         ctx.setLineDash([1.5 / view.scale, 3 / view.scale]);
         for (const chunk of chunks) {
@@ -162,13 +202,14 @@ export class Geography {
       }
       ctx.restore();
     }
+    if (roads) drawCrossings(ctx, view, this.manifest.world, this.spans);
     return counts;
   }
 
   drawProps(ctx: CanvasRenderingContext2D, view: MapView, layers: PerformanceLayerVisibility, quality: QualityPreset): {
-    trees: number; roadFurniture: number;
+    trees: number; buildings: number; roadFurniture: number;
   } {
-    const counts = { trees: 0, roadFurniture: 0 };
+    const counts = { trees: 0, buildings: 0, roadFurniture: 0 };
     if (view.scale < 0.20 / quality.propDistanceScale) return counts;
     const { chunksX, chunksY } = this.manifest.propChunks;
     const treeBudget = Math.min(quality.treeInstanceBudget, 8_000);
@@ -176,9 +217,13 @@ export class Geography {
       const chunks = this.visibleChunks(view, offset, chunksX, chunksY);
       ctx.save();
       view.apply(ctx, offset);
-      if (layers.trees) {
+      const cached = this.manifest.terrain.sceneryVersion && view.scale >= 1.32 && view.scale < 5.7;
+      if (cached) {
+        this.settlements.drawBlocks(ctx, view, offset, chunks, this.props.trees, layers.trees, layers.buildings, counts);
+      } else if (layers.trees) {
         counts.trees += this.drawPropKind(ctx, view, offset, 'trees', chunks, treeBudget - counts.trees);
       }
+      if (layers.buildings) counts.buildings += this.settlements.drawDistrict(ctx, view, offset, cached ? [] : chunks);
       if (layers.roadFurniture && quality.furniture && view.scale >= 0.9) {
         for (const kind of ['lamps', 'barriers', 'signs'] as const) {
           counts.roadFurniture += this.drawPropKind(ctx, view, offset, kind, chunks, 2_000);
@@ -200,7 +245,7 @@ export class Geography {
     ctx.fillStyle = '#292b24';
     ctx.lineWidth = 1.1;
     for (const offset of view.copies) {
-      for (const [x, z] of capitals) {
+      if (view.scale > 0.165) for (const [x, z] of capitals) {
         if (!view.visible(x + offset, z, 10)) continue;
         const [px, py] = view.point(x + offset, z);
         ctx.beginPath();
@@ -215,7 +260,7 @@ export class Geography {
         ctx.fillRect(px - 0.8, py - 0.8, 1.6, 1.6);
         ctx.fillStyle = '#292b24';
       }
-      if (view.scale < 0.30) continue;
+      if (view.scale < 0.51 || view.scale > 2.66) continue;
       for (const point of junctions) {
         if (!view.visible(point.x + offset, point.z)) continue;
         const [px, py] = view.point(point.x + offset, point.z);
@@ -235,16 +280,20 @@ export class Geography {
     const records = this.props[kind];
     const points = new Path2D();
     const isTree = kind === 'trees';
+    const hidden = this.settlements.districts?.hidden[kind];
     const step = Math.max(1, Math.ceil(0.7 / view.scale));
     let count = 0;
     for (const chunk of chunks) {
       const { firstInstance, instanceCount }: PropChunkRange = chunksByKind[chunk];
       for (let index = firstInstance; index < firstInstance + instanceCount && count < budget; index += step) {
+        if (hidden?.[index]) continue;
         const i = index * 8;
         const x = records[i], z = records[i + 1];
         if (!view.visible(x + offset, z, 10)) continue;
         const size = Math.max(0.68 / view.scale, records[i + 2] * (isTree ? 1.65 : 0.62));
-        if (isTree) {
+        if (isTree && this.manifest.terrain.sceneryVersion && view.scale >= 1.05) {
+          this.settlements.plant(ctx, records, i);
+        } else if (isTree) {
           points.moveTo(x + size, z);
           points.arc(x, z, size, 0, Math.PI * 2);
         } else {
@@ -293,7 +342,9 @@ export class Geography {
       const row = Math.min(chunksY - 1, Math.max(0, Math.floor(z / height * chunksY)));
       return row * chunksX + col;
     };
+    const degree = new Uint16Array(network.nodes.length);
     for (const edge of network.edges) {
+      if (!edge.dotted) { degree[edge.from]++; degree[edge.to]++; }
       const bins = this.roads[edge.dotted ? 1 : 0];
       const end = (edge.pointOffset + edge.pointCount - 1) * 2;
       let x = points[edge.pointOffset * 2], z = points[edge.pointOffset * 2 + 1];
@@ -301,7 +352,7 @@ export class Geography {
       let priorCopy = 0;
       for (let i = edge.pointOffset * 2 + 2; i <= end; i += 2) {
         const nextX = unwrapMapX(points[i], x, width, wrapX), nextZ = points[i + 1];
-        if (i !== end && Math.hypot(nextX - x, nextZ - z) < 8) continue;
+        if (i !== end && Math.hypot(nextX - x, nextZ - z) < 4.6) continue;
         const chunk = chunkFor((x + nextX) * 0.5, (z + nextZ) * 0.5);
         let path = bins.get(chunk);
         if (!path) bins.set(chunk, path = new Path2D());
@@ -314,26 +365,35 @@ export class Geography {
         z = nextZ;
       }
     }
+    for (const {id, x, z} of network.nodes) {
+      if (degree[id] < 3) continue;
+      const key = chunkFor(x, z);
+      let square = this.squares.get(key);
+      if (!square) this.squares.set(key, square = new Path2D());
+      square.moveTo(x + 3.46, z);
+      square.arc(x, z, 3.46, 0, Math.PI * 2);
+    }
   }
 }
 
-export function drawCountryLabels(ctx: CanvasRenderingContext2D, view: MapView, labels: CountryLabelLayer | undefined): number {
+export function drawCountryLabels(ctx: CanvasRenderingContext2D, view: MapView, labels: CountryLabelLayer | undefined, night=false): number {
   if (!labels?.visibleLabelCount) return 0;
-  const atlas = labels.atlasCanvas;
+  const atlas = night ? labels.nightAtlas : labels.atlasCanvas;
   const data = labels.renderData;
   const countries = new Set<number>();
   for (const offset of view.copies) {
     ctx.save();
     view.apply(ctx, offset);
+    ctx.imageSmoothingQuality='high';
     for (let i = 0; i < data.length; i += LABEL_GLYPH_STRIDE) {
       const x = data[i], z = data[i + 1], width = data[i + 4], height = data[i + 5];
-      if (height * view.scale < 6 || !view.visible(x + offset, z, width)) continue;
+      if (height * view.scale < 10 || !view.visible(x + offset, z, width)) continue;
       const sx = data[i + 6] * atlas.width, sy = data[i + 7] * atlas.height;
       const sw = (data[i + 8] - data[i + 6]) * atlas.width, sh = (data[i + 9] - data[i + 7]) * atlas.height;
       ctx.save();
       ctx.translate(x, z);
       ctx.rotate(Math.atan2(data[i + 3], data[i + 2]));
-      ctx.globalAlpha = Math.min(0.88, Math.max(0, (height * view.scale - 6) / 8));
+      ctx.globalAlpha = Math.min(.98, Math.max(0, (height * view.scale - 10) / 8));
       ctx.drawImage(atlas, sx, sy, sw, sh, -width / 2, -height / 2, width, height);
       ctx.restore();
       countries.add(data[i + 11]);

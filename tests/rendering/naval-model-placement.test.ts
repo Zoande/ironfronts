@@ -39,3 +39,13 @@ describe('ship hull placement', () => {
     expect(placement.end.x + 4).toBeLessThan(123);
   });
 });
+
+it('fits a broadside in a narrow sound and leaves enough room for both ends', () => {
+  const sound=coastMap((x,z)=>z<74 || z>85 || x>=120);
+  expect(sound.fitsHull(80,80,14.5)).toBe(false);
+  expect(sound.fitsMooring(80,80,0)).toBe(true);
+  expect(sound.fitsMooring(80,80,Math.PI/2)).toBe(false);
+  expect(sound.fitsMooring(107,80,0)).toBe(false);
+  expect(sound.fitsMooring(3,80,0)).toBe(false);
+  expect(coastMap(()=>false,true).fitsMooring(3,80,0)).toBe(true);
+});

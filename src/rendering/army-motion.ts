@@ -146,7 +146,21 @@ export class ArmyMotionInterpolator {
   clear(): void { this.tracks.clear(); }
 }
 
-export interface ArmyPickEntry extends ArmyMotionSample { readonly id: string }
+export interface CounterTarget {
+  readonly selected:boolean;
+  readonly contact:boolean;
+  readonly rows:number;
+  readonly firstModel:number;
+  modelCount:number;
+}
+
+export interface ArmyPickEntry extends ArmyMotionSample {
+  readonly counter?:CounterTarget;
+  readonly id: string;
+  /** Optional absolute heights for a model above its ground-plane marker. */
+  readonly y?: number;
+  readonly targetY?: number;
+}
 /** Matches the linear, bounded motion uploaded to the marker shader. */
 export function presentedArmyPosition(entry: ArmyMotionSample, elapsedMs: number): { x:number; z:number } {
   const t = entry.remainingMs > 0 ? Math.max(0, Math.min(1, elapsedMs / entry.remainingMs)) : 0;

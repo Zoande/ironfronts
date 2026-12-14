@@ -48,6 +48,29 @@ describe('multi-army map presentation', () => {
     expect(setSelectedArmyCenter).toHaveBeenCalledWith(undefined);
   });
 
+  it('reports the whole visible cluster across the world seam without joining bounded edges', () => {
+    const a=stack('a',20,false);
+    const b=stack('b',1980,false);
+    const armies = {a,b:{...b,composition:{...b.composition!,unitCount:3,health:.5}}};
+    const selector = {selectedArmyIds:new Set(),selectedProvinceId:null,targetingMode:null} as unknown as Selection;
+    const session = {state:{armies,relations:{},provinceBuildings:{}},serverNow:()=>0} as unknown as RemoteGameSession;
+    function project(wrapX: boolean) {
+      const setArmyMarkers = vi.fn<(markers:Float32Array,count:number)=>void>();
+      const renderer = { unitAnimationTime:0,clearGroundPose:()=>true,vehicleGrade:()=>[0,0],provinceIdAtWorld:()=>1,
+        setFieldworks:vi.fn(),manifest:{world:{width:2000,wrapX}},camera:{distance:4000},
+        setArmyMarkers,setOrderRoutes:vi.fn(),setSelectedArmyCenter:vi.fn(),setCampaignVision:vi.fn(),setArtilleryTargets:vi.fn(),
+      } as unknown as WorldRenderer;
+      createArmyPresentation(session,renderer,selector,{} as AudioManager,vi.fn()).syncArmyMarkers();
+      return setArmyMarkers.mock.calls[0];
+    }
+    const [badge, count] = project(true);
+    expect(count).toBe(1);
+    expect(badge[6]&4).toBe(4);
+    expect(badge[4]).toBe(4);
+    expect(badge[5]).toBeCloseTo(.625);
+    expect(project(false)[1]).toBe(2);
+  });
+
   it('uploads diplomatic tints for visible and unidentified army markers as treaties change', () => {
     const hostile = { ...stack('hostile', 310, false), own: false, ownerCountryId: 2, contact: 'contact' as const, composition: null };
     const passage = { ...stack('passage', 520, false), own: false, ownerCountryId: 3, contact: 'contact' as const, composition: null };

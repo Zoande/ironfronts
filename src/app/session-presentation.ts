@@ -41,6 +41,10 @@ export function bindSessionPresentation(
     const changes = provincePatches(owners);
     if (changes.length) renderer.setProvinceOwners(changes);
   };
+  const syncBuildings = (): void => {
+    renderer.setProvinceBuildings(session.state.provinceBuildings, session.state.constructionQueues);
+  };
+  syncBuildings();
   let observedOwners = session.state.provinceOwners;
   showProvinceOwners(observedOwners);
   renderer.setPlayerCountryByName(player.name);
@@ -75,6 +79,7 @@ export function bindSessionPresentation(
     selection.pruneArmies();
     if (document.hidden) return;
     renderer.setDiplomaticRelations(session.state.relations, session.state.diplomacy?.treaties);
+    syncBuildings();
     const owners = session.state.provinceOwners;
     const newBaseline = presentationGeneration !== session.baselineGeneration;
     if (newBaseline || immediate) {

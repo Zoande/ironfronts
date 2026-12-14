@@ -1,3 +1,4 @@
+import { silhouettes } from '../../src/rendering/counter-ink';
 import { describe, expect, it } from 'vitest';
 import { BASE_UNIT_IDS } from '../../src/game/units/unit-catalog';
 import counterIcons from '../../material/metadata/army-counter-icons.json';
@@ -49,6 +50,22 @@ describe('army map presentation LOD data', () => {
       .toEqual([[50, 100], [50, 100]]);
     expect(orderRoutePoints(from, undefined, 1_000)).toEqual([]);
   });
+  it('anchors animation to the remaining distance through bends, seam and shortening paths', () => {
+    function draw(x: number) {
+      const records: number[][] = [];
+      drawOrderRoute([{x,z:10},{x:30,z:10},{x:30,z:350}],1000,true,(...r) => records.push(r));
+      return records;
+    }
+    const a=draw(990), b=draw(998);
+    expect(a[0][5]).toBe(380);
+    expect(b[0][5]).toBe(372);
+    expect(a.slice(1)).toEqual(b.slice(1));
+    expect(a.filter(r=>r[4]===1)).toHaveLength(2);
+    for(let i=0;i<a.length-2;i++){
+      const [x,z,u,v,,remaining]=a[i];
+      expect(remaining-Math.hypot(u-x,v-z)).toBeCloseTo(a[i+1][5]);
+    }
+  });
   it('stops presenting bombardment when its source moves or its target leaves range/domain', () => {
     const source={x:990,z:0,status:'idle',artillery:{range:140}};
     const target={x:10,z:0,status:'idle',composition:{domain:'land'}};
@@ -58,10 +75,12 @@ describe('army map presentation LOD data', () => {
     expect(canPresentArtilleryFire(source,{...target,status:'atSea'},1000)).toBe(true);
     expect(canPresentArtilleryFire(source,{...target,composition:{domain:'naval'}},1000)).toBe(true);
   });
-  it('assigns counter silhouettes at every level and shares the tank icon for the heavy placeholder', () => {
-    const families = [...BASE_UNIT_IDS.filter(id => id !== 'heavy-tank'), 'transport'];
-    expect(visualKindForUnit('heavy-tank-l8')).toBe(visualKindForUnit('medium-tank'));
+  it('assigns distinct family silhouettes at every level', () => {
+    const families = [...BASE_UNIT_IDS, 'transport'];
+    expect(visualKindForUnit('heavy-tank-l8')).not.toBe(visualKindForUnit('medium-tank'));
     const kinds = families.map(visualKindForUnit);
+    expect(new Set(families.map(id => silhouettes[id])).size).toBe(families.length);
+    for (const id of counterIcons.units) expect(silhouettes[id]).toMatch(/^M/);
     expect(new Set(kinds).size).toBe(families.length);
     for (const id of families) {
       expect(counterIcons.units[visualKindForUnit(id)]).toBe(id);
@@ -77,13 +96,40 @@ describe('army map presentation LOD data', () => {
       { typeId: 'medium-tank', count: 1, health: 0.5 },
       { typeId: 'armored-car', count: 5, health: 0.8 },
     ]);
-    expect(formation).toEqual([
+    expect(formation.map(row=>row.design.id)).toEqual(['infantry','armored-car','medium-tank','militia','light-tank']);
+    expect(formation.map(({kind,count,health})=>({kind,count,health}))).toEqual([
       { kind: 0, count: 3, health: 1 },
       { kind: 1, count: 5, health: .8 },
       { kind: 2, count: 1, health: .5 },
       { kind: 7, count: 1, health: .5 },
       { kind: 8, count: 2, health: .75 },
     ]);
+  });
+
+  it('preserves adjacent designs before adding repeats and never copies a singleton',()=>{
+    const mixed=buildArmyFormation([
+      {typeId:'infantry-l7',count:160,health:.8},
+      {typeId:'infantry',count:1,health:.4},
+      {typeId:'medium-tank-l5',count:1,health:1},
+      {typeId:'infantry-l2',count:2,health:.95},
+    ]);
+    expect(mixed.map(m=>m.design.id).sort()).toEqual(['infantry','infantry-l2','infantry-l7','medium-tank-l5']);
+    expect(mixed.find(m=>m.design.id==='infantry')?.health).toBe(.4);
+    const pair=buildArmyFormation([{typeId:'heavy-tank',count:1,health:.95},{typeId:'militia',count:2,health:.67}]);
+    expect(pair.map(m=>m.design.id)).toEqual(['heavy-tank','militia','militia']);
+  });
+
+  it('retains the packed aircraft identity and distinguishes a convoy from hidden technology',()=>{
+    const mixed=buildArmyFormation([
+      {typeId:'light-fighter-l8',count:1,health:1,truck:true},
+      {typeId:'medium-bomber-l3',count:1,health:1,truck:true},
+    ]);
+    expect(mixed.map(m=>m.kind)).toEqual([17,17]);
+    expect(mixed.map(m=>m.design.id)).toEqual(['packed-light-fighter-l8','packed-medium-bomber-l3']);
+    const convoy=buildArmyFormation([{typeId:'transport-l5',count:1,health:1}]);
+    expect(convoy[0]).toMatchObject({kind:5,design:{family:'transport',level:5}});
+    expect(buildArmyFormation([{typeId:'transport-unknown',count:1,health:1}])[0].design.level).toBe(0);
+    expect(buildArmyFormation([{typeId:'unidentified',count:2,health:1}])).toEqual([]);
   });
 
   it('represents every distinct family and respects tiny armies', () => {
@@ -109,6 +155,14 @@ describe('army map presentation LOD data', () => {
     expect(buildArmyFormation(groups(['battleship','destroyer','submarine'])).map(model=>model.kind)).toEqual(expect.arrayContaining([9,10,11]));
   });
 
+  it('distinguishes road cargo from a flying unit without disclosing the level', () => {
+    const rows = buildArmyCompositionRows([
+      { typeId: 'heavy-bomber-l7', truck: true, count: 4, health: 1 },
+      { typeId: 'light-fighter', truck: true, count: 3, health: 1 },
+      { typeId: 'light-fighter-l3', count: 2, health: 1 },
+    ]);
+    expect(rows.map(r => [counterIcons.units[r.kind], r.count])).toEqual([['airplane-truck',7],['light-fighter',2]]);
+  });
   it('combines levels in each family and sorts the counter rows by troop count', () => {
     expect(buildArmyCompositionRows([
       { typeId: 'battleship', count: 3, health: 1 },

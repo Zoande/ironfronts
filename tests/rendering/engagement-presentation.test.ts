@@ -149,3 +149,31 @@ it('rallies the winning infantry toward its province center after the front clos
   expect(Math.hypot(survivor[0]-112,survivor[1]-100)).toBeLessThan(3);
   expect(survivor[6]&8).toBe(0);
 });
+
+it('turns the column around in place with the old rear leading the return',()=>{
+  const {tick,armies}=encounter('armored-car');
+  const units=['infantry-l6','armored-car-l3','medium-tank-l4'];
+  armies[1].composition!.groups=units.map(typeId=>({typeId,count:1,health:1}));
+  const march=tick(0,70,'moving').models.slice(0,3);
+  const tail=march.reduce((a,b)=>a[0]<b[0]?a:b);
+  const head=march.reduce((a,b)=>a[0]>b[0]?a:b);
+  expect(tail[3]).toBe(2);
+  expect(head[3]).toBe(1);
+  // A new order points back down the road. No one should drive through
+  // a neighbour while the long chassis is pivoting.
+  let seen=0;
+  let gap=Infinity;
+  for(let i=1;i<=38;i++){
+    const withdrawing=i>=7;
+    const t=i*.2;
+    const separation=70-(withdrawing?2.8-t:t)*6;
+    const actors=tick(t,separation,withdrawing?'retreating':'moving').models
+      .filter(m=>march.some(v=>v[9]===m[9]));
+    expect(actors).toHaveLength(3);
+    const x=(key:number)=>actors.find(m=>m[9]===key)![0];
+    gap=Math.min(gap,x(head[9])-x(tail[9]));
+    if(withdrawing && actors.every(m=>(m[6]&4)!==0))seen++;
+  }
+  expect(seen).toBe(32);
+  expect(gap).toBeGreaterThan(7.7);
+});

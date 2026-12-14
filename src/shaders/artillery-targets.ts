@@ -52,7 +52,7 @@ fn artilleryTargetVertex(@builtin(vertex_index) vertex: u32, @builtin(instance_i
 
 @fragment
 fn artilleryTargetFragment(input: ArrowOut) -> @location(0) vec4f {
-  let pulse = smoothstep(0.67, 0.98, fract(input.along * 2.0 - uniforms.sunTime.w * 1.6));
+  let pulse = smoothstep(0.67, 0.98, fract(input.along * 2.0 - uniforms.scene.x * 1.6));
   let red = mix(vec3f(0.39, 0.025, 0.018), vec3f(0.98, 0.23, 0.1), input.light);
   return vec4f(mix(red, vec3f(1.0, 0.60, 0.30), pulse * 0.55), input.alpha);
 }

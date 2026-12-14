@@ -1,4 +1,5 @@
 import { FRAME_RATE_CAPS, QUALITY_LEVELS, QUALITY_PRESETS, type FrameRateCap, type QualityLevel } from '../../graphics/quality';
+import type { ScenePreferences } from '../../graphics/scene-preferences';
 import type { StrategicUiState } from '../ui-state';
 import type { GameUiActions } from './actions';
 import { el } from './dom';
@@ -6,7 +7,7 @@ import { bindWindowDrag } from '../window-drag';
 
 
 export function createSettingsOverlay(
-  actions: Pick<GameUiActions, 'setQuality' | 'setFrameRateCap' | 'togglePause' | 'returnToMenu' | 'requestDebugAccess'>,
+  actions: Pick<GameUiActions, 'setQuality' | 'setScene' | 'setFrameRateCap' | 'togglePause' | 'returnToMenu' | 'requestDebugAccess'>,
 ) {
   const overlay = el('div', 'ifg-overlay');
   overlay.hidden = true;
@@ -39,11 +40,38 @@ export function createSettingsOverlay(
     qualitySeg.append(button);
   }
   const qualityBlurb = el('p', 'ifg-overlay__blurb', '');
-  const qualityScope = el('p', 'ifg-overlay__blurb ifg-overlay__blurb--muted',
-    'Affects world rendering — terrain detail, trees, buildings, render sharpness. '
-    + 'Most visible zoomed in. The HUD, army markers and country names stay the '
-    + 'same size at every setting.');
-  qualityGroup.append(qualitySeg, qualityBlurb, qualityScope);
+  qualityGroup.append(qualitySeg, qualityBlurb);
+
+  function choice<K extends keyof ScenePreferences>(key: K, title: string, help: string,
+    options: ReadonlyArray<[ScenePreferences[K],string]>) {
+    const group = el('div','ifg-overlay__group');
+    group.setAttribute('role','group');
+    group.setAttribute('aria-label',title);
+    const segment = el('div','ifg-seg');
+    const buttons = options.map(([value,label]) => {
+      const button = el('button','ifg-seg__item',label);
+      button.type = 'button';
+      button.dataset[key] = value;
+      button.addEventListener('click', () => actions.setScene({[key]:value}));
+      segment.append(button);
+      return { button, value };
+    });
+    group.append(el('small',undefined,title),segment,el('p','ifg-overlay__blurb',help));
+    return { group, render(scene: ScenePreferences) {
+      for (const {button,value} of buttons) {
+        const active = scene[key] === value;
+        button.classList.toggle('is-selected', active);
+        button.setAttribute('aria-pressed',String(active));
+      }
+    }};
+  }
+
+  const motion = choice('motion','Motion',
+    'Reduced keeps scenery still and skips camera sweeps. System follows your device setting.',
+    [['system','System'],['reduced','Reduced'],['full','Full']]);
+  const effects = choice('effects','Effects',
+    'Essential keeps battle and hit indicators while hiding smoke, sparks and rain streaks.',
+    [['essential','Essential'],['full','Full']]);
 
   const frameRateGroup = el('div', 'ifg-overlay__group');
   frameRateGroup.setAttribute('role', 'group');
@@ -60,26 +88,16 @@ export function createSettingsOverlay(
     frameRateButtons.set(cap, button);
     frameRateSeg.append(button);
   }
-  const frameRateBlurb = el('p', 'ifg-overlay__blurb ifg-overlay__blurb--muted',
-    'Caps rendering below your screen’s refresh rate to save battery. Does not '
-    + 'change graphics quality — pick 30 FPS for the largest savings on a laptop.');
-  frameRateGroup.append(frameRateSeg, frameRateBlurb);
-
+  frameRateGroup.append(frameRateSeg, el('p','ifg-overlay__blurb','A lower limit saves battery.'));
+  const options = el('div','ifg-overlay__options');
+  options.append(qualityGroup, frameRateGroup, motion.group, effects.group);
   const secondary = el('div', 'ifg-overlay__secondary');
-  for (const [label, reason, enabled] of [
-    ['More settings (main menu)', 'Full settings live in the main menu for now.', false],
-    ['Save', 'The operation autosaves on the server — there is no manual save yet.', false],
-    ['Return to Main Menu', 'The operation keeps autosaving in the background — you can resume it from the menu.', true],
-  ] as const) {
-    const row = el('div', 'ifg-overlay__link-row');
-    const b = el('button', 'ifg-overlay__link', label);
-    b.type = 'button';
-    b.disabled = !enabled;
-    b.title = reason;
-    if (enabled) b.addEventListener('click', () => actions.returnToMenu());
-    row.append(b, el('small', 'ifg-overlay__link-reason', reason));
-    secondary.append(row);
-  }
+  const row = el('div', 'ifg-overlay__link-row');
+  const leave = el('button','ifg-overlay__link','Return to Main Menu');
+  leave.type = 'button';
+  leave.addEventListener('click', () => actions.returnToMenu());
+  row.append(leave, el('small','ifg-overlay__link-reason','The campaign continues and saves automatically.'));
+  secondary.append(row);
   const debugRow = el('div', 'ifg-overlay__link-row');
   const debugButton = el('button', 'ifg-overlay__link', 'Unlock World Inspector');
   debugButton.type = 'button';
@@ -87,21 +105,48 @@ export function createSettingsOverlay(
   debugRow.append(debugButton);
   secondary.append(debugRow);
   const diagLine = el('p', 'ifg-overlay__diag', '');
-  overlayCard.append(resumeButton, qualityGroup, frameRateGroup, secondary, diagLine);
+  overlayCard.append(resumeButton, options, secondary, diagLine);
   overlay.append(overlayCard);
   overlay.addEventListener('click', (event) => {
     if (event.target === overlay) actions.togglePause(false);
   });
 
-  function render(state: Pick<StrategicUiState, 'paused' | 'debugUnlockAvailable' | 'debugEnabled' | 'quality' | 'frameRateCap' | 'effectiveRenderScale'>): void {
+  let priorFocus: HTMLElement | null = null;
+  overlay.addEventListener('keydown', event => {
+    if (event.key !== 'Tab') return;
+    const buttons = [...overlayCard.querySelectorAll<HTMLButtonElement>('button:enabled')].filter(b => !b.closest('[hidden]'));
+    const first = buttons[0];
+    const last = buttons.at(-1);
+    if (!first || !last) return;
+    if (event.shiftKey && document.activeElement === first) {
+      event.preventDefault();
+      last.focus();
+    } else if (!event.shiftKey && document.activeElement === last) {
+      event.preventDefault();
+      first.focus();
+    }
+  });
+
+  function render(state: Pick<StrategicUiState, 'paused' | 'debugUnlockAvailable' | 'debugEnabled' | 'quality' | 'scene' | 'frameRateCap' | 'effectiveRenderScale'>): void {
     // This overlay only blocks local input; the authoritative simulation continues.
-    overlay.hidden = !state.paused;
+    if (state.paused && overlay.hidden) {
+      priorFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      overlay.hidden = false;
+      overlayCard.scrollTop = 0;
+      resumeButton.focus({preventScroll:true});
+    } else if (!state.paused && !overlay.hidden) {
+      overlay.hidden = true;
+      if (priorFocus?.isConnected) priorFocus.focus({preventScroll:true});
+      priorFocus = null;
+    }
     debugRow.hidden = state.debugEnabled || !state.debugUnlockAvailable;
     for (const [level, button] of qualityButtons) {
       const active = level === state.quality;
       button.classList.toggle('is-selected', active);
       button.setAttribute('aria-pressed', String(active));
     }
+    motion.render(state.scene);
+    effects.render(state.scene);
     qualityBlurb.textContent = QUALITY_PRESETS[state.quality].blurb;
     for (const [cap, button] of frameRateButtons) {
       const active = cap === state.frameRateCap;

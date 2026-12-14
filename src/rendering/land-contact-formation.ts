@@ -18,8 +18,8 @@ function modelClearance(kind: number): number {
 
 /** The head stops at the limit and the rest of the column files in behind it. */
 export function stoppedColumnOffset(
-  origin: Point, limit: Point, dx: number, dz: number, offset: number, index: number, kind: number, width: number,
+  origin: Point, limit: Point, dx: number, dz: number, offset: number, index: number, kind: number, width: number, nose = modelClearance(kind) + index * 9,
 ): number {
   const ahead = wrappedDeltaX(origin.x, limit.x, width) * dx + (limit.z - origin.z) * dz;
-  return Math.min(offset, ahead - modelClearance(kind) - index * 9);
+  return Math.min(offset, ahead - nose);
 }

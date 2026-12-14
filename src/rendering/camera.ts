@@ -1,4 +1,6 @@
 import { mat4, vec3, vec4 } from 'gl-matrix';
+import { ArmyFollow } from './follow-camera';
+import { pickTerrainPoint } from './picking';
 
 const UP = vec3.fromValues(0, 1, 0);
 
@@ -9,13 +11,14 @@ export class StrategyCamera {
   readonly inverseViewProjection = mat4.create();
   readonly position = vec3.create();
   readonly target = vec3.create();
+  readonly follow = new ArmyFollow();
 
   distance = 8_900;
   yaw = 0;
   pitch = 0.78;
   minDistance = 90;
   maxDistance = 10_800;
-  // Close army inspection, with clearance above the generated terrain (< 56).
+  // The flat map and pre-load camera use an absolute clearance.
   minimumAltitude = 80;
   worldWidth = 13_562;
   worldHeight = 7_000;
@@ -25,6 +28,19 @@ export class StrategyCamera {
   revision = 0;
 
   private orthographic = false;
+  private elevation?: (x: number, z: number) => number;
+  private peak = 0;
+  /** A terrain-relative orbit lets a street and a mountain top fill the same
+   * fraction of the frame. The tested eye clearance is local to this view. */
+  useTerrain(sample: (x: number, z: number) => number, peak: number): void {
+    this.elevation = sample;
+    this.peak = peak;
+    this.minDistance = 24;
+    this.minimumAltitude = 9;
+    this.matrixState[0] = Number.NaN;
+    this.recalculateMatrices();
+  }
+
   private keys = new Set<string>();
   private dragMode: 'pan' | 'orbit' | null = null;
   /** True while the pointer is actively panning/orbiting — callers that do
@@ -45,7 +61,7 @@ export class StrategyCamera {
   private readonly rayDirection = vec3.create();
   private readonly ray = { origin: this.rayOrigin, direction: this.rayDirection };
   private readonly groundPointScratch = vec3.create();
-  private matrixState = [Number.NaN, Number.NaN, Number.NaN, Number.NaN, Number.NaN, Number.NaN, Number.NaN];
+  private matrixState: number[] = [];
 
   constructor() {
     vec3.set(this.target, this.worldWidth * 0.5, 0, this.worldHeight * 0.5);
@@ -53,11 +69,16 @@ export class StrategyCamera {
 
   useOrthographicMap(): void {
     this.orthographic = true;
+    this.elevation = undefined;
+    this.target[1] = 0;
+    this.minDistance = 35;
+    this.minimumAltitude = 20;
     this.matrixState[0] = Number.NaN;
     this.recalculateMatrices();
   }
 
   configureWorld(width: number, height: number, wrapX = true): void {
+    this.follow.clear();
     this.worldWidth = width;
     this.worldHeight = height;
     this.wrapX = wrapX;
@@ -121,7 +142,7 @@ export class StrategyCamera {
     if (this.keys.has('KeyD') || this.keys.has('ArrowRight')) this.move[0] += 1;
     if (vec3.squaredLength(this.move) > 0) {
       vec3.normalize(this.move, this.move);
-      const speed = clamp(this.distance * 0.48, 140, 2_900) * deltaSeconds;
+      const speed = clamp(this.distance * 0.48, 12, 2_900) * deltaSeconds;
       this.pan(this.move[0] * speed, this.move[2] * speed);
     }
     // Keyboard zoom — the universal fallback when there is no wheel or pinch
@@ -130,7 +151,11 @@ export class StrategyCamera {
     if (this.keys.has('Equal') || this.keys.has('NumpadAdd')) zoomKey -= 1;
     if (this.keys.has('Minus') || this.keys.has('NumpadSubtract')) zoomKey += 1;
     if (zoomKey !== 0) {
+      this.follow.zoom();
       this.distance = clamp(this.distance * Math.exp(zoomKey * 1.6 * deltaSeconds), this.minDistance, this.maxDistance);
+    }
+    if (this.follow.id !== undefined || this.follow.height !== undefined) {
+      this.follow.update(this, deltaSeconds, this.orthographic, this.terrainFocus());
     }
     this.normalizeTarget();
     this.recalculateMatrices();
@@ -165,17 +190,40 @@ export class StrategyCamera {
     );
   }
 
+  private terrainFocus(): number {
+    if (this.elevation) {
+      // Ground following tapers to zero at strategic zoom. Avoid bobbing when
+      // panning a country-sized view across individual relief features.
+      const t = clamp((this.distance - 355) / 720, 0, 1);
+      const ground = this.elevation(this.target[0], this.target[2]);
+      return (ground + 1.65) * (1 - t * t * (3 - 2 * t));
+    }
+    return 0;
+  }
+
   private recalculateMatrices(): void {
     this.distance = Math.max(this.distance, this.minimumAltitude / Math.max(0.12, Math.sin(this.pitch)));
     const nextState = [
-      this.target[0], this.target[2], this.distance, this.yaw, this.pitch, this.viewportWidth, this.viewportHeight,
+      this.target[0], this.target[2], this.distance, this.yaw, this.pitch, this.viewportWidth, this.viewportHeight, this.follow.height ?? -1,
     ];
     if (nextState.every((value, index) => Math.abs(value - this.matrixState[index]) < 0.00001)) return;
     this.matrixState = nextState;
     const horizontal = Math.cos(this.pitch) * this.distance;
     this.position[0] = this.target[0] + Math.sin(this.yaw) * horizontal;
-    this.position[1] = Math.sin(this.pitch) * this.distance;
+    if (this.elevation) this.target[1] = this.follow.height ?? this.terrainFocus();
+    this.position[1] = this.target[1] + Math.sin(this.pitch) * this.distance;
     this.position[2] = this.target[2] + Math.cos(this.yaw) * horizontal;
+    if (this.elevation && this.distance < (this.peak + 14) * 2.45) {
+      // Raise the eye without shifting the focus or changing the requested
+      // zoom when the line of sight crosses a neighbouring hillside.
+      const dx = this.position[0] - this.target[0], dz = this.position[2] - this.target[2];
+      const steps = Math.min(48, Math.max(5, Math.ceil(horizontal / 4)));
+      for (let i = 1; i <= steps; i++) {
+        const f = i / steps;
+        const h = this.elevation(this.target[0] + dx * f, this.target[2] + dz * f);
+        this.position[1] = Math.max(this.position[1], this.target[1] + (h - this.target[1]) / f + 9 * f);
+      }
+    }
     const aspect = this.viewportWidth / this.viewportHeight;
     if (this.orthographic) {
       const vertical = this.distance * 0.53;
@@ -201,6 +249,7 @@ export class StrategyCamera {
   };
 
   private pan(rightAmount: number, forwardAmount: number): void {
+    this.follow.stop();
     const rightX = Math.cos(this.yaw);
     const rightZ = -Math.sin(this.yaw);
     const forwardX = -Math.sin(this.yaw);
@@ -211,11 +260,17 @@ export class StrategyCamera {
 
   /** Keep the grabbed ground point beneath the pointer at every pitch/zoom. */
   private panScreenDrag(fromX: number, fromY: number, toX: number, toY: number): void {
+    if(fromX===toX && fromY===toY)return;
+    this.follow.stop();
     const from = this.groundPoint(fromX, fromY);
     const fromWorldX = from?.[0];
     const fromWorldZ = from?.[2];
     const to = this.groundPoint(toX, toY);
-    if (fromWorldX !== undefined && fromWorldZ !== undefined && to) {
+    // A one-pixel drag across the horizon can otherwise span a continent.
+    const delta = Math.hypot(toX-fromX,toY-fromY);
+    const reach = this.distance * (.025 + .011 * delta);
+    if (fromWorldX !== undefined && fromWorldZ !== undefined && to &&
+      (this.pitch>.54 || Math.hypot(fromWorldX-to[0],fromWorldZ-to[2]) < reach)) {
       this.target[0] += fromWorldX - to[0];
       this.target[2] += fromWorldZ - to[2];
     } else {
@@ -275,7 +330,7 @@ export class StrategyCamera {
         const previousCenterX = this.pinchCenter[0];
         const previousCenterY = this.pinchCenter[1];
         if (this.pinchDistance > 0) this.zoomAt(centerX, centerY, this.pinchDistance / distance);
-        this.panScreenDrag(previousCenterX, previousCenterY, centerX, centerY);
+        if (!this.follow.id) this.panScreenDrag(previousCenterX, previousCenterY, centerX, centerY);
         this.pinchCenter = [centerX, centerY];
         this.pinchDistance = distance;
         return;
@@ -292,10 +347,11 @@ export class StrategyCamera {
     const dy = event.clientY - this.lastPointer[1];
     this.lastPointer = [event.clientX, event.clientY];
     if (this.dragMode === 'orbit') {
+      this.follow.orbit();
       this.yaw -= dx * 0.0045;
       // Upper bound raised so the player can orbit up to the near-top-down
       // strategic start view (~1.45 rad ≈ 83°); a true 90° degenerates picking.
-      this.pitch = clamp(this.pitch + dy * 0.0035, this.orthographic ? 0.85 : 0.43, 1.45);
+      this.pitch = clamp(this.pitch + dy * 0.0035, this.orthographic ? 0.85 : 0.18, 1.45);
       this.recalculateMatrices();
     } else {
       this.panScreenDrag(event.clientX - dx, event.clientY - dy, event.clientX, event.clientY);
@@ -362,13 +418,22 @@ export class StrategyCamera {
   }
 
   private zoomAt(clientX: number, clientY: number, factor: number): void {
+    if(this.follow.id){
+      this.follow.zoom();
+      this.distance=clamp(this.distance*factor,this.minDistance,this.maxDistance);
+      this.recalculateMatrices();
+      return;
+    }
     const before = this.groundPoint(clientX, clientY);
     const beforeX = before?.[0];
     const beforeZ = before?.[2];
+    const previous = this.distance;
     this.distance = clamp(this.distance * factor, this.minDistance, this.maxDistance);
     this.recalculateMatrices();
     const after = this.groundPoint(clientX, clientY);
-    if (beforeX !== undefined && beforeZ !== undefined && after) {
+    const reach = Math.abs(previous-this.distance)*3.2;
+    if (beforeX !== undefined && beforeZ !== undefined && after &&
+        (this.pitch>.54 || Math.hypot(beforeX-after[0],beforeZ-after[2])<reach)) {
       this.target[0] += beforeX - after[0];
       this.target[2] += beforeZ - after[2];
       this.normalizeTarget();
@@ -377,6 +442,9 @@ export class StrategyCamera {
   }
 
   groundPoint(clientX: number, clientY: number): vec3 | null {
+    if (this.elevation) {
+      return pickTerrainPoint(this, clientX, clientY, this.peak, this.worldHeight, this.elevation, this.groundPointScratch);
+    }
     const ray = this.screenRay(clientX, clientY);
     if (Math.abs(ray.direction[1]) < 0.0001) return null;
     const distance = -ray.origin[1] / ray.direction[1];

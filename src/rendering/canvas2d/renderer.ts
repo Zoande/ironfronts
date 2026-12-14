@@ -1,3 +1,5 @@
+import type { ScenePlayback } from '../../graphics/scene-preferences';
+import type { CampaignDistricts } from '../scenery/districts';
 import type { QualityPreset } from '../../graphics/quality';
 import type { StrategyCamera } from '../camera';
 import type { CountryLabelLayer } from '../country-overlay';
@@ -9,16 +11,22 @@ import type { CanonicalRoadNetworkMetadata, WorldManifest } from '../types';
 import type { CanvasWorldAssetBuffers } from '../world-assets';
 import { drawCountryLabels, Geography } from './geography';
 import { createRaster, MapView } from './map-view';
+import { paintTownLife } from './town-life';
+import type { TownLife } from '../scenery/town-life';
+import { drawRain } from './rain';
 import { TerrainMap } from './terrain';
 import { ARMY_COUNTER_DISTANCE, UnitMap } from './units';
 
 interface MapFeatures {
+  heightAt?: (x: number,z: number) => number;
+  districts?: CampaignDistricts;
   fadeWidth: number;
   junctions: ReadonlyArray<{ x: number; z: number; town: boolean }>;
   capitals: ReadonlyArray<readonly [number, number]>;
 }
 
 interface CanvasFrame {
+  life?: TownLife;
   quality: QualityPreset;
   layers: PerformanceLayerVisibility;
   mapMode: MapMode;
@@ -35,6 +43,7 @@ interface CanvasFrame {
   hovered: number;
   selected: number;
   elapsed: number;
+  scene: ScenePlayback;
 }
 
 export class CanvasMapRenderer {
@@ -70,8 +79,8 @@ export class CanvasMapRenderer {
     this.base.canvas.setAttribute('aria-hidden', 'true');
     this.canvas.setAttribute('aria-hidden', 'true');
     this.terrain = new TerrainMap(manifest, buffers, provinceData, provinceOwners, countryColors);
-    this.geography = new Geography(manifest, buffers, provinceOwners, network);
-    this.units = new UnitMap(manifest.world);
+    this.geography = new Geography(manifest, buffers, provinceOwners, network, features.districts);
+    this.units = new UnitMap(manifest.world, features.heightAt);
     host.after(this.base.canvas, this.canvas);
   }
 
@@ -130,14 +139,15 @@ export class CanvasMapRenderer {
   render(frame: CanvasFrame, environment: EnvironmentController, labels?: CountryLabelLayer, fog?: HTMLCanvasElement): RenderWorkload {
     const view = this.mapView();
     const scaleX = this.canvas.width / view.width, scaleY = this.canvas.height / view.height;
-    const baseKey = [
-      this.camera.revision, frame.quality.renderScale, frame.mapMode, frame.countryOverlay, frame.borders,
+    const night=environment.lighting.night>.52;
+    const baseKey = [night,
+      this.camera.revision, this.features.districts?.revision, frame.quality.renderScale, frame.mapMode, frame.countryOverlay, frame.borders,
       frame.roads, frame.hiddenConnections, frame.waterways, frame.props, frame.connections, frame.waterwayNetwork,
       frame.wireframe, frame.debugView, labels?.renderRevision, ...Object.values(frame.layers),
     ].join('|');
     if (baseKey !== this.baseKey) {
       this.base.setTransform(scaleX, 0, 0, scaleY, 0, 0);
-      this.staticWorkload = this.paintBase(this.base, view, frame, labels);
+      this.staticWorkload = this.paintBase(this.base, view, frame, labels,night);
       this.baseKey = baseKey;
     }
 
@@ -146,6 +156,7 @@ export class CanvasMapRenderer {
     // doesn't force a full terrain copy into a Canvas 2D context every frame.
     ctx.setTransform(scaleX, 0, 0, scaleY, 0, 0);
     ctx.clearRect(0, 0, view.width, view.height);
+    if (frame.life) paintTownLife(ctx, view, frame.life, environment.lighting.daylight);
     if (!frame.debugView && fog) {
       const { width, height } = this.manifest.world;
       for (const offset of view.copies) {
@@ -159,7 +170,7 @@ export class CanvasMapRenderer {
     if (frame.borders || frame.countryOverlay && frame.layers.countryBorders) {
       this.geography.drawHighlights(ctx, view, frame.hovered, frame.selected);
     }
-    const units = this.units.draw(ctx, view, this.camera.distance, frame.elapsed, frame.debugView === 0);
+    const units = this.units.draw(ctx, view, this.camera.distance, frame.elapsed, frame.debugView === 0, !!this.camera.follow.id, frame.scene);
     return { ...this.staticWorkload, instances: this.staticWorkload.instances + units };
   }
 
@@ -172,7 +183,7 @@ export class CanvasMapRenderer {
   }
 
   private paintBase(
-    ctx: CanvasRenderingContext2D, view: MapView, frame: CanvasFrame, labels: CountryLabelLayer | undefined,
+    ctx: CanvasRenderingContext2D, view: MapView, frame: CanvasFrame, labels: CountryLabelLayer | undefined, night:boolean,
   ): RenderWorkload {
     const work = createEmptyRenderWorkload();
     ctx.fillStyle = '#0c1416';
@@ -181,12 +192,16 @@ export class CanvasMapRenderer {
     const tint = this.coreTerritoryView ? 'political'
       : !frame.countryOverlay || !frame.layers.countryTint || frame.mapMode === 'clear' ? 'none'
         : frame.mapMode === 'diplomacy' ? 'diplomacy' : 'political';
+    const distance = this.camera.distance;
+    const balanced = frame.mapMode === 'balanced' && !this.coreTerritoryView;
+    const frontier = frame.layers.countryBorders && !this.coreTerritoryView && tint === 'political';
     work.visibleChunks.terrain = this.terrain.draw(ctx, view, {
       terrain: frame.layers.terrain, ocean: frame.layers.ocean, waterways: frame.waterways,
-      tint, tintAlpha: frame.mapMode === 'balanced' ? 0.30 : frame.mapMode === 'political' ? 0.73 : 0.68,
+      tint, tintAlpha: balanced ? Math.min(.82, .033 + Math.max(0, distance - 160) / 4150) : .81,
+      wash: frontier ? Math.min(balanced ? .8 : .36, Math.max(0, distance - 140) / 870) : 0,
       debug: frame.debugView,
     });
-    if (!frame.debugView || frame.wireframe) this.drawGrid(ctx, view, frame.wireframe);
+    if (frame.wireframe) this.drawGrid(ctx, view, frame.wireframe);
     if (this.camera.distance < 5_800) {
       [work.visibleChunks.roads, work.visibleChunks.hiddenLinks] = this.geography.drawRoads(
         ctx, view, frame.roads, frame.hiddenConnections,
@@ -194,7 +209,7 @@ export class CanvasMapRenderer {
     }
     if (!frame.debugView && frame.props) {
       const props = this.geography.drawProps(ctx, view, frame.layers, frame.quality);
-      work.instances += props.trees + props.roadFurniture;
+      work.instances += props.trees + props.roadFurniture + props.buildings;
     }
     work.visibleChunks.borders = this.geography.drawBorders(
       ctx, view, frame.borders, this.coreTerritoryView || (frame.countryOverlay && frame.layers.countryBorders),
@@ -204,7 +219,7 @@ export class CanvasMapRenderer {
       this.geography.drawSettlements(ctx, view, this.features.junctions, this.features.capitals);
     }
     if (frame.countryOverlay && frame.layers.countryLabels && !frame.debugView && this.camera.distance > 850) {
-      work.labels = drawCountryLabels(ctx, view, labels);
+      work.labels = drawCountryLabels(ctx, view, labels,night);
     }
     if (!frame.debugView && this.features.fadeWidth > 0) this.drawEdgeFog(ctx, view, this.features.fadeWidth);
     work.drawCalls = work.visibleChunks.terrain + work.visibleChunks.roads + work.visibleChunks.hiddenLinks
@@ -221,8 +236,8 @@ export class CanvasMapRenderer {
       const edge = side < 0 ? 0 : height;
       const limit = edge + side * shelf;
       const fade = ctx.createLinearGradient(0, edge, 0, limit);
-      fade.addColorStop(0, '#25383e');
-      fade.addColorStop(0.35, '#1b2930');
+      fade.addColorStop(0, '#072136');
+      fade.addColorStop(0.35, '#0f2633');
       fade.addColorStop(1, '#0c1416');
       ctx.fillStyle = fade;
       ctx.fillRect(view.bounds.left, Math.min(edge, limit), view.bounds.right - view.bounds.left, shelf);
@@ -284,17 +299,7 @@ export class CanvasMapRenderer {
       ctx.fillStyle = `rgba(5,14,24,${shade})`;
       ctx.fillRect(0, 0, view.width, view.height);
     }
-    if (rain < 0.01) return;
-    const drops = Math.min(240, Math.ceil(view.width * view.height / 5_000)) * frame.quality.rainScale;
-    ctx.strokeStyle = `rgba(173,204,205,${rain * 0.32})`;
-    ctx.lineWidth = 0.8;
-    ctx.beginPath();
-    for (let i = 0; i < drops; i++) {
-      const x = (i * 193.71 - frame.elapsed * 121 % view.width + view.width) % view.width;
-      const y = (i * 71.53 + frame.elapsed * (360 + i % 23)) % view.height;
-      ctx.moveTo(x, y);
-      ctx.lineTo(x - 4, y + 11);
-    }
-    ctx.stroke();
+    if (rain < 0.01 || !frame.scene.rain) return;
+    drawRain(ctx, view, this.manifest.world.width, frame.scene.ambient(frame.elapsed), rain, frame.quality.rainScale);
   }
 }

@@ -2,7 +2,8 @@ import { PROVINCE_QUEUE_LIMIT, provinceQueueLimitReason } from '../../game/provi
 import type { BuildingId } from '../../game/building-ids';
 import type { UnitCategory } from '../../game/units/unit-types';
 import type { ProvinceQueueKind } from '@ironfronts/protocol';
-import { BUILDING_ICON, buildingBonuses, type CatalogDossier } from '../catalog-dossier';
+import { createBuildingPortrait } from '../building-portraits';
+import { buildingBonuses, type CatalogDossier } from '../catalog-dossier';
 import { createCountryFlag } from '../flags';
 import { createIcon, RESOURCE_ICON, type IconName } from '../icons';
 import { catalogueLevel, createRankInsignia } from '../rank-insignia';
@@ -41,8 +42,8 @@ const tabFor = (category: UnitCategory): TrainingTab => category === 'recon' ? '
 const ordersFor = (province: SelectedProvince, kind: ProvinceQueueKind): readonly QueueItem[] =>
   (kind === 'training' ? province.queue : province.construction) ?? [];
 
-function artwork(id: string, label: string, kind: ProvinceQueueKind): HTMLElement {
-  return kind === 'training' ? createUnitPortrait(id, label) : createIcon(BUILDING_ICON[id as BuildingId] ?? 'structure-plant');
+function artwork(id: string, label: string, kind: ProvinceQueueKind, tier = 1): HTMLElement {
+  return kind === 'training' ? createUnitPortrait(id, label) : createBuildingPortrait(id, tier, label);
 }
 
 function createQueuePreview(kind: ProvinceQueueKind) {
@@ -71,7 +72,7 @@ function createQueuePreview(kind: ProvinceQueueKind) {
       if (previewIds[index] === item?.orderId) return;
       slot.classList.toggle('is-filled', Boolean(item));
       slot.title = item?.label ?? '';
-      slot.replaceChildren(...(item ? [artwork(item.id, item.label, kind)] : []));
+      slot.replaceChildren(...(item ? [artwork(item.id, item.label, kind, item.targetTier)] : []));
     });
     previewIds = shown.map(item => item.orderId);
   }
@@ -111,7 +112,7 @@ export function createProvinceWorkshop(
 
   const dashboard = el('div', 'ifg-workshop__dashboard');
   const makeCurrent = (kind: ProvinceQueueKind, icon: IconName, label: string) => {
-    const queue = createProvinceQueue(label, createIcon(icon), item => artwork(item.id, item.label, kind), orderId => {
+    const queue = createProvinceQueue(label, createIcon(icon), item => artwork(item.id, item.label, kind, item.targetTier), orderId => {
       const province = store.get().selectedProvince;
       if (!province?.isOwn || province.id !== selectedId || province.commandPending) return;
       if (ordersFor(province, kind)[0]?.orderId === orderId) actions.cancelProvinceOrder(province.id, kind, orderId);
@@ -196,7 +197,7 @@ export function createProvinceWorkshop(
     element.classList.toggle('is-locked', !option.available);
     const project = el('div', 'ifg-workshop__project');
     const visual = el('div', 'ifg-workshop__art');
-    visual.append(artwork(option.id, option.name, kind), createRankInsignia(tier, 'ifg-workshop__rank'));
+    visual.append(artwork(option.id, option.name, kind, tier), createRankInsignia(tier, 'ifg-workshop__rank'));
     const copy = el('div', 'ifg-workshop__project-copy');
     const level = currentTier && currentTier !== tier ? `Level ${currentTier} → ${tier}` : `Level ${tier}`;
     const bonuses = trainingOrder ? [] : buildingBonuses(buildingId, tier);

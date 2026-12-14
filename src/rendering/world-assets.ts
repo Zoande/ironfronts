@@ -30,7 +30,7 @@ export interface WorldAssetBuffers {
 
 // The flat map consumes generated fields and centerlines, without downloading
 // the triangle meshes used for WebGPU roads and waterways.
-export type CanvasWorldAssetBuffers = Omit<WorldAssetBuffers, 'buildingBuffer' | 'roadVertexBuffer' | 'roadIndexBuffer'
+export type CanvasWorldAssetBuffers = Omit<WorldAssetBuffers, 'roadVertexBuffer' | 'roadIndexBuffer'
   | 'hiddenConnectionVertexBuffer' | 'hiddenConnectionIndexBuffer' | 'waterwayVertexBuffer' | 'waterwayIndexBuffer'>;
 
 function hex(buffer: ArrayBuffer): string { return [...new Uint8Array(buffer)].map((n) => n.toString(16).padStart(2, '0')).join(''); }
@@ -118,6 +118,10 @@ export function createWorldAssetReader(url = '/world', expectedHashes: Readonly<
       fields[name] = { ...field, url: directory + field.url };
     }
     const buffers = { ...campaign.buffers };
+    for (const name of ['sites', 'channels'] as const) {
+      const buffer = scene.buffers[name];
+      if (buffer) buffers[name] = { ...buffer, url: directory + buffer.url };
+    }
     for (const name of [
       'borders', 'roadVertices', 'roadIndices', 'hiddenConnectionVertices', 'hiddenConnectionIndices',
       'waterwayVertices', 'waterwayIndices', 'waterwayNetworkLines', 'trees', 'buildings', 'lamps', 'barriers', 'signs',
@@ -149,6 +153,7 @@ export function createWorldAssetReader(url = '/world', expectedHashes: Readonly<
       roadCenterlineBuffer: manifest.buffers.roadCenterlines.url,
       borderBuffer: manifest.buffers.borders.url,
       treeBuffer: manifest.buffers.trees.url,
+      buildingBuffer: manifest.buffers.buildings.url,
       lampBuffer: manifest.buffers.lamps.url,
       barrierBuffer: manifest.buffers.barriers.url,
       signBuffer: manifest.buffers.signs.url,
@@ -173,7 +178,6 @@ export function createWorldAssetReader(url = '/world', expectedHashes: Readonly<
   function loadWorldAssetBuffers(manifest: WorldManifest): Promise<WorldAssetBuffers> {
     return loadBuffers({
       ...canvasAssetPaths(manifest),
-      buildingBuffer: manifest.buffers.buildings.url,
       roadVertexBuffer: manifest.buffers.roadVertices.url,
       roadIndexBuffer: manifest.buffers.roadIndices.url,
       hiddenConnectionVertexBuffer: manifest.buffers.hiddenConnectionVertices.url,

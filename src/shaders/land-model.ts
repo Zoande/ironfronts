@@ -1,21 +1,21 @@
+import { actorSupportWgsl, SUPPORT } from './actor-support';
 import { aircraftMotionWgsl } from './aircraft-motion';
 import { commonWgsl } from './common';
 import { LAND_FIRE_PERIODS } from './land-animation-constants';
 
 /** Skinned, textured land model. Animation palettes are baked from the GLB at load time. */
-export const landModelShader = commonWgsl + aircraftMotionWgsl + /* wgsl */ `
-struct ArmyModel { a: vec4f, b: vec4f, c: vec4f, d: vec4f };
+export const landModelShader = commonWgsl + actorSupportWgsl + aircraftMotionWgsl + /* wgsl */ `
 struct ArmyModelParams { count: u32, mode: u32, pad0: u32, pad1: u32 };
-@group(1) @binding(0) var<storage, read> armyModels: array<ArmyModel>;
+@group(1) @binding(0) var<storage, read> armyModels: array<Actor>;
 @group(1) @binding(1) var<uniform> armyModelParams: ArmyModelParams;
 
 struct Mount {pivot:vec4f, joints:vec4f};
 struct LandAnimationParams {
   clips: array<vec4u, 8>,
   jointCount: u32,
-  pad0: u32,
-  pad1: u32,
-  pad2: u32,
+  campaign: u32,
+  firstLink: u32,
+  pastLinks: u32,
   sizing: vec4f,
   turret: vec4f,
   mounts:array<Mount,3>,
@@ -27,9 +27,9 @@ struct LandAnimationParams {
 
 fn landSkin(state: u32, phase: f32, joints: vec4u, weights: vec4f) -> mat4x4f {
   let clip = animationParams.clips[state];
-  let continuous = select(fract(phase)*f32(clip.y),clamp(phase,0.0,.9999)*f32(clip.y-1u),state==6u||state==5u);
+  let continuous = select(fract(phase)*f32(clip.y),clamp(phase,0.0,.9999)*f32(clip.y+clip.w-1u),state==6u||state==5u);
   let frame = u32(floor(continuous));
-  let next = (frame + 1u) % clip.y;
+  let next = (frame + 1u) % (clip.y+clip.w);
   let a = (clip.x + frame) * animationParams.jointCount;
   let b = (clip.x + next) * animationParams.jointCount;
   if(weights.x>.9995){return animationFrames[a+joints.x]*(1.0-fract(continuous))+animationFrames[b+joints.x]*fract(continuous);}
@@ -54,6 +54,8 @@ struct LandOut {
   @location(4) @interpolate(flat) selected: f32,
   @location(5) worldPosition: vec3f,
   @location(6) @interpolate(flat) colorLayer: i32,
+  @location(7) occlusion: f32,
+  @location(8) aboveHatch: f32,
 };
 
 @vertex
@@ -63,6 +65,7 @@ fn landModelVertex(
   @location(2) uv: vec2f,
   @location(3) joints: vec4u,
   @location(4) weights: vec4f,
+  @location(5) sky: vec4f,
   @builtin(instance_index) instanceIndex: u32,
 ) -> LandOut {
   let copyIndex = instanceIndex / armyModelParams.count;
@@ -75,17 +78,23 @@ fn landModelVertex(
   let ship = kind == 5u || (kind >= 9u && kind <= 12u);
   let aircraft = (kind >= 14u && kind <= 16u) || kind==19u;
   var flight=vec4f(0);
-  if(aircraft){flight=aircraftMotion(flags,model.c.y,model.c.z);}
+  let sortie=model.anchor.x==${SUPPORT.flight}.;
+  if(aircraft && !sortie){flight=aircraftMotion(flags,model.c.y,model.c.z);}
   let humanoid = kind == 0u || kind == 7u;
   let falling=aircraft && (flags&144u)==144u;
   let descent=clamp((uniforms.sunTime.w-model.c.y)/2.0,0.0,1.0);
   if(falling){flight=vec4f(0,0,1.0-descent*descent,0);}
   let engaged = (flags & 8u) != 0u;
   let legTravel = select(0.0, clamp((uniforms.sunTime.w-model.d.w)/max(model.d.z,.0001),0.0,1.0),model.d.z>0.0);
+  let attached=model.anchor.x==${SUPPORT.cargo}.;
+  let river=model.anchor.x==${SUPPORT.river}. || (attached && model.anchor.w>.5);
+  let crossing=model.anchor.x==${SUPPORT.ramp}.;
+  let pose=mix(model.first,model.last,legTravel);
+  if(sortie){flight.z=select(pose.y,pose.y*(1.-descent*descent),falling);}
   let travelled = model.c.x + distance(model.d.xy,model.a.xy)*legTravel;
   let phase = model.c.y;
   var state = 0u;
-  var clock = uniforms.sunTime.w / 2.0 + phase;
+  var clock = uniforms.scene.x / 2.0 + phase;
   if (moving) {
     state = select(1u,2u,retreating);
     clock = travelled / max(.01,animationParams.sizing.y*animationParams.sizing.x) + phase;
@@ -115,24 +124,48 @@ fn landModelVertex(
       clock=(uniforms.sunTime.w-delay)/periods[clamp(kind,9u,12u)-9u]+phase;state=3u;
     }
   }
+  // Keep the tow coupled right through the ramp and the sea passage.
+  let inTransit=(attached||crossing) && (kind==3u||kind==13u);
+  if(inTransit){state=1u;clock=travelled/max(.01,animationParams.sizing.y*animationParams.sizing.x)+phase;}
   var skin=landSkin(state,clock,joints,weights);
-  let blend=smoothstep(0.0,.3,uniforms.sunTime.w-model.c.z);
+  let previous=(flags>>8u)&7u;
+  let wasTravelling=previous==1u||previous==2u;
+  let tow=animationParams.campaign==1u && (kind==3u||kind==13u) && animationParams.turret.w>=0.0;
+  let shift=tow && !dead && !inTransit && wasTravelling!=moving;
+  let duration=select(.3,select(1.27,.55,engaged),shift);
+  let progress=clamp((uniforms.sunTime.w-model.c.z)/duration,0.,1.);
+  let blend=smoothstep(0.0,1.0,progress);
   if(aircraft){
     // Grounded props stop. In flight, sample each authored clip at its native rate.
     let cruise=animationParams.clips[0];
     let airClock=uniforms.sunTime.w*f32(cruise.z)/f32(cruise.y)+phase;
     skin=landSkin(0u,airClock,joints,weights);
-    if(flight.z<1.0){skin=landSkin(0u,0.0,joints,weights)*(1.0-flight.z)+skin*flight.z;}
+    if(flight.z<1.0){
+      let taxiClock=select(0.,airClock,moving || flight.z>.001);
+      let parked=landSkin(4u,taxiClock,joints,weights);
+      skin=parked*(1.0-flight.z)+skin*flight.z;
+    }
     let delta=model.b.w-model.c.w;
     let turn=delta-round(delta/6.2831853)*6.2831853;
-    let steering=mix(clamp(turn*1.6,-1.0,1.0),1.0,flight.w)*flight.z;
+    let steering=select(mix(clamp(turn*1.6,-1.0,1.0),1.0,flight.w)*flight.z,pose.z,sortie);
     if(abs(steering)>.001){
       let bank=landSkin(select(1u,2u,steering>0.0),airClock,joints,weights);
       skin=skin*(1.0-abs(steering))+bank*abs(steering);
     }
-  } else if(!dead && blend<1.0){
-    let previous=(flags>>8u)&7u;
-    var previousClock=uniforms.sunTime.w/2.0+phase;
+    if(joints.x>=animationParams.firstLink && joints.x<animationParams.pastLinks) {
+      // The bank is inherited from the airframe. Only these joints also
+      // fold into their bays, leaving the early fixed-gear shapes intact.
+      skin=skin*landSkin(5u,smoothstep(.15,.83,flight.z),joints,weights);
+    }
+  } else if(shift && progress<1.0){
+    // Use the authored uncoupling path in both directions. A direct
+    // interpolation would drive the cab straight through the crew.
+    let park=landSkin(5u,select(progress,1.-progress,moving),joints,weights);
+    let arrive=smoothstep(.83,1.,progress);
+    skin=park*(1.-arrive)+skin*arrive;
+  } else if(!dead && !inTransit && blend<1.0 && !(joints.x>=animationParams.firstLink && joints.x<animationParams.pastLinks)){
+    // Do not crossfade a belt link with a different point on its path.
+    var previousClock=uniforms.scene.x/2.0+phase;
     if(previous==1u||previous==2u){previousClock=travelled/max(.01,animationParams.sizing.x*animationParams.sizing.y)+phase;}
     skin=landSkin(previous,previousClock,joints,weights)*(1.0-blend)+skin*blend;
   }
@@ -140,9 +173,7 @@ fn landModelVertex(
   let skinnedNormal = normalize((skin * vec4f(normal, 0.0)).xyz);
 
   let motion = smoothstep(0.0, 1.0, (uniforms.sunTime.w - model.d.w) / 0.42);
-  var headingDelta = model.b.w - model.c.w;
-  headingDelta -= 6.2831853 * round(headingDelta / 6.2831853);
-  var heading = model.c.w + headingDelta * motion;
+  var heading = actorHeading(model);
   let independentTurret=engaged && (!moving || ship || (flags&2048u)!=0u) && !aircraft && !humanoid && kind != 5u && kind != 11u;
   if(independentTurret){heading=model.c.w;}
   if(aircraft){
@@ -153,14 +184,14 @@ fn landModelVertex(
   let cosine = cos(heading);
   let sine = sin(heading);
   // Authored metre units; one consistent map scale for every family.
-  let scale = animationParams.sizing.x;
+  let scale = animationParams.sizing.x * select(1.,mix(model.anchor.y,model.anchor.z,legTravel),sortie);
   // glTF character forward is +Z; map heading zero points north (-Z).
   var local = vec3f(skinnedPosition.x, skinnedPosition.y, -skinnedPosition.z) * scale;
   var localNormal = vec3f(skinnedNormal.x, skinnedNormal.y, -skinnedNormal.z);
-  if(aircraft && !dead && flight.z>0.0 && flight.z<1.0){
+  if(aircraft && !dead && (sortie || (flight.z>0.0 && flight.z<1.0))){
     // Ease into the climb and flare just before the wheels settle.
     let lift=sin(3.14159265*flight.z);
-    let pitch=select((.13-.29*flight.z)*lift,.22*lift,(flags&128u)!=0u);
+    let pitch=select(select((.13-.29*flight.z)*lift,.22*lift,(flags&128u)!=0u),pose.w,sortie);
     let c=cos(pitch);let s=sin(pitch);
     local=vec3f(local.x,local.y*c-local.z*s,local.y*s+local.z*c);
     localNormal=vec3f(localNormal.x,localNormal.y*c-localNormal.z*s,localNormal.y*s+localNormal.z*c);
@@ -192,18 +223,25 @@ fn landModelVertex(
     local=pivot+vec3f(offset.x*c-offset.z*s,offset.y,offset.x*s+offset.z*c);
     localNormal=vec3f(localNormal.x*c-localNormal.z*s,localNormal.y,localNormal.x*s+localNormal.z*c);
   }
-  // Low-amplitude sea motion is independent of the propeller animation.
-  if(ship){
-    let seaTime=uniforms.sunTime.w+phase*6.2831853;
-    let roll=sin(seaTime*.85)*.018;let pitch=sin(seaTime*.61)*.009;
+  let origin=mix(model.a.xy,model.d.xy,legTravel);
+  if(crossing) {
+    let pitch=mat2x2f(cos(pose.w),sin(pose.w),-sin(pose.w),cos(pose.w));
+    local=vec3f(local.x,pitch*local.yz);
+    localNormal=vec3f(localNormal.x,pitch*localNormal.yz);
+  }
+  if(ship || attached){
+    if(attached) { local+=vec3f(model.anchor.y,model.anchor.z,0); }
+    let attitude=deckSway(origin,river || (flags&64u)!=0u);
+    let roll=attitude.x;let pitch=attitude.y;
     local=vec3f(local.x*cos(roll)-local.y*sin(roll),local.x*sin(roll)+local.y*cos(roll),local.z);
     localNormal=vec3f(localNormal.x*cos(roll)-localNormal.y*sin(roll),localNormal.x*sin(roll)+localNormal.y*cos(roll),localNormal.z);
-    local=vec3f(local.x,local.y*cos(pitch)-local.z*sin(pitch)+sin(seaTime*.72)*.055,local.y*sin(pitch)+local.z*cos(pitch));
+    local=vec3f(local.x,local.y*cos(pitch)-local.z*sin(pitch),local.y*sin(pitch)+local.z*cos(pitch));
     localNormal=vec3f(localNormal.x,localNormal.y*cos(pitch)-localNormal.z*sin(pitch),localNormal.y*sin(pitch)+localNormal.z*cos(pitch));
   }
-  if((flags & 4194304u)!=0u){
-    let roll=(f32((flags>>12u)&31u)-16.0)*.025;
-    let pitch=(f32((flags>>17u)&31u)-16.0)*.025;
+  let chassis=model.anchor.x==${SUPPORT.chassis}.;
+  if(chassis){
+    let roll=pose.x;
+    let pitch=pose.y;
     let bank=mat2x2f(cos(roll),sin(roll),-sin(roll),cos(roll));
     let incline=mat2x2f(cos(pitch),-sin(pitch),sin(pitch),cos(pitch));
     local=vec3f(bank*local.xy,local.z);
@@ -223,18 +261,28 @@ fn landModelVertex(
     localNormal.y,
     localNormal.x * sine + localNormal.z * cosine,
   ));
-  let centerXZ = mix(model.a.xy, model.d.xy, legTravel) + vec2f(copyOffset, 0.0) + select(vec2f(0),flight.xy,aircraft);
-  var ground = heightAt(centerXZ / uniforms.map.xy);
-  if((flags&64u)!=0u && (flags&2097152u)!=0u && !aircraft && !dead){
+  let centerXZ = origin + select(vec2f(0),flight.xy,aircraft);
+  var ground = roadSurfaceAt(centerXZ / uniforms.map.xy);
+  if((aircraft||(flags&64u)!=0u) && (flags&2097152u)!=0u && !dead){
     let packed=u32(-1.-model.b.x+.25);
     ground=mix(f32(packed%4096u),f32(packed/4096u),legTravel)/16.;
   }
   if(aircraft){
     let clearance=array<f32,3>(1.55,1.98,2.35);
-    ground=max(ground,SEA_LEVEL)+mix(select(clearance[min(2u,kind-14u)],1.76,kind==19u)*scale,17.0,flight.z);
+    let parked=select(select(clearance[min(2u,kind-14u)],1.76,kind==19u)*scale,0.,animationParams.campaign==1u);
+    ground=max(ground,SEA_LEVEL)+mix(parked,17.0,flight.z);
   }
-  if(ship){ground=SEA_LEVEL+oceanWaveHeight(centerXZ,1.0-bankAt(centerXZ/uniforms.map.xy));}
-  let worldPosition = vec3f(centerXZ.x + rotated.x, ground + rotated.y + 0.12, centerXZ.y + rotated.z);
+  if(sortie || model.anchor.x==${SUPPORT.apron}.){ground=pose.x;}
+  if(sortie && falling){
+    ground=mix(ground,max(SEA_LEVEL,roadSurfaceAt(centerXZ/uniforms.map.xy)),descent*descent);
+  }
+  if(chassis){ground+=pose.z;}
+  if(crossing){ground=crossingGrade(model,pose);}
+  if(river){ground=pose.x;}
+  else if(ship||attached){ground=SEA_LEVEL+oceanWaveHeight(centerXZ,1.0-bankAt(centerXZ/uniforms.map.xy));}
+  let clearance=select(select(.022,.028,aircraft),0.,ship);
+  let aboveHatch=rotated.y+clearance-select(0.,pose.z*5.2,crossing);
+  let worldPosition = vec3f(centerXZ.x + copyOffset + rotated.x, ground + aboveHatch, centerXZ.y + rotated.z);
   var output: LandOut;
   output.position = uniforms.viewProjection * vec4f(worldPosition, 1.0);
   output.normal = rotatedNormal;
@@ -246,20 +294,28 @@ fn landModelVertex(
   output.selected = f32(flags & 1u);
   output.worldPosition = worldPosition;
   output.colorLayer=select(select(select(0,3,kind==0u),4,kind==7u),5,kind==19u);
+  if (animationParams.campaign==1u) {output.colorLayer=6;}
+  output.occlusion=sky.r;
+  output.aboveHatch=select(1.,aboveHatch,crossing && pose.z>0.);
   return output;
 }
 
 @fragment
 fn landModelFragment(input: LandOut) -> @location(0) vec4f {
   let texel = textureSample(landMaterials, landSampler, input.uv, 0);
-  if (texel.a < 0.1 || input.alpha < 0.01) { discard; }
+  if (texel.a < 0.1 || input.alpha < 0.01 || input.aboveHatch < 0.) { discard; }
   // Only the deliberately authored insignia tile takes faction colour.
-  let insignia = f32(input.colorLayer==0)*step(.75,input.uv.x)*(1.0-step(.25,input.uv.y));
+  let campaign = input.colorLayer==6;
+  let tile=floor(input.uv*8.);
+  let insignia=select(f32(input.colorLayer==0)*step(.75,input.uv.x)*(1.0-step(.25,input.uv.y)),
+    f32(tile.y*8.+tile.x==28.),campaign);
+  let simple=input.colorLayer!=0 && !campaign;
   let linearColor=pow(texel.rgb,vec3f(2.2));
-  let albedo = mix(linearColor,linearColor*input.ownerColor*1.4,insignia);
-  let material = textureSample(landMaterials,landSampler,input.uv,select(1,0,input.colorLayer!=0));
-  let atlasDetail = textureSample(landMaterials,landSampler,input.uv,select(2,0,input.colorLayer!=0)).xyz*2.0-1.0;
-  let detail=select(atlasDetail,vec3f(0,0,1),input.colorLayer!=0);
+  let badge=select(linearColor*input.ownerColor*1.4,pow(mix(input.ownerColor,vec3f(1.),.094),vec3f(2.2)),campaign);
+  let albedo = mix(linearColor,badge,insignia)*input.occlusion;
+  let material = textureSample(landMaterials,landSampler,input.uv,select(1,0,simple));
+  let atlasDetail = textureSample(landMaterials,landSampler,input.uv,select(2,0,simple)).xyz*2.0-1.0;
+  let detail=select(atlasDetail,vec3f(0,0,1),simple);
   // Derivative tangent frame avoids another per-vertex stream on every LOD.
   let px=dpdx(input.worldPosition); let py=dpdy(input.worldPosition);
   let tx=dpdx(input.uv); let ty=dpdy(input.uv);
@@ -270,12 +326,20 @@ fn landModelFragment(input: LandOut) -> @location(0) vec4f {
   let light=normalize(uniforms.sunTime.xyz);
   let view=normalize(uniforms.camera.xyz-input.worldPosition);
   let halfVector=normalize(light+view);
-  let roughness=select(clamp(material.g,.18,.98),.87,input.colorLayer!=0);
+  let roughness=select(clamp(material.g,.18,.98),.87,simple);
   let highlight=pow(max(0.0,dot(normal,halfVector)),mix(96.0,5.0,roughness));
-  let specular=mix(vec3f(.04),albedo,select(material.b,0.,input.colorLayer!=0))*highlight*(1.0-roughness)*.6;
-  var color=albedo*surfaceLight(normal)+specular;
+  let specular=mix(vec3f(.04),albedo,select(material.b,0.,simple))*highlight*(1.0-roughness)*.6;
+  var color=albedo*lightAt(normal, input.worldPosition)+specular*sunVisibility(input.worldPosition, n);
   color += wetSurfaceSheen(input.normal, input.worldPosition) * texel.rgb;
-  if (input.selected > 0.5) { color = mix(color, vec3f(1.0, 0.84, 0.40), 0.24); }
+  if (input.selected > 0.5) {
+    // At inspection distance keep the enamel, wood grain and national
+    // colours legible. Open the rim into a brass wash at strategic zoom.
+    let rim=pow(1.-clamp(abs(dot(n,view)),0.,1.),4.6);
+    let far=smoothstep(78.,341.,uniforms.interaction.y);
+    let edge=vec3f(1.,.693,.229)*(.101+.095*uniforms.lighting.x);
+    color+=edge*rim*(.81+.19*n.y);
+    color=mix(color,vec3f(1.,.815,.336),.189*far);
+  }
   return vec4f(pow(max(color,vec3f(0.0)),vec3f(1.0/2.2)), texel.a * input.alpha);
 }
 `;

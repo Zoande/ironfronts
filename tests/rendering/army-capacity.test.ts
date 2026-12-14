@@ -20,6 +20,7 @@ function present(count: number, withRangeRings: boolean) {
   const selector = { selectedArmyIds: new Set(withRangeRings ? ['army-0'] : []), selectedProvinceId: null, targetingMode: null };
   const setArmyMarkers = vi.fn();
   const renderer = {
+    clearGroundPose: () => true, vehicleGrade: () => [0, 0], sampleHeight: () => 0,
     manifest: { world: { width: 120_000, wrapX: false } }, camera: { distance: 1000 }, setArmyMarkers,
     setOrderRoutes: vi.fn(), setSelectedArmyCenter: vi.fn(), setCampaignVision: vi.fn(), setArtilleryTargets: vi.fn(),
     provinceIdAtWorld: () => 0, unitAnimationTime: 0, isWorldPointVisible: () => true, setFieldworks: vi.fn(), expandRoadRoute: () => [],
@@ -31,7 +32,8 @@ function present(count: number, withRangeRings: boolean) {
 
 describe('growing army presentation capacity', () => {
   it('keeps more than 1,024 armies selectable and more than 4,096 models visible', () => {
-    const [markers, count, picks, models, modelCount] = present(5_000, false);
+    const [markers, count, picks, models, modelCount, , designs] = present(5_000, false);
+    expect(designs[4999]).toBe(1);
     expect(count).toBe(5_000);
     expect(modelCount).toBe(5_000);
     expect(picks).toHaveLength(5_000);
@@ -62,7 +64,7 @@ describe('growing army presentation capacity', () => {
         expect(offset + (size ?? data.byteLength - dataOffset)).toBeLessThanOrEqual(buffer.size);
       }) },
     };
-    const camera = { revision: 1 };
+    const camera = { revision: 1, distance: 100 };
     const overlays = new ArmyOverlays(device as never, {} as never, camera as never, { width: 120_000, wrapX: false } as never, 'low');
     overlays.initialize();
     const [markers, count, picks, models, modelCount] = present(5_000, false);
@@ -78,4 +80,30 @@ describe('growing army presentation capacity', () => {
     expect(device.createBuffer).toHaveBeenCalledTimes(allocations);
     expect(overlays.modelCount).toBe(10);
   });
+});
+
+it('culls an inland ship at its river height even when the sea is below the camera',async()=>{
+  const {POSE_SIZE,SUPPORT}=await import('../../src/shaders/actor-support');
+  vi.stubGlobal('GPUBufferUsage',{STORAGE:1,COPY_DST:2,UNIFORM:4});
+  const device={
+    createBuffer:(descriptor:object)=>({...descriptor,destroy:vi.fn()}),
+    createBindGroup:vi.fn(),queue:{writeBuffer:vi.fn()},
+  };
+  const overlays=new ArmyOverlays(device as never,{} as never,{revision:1,distance:36} as never,
+    {width:1024,wrapX:false} as never,'low');
+  overlays.initialize();
+  const planes=new Float32Array(24);
+  planes.set([0,1,0,-33]);
+  const view={frustumPlanes:planes,chunkIntersectsView:()=>false};
+  const hull=Float32Array.of(60,40,0,5,1,1,0,0,0,0,0,0,60,40,0,0);
+  const pose=new Float32Array(POSE_SIZE);
+  const update=()=>{
+    overlays.setArmyMarkers(new Float32Array(),0,[],1,hull,1,undefined,undefined,pose);
+    overlays.updateVisibleUnitModels(view);
+    return Reflect.get(overlays,'landUnits').some((batch:{layer:{count:number}})=>batch.layer.count);
+  };
+  expect(update()).toBe(false);
+  pose[0]=SUPPORT.river;
+  pose[4]=pose[8]=42;
+  expect(update()).toBe(true);
 });

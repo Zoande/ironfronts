@@ -108,3 +108,25 @@ describe('mouse camera controls', () => {
     camera.detach();
   });
 });
+
+it('consumes a map touch once even if the order opens a control under the finger',async()=>{
+  const { WorldRenderer }=await import('../../src/rendering/renderer');
+  const viewport=new EventTarget();
+  vi.stubGlobal('window',viewport);
+  const canvas=new TestCanvas();
+  const r=new WorldRenderer(canvas as unknown as HTMLCanvasElement,undefined,'medium');
+  const controller=new AbortController();
+  const order=vi.fn(()=>true);
+  Reflect.set(r,'onMapClick',order);
+  Reflect.get(r,'attachInteraction').call(r,controller.signal);
+  const down=pointerEvent('pointerdown',1,64,284);
+  Object.defineProperty(down,'isPrimary',{value:true});
+  canvas.dispatchEvent(down);
+  viewport.dispatchEvent(pointerEvent('pointerup',1,64,284));
+  expect(order).toHaveBeenCalledTimes(1);
+  const touch=new Event('touchend',{cancelable:true});
+  canvas.dispatchEvent(touch);
+  expect(touch.defaultPrevented).toBe(true);
+  controller.abort();
+  expect(canvas.dispatchEvent(new Event('touchend',{cancelable:true}))).toBe(true);
+});

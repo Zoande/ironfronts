@@ -1,3 +1,6 @@
+import type { Design } from '../../unit-art/collection/catalog';
+import { runningGear } from './running-gear';
+import { footprint, overlaps } from '../../unit-art/scene/plots';
 import { wrappedDeltaX } from '../game/geometry';
 import type { GroundPoint } from './engagement-motion';
 
@@ -6,53 +9,188 @@ const CONTACTS: Readonly<Record<number, readonly [number,number]>> = {
   0:[.65,.55], 7:[.65,.55], 1:[2.9,5], 2:[3.4,5.1], 3:[2.7,4.3],
   4:[2.6,4.7], 6:[4.1,6], 8:[2.6,4], 13:[2.8,4.1], 17:[2.15,4.9],
 };
-export const contactSize=(kind:number)=>CONTACTS[kind] ?? CONTACTS[0];
+export function contactSize(kind: number, design?: Design, parked = false) {
+  const gear = runningGear(design);
+  return gear ? parked ? gear.parked : gear.body : CONTACTS[kind] ?? CONTACTS[0];
+}
 
-interface Obstacle extends GroundPoint { radius:number }
-const BUCKET=32;
+// Buckets store offsets into shared instance arrays. Avoid a second object
+// with copied coordinates for every tree in a whole campaign.
+interface ObstacleBatch {
+  records: Float32Array;
+  trees: boolean;
+  hidden?: Uint8Array;
+  cells: Map<number, number[]>;
+}
+const BUCKET = 32;
+const crownHeights = [5.85,5.7,7.78,6.01,6.9,6.84,5.4,3.12,0,0,6.45,2,0,7.1,7.85,0];
+const crownRadii = [2.52,1.75,1.84,2.83,.91,1.73,2.65,1.58,0,0,2.03,1.36,0,1.25,3.78,0];
 export class GroundClearance {
-  private obstacles=new Map<number,Obstacle[]>();
-  private columns:number;
-  constructor(private world:{width:number;height:number;wrapX:boolean},
-    private field:{width:number;height:number},private coast:Uint8Array,
-    trees:Float32Array,buildings:Float32Array){
-    this.columns=Math.ceil(world.width/BUCKET);
-    this.addObstacles(trees,true);
-    this.addObstacles(buildings,false);
+  private batches: ObstacleBatch[] = [];
+  private facilityBatch?: ObstacleBatch;
+  private columns: number;
+  constructor(private world: { width: number; height: number; wrapX: boolean },
+    private field: { width: number; height: number }, private coast: Uint8Array,
+    trees: Float32Array, buildings: Float32Array, hidden?: { trees: Uint8Array; buildings: Uint8Array }) {
+    this.columns = Math.ceil(world.width / BUCKET);
+    this.addObstacles(trees, true, hidden?.trees);
+    this.addObstacles(buildings, false, hidden?.buildings);
   }
 
-  addObstacles(records:Float32Array,isTree:boolean):void {
-    for(let i=0;i<records.length;i+=8){
-      const x=records[i],z=records[i+1];
-      // The tree crown can overhang the lane. Keep the trunk clear.
-      const footprint=records[i+7]===4?.739:.42;
-      const radius=isTree ? records[i+2]*.075 : Math.hypot(records[i+2],records[i+4])*footprint*.5;
-      const obstacle={x,z,radius};
-      const insert=(center:number)=>{
-        const left=Math.max(0,Math.floor((center-radius)/BUCKET));
-        const right=Math.min(this.columns-1,Math.floor((center+radius)/BUCKET));
-        for(let iz=Math.floor((z-radius)/BUCKET);iz<=Math.floor((z+radius)/BUCKET);iz++){
-          for(let ix=left;ix<=right;ix++){
-            const key=iz*this.columns+ix,bucket=this.obstacles.get(key);
-            if(bucket)bucket.push(obstacle);else this.obstacles.set(key,[obstacle]);
+  setFacilities(records: Float32Array): void {
+    if (this.facilityBatch) this.batches = this.batches.filter(batch => batch !== this.facilityBatch);
+    this.facilityBatch = this.addObstacles(records, false);
+  }
+
+  addObstacles(records: Float32Array, trees: boolean, hidden?: Uint8Array): ObstacleBatch {
+    const cells = new Map<number, number[]>();
+    const batch = { records, trees, hidden, cells };
+    this.batches.push(batch);
+    const insert = (i: number, x: number, z: number, rx: number, rz: number) => {
+      const left = Math.max(0, Math.floor((x - rx) / BUCKET));
+      const right = Math.min(this.columns - 1, Math.floor((x + rx) / BUCKET));
+      for (let iz = Math.floor((z - rz) / BUCKET); iz <= Math.floor((z + rz) / BUCKET); iz++) {
+        for (let ix = left; ix <= right; ix++) {
+          const key = iz * this.columns + ix, bucket = cells.get(key);
+          if (bucket) bucket.push(i);
+          else cells.set(key, [i]);
+        }
+      }
+    };
+    for (let i = 0; i < records.length; i += 8) {
+      const x = records[i], z = records[i + 1];
+      const species = records[i + 3];
+      if (trees && (species === 8 || species === 9 || species === 12 || species === 15)) continue;
+      const building = trees ? undefined : footprint(x, z, records[i + 2], records[i + 4], records[i + 5]);
+      const radius = trunkRadius(records, i);
+      const rx = building?.rx ?? radius, rz = building?.rz ?? radius;
+      insert(i, x, z, rx, rz);
+      if (this.world.wrapX && x - rx < 0) insert(i, x + this.world.width, z, rx, rz);
+      if (this.world.wrapX && x + rx >= this.world.width) insert(i, x - this.world.width, z, rx, rz);
+    }
+    return batch;
+  }
+
+  /** Highest disclosed surface inside a flight corridor. Use the same
+   * hidden masks as the model batches and never probe inactive plots. */
+  flightFloor(x:number,z:number,radius:number,terrain:(x:number,z:number)=>number, airfield?:{x:number;z:number}):number {
+    const { width, wrapX }=this.world;
+    if(wrapX)x=(x%width+width)%width;
+    let high=Math.max(.35,terrain(x,z));
+    const pad=radius+5;
+    const shift=x-pad<0?width:x+pad>=width?-width:0;
+    const bottom=Math.floor((z+pad)/BUCKET);
+    for(let copy=0;copy<(wrapX&&shift?2:1);copy++){
+      const left=Math.max(0,Math.floor((x+copy*shift-pad)/BUCKET));
+      const right=Math.min(this.columns-1,Math.floor((x+copy*shift+pad)/BUCKET));
+      for(let j=Math.floor((z-pad)/BUCKET);j<=bottom;j++)for(let i=left;i<=right;i++)for(const batch of this.batches){
+        const bucket=batch.cells.get(j*this.columns+i);
+        if(!bucket)continue;
+        const a=batch.records;
+        for(const n of bucket){
+          if(batch.hidden?.[n/8])continue;
+          const dx=wrapX?wrappedDeltaX(x,a[n],width):a[n]-x,dz=a[n+1]-z;
+          if(batch.trees) {
+            const species=a[n+3],scale=a[n+2];
+            const reach=radius+scale*(crownRadii[species]??2);
+            if(dx*dx+dz*dz>reach*reach)continue;
+            high=Math.max(high,terrain(a[n],a[n+1])+scale*a[n+5]*(crownHeights[species]??6));
+          } else {
+            if(batch===this.facilityBatch && airfield && a[n]===airfield.x && a[n+1]===airfield.z)continue;
+            const c=Math.cos(a[n+5]),s=Math.sin(a[n+5]);
+            const u=Math.max(0,Math.abs(dx*c+dz*s)-a[n+2]*.5);
+            const v=Math.max(0,Math.abs(dz*c-dx*s)-a[n+4]*.5);
+            if(u*u+v*v>radius*radius)continue;
+            high=Math.max(high,a[n+7]+a[n+3]+(batch===this.facilityBatch?4.7:2.22));
           }
         }
-      };
-      insert(x);
-      if(this.world.wrapX && x-radius<0)insert(x+this.world.width);
-      if(this.world.wrapX && x+radius>=this.world.width)insert(x-this.world.width);
+      }
     }
+    return high;
   }
 
-  clear(x:number,z:number,heading:number,kind:number,pad=0):boolean{
-    const [w,l]=contactSize(kind),a=w+pad,b=l+pad;
+  /** Short segment from the subject to the eye. Stay above the roof
+   * nearest the actor, including its eaves, instead of steering sideways
+   * at every house. The buildings and masks are the same ones as clear(). */
+  sightline(actor: { x:number; y:number; z:number }, dx:number, dz:number, terrain:(x:number,z:number)=>number):number {
+    const length=Math.hypot(dx,dz);
+    if(length<.1)return 0;
+    const fx=dx/length, fz=dz/length;
+    const {width,wrapX}=this.world;
+    const x=wrapX ? (actor.x%width+width)%width : actor.x, z=actor.z;
+    // Allow room for the shoulders and a little anticipation at street corners.
+    const minX=x+Math.min(0,dx)-5,maxX=x+Math.max(0,dx)+5;
+    const top=Math.floor((z+Math.min(0,dz)-5)/BUCKET);
+    const bottom=Math.floor((z+Math.max(0,dz)+5)/BUCKET);
+    let pitch=0;
+    const shift=minX<0?width:maxX>width?-width:0;
+    for(let copy=0;copy<(wrapX&&shift?2:1);copy++){
+      const left=Math.max(0,Math.floor((minX+copy*shift)/BUCKET));
+      const right=Math.min(this.columns-1,Math.floor((maxX+copy*shift)/BUCKET));
+      for(let j=top;j<=bottom;j++)for(let i=left;i<=right;i++)for(const batch of this.batches){
+        const bucket=batch.cells.get(j*this.columns+i);
+        if(!bucket)continue;
+        const r=batch.records;
+        for(const n of bucket){
+          if(batch.hidden?.[n/8])continue;
+          const u=wrapX?wrappedDeltaX(x,r[n],width):r[n]-x,v=r[n+1]-z;
+          let d:number, roof:number;
+          if(batch.trees){
+            const species=r[n+3],size=r[n+2];
+            const radius=(crownRadii[species]??2)*size+.91;
+            const cross=u*fz-v*fx;
+            d=u*fx+v*fz;
+            if(d<1 || d>length+radius || Math.abs(cross)>radius)continue;
+            d-=.53*Math.sqrt(radius*radius-cross*cross);
+            roof=terrain(r[n],r[n+1])+(crownHeights[species]??6)*size*r[n+5];
+          } else {
+            const c=Math.cos(r[n+5]),s=Math.sin(r[n+5]);
+            const w=r[n+2]*.5;
+            let l=r[n+4]*.5;
+            const a=u*c+v*s;
+            let b=v*c-u*s;
+            // Both flight facilities share a 52-unit frontage. Only the
+            // strip behind the apron holds tall hangars and a tower.
+            if(batch===this.facilityBatch && w>2*l) {
+              b-=w*6.92/26;
+              l=w*4.29/26;
+            }
+            // Skip the current apron or harbor. Its occupied footprint also
+            // includes runways, empty yards and the gap between the cranes.
+            if(Math.abs(a)<=w && Math.abs(b)<=l)continue;
+            const f=fx*c+fz*s || .000001,g=fz*c-fx*s || .000001;
+            const nearX=a/f-(w+1.15)/Math.abs(f),nearZ=b/g-(l+1.15)/Math.abs(g);
+            const farX=a/f+(w+1.15)/Math.abs(f),farZ=b/g+(l+1.15)/Math.abs(g);
+            d=Math.max(nearX,nearZ);
+            if(Math.min(farX,farZ,length)<Math.max(.5,d))continue;
+            roof=r[n+7]+r[n+3]+1.78;
+          }
+          if(roof>actor.y) pitch=Math.max(pitch,Math.atan2(roof-actor.y+.84,Math.max(2.5,d)));
+        }
+      }
+    }
+    return Math.min(1.09,pitch);
+  }
+
+  clear(x:number,z:number,heading:number,kind:number,pad=0,design?: Design,parked=false):boolean{
+    const [w,l]=contactSize(kind,design,parked);
+    return this.clearRect(x,z,heading,w+pad,l+pad,true);
+  }
+
+  /** The footprint of a pier can span water. Its piles and lane must
+   * still avoid the same buildings and trunks as a vehicle on a road. */
+  clearDeck(x:number,z:number,heading:number,halfWidth:number,halfLength:number):boolean {
+    return this.clearRect(x,z,heading,halfWidth,halfLength,false);
+  }
+
+  private clearRect(x:number,z:number,heading:number,a:number,b:number,dry:boolean):boolean {
     const c=Math.cos(heading),s=Math.sin(heading);
     const rx=Math.abs(c)*a+Math.abs(s)*b,rz=Math.abs(s)*a+Math.abs(c)*b;
     const world=this.world;
     if(z-rz<0||z+rz>=world.height||(!world.wrapX&&(x-rx<0||x+rx>=world.width)))return false;
     x=((x%world.width)+world.width)%world.width;
     const pw=world.width/this.field.width,ph=world.height/this.field.height;
-    for(let j=Math.floor((z-rz)/ph);j<=Math.floor((z+rz)/ph);j++){
+    if(dry)for(let j=Math.floor((z-rz)/ph);j<=Math.floor((z+rz)/ph);j++){
       for(let i=Math.floor((x-rx)/pw);i<=Math.floor((x+rx)/pw);i++){
         const ix=(i+this.field.width)%this.field.width;
         if(this.coast[2*(j*this.field.width+ix)]>=128)continue;
@@ -61,21 +199,40 @@ export class GroundClearance {
            Math.abs(dx*s-dz*c)<=b+(pw*Math.abs(s)+ph*Math.abs(c))*.5)return false;
       }
     }
-    // Query wrapped bounds separately since the final bucket can be narrower.
-    for(const shift of [0,x-rx<0?world.width:x+rx>=world.width?-world.width:0]){
-      for(let j=Math.floor((z-rz)/BUCKET);j<=Math.floor((z+rz)/BUCKET);j++){
-        for(let i=Math.max(0,Math.floor((x+shift-rx)/BUCKET));i<=Math.min(this.columns-1,Math.floor((x+shift+rx)/BUCKET));i++){
-          for(const obstacle of this.obstacles.get(j*this.columns+i) ?? []){
-            const dx=world.wrapX?wrappedDeltaX(x,obstacle.x,world.width):obstacle.x-x,dz=obstacle.z-z;
-            const right=Math.max(0,Math.abs(dx*c+dz*s)-a),forward=Math.max(0,Math.abs(dx*s-dz*c)-b);
-            if(right*right+forward*forward<=obstacle.radius*obstacle.radius)return false;
+    // Query wrapped bounds separately since the last bucket can be narrower.
+    const unit = footprint(x, z, a * 2, b * 2, heading);
+    const shift = x - rx < 0 ? world.width : x + rx >= world.width ? -world.width : 0;
+    for (let k = 0; k < (world.wrapX && shift ? 2 : 1); k++) {
+      const center = x + k * shift;
+      const left = Math.max(0, Math.floor((center - rx) / BUCKET));
+      const right = Math.min(this.columns - 1, Math.floor((center + rx) / BUCKET));
+      for (let j = Math.floor((z - rz) / BUCKET); j <= Math.floor((z + rz) / BUCKET); j++) {
+        for (let i = left; i <= right; i++) {
+          for (const batch of this.batches) {
+            const bucket = batch.cells.get(j * this.columns + i);
+            if (!bucket) continue;
+            const r = batch.records;
+            for (const n of bucket) {
+              if (batch.hidden?.[n / 8]) continue;
+              const dx = world.wrapX ? wrappedDeltaX(x, r[n], world.width) : r[n] - x;
+              const dz = r[n + 1] - z;
+              if (batch.trees) {
+                const side = Math.max(0, Math.abs(dx * c + dz * s) - a);
+                const fore = Math.max(0, Math.abs(dz * c - dx * s) - b);
+                const radius = trunkRadius(r, n);
+                if (side * side + fore * fore <= radius * radius) return false;
+              } else if (overlaps(unit, footprint(r[n], r[n + 1], r[n + 2], r[n + 4], r[n + 5]), 0, dx, dz)) return false;
+            }
           }
         }
       }
-      if(shift===0 && x-rx>=0 && x+rx<world.width)break;
     }
     return true;
   }
+}
+
+function trunkRadius(records: Float32Array, i: number): number {
+  return records[i + 3] === 11 ? records[i + 2] * 1.36 : Math.min(0.75, records[i + 2] * 0.23);
 }
 
 export type ClearPose=(x:number,z:number,heading:number,pad:number)=>boolean;
@@ -157,15 +314,25 @@ export class GroundMotion {
   private detours=new Map<string,GroundPose[]>();
   private lastSearch=new Map<string,number>();
   private searches=0;
-  rebase(key:string,pose:GroundPose,now:number):void{
-    this.legs.set(key,{start:pose,end:pose,at:now,duration:LEG_SECONDS});
+  current(key:string,now:number):GroundPose|undefined{
+    const leg=this.legs.get(key);
+    if(!leg)return;
+    const age=now-leg.at;
+    if(age<0 || age>1.55) {
+      this.legs.delete(key);this.detours.delete(key);this.lastSearch.delete(key);
+      return;
+    }
+    return poseAt(leg,age);
+  }
+  rebase(key:string,pose:GroundPose,now:number,end=pose,duration=LEG_SECONDS):void{
+    this.legs.set(key,{start:pose,end,at:now,duration});
     this.detours.delete(key);
   }
   beginSync():void {this.searches=0;}
   follow(key:string,initial:GroundPose,target:GroundPose|undefined,now:number,width:number,speed:number,kind:number,
-    clear:ClearPose):GroundLeg|undefined {
-    const old=this.legs.get(key);
-    const start=old?poseAt(old,now-old.at):initial;
+    clear:ClearPose,design?: Design,parked=false):GroundLeg|undefined {
+    const old=this.current(key,now);
+    const start=old??initial;
     if(!old&&!target)return;
     if(!target)this.detours.delete(key);
     target??=start;
@@ -182,7 +349,7 @@ export class GroundMotion {
     const facing=wheeled && length>2.5
       ? target.heading+angleDelta(target.heading,bearing)*Math.min(1,(length-2.5)/4)
       : target.heading;
-    const radius=Math.hypot(...contactSize(kind));
+    const radius=Math.hypot(...contactSize(kind,design,parked));
     const leg={start,end:start,at:now,duration:LEG_SECONDS};
     const accept=()=>sweptClear(leg,radius,clear);
     const followDetour=(plan:GroundPose[])=>{

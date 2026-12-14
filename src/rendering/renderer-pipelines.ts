@@ -1,9 +1,11 @@
+import type { SunPipelines } from './sun-shadows';
+import { foliageCasterWgsl } from '../shaders/foliage';
 import { landShadowShader } from '../shaders/land-shadows';
 import { artilleryTargetShader } from '../shaders/artillery-targets';
 import { mapReferenceMarkerShader } from '../shaders/map-reference-markers';
 import {
   armyMarkerShader, armyModelShader, cityLightShader, combatEffectShader, countryLabelShader, landModelShader, infrastructureShader,
-  lineShader, mapMarkerShader, polarCapShader, propShader, rainShader, terrainShader, waterShader, waterwayShader,
+  lineShader, mapMarkerShader, meadowShader, polarCapShader, propShader, rainShader, townLifeShader, skyShader, terrainShader, waterShader, waterwayShader,
 } from '../shaders';
 
 export interface RendererLayouts {
@@ -16,7 +18,10 @@ export interface RendererLayouts {
 }
 
 export interface RendererPipelines {
+  sun: SunPipelines;
   terrain: GPURenderPipeline;
+  sky: GPURenderPipeline;
+  meadow: GPURenderPipeline;
   polarCaps: GPURenderPipeline;
   water: GPURenderPipeline;
   waterways: GPURenderPipeline;
@@ -24,6 +29,7 @@ export interface RendererPipelines {
   props: GPURenderPipeline;
   cityLights: GPURenderPipeline;
   rain: GPURenderPipeline;
+  townLife: GPURenderPipeline;
   lines: GPURenderPipeline;
   artilleryTargets: GPURenderPipeline;
   mapMarkers: GPURenderPipeline;
@@ -46,12 +52,14 @@ export function createRendererLayouts(device: GPUDevice): RendererLayouts {
       { binding: 1, visibility: GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT, texture: { sampleType: 'unfilterable-float' } },
       { binding: 2, visibility: GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT, texture: { sampleType: 'uint' } },
       { binding: 3, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'uint' } },
-      { binding: 4, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'float', viewDimension: '2d-array' } },
+      { binding: 4, visibility: GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT, texture: { sampleType: 'float', viewDimension: '2d-array' } },
       { binding: 5, visibility: GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT, sampler: { type: 'filtering' } },
       { binding: 6, visibility: GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT, texture: { sampleType: 'float' } },
       { binding: 7, visibility: GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT, texture: { sampleType: 'float' } },
-      { binding: 8, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'float' } },
-      { binding: 9, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'float', viewDimension: '2d-array' } },
+      { binding: 8, visibility: GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT, texture: { sampleType: 'float' } },
+      { binding: 9, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'depth' } },
+      { binding: 19, visibility: GPUShaderStage.FRAGMENT, sampler: { type: 'comparison' } },
+      { binding: 20, visibility: GPUShaderStage.FRAGMENT, buffer: { type: 'uniform' } },
       { binding: 10, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'float' } },
       { binding: 11, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'float' } },
       { binding: 12, visibility: GPUShaderStage.VERTEX, buffer: { type: 'read-only-storage' } },
@@ -59,7 +67,6 @@ export function createRendererLayouts(device: GPUDevice): RendererLayouts {
       { binding: 14, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'float' } },
       { binding: 15, visibility: GPUShaderStage.FRAGMENT, sampler: { type: 'filtering' } },
       { binding: 16, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'float' } },
-      { binding: 17, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'float' } },
       { binding: 18, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'float' } },
     ],
   });
@@ -122,7 +129,21 @@ export function createRendererPipelines(
   const countryLabelModule = device.createShaderModule({ label: 'country label shader', code: countryLabelShader });
   const commonLayout = device.createPipelineLayout({ bindGroupLayouts: [layouts.common] });
 
-  const terrain = device.createRenderPipeline({
+  // The two passes share vertex descriptors. A change to a skin, pose,
+  // footprint or LOD can never leave a mismatched proxy in the sun map.
+  const casters = {} as SunPipelines;
+  const withSun = (kind: keyof SunPipelines, desc: GPURenderPipelineDescriptor, cutout?: string) => {
+    const module = cutout ? device.createShaderModule({ label: kind + ' caster mask', code: cutout }) : undefined;
+    casters[kind] = device.createRenderPipeline({
+      label: kind + ' sun depth', layout: desc.layout, vertex: desc.vertex,
+      primitive: desc.primitive,
+      depthStencil: { ...depthStencil, depthBias: 2, depthBiasSlopeScale: 1.6 },
+      fragment: module ? { module, entryPoint: 'shadow', targets: [] } : undefined,
+    });
+    return device.createRenderPipeline(desc);
+  };
+
+  const terrain = withSun('terrain', {
     label: 'terrain pipeline', layout: commonLayout,
     vertex: { module: terrainModule, entryPoint: 'terrainVertex', buffers: [{ arrayStride: 12, attributes: [
       { shaderLocation: 0, offset: 0, format: 'float32x2' }, { shaderLocation: 1, offset: 8, format: 'float32' },
@@ -156,7 +177,7 @@ export function createRendererPipelines(
     fragment: { module: waterwayModule, entryPoint: 'waterwayFragment', targets: [{ format, blend: alphaBlend }] },
     primitive: { topology: 'triangle-list', cullMode: 'none' }, depthStencil,
   });
-  const infrastructure = device.createRenderPipeline({
+  const infrastructure = withSun('infrastructure', {
     label: 'terrain-draped roads pipeline', layout: commonLayout,
     vertex: { module: infrastructureModule, entryPoint: 'infrastructureVertex', buffers: [{ arrayStride: 36, attributes: [
       { shaderLocation: 0, offset: 0, format: 'float32x3' }, { shaderLocation: 1, offset: 12, format: 'float32x3' },
@@ -164,8 +185,24 @@ export function createRendererPipelines(
     ] }] },
     fragment: { module: infrastructureModule, entryPoint: 'infrastructureFragment', targets: [{ format, blend: alphaBlend }] },
     primitive: { topology: 'triangle-list', cullMode: 'none' }, depthStencil,
+  }, `@fragment fn shadow(@location(3) @interpolate(flat) kind: f32) { if (kind < 1.5) { discard; } }`);
+  const skyModule=device.createShaderModule({label:'cloud deck shader',code:skyShader});
+  const sky=device.createRenderPipeline({
+    label:'sky behind campaign',layout:commonLayout,
+    vertex:{module:skyModule,entryPoint:'skyVertex'},
+    fragment:{module:skyModule,entryPoint:'skyFragment',targets:[{format}]},
+    primitive:{topology:'triangle-list',cullMode:'none'},
+    depthStencil:{format:'depth24plus',depthWriteEnabled:false,depthCompare:'less-equal'},
   });
-  const props = device.createRenderPipeline({
+  const grass = device.createShaderModule({ label:'meadow shader', code:meadowShader });
+  const meadow = device.createRenderPipeline({
+    label: 'grass, crops and field edges', layout:commonLayout,
+    vertex:{module:grass,entryPoint:'growth',buffers:[{arrayStride:16,stepMode:'instance',
+      attributes:[{shaderLocation:0,offset:0,format:'float32x4'}]}]},
+    fragment:{module:grass,entryPoint:'blade',targets:[{format, blend:alphaBlend}]},
+    primitive:{topology:'triangle-list',cullMode:'none'},depthStencil,
+  });
+  const props = withSun('props', {
     label: 'world props pipeline', layout: device.createPipelineLayout({ bindGroupLayouts: [layouts.common, layouts.instances] }),
     vertex: { module: propModule, entryPoint: 'propVertex', buffers: [{ arrayStride: 28, attributes: [
       { shaderLocation: 0, offset: 0, format: 'float32x3' }, { shaderLocation: 1, offset: 12, format: 'float32x3' },
@@ -173,12 +210,22 @@ export function createRendererPipelines(
     ] }] },
     fragment: { module: propModule, entryPoint: 'propFragment', targets: [{ format, blend: alphaBlend }] },
     primitive: { topology: 'triangle-list', cullMode: 'back' }, depthStencil,
-  });
+  }, foliageCasterWgsl);
   const cityLights = device.createRenderPipeline({
     label: 'strategic city lights pipeline',
     layout: device.createPipelineLayout({ bindGroupLayouts: [layouts.common, layouts.instances] }),
     vertex: { module: cityLightModule, entryPoint: 'cityLightVertex' },
     fragment: { module: cityLightModule, entryPoint: 'cityLightFragment', targets: [{ format, blend: alphaBlend }] },
+    primitive: { topology: 'triangle-list', cullMode: 'none' },
+    depthStencil: { format: 'depth24plus', depthWriteEnabled: false, depthCompare: 'less-equal' },
+  });
+  const life = device.createShaderModule({ label: 'town life', code: townLifeShader });
+  const townLife = device.createRenderPipeline({
+    label: 'chimneys and seabirds', layout: commonLayout,
+    vertex: { module: life, entryPoint: 'lifeVertex', buffers: [{ arrayStride: 32, stepMode: 'instance', attributes: [
+      { shaderLocation: 0, offset: 0, format: 'float32x4' }, { shaderLocation: 1, offset: 16, format: 'float32x4' },
+    ] }] },
+    fragment: { module: life, entryPoint: 'lifeFragment', targets: [{ format, blend: alphaBlend }] },
     primitive: { topology: 'triangle-list', cullMode: 'none' },
     depthStencil: { format: 'depth24plus', depthWriteEnabled: false, depthCompare: 'less-equal' },
   });
@@ -230,14 +277,14 @@ export function createRendererPipelines(
     depthStencil: { format: 'depth24plus', depthWriteEnabled: false, depthCompare: 'always' },
   });
   const armyModelModule = device.createShaderModule({ label: 'procedural army model shader', code: armyModelShader });
-  const armyModels = device.createRenderPipeline({
+  const armyModels = withSun('armyModels', {
     label: 'close-range army models pipeline',
     layout: device.createPipelineLayout({ bindGroupLayouts: [layouts.common, layouts.lines] }),
     vertex: { module: armyModelModule, entryPoint: 'armyModelVertex' },
     fragment: { module: armyModelModule, entryPoint: 'armyModelFragment', targets: [{ format, blend: alphaBlend }] },
     primitive: { topology: 'triangle-list', cullMode: 'none' },
     depthStencil: { format: 'depth24plus', depthWriteEnabled: true, depthCompare: 'less-equal' },
-  });
+  }, `@fragment fn shadow(@location(2) alpha: f32) { if (alpha < 0.25) { discard; } }`);
   const landShadowModule=device.createShaderModule({label:'land contact shadows',code:landShadowShader});
   const landShadows=device.createRenderPipeline({label:'land contact shadow pipeline',
     layout:device.createPipelineLayout({bindGroupLayouts:[layouts.common,layouts.lines]}),
@@ -247,7 +294,7 @@ export function createRendererPipelines(
     depthStencil:{format:'depth24plus',depthWriteEnabled:false,depthCompare:'less-equal'},
   });
   const landModelModule = device.createShaderModule({ label: 'skinned land model shader', code: landModelShader });
-  const landModels = device.createRenderPipeline({
+  const landModels = withSun('landModels', {
     label: 'skinned land models pipeline',
     layout: device.createPipelineLayout({ bindGroupLayouts: [layouts.common, layouts.lines, layouts.landModel] }),
     vertex: {
@@ -256,15 +303,16 @@ export function createRendererPipelines(
       buffers: [
         { arrayStride: 12, attributes: [{ shaderLocation: 0, offset: 0, format: 'float32x3' }] },
         { arrayStride: 12, attributes: [{ shaderLocation: 1, offset: 0, format: 'float32x3' }] },
-        { arrayStride: 8, attributes: [{ shaderLocation: 2, offset: 0, format: 'float32x2' }] },
+        { arrayStride: 4, attributes: [{ shaderLocation: 2, offset: 0, format: 'unorm16x2' }] },
         { arrayStride: 4, attributes: [{ shaderLocation: 3, offset: 0, format: 'uint8x4' }] },
-        { arrayStride: 16, attributes: [{ shaderLocation: 4, offset: 0, format: 'float32x4' }] },
+        { arrayStride: 4, attributes: [{ shaderLocation: 4, offset: 0, format: 'unorm8x4' }] },
+        { arrayStride: 4, attributes: [{ shaderLocation: 5, offset: 0, format: 'unorm8x4' }] },
       ],
     },
     fragment: { module: landModelModule, entryPoint: 'landModelFragment', targets: [{ format, blend: alphaBlend }] },
     primitive: { topology: 'triangle-list', cullMode: 'none' },
     depthStencil: { format: 'depth24plus', depthWriteEnabled: true, depthCompare: 'less-equal' },
-  });
+  }, `@fragment fn shadow(@location(3) alpha: f32, @location(8) hatch: f32) { if (alpha < 0.25 || hatch < 0.) { discard; } }`);
   const armyKindCounts = device.createRenderPipeline({
     label: 'close-range army kind count pipeline',
     layout: device.createPipelineLayout({ bindGroupLayouts: [layouts.common, layouts.lines] }),
@@ -296,10 +344,10 @@ export function createRendererPipelines(
     vertex: { module: countryLabelModule, entryPoint: 'countryLabelVertex' },
     fragment: { module: countryLabelModule, entryPoint: 'countryLabelFragment', targets: [{ format, blend: alphaBlend }] },
     primitive: { topology: 'triangle-list', cullMode: 'none' },
-    depthStencil: { format: 'depth24plus', depthWriteEnabled: false, depthCompare: 'less-equal' },
+    depthStencil: { format: 'depth24plus', depthWriteEnabled: false, depthCompare: 'always' },
   });
   return {
-    terrain, polarCaps, water, waterways, infrastructure, props, cityLights, rain, lines, artilleryTargets, mapMarkers, mapReferences, armyMarkers,
+    sun: casters, terrain, sky, meadow, polarCaps, water, waterways, infrastructure, props, cityLights, rain, townLife, lines, artilleryTargets, mapMarkers, mapReferences, armyMarkers,
     armyComposition, armyModels, landModels, landShadows, armyKindCounts, combatEffects,
     countryLabels,
   };

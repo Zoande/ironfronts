@@ -3,7 +3,7 @@ import type { CountryLabelGlyph } from '../../src/country-labels/atlas';
 import {
   LABEL_GLYPH_STRIDE, LABEL_TERRAIN_HEIGHT_OFFSET, layoutCountryLabel,
   layoutCountryLabelWithinTerritory, MAX_LABEL_WORLD_HEIGHT, MAX_LABEL_WORLD_WIDTH,
-  placeCountryLabelOnTerrain, type CountryLabelMetrics,
+  placeCountryLabelOnTerrain, reverseLabel, type CountryLabelMetrics,
 } from '../../src/country-labels/layout';
 import type { CountryAnchor } from '../../src/country-labels/topology';
 import { isValidCountryLabelPoint } from '../../src/country-labels/territory';
@@ -131,4 +131,22 @@ describe('country label layout', () => {
     );
     expect(data).toHaveLength(0);
   });
+});
+
+it('preserves the geographic arc and full letter order through a half turn',()=>{
+  let reversed:Float32Array | undefined;
+  const forward=layoutCountryLabelWithinTerritory('ABCDEF',anchor(),metrics,[{x:500,z:300}],
+    (x,z)=>Math.abs(x-500)<320 && Math.abs(z-300)<110,8,data=>{reversed=data;});
+  expect(reversed?.length).toBe(6*LABEL_GLYPH_STRIDE);
+  for(let i=0;i<forward.length;i+=LABEL_GLYPH_STRIDE) {
+    const j=forward.length-LABEL_GLYPH_STRIDE-i;
+    expect(reversed![j]).toBeCloseTo(forward[i]);
+    expect(reversed![j+1]).toBeCloseTo(forward[i+1]);
+    expect(reversed![j+2]).toBeCloseTo(-forward[i+2]);
+  }
+  expect(reverseLabel(1,0,1,0)).toBe(false);
+  expect(reverseLabel(1,0,-1,0)).toBe(true);
+  expect(reverseLabel(1,0,-.01,1,false)).toBe(false);
+  expect(reverseLabel(1,0,.01,1,true)).toBe(true);
+  expect(reverseLabel(1,0,.12,1,true)).toBe(false);
 });

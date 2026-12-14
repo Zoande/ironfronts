@@ -40,6 +40,68 @@ fn polarIceAmount(mapX: f32, progress: f32, side: f32) -> f32 {
   return shelf * smoothstep(0.09, 0.18, progress);
 }
 
+// First and second neighbours define a cracked sheet. Quantize the cell
+// count, not the sample location, so the scattered floes join across X.
+fn floes(uv:vec2f, count:f32) -> vec3f {
+  let cell = floor(uv);
+  let frac = fract(uv);
+  var first = 8.;
+  var second = 8.;
+  var paint = .5;
+  for (var j=-1; j<=1; j++) {
+    for (var i=-1; i<=1; i++) {
+      let offset = vec2f(f32(i),f32(j));
+      let q = cell+offset;
+      let key = vec2f(q.x-floor(q.x/count)*count,q.y);
+      let h = fract(vec3f(key.xyx)*vec3f(.1031,.1030,.0973));
+      let g = h + dot(h, h.yxz + 33.33);
+      let random = fract((g.xxy+g.yzz)*g.zyx);
+      let delta = offset + .145 + random.xy * .71 - frac;
+      let r = dot(delta,delta);
+      if (r<first) {
+        second = first;
+        first = r;
+        paint = random.z;
+      } else {
+        second = min(second,r);
+      }
+    }
+  }
+  return vec3f(sqrt(second)-sqrt(first),paint,sqrt(first));
+}
+
+fn packColor(input:PolarCapOutput, water:vec3f, ice:f32) -> vec3f {
+  let pos = vec2f(input.mapX, input.progress*POLAR_CAP_DEPTH + input.side * 1948.);
+  let radius = texelFootprint(input.worldPosition);
+  let grain = detailMap(marineUv(pos,vec2f(.42,.91),190.),12,190.,radius)-.5;
+  let cove = detailMap(marineUv(pos,vec2f(.89,-.46),535.),9,535.,max(5.,radius))-.5;
+  let current = pos + vec2f(75.,49.) * cove.xy + vec2f(12.,17.) * grain.rg;
+  let count = round(uniforms.map.x / 129.);
+  let cells = floes(current * vec2f(count/uniforms.map.x, .011), count);
+  let scale = clamp(radius*.011, .012, .225);
+  let threshold = smoothstep(.072,.245,input.progress + .152*cove.b + .087*cove.x + .028*grain.r);
+  let shelf = clamp(.75*ice + .43*threshold + .88*cove.g + .19*grain.g,0.,1.);
+  let pack = smoothstep(.308 - scale*.75,.448 + scale*.75, shelf + .42*(cells.y-.5));
+  let squeeze = mix(.207,.006,smoothstep(.22,.96,shelf));
+  let fracture = cells.x + grain.g * .072;
+  let gap = smoothstep(squeeze-scale,squeeze+scale,fracture);
+  let lip = smoothstep(squeeze+.061-scale,squeeze+.105+scale,fracture);
+  let snow = smoothstep(.21,.93,shelf + .42*grain.y + .26*cove.b - .33*cells.z);
+  let glacier = mix(vec3f(.229,.517,.63),vec3f(.715,.825,.858),snow);
+  var top = glacier * (.878 + .179*cells.y + .13*grain.z);
+  top += (.113+snow*.026)*(1.-lip)*gap;
+  let face = mix(vec3f(.118,.355,.458),top,gap);
+  let sheet = mix(face,top,smoothstep(.85,1.,shelf)*.61);
+  let scatter = smoothstep(.81,.985,cells.y) * smoothstep(.014,.177,shelf) * (1.-pack);
+  let coverage = max(pack,scatter*.84) * smoothstep(.049,.109,input.progress);
+  let mask = max(coverage*(.865*gap+.135),.768*smoothstep(.814,1.,shelf));
+  let bevel = vec3f(.58*grain.g,1.,.51*grain.r);
+  let light = surfaceLight(normalize(bevel));
+  let reflection = mix(water, vec3f(.093,.344,.403)*light, .23*threshold+.54*coverage*(1.-gap));
+  let drift = mix(reflection,sheet*light,mask);
+  return mix(water,drift,smoothstep(.049,.112,input.progress));
+}
+
 @vertex
 fn polarCapVertex(input: PolarCapInput, @builtin(instance_index) instanceIndex: u32) -> PolarCapOutput {
   let copyIndex = instanceIndex % 3u;
@@ -54,7 +116,8 @@ fn polarCapVertex(input: PolarCapInput, @builtin(instance_index) instanceIndex: 
   // prevent a raster crack between independently tessellated meshes.
   let worldZ = boundaryZ + direction * (input.grid.y * POLAR_CAP_DEPTH - 8.0);
   let ice = polarIceAmount(mapX, input.grid.y, side);
-  let reliefNoise = valueNoise(vec2f(mapX / 185.0 + side * 17.0, input.grid.y * 21.0));
+  let longitude = input.grid.x*TAU;
+  let reliefNoise = valueNoise(vec2f(cos(longitude),sin(longitude))*11.72 + vec2f(side * 17.0, input.grid.y * 21.0));
   let iceHeight = 2.2 + ice * (6.0 + reliefNoise * 13.0) * smoothstep(0.02, 0.22, input.grid.y);
   let boundaryUv = vec2f(input.grid.x, select(0.0, 0.999999, sideIndex == 1u));
   let deepWaterBlend = smoothstep(0.0, 0.12, input.grid.y);
@@ -81,18 +144,11 @@ fn polarCapFragment(input: PolarCapOutput) -> @location(0) vec4f {
   let shoreline = mix(bankAt(boundaryUv), 0.0, deepWaterBlend);
   let water = waterSurfaceColor(input.worldPosition, waterDepth, shoreline, 0.0, vec2f(0.0));
 
-  // Grain and crevasse noise were sampled at 31 and 16 world units - finer
-  // than a screen pixel at overview zoom, so the ice cap read as salt-and-
-  // pepper static. Widen both to feature scale so they show as broad shading
-  // and occasional cracks instead of per-pixel noise.
-  let iceGrain = valueNoise(input.worldPosition.xz / 96.0 + vec2f(input.side * 11.0, 0.0));
-  let broadIce = valueNoise(input.worldPosition.xz / 230.0 + vec2f(0.0, input.side * 9.0));
-  let crevasse = smoothstep(0.74, 0.93, valueNoise(input.worldPosition.xz / 150.0));
-  var iceColor = mix(vec3f(0.57, 0.72, 0.76), vec3f(0.88, 0.93, 0.92), broadIce * 0.72 + iceGrain * 0.18);
-  iceColor = mix(iceColor, vec3f(0.32, 0.54, 0.63), crevasse * 0.24);
-  let iceLight = surfaceLight(vec3f(0.0, 1.0, 0.0));
-  var color = mix(water, iceColor * iceLight, ice);
-  color = mix(color, color * vec3f(0.74, 0.80, 0.83), uniforms.weather.x * 0.30);
+  var color = water;
+  if (input.progress > .049) {
+    color = packColor(input,water,ice);
+    color *= mix(vec3f(1.),vec3f(.74,.80,.83),uniforms.weather.x*.30*ice);
+  }
 
   color = applyOceanDistanceFog(color, input.worldPosition);
   let polarFog = smoothstep(0.62, 0.995, input.progress);

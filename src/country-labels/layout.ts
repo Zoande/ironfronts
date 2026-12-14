@@ -119,6 +119,7 @@ export function layoutCountryLabelWithinTerritory(
   candidates: CountryLabelCandidate[],
   ownsPoint: (x: number, z: number) => boolean,
   sampleSpacing = 8,
+  onReverse?: (reverse:Float32Array)=>void,
 ): Float32Array {
   const sizeSteps = [1, 0.88, 0.76, 0.64, 0.52, 0.42, 0.34, 0.27, 0.21, 0.16, 0.12];
   const nudge = sampleSpacing * 2;
@@ -137,7 +138,17 @@ export function layoutCountryLabelWithinTerritory(
         // both bows and a straight baseline before shrinking the name.
         for (const curveDirection of [1, -1, 0]) {
           const data = layoutCountryLabel(name, { ...anchor, x, z }, atlas, size, curveDirection);
-          if (data.length && glyphsStayWithinTerritory(data, ownsPoint, sampleSpacing)) return data;
+          if (!data.length || !glyphsStayWithinTerritory(data, ownsPoint, sampleSpacing)) continue;
+          if (onReverse) {
+            // Preserve the geographic arc and the letter order through a
+            // half turn. Different glyph advances give the reverse layout
+            // its own ink bounds, so fit both before accepting the anchor.
+            const reverse=layoutCountryLabel(name, { ...anchor, x, z, axisX:-anchor.axisX, axisZ:-anchor.axisZ },
+              atlas,size,-curveDirection);
+            if(!glyphsStayWithinTerritory(reverse,ownsPoint,sampleSpacing))continue;
+            onReverse(reverse);
+          }
+          return data;
         }
       }
     }
@@ -216,4 +227,14 @@ function glyphsStayWithinTerritory(
     }
   }
   return true;
+}
+
+
+/** Establish one reading direction for the whole run. Retain the previous
+ * choice through a small cone around vertical to avoid flicker on touch. */
+export function reverseLabel(axisX:number,axisZ:number,rightX:number,rightZ:number,previous?:boolean) {
+  const facing=axisX*rightX+axisZ*rightZ;
+  if(previous!==undefined && Math.abs(facing)<.085*Math.hypot(rightX,rightZ))return previous;
+  if(Math.abs(facing)<1e-8)return axisZ*rightX-axisX*rightZ>0;
+  return facing<0;
 }

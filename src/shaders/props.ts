@@ -1,19 +1,8 @@
+import { foliageWgsl } from './foliage';
 import { commonWgsl } from './common';
+import { M, sceneryPalette } from './scenery-materials';
 
-export const propShader = commonWgsl + /* wgsl */ `
-// Map-scale prop sizing. The world buffers were baked when props read larger;
-// rather than force a full world rebuild these bring towns and forests down to a
-// strategic-map scale. Footprint is trimmed harder than height so a town still
-// has a silhouette. Nothing gameplay reads these (no picking, no road/army
-// height) — terrain height stays the shared authoritative path.
-// Trimmed again (0.60 -> 0.42 footprint, 0.72 -> 0.52 height): at strategic
-// zoom a town should read as a small dense cluster, not a handful of
-// road-width-wide blocks. The landmark archetype (4) still mixes back toward
-// full size below so a capital keeps its presence.
-const BUILDING_FOOTPRINT_SCALE = 0.42;
-const BUILDING_HEIGHT_SCALE = 0.52;
-const TREE_MAP_SCALE = 0.66;
-
+export const propShader = commonWgsl + sceneryPalette + foliageWgsl + /* wgsl */ `
 struct InstanceRecord { a: vec4f, b: vec4f };
 struct InstanceParams { count: u32, kind: u32, enabled: u32, padding: u32 };
 @group(1) @binding(0) var<storage, read> instances: array<InstanceRecord>;
@@ -33,274 +22,284 @@ struct PropVertexOutput {
   @location(2) color: vec3f,
   @location(3) visibility: f32,
   @location(4) opacity: f32,
-  @location(5) materialUv: vec2f,
-  @location(6) treeMaterialLayer: f32,
-  @location(7) @interpolate(flat) emissiveKind: f32,
+  @location(5) local: vec3f,
+  @location(6) @interpolate(flat) material: u32,
+  @location(7) @interpolate(flat) seed: f32,
+  @location(8) localNormal: vec3f,
+  @location(9) spray: vec3f,
 };
 
-fn rotateY(value: vec3f, angle: f32) -> vec3f {
+fn spin(p: vec2f, angle: f32) -> vec2f {
   let c = cos(angle);
   let s = sin(angle);
-  return vec3f(value.x * c - value.z * s, value.y, value.x * s + value.z * c);
+  return vec2f(p.x * c - p.y * s, p.x * s + p.y * c);
 }
 
-fn treePartCenter(variant: u32, part: u32) -> vec3f {
-  if (part == 0u) { return vec3f(0.0); }
-  if (variant == 0u) {
-    if (part == 1u) { return vec3f(-1.55, 6.55, 0.15); }
-    if (part == 2u) { return vec3f(1.40, 6.85, -0.45); }
-    return vec3f(0.0, 8.25, 0.20);
-  }
-  if (variant == 1u) {
-    if (part == 1u) { return vec3f(0.0, 6.25, 0.0); }
-    if (part == 2u) { return vec3f(-0.22, 8.05, 0.18); }
-    return vec3f(0.18, 9.65, -0.12);
-  }
-  if (variant == 2u) {
-    if (part == 4u) { return vec3f(0.0, 5.0, 0.0); }
-    if (part == 5u) { return vec3f(0.0, 7.35, 0.0); }
-    return vec3f(0.0, 9.45, 0.0);
-  }
-  if (variant == 3u) {
-    if (part == 1u) { return vec3f(-2.05, 6.15, 0.15); }
-    if (part == 2u) { return vec3f(1.90, 6.35, -0.40); }
-    return vec3f(0.0, 7.05, 0.45);
-  }
-  if (part == 1u) { return vec3f(-0.62, 4.45, 0.10); }
-  if (part == 2u) { return vec3f(0.68, 5.05, -0.12); }
-  return vec3f(0.0, 5.55, 0.20);
+fn spinY(p: vec3f, angle: f32) -> vec3f {
+  return vec3f(spin(p.xz, angle), p.y).xzy;
 }
 
-fn treePartScale(variant: u32, part: u32) -> vec3f {
-  if (part == 0u) {
-    if (variant == 0u) { return vec3f(0.62, 4.55, 0.62); }
-    if (variant == 1u) { return vec3f(0.48, 5.45, 0.48); }
-    if (variant == 2u) { return vec3f(0.50, 5.80, 0.50); }
-    if (variant == 3u) { return vec3f(0.72, 4.05, 0.72); }
-    return vec3f(0.36, 3.25, 0.36);
-  }
-  if (variant == 0u) {
-    if (part == 1u) { return vec3f(2.45, 2.55, 2.25); }
-    if (part == 2u) { return vec3f(2.30, 2.40, 2.15); }
-    return vec3f(2.70, 2.65, 2.45);
-  }
-  if (variant == 1u) {
-    if (part == 1u) { return vec3f(1.75, 2.55, 1.65); }
-    if (part == 2u) { return vec3f(1.62, 2.45, 1.55); }
-    return vec3f(1.42, 2.10, 1.38);
-  }
-  if (variant == 2u) {
-    if (part == 4u) { return vec3f(3.15, 3.00, 3.15); }
-    if (part == 5u) { return vec3f(2.55, 2.75, 2.55); }
-    return vec3f(1.85, 2.45, 1.85);
-  }
-  if (variant == 3u) {
-    if (part == 1u) { return vec3f(3.05, 1.55, 2.40); }
-    if (part == 2u) { return vec3f(2.95, 1.65, 2.45); }
-    return vec3f(3.25, 1.75, 2.65);
-  }
-  if (part == 1u) { return vec3f(1.25, 1.42, 1.18); }
-  if (part == 2u) { return vec3f(1.42, 1.55, 1.32); }
-  return vec3f(1.05, 1.20, 1.00);
+fn isLeaf(id: u32) -> bool {
+  return (id >= ${M.leaves}u && id <= ${M.moss}u) || id == ${M.undergrowth}u || id == ${M.frond}u;
 }
 
-fn treePartVisible(variant: u32, part: u32) -> bool {
-  if (part == 0u) { return true; }
-  if (variant == 2u) { return part >= 4u; }
-  if (part >= 4u) { return false; }
-  return variant != 4u || part < 3u;
-}
-
-fn treeMaterialUv(position: vec3f, normal: vec3f, bark: bool) -> vec2f {
-  let absoluteNormal = abs(normal);
-  if (bark) {
-    if (absoluteNormal.y > 0.75) { return position.xz + 0.5; }
-    let across = select(position.x, position.z, absoluteNormal.x > absoluteNormal.z);
-    return vec2f(across + 0.5, position.y * 2.0);
+fn townColor(id: u32, region: u32, seed: f32) -> vec3f {
+  var color = paint[id];
+  let roof = id == ${M.roof}u || id == ${M.tile}u;
+  if (roof) {
+    if (region == 2u || (region == 0u && seed < 0.21)) { color = paint[${M.slate}u]; }
+    if (region == 4u && seed > 0.42) { color = paint[${M.zinc}u]; }
+    if (region == 5u) { color = mix(paint[${M.slate}u], paint[${M.copper}u], seed * 0.42); }
+    color *= vec3f(0.82, 0.72, 0.65) + seed * vec3f(0.42, 0.71, 0.76);
   }
-  if (absoluteNormal.y > absoluteNormal.x && absoluteNormal.y > absoluteNormal.z) {
-    return position.xz * 0.55 + 0.5;
+  if (id == ${M.render}u || id == ${M.plaster}u) {
+    let tint = array<vec3f, 6>(vec3f(0.93,0.84,0.79), vec3f(1.02,0.92,0.75),
+      vec3f(0.68,0.47,0.35), vec3f(1.01,0.93,0.81), vec3f(0.96,1.08,1.19), vec3f(1.04,1.04,1.07));
+    color *= mix(tint[region], vec3f(1.07,1.09,1.18), seed);
+    if (region == 1u && seed < 0.24) { color = mix(color, paint[${M.clay}u], 0.76); }
+    if (region == 4u && seed < 0.32) { color = mix(color, paint[${M.copper}u], 0.58); }
+    if (region == 0u && seed < 0.18) { color = mix(color, paint[${M.brick}u], 0.72); }
   }
-  if (absoluteNormal.x > absoluteNormal.z) { return position.zy * 0.55 + 0.5; }
-  return position.xy * 0.55 + 0.5;
+  if (id == ${M.shutter}u && seed > 0.71) { color = mix(color, paint[${M.eave}u], 0.86); }
+  return color * (0.92 + seed * 0.15);
 }
 
 @vertex
-fn propVertex(input: PropVertexInput, @builtin(instance_index) instanceIndex: u32) -> PropVertexOutput {
+fn propVertex(input: PropVertexInput, @builtin(instance_index) index: u32) -> PropVertexOutput {
   let count = instanceParams.count;
-  let visibleInstance = visibleInstances[instanceIndex];
-  let copyIndex = visibleInstance / count;
-  let record = instances[visibleInstance % count];
-  let copyOffset = f32(i32(copyIndex) - 1) * uniforms.map.x;
-  let mapUv = vec2f(record.a.x / uniforms.map.x, record.a.y / uniforms.map.y);
-  let ground = heightAt(mapUv);
+  let visible = visibleInstances[index];
+  let copyOffset = f32(i32(visible / count) - 1) * uniforms.map.x;
+  let record = instances[visible % count];
+  let centre = record.a.xy;
+  let kind = instanceParams.kind;
+  let id = u32(input.materialPart + 0.5) & 63u;
+  let rig = u32(input.materialPart + 0.5) >> 6u;
+  var ground = record.b.w;
+  if (kind != 1u && kind != 5u) { ground = max(0.7, heightAt(centre / uniforms.map.xy)); }
+  var angle = record.b.y;
+  var size = vec3f(record.a.zw, record.b.x);
   var local = input.position;
-  var color = vec3f(0.28, 0.36, 0.22);
-  var angle = 0.0;
-  var transformedNormal = input.normal;
-  var opacity = 1.0;
-  var materialUv = vec2f(0.0);
-  var treeMaterialLayer = -1.0;
-  var emissiveKind = 0.0;
-  // Regional city LOD (buildings only). Set inside the kind == 1u branch and
-  // folded into the final visibility term so it also drives the fragment
-  // discard. 1.0 means "full close-up city"; lower values thin the cluster.
-  var buildingLod = 1.0;
-
-  // Forest clumping (no world rebuild). A low-frequency value-noise field over
-  // world XZ keeps dense stands at full density and fades the thin scattered
-  // outliers, so forests read as grouped woods instead of an even sprinkle
-  // across every province. Tunable: raise CLUSTER_SCALE for bigger stands,
-  // widen the smoothstep band to thin more gently.
-  var treeCluster = 1.0;
-
-  if (instanceParams.kind == 0u) {
-    let variant = min(u32(record.a.w + 0.5), 4u);
-    let part = u32(input.materialPart + 0.5);
-    let partScale = treePartScale(variant, part);
-    local = (local * partScale + treePartCenter(variant, part)) * record.a.z * TREE_MAP_SCALE;
+  var normal = input.normal;
+  var seed = fract(record.b.z);
+  var color = paint[id];
+  var spray = vec3f(0.);
+  if (kind == 0u) {
     angle = record.b.x;
-    let clusterNoise = valueNoise(record.a.xy / 520.0)
-      + (noiseHash(record.a.xy * 0.13) - 0.5) * 0.14;
-    // Tightened so well over half the scattered trees drop out — forests keep
-    // their cores, open ground reads as open. Raise the low bound to thin more.
-    treeCluster = smoothstep(0.50, 0.76, clusterNoise);
-    transformedNormal = rotateY(normalize(input.normal / max(partScale, vec3f(0.001))), angle);
-    opacity = select(0.0, 1.0, treePartVisible(variant, part));
-    color = vec3f(record.b.y);
-    materialUv = treeMaterialUv(input.position, input.normal, part == 0u);
-    treeMaterialLayer = select(clamp(record.b.w, 0.0, 1.0), 2.0, part == 0u);
-  } else if (instanceParams.kind == 1u) {
-    let archetype = u32(record.b.w + 0.5);
-    let palette = u32(floor(record.b.z));
-    let tint = fract(record.b.z);
-    if (input.materialPart > 1.5 && input.materialPart < 2.5 && archetype != 3u) { opacity = 0.0; }
-    if (input.materialPart > 2.5 && input.materialPart < 3.5 && archetype != 4u) { opacity = 0.0; }
-    if (input.materialPart > 3.5 && input.materialPart < 4.5 && archetype != 1u) { opacity = 0.0; }
-    if (input.materialPart > 4.5 && input.materialPart < 5.5 && archetype != 2u) { opacity = 0.0; }
-    if (input.materialPart > 0.5 && input.materialPart < 1.5 && (archetype == 1u || archetype == 2u)) { opacity = 0.0; }
-    if (archetype == 2u && input.materialPart > 0.5 && input.materialPart < 1.5) {
-      local.y = 1.0 + (local.y - 1.0) * 0.16;
-    } else if (archetype == 3u && input.materialPart > 0.5 && input.materialPart < 1.5) {
-      local.y = 1.0 + (local.y - 1.0) * 0.42;
+    size = vec3f(record.a.z);
+    size.y *= clamp(record.b.y, 0.75, 1.3);
+    seed = clamp(record.b.w, 0.0, 1.0);
+    if (isLeaf(id)) {
+      let mixColor = mix(vec3f(0.72,0.84,0.92), vec3f(1.14,0.98,0.73), seed);
+      let crown = smoothstep(.44,5.77,local.y);
+      let golden = smoothstep(.74,.97,seed)*select(0.,.79,id==${M.lightLeaf}u||id==${M.leaves}u);
+      color = mix(color, paint[${M.yellowLeaf}u], golden);
+      color *= mixColor * mix(.67,1.11,crown);
     }
-    local *= vec3f(record.a.z, record.a.w, record.b.x);
-    // Landmark archetype (4) keeps most of its bulk so a capital still reads;
-    // every other structure is pulled down to a map-scale block.
-    let mapFootprint = select(BUILDING_FOOTPRINT_SCALE, mix(BUILDING_FOOTPRINT_SCALE, 1.0, 0.55), archetype == 4u);
-    let mapHeight = select(BUILDING_HEIGHT_SCALE, mix(BUILDING_HEIGHT_SCALE, 1.0, 0.5), archetype == 4u);
-    local *= vec3f(mapFootprint, mapHeight, mapFootprint);
-    // As the camera pulls back to regional/overview zoom, dense city clusters
-    // read as oversized miniature towns. Keep the silhouette and the landmark
-    // archetype (4) intact, but tighten every other building's footprint,
-    // lower its height toward a map-scale block, and fade out a staggered
-    // fraction of them so the cluster stops competing with labels and roads.
-    let regionalLod = smoothstep(1400.0, 2800.0, uniforms.interaction.y);
-    if (archetype != 4u) {
-      local.x *= mix(1.0, 0.82, regionalLod);
-      local.z *= mix(1.0, 0.82, regionalLod);
-      local.y *= mix(1.0, 0.5, regionalLod);
-      let lodHash = noiseHash(vec2f(f32(visibleInstance % count), 7.31));
-      let lodStart = 0.25 + lodHash * 0.55;
-      buildingLod = 1.0 - smoothstep(lodStart, lodStart + 0.25, regionalLod) * 0.6;
-    }
-    let wallPalette = array<vec3f, 4>(
-      vec3f(0.47, 0.44, 0.38), vec3f(0.67, 0.57, 0.43),
-      vec3f(0.64, 0.59, 0.49), vec3f(0.43, 0.45, 0.43)
-    );
-    color = wallPalette[min(palette, 3u)] * (0.82 + tint * 0.22);
-    let absoluteNormal = abs(input.normal);
-    materialUv = select(input.position.zy, input.position.xy, absoluteNormal.z > absoluteNormal.x);
-    if (input.materialPart < 0.5 && absoluteNormal.y < 0.5) { emissiveKind = 1.0; }
-    if ((input.materialPart > 0.5 && input.materialPart < 1.5) || (input.materialPart > 3.5 && input.materialPart < 5.5)) {
-      let roofPalette = array<vec3f, 4>(vec3f(0.25, 0.18, 0.14), vec3f(0.44, 0.31, 0.20), vec3f(0.39, 0.25, 0.18), vec3f(0.22, 0.25, 0.25));
-      color = roofPalette[min(palette, 3u)] * (0.86 + tint * 0.12);
-    } else if (input.materialPart > 1.5) {
-      color = select(vec3f(0.31, 0.32, 0.30), vec3f(0.47, 0.43, 0.35), archetype == 4u);
+    if(rig>=8u){
+      let code=rig-8u;
+      let tile=vec2f(f32(code&1u),f32((code>>1u)&1u));
+      let uv=vec2f(f32((code>>2u)&15u),f32((code>>6u)&15u))/15.;
+      spray=vec3f((tile+.014+.972*uv)*.5,1.);
+      color*=mix(.76,1.17,uv.y);
     }
   } else {
-    local *= vec3f(record.a.z, record.a.w, record.b.x);
-    angle = record.b.y;
-    transformedNormal = rotateY(input.normal, angle);
-    if (instanceParams.kind == 2u) {
-      color = select(vec3f(0.15, 0.17, 0.16), vec3f(1.0, 0.72, 0.34), input.materialPart > 0.5);
-      if (input.materialPart > 0.5) { emissiveKind = 2.0; }
-    } else if (instanceParams.kind == 3u) {
-      color = select(vec3f(0.25, 0.22, 0.17), vec3f(0.29, 0.31, 0.30), record.b.w < 0.5);
-    } else {
-      color = select(vec3f(0.24, 0.27, 0.25), vec3f(0.72, 0.62, 0.39), input.materialPart > 0.5);
+    color = townColor(id, min(u32(floor(record.b.z)), 5u), seed);
+    if (rig == 1u) {
+      let spinAngle = seed * 5.2 + uniforms.scene.x * (0.44 + uniforms.weather.x * 0.23);
+      let blade = spin((local.xy - vec2f(0.0,1.0)) * size.xy, spinAngle);
+      local = vec3f(blade / size.xy + vec2f(0.0,1.0), local.z);
+      normal = vec3f(spin(normal.xy / size.xy, spinAngle) * size.xy, normal.z);
+    }
+    if (rig == 2u) {
+      let wave = sin(11.0 * local.x - uniforms.scene.x * 4.7 + seed * 5.3);
+      local.z += wave * (0.035 + uniforms.weather.x * 0.029) / size.z;
+    }
+    if (rig == 3u) {
+      let pivot = vec2f(-0.415, -0.286);
+      let v = (local.xz - pivot) * size.xz;
+      let wind = windAt(centre);
+      let angleWind = atan2(wind.y, wind.x) - angle;
+      let wave = uniforms.scene.x * 4.9 - v.x * 1.4 + seed * 5.3;
+      let flutter = vec2f(0.0, v.x * 0.069 * sin(wave));
+      local = vec3f(spin(v + flutter, angleWind) / size.xz + pivot,
+        local.y + v.x * (sin(wave * 0.83) * 0.04 + uniforms.weather.x * 0.084) / size.y).xzy;
+      normal = spinY(normal / size, angleWind) * size;
+    }
+    if (rig == 4u) {
+      local.x += 0.076 * sin(uniforms.scene.x * 0.32 + seed * 6.28);
+    }
+    if (rig >= 5u && rig <= 7u) {
+      let beat = uniforms.scene.x * 0.52 + 3.71 * seed;
+      let shift = sin(beat) * 1.25;
+      let sign = select(-1.0, 1.0, rig == 5u);
+      let k = select(0.0, sign * clamp(1.12 - local.y * 8.77, 0.0, 1.0), rig != 6u);
+      local.x += (shift + sin(beat * 10.0) * 0.235 * k * abs(cos(beat))) / size.x;
+      local.y += max(0.0, cos(beat * 10.0) * k * cos(beat)) * 0.114 / size.y;
     }
   }
+  if (id == ${M.road}u) {
+    // Restore design space even on a compacted runway.
+    spray = vec3f(local.xz * vec2f(52.,select(22.,23.,size.z>size.x*.433)),0.);
+  }
+  local *= size;
+  normal = normalize(normal / size);
+  var offset = spinY(local, angle);
+  if (kind == 0u && local.y > 0.0 && id != ${M.granite}u && id != ${M.block}u) {
+    let sway = windAt(centre);
+    let wave = dot(centre, vec2f(0.49,0.071)) - uniforms.scene.x * 1.64;
+    let bend = min(1.0, local.y * 0.14);
+    let ripple = select(0.0, (.015+.038*spray.z)*sin(wave*2.71+local.x*1.15+local.z*.82), isLeaf(id));
+    offset += vec3f(sway * bend * ((0.039 + 0.061 * sin(wave)) * bend + ripple), 0.0).xzy;
+  }
+  if(id == ${M.verge}u && local.y < 0.) {
+    let edge = heightAt((centre+offset.xz)/uniforms.map.xy);
+    offset.y = min(-.12,edge-ground-.29);
+    normal = normalize(vec3f(normal.x,normal.y/max(.63,-offset.y*1.83),normal.z));
+  }
+  let p = vec3f(centre + vec2f(copyOffset,0.0), ground).xzy + offset;
+  let maxRange = min(sceneryRange(),select(3250.0, 3020.0, kind == 0u));
+  var out: PropVertexOutput;
+  out.position = uniforms.viewProjection * vec4f(p, 1.0);
+  out.worldPosition = p;
+  out.normal = spinY(normal, angle);
+  out.color = color;
+  out.visibility = 1.0 - smoothstep(maxRange * 0.76, maxRange, distance(uniforms.camera.xyz, p));
+  out.opacity = 1.0;
+  out.local = local;
+  out.material = id;
+  out.seed = seed;
+  out.localNormal = normal;
+  out.spray = spray;
+  return out;
+}
 
-  local = rotateY(local, angle);
-  let worldPosition = vec3f(record.a.x + copyOffset + local.x, ground + local.y, record.a.y + local.z);
-  let maximumDistance = select(select(1900.0, 2600.0, instanceParams.kind == 1u), 3200.0, instanceParams.kind == 0u);
-  let visibility = (1.0 - smoothstep(maximumDistance * 0.75, maximumDistance, distance(uniforms.camera.xyz, worldPosition))) * buildingLod * treeCluster;
-  var output: PropVertexOutput;
-  output.position = uniforms.viewProjection * vec4f(worldPosition, 1.0);
-  output.worldPosition = worldPosition;
-  output.normal = transformedNormal;
-  output.color = color;
-  output.visibility = visibility;
-  output.opacity = opacity;
-  output.materialUv = materialUv;
-  output.treeMaterialLayer = treeMaterialLayer;
-  output.emissiveKind = emissiveKind;
-  return output;
+fn courses(st: vec2f, tile: bool) -> f32 {
+  let row = floor(st.y);
+  let line = fract(st * vec2f(1.0,1.0) + vec2f(0.5 * (row - floor(row / 2.0) * 2.0), 0.0));
+  let seam = min(abs(line - 0.5), vec2f(0.5));
+  let recess = smoothstep(0.401, 0.499, max(seam.x, seam.y));
+  let variation = noiseHash(floor(st) + vec2f(4.66, 0.47));
+  let shape = select(0.0, 0.094 * sin(line.x * 6.28) + 0.14 * line.y, tile);
+  return 0.94 + variation * 0.12 + shape - recess * select(0.19, 0.34, tile);
 }
 
 @fragment
 fn propFragment(input: PropVertexOutput) -> @location(0) vec4f {
-  if (input.visibility < 0.03 || input.opacity < 0.03) { discard; }
-  let normal = normalize(input.normal);
-  var albedo = input.color;
-  if (input.treeMaterialLayer > -0.5) {
-    let materialLod = clamp(log2(max(1.0, distance(uniforms.camera.xyz, input.worldPosition) / 360.0)), 0.0, 8.0);
-    var treeMaterial = textureSampleLevel(treeMaterialTexture, materialSampler, input.materialUv, i32(input.treeMaterialLayer + 0.5), materialLod).rgb;
-    if (input.treeMaterialLayer < 0.5) {
-      treeMaterial = mix(treeMaterial, vec3f(0.20, 0.38, 0.11), 0.32);
-    } else if (input.treeMaterialLayer < 1.5) {
-      treeMaterial = mix(treeMaterial, vec3f(0.09, 0.24, 0.12), 0.38);
-    }
-    albedo *= treeMaterial;
-  }
-  albedo = mix(albedo, albedo * vec3f(0.72, 0.78, 0.81), uniforms.weather.x * 0.40);
-  let distanceToCamera = distance(uniforms.camera.xyz, input.worldPosition);
-  let fog = smoothstep(3100.0, 9200.0, distanceToCamera);
-  let worldFog = mapFog(input.worldPosition.xz);
+  let spray=leafMask(input.spray);
+  if (input.visibility < 0.02 || input.opacity < 0.03) { discard; }
+  let id = input.material;
+  let p = input.worldPosition;
+  let n = normalize(input.normal);
+  let view = normalize(uniforms.camera.xyz - p);
+  let surface = abs(input.localNormal);
+  let st = select(select(input.local.xy, input.local.zy, surface.x > surface.z), input.local.xz, surface.y > 0.63);
+  let footprint = texelFootprint(p);
+  let detail = 1.0 - smoothstep(0.043, 0.19, footprint);
+  let leaf = isLeaf(id);
+  var color = input.color;
   var emission = vec3f(0.0);
-  if (input.emissiveKind > 0.5 && input.emissiveKind < 1.5) {
-    let windowGrid = (input.materialUv + vec2f(0.5, 0.0)) * vec2f(5.0, 5.0);
-    let windowCell = floor(windowGrid);
-    let windowLocal = fract(windowGrid);
-    let inset = smoothstep(vec2f(0.16, 0.20), vec2f(0.25, 0.28), windowLocal)
-      * (vec2f(1.0) - smoothstep(vec2f(0.72, 0.68), vec2f(0.84, 0.80), windowLocal));
-    let windowShape = inset.x * inset.y;
-    let occupancy = select(0.0, 1.0, noiseHash(windowCell + floor(input.worldPosition.xz * 0.071)) > 0.34);
-    emission = vec3f(1.0, 0.58, 0.19) * windowShape * occupancy * uniforms.lighting.z * 1.35;
-  } else if (input.emissiveKind > 1.5) {
-    emission = vec3f(1.0, 0.60, 0.22) * uniforms.lighting.z * 1.65;
-  }
-  var wetSheen = vec3f(0.0);
-  if (input.treeMaterialLayer < -0.5) { wetSheen = wetSurfaceSheen(normal, input.worldPosition); }
-  // Floor the lighting term for buildings (treeMaterialLayer < -0.5) so faces
-  // turned away from the sun keep fill light. Dark roof palettes on a shaded
-  // side were rendering whole cities as flat black.
-  let litShade = surfaceLight(normal);
+  var extra = vec3f(0.0);
+  let litShade = lightAt(n, p);
   var shade = litShade;
-  if (input.treeMaterialLayer < -0.5) {
-    shade = max(litShade, vec3f(0.46));
+  let day = uniforms.lighting.x;
+  if (leaf) {
+    let needle = id == ${M.needle}u || id == ${M.bluePine}u;
+    let layer = select(2, 3, needle);
+    if(input.spray.z>.5){
+      let vein=mix(vec3f(.76,.88,1.03),vec3f(1.2,1.03,.69),spray.g);
+      color *= clamp(.15+spray.r*1.52,.46,1.57)*vein;
+      color = mix(color,vec3f(.2,.25,.23),.095);
+      color = mix(color,paint[${M.bark}u]*.84,spray.b);
+    } else {
+      // Rotate the projection away from the crown poles.
+      let foliage=detailMap(input.local.xz+input.local.y*vec2f(.47,.69),layer,1.31,footprint);
+      color *= clamp(.27+foliage.g*1.49,.47,1.12);
+      color*=mix(.81,1.19,smoothstep(.04,.31,footprint));
+    }
+    let translucent = max(0.0, dot(view, -uniforms.sunTime.xyz));
+    let edge = pow(clamp(1.0 - dot(n, view), 0.0, 1.0), 2.42);
+    shade = max(litShade, mix(vec3f(0.34, 0.40, 0.47), vec3f(0.0), day));
+    let lightWrap=clamp(.65+n.y*.35,0.,1.);
+    let bleed=day*input.spray.z*lightWrap*(1.-spray.b);
+    shade+=vec3f(.093,.096,.073)*bleed;
+    if(needle){shade+=vec3f(.053,.081,.099)*day;}
+    extra = (.021 + .076*translucent) * edge * vec3f(1.0, .86, .36) * day;
+    extra+=bleed*translucent*translucent*vec3f(.13,.092,.04);
+    extra+=bleed*vec3f(.031,.024,.01)*smoothstep(.42,.93,spray.r);
   } else {
-    // Trees at night were crushing to near-black scattered dots: the canopy
-    // albedo is already dark and surfaceLight's night term sits near 0.27.
-    // Floor the shaded side with a cool ambient that fades in only as daylight
-    // drops, so the daytime canopy is untouched but a night forest still
-    // reads as a soft mass rather than a field of black specks.
-    let nightAmount = 1.0 - uniforms.lighting.x;
-    shade = max(litShade, mix(vec3f(0.0), vec3f(0.34, 0.40, 0.47), nightAmount));
+    let wet = uniforms.weather.x;
+    let brick = id == ${M.brick}u || id == ${M.block}u;
+    let tiled = id == ${M.tile}u || id == ${M.roof}u || id == ${M.slate}u;
+    let window = id == ${M.window}u || id == ${M.deepGlass}u || id == ${M.glass}u;
+    let timber = id == ${M.bark}u || id == ${M.wood}u || id == ${M.oak}u || id == ${M.fence}u;
+    if (detail > 0.001 && !window) {
+      let patina = detailMap(st + input.seed * 5.4, 9, 6.62, footprint);
+      let slab = id == ${M.concrete}u;
+      let strip = id == ${M.road}u;
+      let earth = id == ${M.turf}u || id == ${M.verge}u;
+      if (earth) {
+        let grass = detailMap(st + input.local.y * vec2f(.32,.68),0,4.76,footprint);
+        let coverNoise = detailMap(st+input.seed*36.,9,12.61,footprint).b;
+        let cover = clamp(.52 + .85 * (grass.b-.44) + .62 * (coverNoise-.31), 0., 1.);
+        let soil = vec3f(.64,.484,.284);
+        color = mix(color, mix(soil, color * vec3f(.88,1.016,.86),cover) *
+          (.86 + (grass.b-.38)*.75 + .23*patina.r),detail);
+      } else if (slab || strip || id == ${M.granite}u) {
+        // Low-contrast aggregate. The large patch map alone reads as
+        // pits in a slab, particularly under a low afternoon sun.
+        let sand = detailMap(st,1,1.19,footprint);
+        let grain = (sand.b-.44)*.42 + (patina.b-.37)*.205;
+        var weathering = 1.073 + grain;
+        if(slab && n.y > .83) {
+          let cell = st / vec2f(3.12,2.78) + .5;
+          let gap = abs(fract(cell)-.5);
+          let joint = smoothstep(.482-.16*footprint,.498,max(gap.x,gap.y));
+          weathering *= .958+.093*noiseHash(floor(cell)+input.seed)-joint*.232;
+        }
+        if(strip && n.y > .83) {
+          let uv = abs(input.spray.xy-vec2f(0.,6.3));
+          // Weathered wheel paths fade by the time the aircraft turns.
+          let rubber = detailMap(input.spray.xy*vec2f(.37,3.8),9,4.3,footprint).b;
+          let contact = smoothstep(5.,17.,uv.x)*(1.-smoothstep(19.,23.,uv.x));
+          let tracks = 1.-smoothstep(.017,.47,abs(uv.y-.89)+rubber*.21);
+          let shoulder = smoothstep(2.94,3.71,uv.y);
+          weathering *= 1.02 - (.05+.27*contact)*tracks*(.51 +rubber*.89) + .23*shoulder;
+          weathering -= .07 * smoothstep(.484,.5,abs(fract(uv.x/4.28)-.5));
+        }
+        color *= mix(1., weathering, detail);
+      } else {
+        color *= 1.0 + detail * (patina.b - 0.51) * 0.45;
+      }
+      if (timber) {
+        color *= mix(1.0, 0.69 + detailMap(st, 4, 2.1, footprint).r * 0.79, detail);
+      }
+      if (tiled || brick || id == ${M.paving}u || id == ${M.stone}u || id == ${M.chalk}u) {
+        let scale = select(select(vec2f(1.23,2.52),vec2f(2.62,5.01),id == ${M.brick}u), vec2f(3.21,2.61), tiled);
+        color *= mix(1.0, courses(st * scale, tiled), detail);
+      }
+      if (id == ${M.zinc}u || id == ${M.shutter}u) {
+        color *= 1.0 - smoothstep(0.72,0.98,fract(st.x * 6.1)) * 0.21 * detail;
+      }
+    }
+    if (window) {
+      let cell = floor(input.local * vec3f(0.47,0.42,0.49));
+      let occupied = smoothstep(0.28,0.39,noiseHash(cell.xy + cell.zy + input.seed));
+      let glass = pow(1.0 - max(dot(n,view),0.0), 2.1);
+      color = mix(color, vec3f(0.56,0.72,0.76), 0.09 + glass * 0.52);
+      emission = vec3f(1.0,0.57,0.21) * (uniforms.lighting.z + uniforms.lighting.y * 0.41) * occupied;
+    }
+    if (id == ${M.lamp}u) { emission = vec3f(1.0, 0.65, 0.23) * (0.35 + uniforms.lighting.z); }
+    if (id == ${M.iron}u || id == ${M.zinc}u || id == ${M.brass}u || id == ${M.ochre}u || id == ${M.copper}u || window) {
+      let spec = pow(max(0.0, dot(n, normalize(view + uniforms.sunTime.xyz))), 31.0);
+      extra += vec3f(0.43,0.36,0.26) * spec * day * (1.0 - wet);
+    }
+    extra += wetSurfaceSheen(n, p);
   }
-  let distanceFogged = mix(albedo * shade + emission + wetSheen, distanceFogColor(), fog * 0.39);
-  let color = mix(applyCampaignFog(distanceFogged, input.worldPosition.xz), worldFogColor(), worldFog);
-  return vec4f(color, input.visibility * input.opacity * (1.0 - worldFog));
+  let groundContact = mix(0.71, 1.0, smoothstep(-0.15, 1.13, input.local.y));
+  color *= groundContact * mix(vec3f(1.0),vec3f(0.68,0.76,0.82),uniforms.weather.x * 0.53);
+  let fog = mapFog(p.xz);
+  let scene = atmosphere(color * shade + extra + emission, p);
+  let result = mix(applyCampaignFog(scene, p.xz), worldFogColor(), fog);
+  return vec4f(result, input.visibility * input.opacity * (1.0 - fog));
 }
 `;

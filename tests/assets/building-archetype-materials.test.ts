@@ -1,100 +1,72 @@
-import { readFileSync } from 'node:fs';
-import path from 'node:path';
+import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
+import { FLORA, TOWN_MESHES } from '../../unit-art/scene/catalog';
+import { townMesh, roadsideMesh } from '../../src/rendering/scenery/town';
+import { floraMesh } from '../../src/rendering/scenery/flora';
+import { M } from '../../src/shaders/scenery-materials';
 
-/**
- * src/shaders/props.ts's propFragment hides a building's roof/detail parts
- * unless the instance's own baked archetype matches which archetype that
- * material index is reserved for — material 1 (gable) is shared by several
- * archetypes, but materials 2/3/4/5 (porch/tower/hip roof/flat roof) are each
- * hardcoded to exactly one archetype. Using material 4 (hip roof) for an
- * archetype other than 1, for example, silently renders that roof invisible
- * (opacity forced to 0) rather than throwing — the kind of mistake this
- * session nearly shipped while widening the landmark archetype. This is a
- * cheap, GPU-free regression test against exactly that mistake: it doesn't
- * exercise WebGPU, just cross-checks the two source files' text.
- */
-const sceneMeshes = readFileSync(path.join(process.cwd(), 'src/rendering/scene-meshes.ts'), 'utf8');
-const propsShader = readFileSync(path.join(process.cwd(), 'src/shaders/props.ts'), 'utf8');
+type SceneMesh = ReturnType<typeof townMesh>;
 
-// Archetype 7 is the final catch-all `else` branch (not an explicit
-// `archetype === 7` check) — update this if createBuildingArchetypeMesh ever
-// gains an archetype 8.
-const LAST_ARCHETYPE = 7;
-const ALL_ARCHETYPES = [0, 1, 2, 3, 4, 5, 6, 7];
-
-function archetypeBranch(archetype: number): string {
-  // Isolate createBuildingArchetypeMesh's own body, then the branch for this
-  // archetype, up to the next "} else" or the function's closing brace.
-  const fnStart = sceneMeshes.indexOf('function createBuildingArchetypeMesh');
-  const fnBody = sceneMeshes.slice(fnStart, sceneMeshes.indexOf('\n}', fnStart));
-  const marker = archetype === LAST_ARCHETYPE ? '} else {' : `archetype === ${archetype}`;
-  const start = fnBody.indexOf(marker);
-  expect(start, `no branch found for archetype ${archetype}`).toBeGreaterThan(-1);
-  const nextElse = fnBody.indexOf('} else', start + marker.length);
-  return fnBody.slice(start, nextElse === -1 ? undefined : nextElse);
+function checkMesh({ vertices: v, indices: f }: SceneMesh, plot = false) {
+  expect(f.length % 6).toBe(0);
+  expect(f.length).toBeGreaterThan(0);
+  expect(v.length % 7).toBe(0);
+  expect(v.every(Number.isFinite)).toBe(true);
+  expect(f.every(i => i * 7 < v.length)).toBe(true);
+  const materials = new Set<number>();
+  const limit = Object.keys(M).length;
+  let radius = 0, top = 0;
+  for (let i = 0; i < v.length; i += 7) {
+    radius = Math.max(radius, Math.abs(v[i]), Math.abs(v[i + 2]));
+    top = Math.max(top, v[i + 1]);
+    if (Math.hypot(v[i + 3], v[i + 4], v[i + 5]) < 0.001) throw new Error('Empty normal at ' + i);
+    const id = v[i + 6];
+    if (!Number.isInteger(id) || id < 0 || (id & 63) >= limit) throw new Error('Invalid paint ' + id);
+    materials.add(id & 63);
+  }
+  expect(top).toBeGreaterThan(0.1);
+  if (plot) expect(radius).toBeLessThan(0.525); // small tolerances for fenders and mooring posts
+  return materials;
 }
 
-describe('building archetype material indices match the shader\'s per-archetype gating', () => {
-  it('archetype 1 is the only one allowed to use material 4 (hip roof)', () => {
-    expect(propsShader).toContain('archetype != 1u');
-    for (const archetype of ALL_ARCHETYPES) {
-      const branch = archetypeBranch(archetype);
-      const usesHipRoof = /addHipRoof\([^)]*\)/.test(branch);
-      if (archetype === 1) expect(usesHipRoof).toBe(true);
-      else expect(usesHipRoof, `archetype ${archetype} must not use addHipRoof (material 4) — the shader hides it`).toBe(false);
+describe('authored campaign geometry', () => {
+  it('uses different geometry for every town and species, checked independently of paint and normals', () => {
+    const shapes = new Set<string>();
+    for (const mesh of [...TOWN_MESHES.map(n => townMesh(n, 0)), ...FLORA.map(n => floraMesh(n, 0))]) {
+      const positions = mesh.vertices.filter((_, i) => i % 7 < 3);
+      shapes.add(createHash('sha256').update(positions).digest('hex'));
     }
+    expect(shapes.size).toEqual(TOWN_MESHES.length + FLORA.length);
   });
 
-  it('archetype 2 is the only one allowed to use material 5 (flat roof)', () => {
-    expect(propsShader).toContain('archetype != 2u');
-    for (const archetype of ALL_ARCHETYPES) {
-      const branch = archetypeBranch(archetype);
-      const usesFlatRoofMaterial = /,\s*5,\s*5\)/.test(branch);
-      if (archetype === 2) expect(usesFlatRoofMaterial).toBe(true);
-      else expect(usesFlatRoofMaterial, `archetype ${archetype} must not use material 5 — the shader hides it outside archetype 2`).toBe(false);
-    }
+  it.each(TOWN_MESHES)('%s stays on its plot, with distinct details and materials', name => {
+    const close = townMesh(name, 0), mid = townMesh(name, 1), far = townMesh(name, 2);
+    expect(checkMesh(close, true).size).toBeGreaterThanOrEqual(4);
+    checkMesh(mid, true);
+    checkMesh(far, true);
+    expect(close.indices.length).toBeGreaterThan(mid.indices.length);
+    expect(mid.indices.length).toBeGreaterThan(far.indices.length);
+    expect(close.indices.length / 3).toBeLessThan(5500);
   });
 
-  it('archetype 3 is the only one allowed to use material 2 (porch)', () => {
-    expect(propsShader).toContain('archetype != 3u');
-    for (const archetype of ALL_ARCHETYPES) {
-      const branch = archetypeBranch(archetype);
-      const usesPorchMaterial = /,\s*2,\s*2\)/.test(branch);
-      if (archetype === 3) expect(usesPorchMaterial).toBe(true);
-      else expect(usesPorchMaterial, `archetype ${archetype} must not use material 2 — the shader hides it outside archetype 3`).toBe(false);
-    }
+  it.each(FLORA)('%s has a bounded canopy and a separate distant shape', name => {
+    const close = floraMesh(name, 0), mid = floraMesh(name, 1), far = floraMesh(name, 2);
+    checkMesh(close);
+    checkMesh(mid);
+    checkMesh(far);
+    expect(close.indices.length).toBeGreaterThan(mid.indices.length);
+    expect(mid.indices.length).toBeGreaterThan(far.indices.length);
+    expect(far.indices.length / 3).toBeLessThanOrEqual(48);
   });
 
-  it('archetype 4 is the only one allowed to use material 3 (tower)', () => {
-    expect(propsShader).toContain('archetype != 4u');
-    for (const archetype of ALL_ARCHETYPES) {
-      const branch = archetypeBranch(archetype);
-      const usesTowerMaterial = /,\s*3,\s*3\)/.test(branch);
-      if (archetype === 4) expect(usesTowerMaterial).toBe(true);
-      else expect(usesTowerMaterial, `archetype ${archetype} must not use material 3 — the shader hides it outside archetype 4`).toBe(false);
-    }
-  });
-
-  it('archetypes 1 and 2 must not use material 1 (gable roof) — the shader hides it for them', () => {
-    expect(propsShader).toContain('archetype == 1u || archetype == 2u');
-    for (const archetype of [1, 2]) {
-      const branch = archetypeBranch(archetype);
-      expect(/addGableRoof/.test(branch), `archetype ${archetype} must not use addGableRoof (material 1) — the shader hides it`).toBe(false);
-    }
-    // 0, 3, 4, and 5 are the archetypes that actually use a gable roof.
-    for (const archetype of [0, 3, 4, 5]) {
-      expect(/addGableRoof/.test(archetypeBranch(archetype))).toBe(true);
-    }
-  });
-
-  it('new archetypes 5, 6, and 7 only ever use material 0 (wall) or 1 (roof) — no shader changes were needed for them', () => {
-    for (const archetype of [5, 6, 7]) {
-      const branch = archetypeBranch(archetype);
-      expect(/addHipRoof/.test(branch), `archetype ${archetype} must not use addHipRoof (material 4)`).toBe(false);
-      expect(/,\s*5,\s*5\)/.test(branch), `archetype ${archetype} must not use material 5 (flat roof)`).toBe(false);
-      expect(/,\s*2,\s*2\)/.test(branch), `archetype ${archetype} must not use material 2 (porch)`).toBe(false);
-      expect(/,\s*3,\s*3\)/.test(branch), `archetype ${archetype} must not use material 3 (tower)`).toBe(false);
+  it('keeps the landmarks, moving surfaces and light sources available to the shader', () => {
+    expect(checkMesh(townMesh('clockTower', 0))).toContain(M.clock);
+    expect(checkMesh(townMesh('quay', 0))).toContain(M.ochre);
+    expect(checkMesh(townMesh('mill', 0))).toContain(M.deepGlass);
+    expect(checkMesh(roadsideMesh('lamp', 0))).toContain(M.lamp);
+    expect(townMesh('windmill', 0).vertices.some((v, i) => i % 7 === 6 && v >= 64)).toBe(true);
+    for (const name of ['barrier', 'sign', 'lamp'] as const) {
+      for (const level of [0, 1, 2] as const) checkMesh(roadsideMesh(name, level));
     }
   });
 });

@@ -71,6 +71,8 @@ export interface WorldManifest {
     waterwayNetworkLines: BinaryBufferDescriptor;
     trees: BinaryBufferDescriptor;
     buildings: BinaryBufferDescriptor;
+    sites?: BinaryBufferDescriptor;
+    channels?: BinaryBufferDescriptor;
     lamps: BinaryBufferDescriptor;
     barriers: BinaryBufferDescriptor;
     signs: BinaryBufferDescriptor;
@@ -81,6 +83,8 @@ export interface WorldManifest {
     gridResolution: number;
     maxHeight: number;
     shorelineChunks?: number[];
+    sceneryVersion?: number;
+    bridgeSpans?: Array<{ edge: number; from: number; to: number; gaps?: number[] }>;
   };
   infrastructureChunks: {
     chunksX: number;
