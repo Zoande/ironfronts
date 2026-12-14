@@ -29,6 +29,12 @@ export interface FacilityLot extends FacilityDesign {
   elevation: number;
 }
 
+/** The tier in a construction mesh is the target of the active order.
+ * A previous runway, wharf or stack can stay in service through an upgrade. */
+export function operatingTier(lot?: FacilityDesign): number {
+  return lot ? lot.tier - (lot.stage ? 1 : 0) : 0;
+}
+
 export function lotPoint(lot: FacilityLot, x: number, z: number, y = 0) {
   const r = lot.rect;
   return { x: r.x + lot.scale * (x * r.c - z * r.s), z: r.z + lot.scale * (x * r.s + z * r.c),

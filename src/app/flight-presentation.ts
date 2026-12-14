@@ -4,7 +4,7 @@ import type { WorldRenderer } from '../renderer';
 import { buildArmyFormation, isAircraftKind } from '../rendering/army-map-presentation';
 import type { ArmyMotionSample } from '../rendering/army-motion';
 import { FlightMotion, type FlightPlan } from '../rendering/flight-motion';
-import type { FacilityLot } from '../rendering/scenery/districts';
+import { operatingTier, type FacilityLot } from '../rendering/scenery/districts';
 
 interface Squadron {
   row: ReturnType<typeof buildArmyFormation>;
@@ -30,9 +30,9 @@ export function arrangeFlights(armies: readonly ProjectedArmy[], renderer: World
     const home = ground || mission === 'return' ? army.air?.homeProvinceId : undefined;
     const province = home ?? (goal ? renderer.provinceIdAtWorld(goal.x,goal.z) : undefined);
     const airfield = province === undefined ? undefined : renderer.facilityLot?.(province, 'airbase');
-    const factory = province === undefined || airfield?.stage === 0 ? undefined
+    const factory = province === undefined || operatingTier(airfield) ? undefined
       : renderer.facilityLot?.(province, 'aircraftFactory');
-    const lot = airfield?.stage === 0 ? airfield : factory?.stage === 0 ? factory : undefined;
+    const lot = operatingTier(airfield) ? airfield : operatingTier(factory) ? factory : undefined;
     const apron = (lot && aprons.get(lot)) ?? { stands: 0 };
     if (lot) aprons.set(lot, apron);
     flights.set(army.id, { row, lot, firstStand: apron.stands, apron });

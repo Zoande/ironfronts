@@ -1,7 +1,7 @@
 import { STRUCTURE_ID, STRUCTURES } from '../../../unit-art/scene/catalog';
 import { wrappedDeltaX, wrappedDistance } from '../../game/geometry';
 import type { TransferSite } from '../shore-transfer';
-import { lotPoint, type FacilityLot } from './districts';
+import { lotPoint, operatingTier, type FacilityLot } from './districts';
 import { GRADE } from './grounds';
 import { QUAY, WHARF } from './waterfront';
 import { WHARF_EDGE, WHARF_LANE } from './yards';
@@ -80,7 +80,7 @@ export function workingBerth(anchor: Point, coast: Coast, occupied: readonly Poi
     }
   }
   if (lots) for (const lot of lots) {
-    if (lot.type !== 'shipyard' || lot.stage || lot.scale < .72) continue;
+    if (lot.type !== 'shipyard' || !operatingTier(lot) || lot.scale < .72) continue;
     const point = lotPoint(lot, WHARF_LANE, WHARF_EDGE, GRADE);
     tryGate({ ...point, yaw: lot.yaw, id: -1, apron: 2 * WHARF_EDGE * lot.scale, source: 'shipyard' });
   }

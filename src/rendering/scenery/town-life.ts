@@ -1,6 +1,6 @@
 import { STRUCTURES, TOWN_MESHES } from '../../../unit-art/scene/catalog';
 import type { WorldManifest } from '../types';
-import { type CampaignDistricts, lotPoint } from './districts';
+import { type CampaignDistricts, lotPoint, operatingTier } from './districts';
 import { facilityMesh } from './facilities';
 import { type Flue, TAU } from './kit';
 import { townMesh } from './town';
@@ -90,15 +90,16 @@ export class TownLife {
   private updateFactories() {
     this.facilities.length = 0;
     for (const lot of this.districts!.lots) {
-      if (lot.stage !== 0) continue;
+      const tier = operatingTier(lot);
+      if (!tier) continue;
       if (lot.type === 'shipyard') {
         this.facilities.push({ ...lotPoint(lot, 0, 3), yaw: lot.yaw, building: -1, mill: false,
           radius: 0, seed: fraction(lot.style + lot.rect.x * .041) });
         continue;
       }
       if (!['industry','tankPlant','ordnance'].includes(lot.type)) continue;
-      const key = lot.type + lot.tier;
-      if (!facilityFlues.has(key)) facilityFlues.set(key, facilityMesh(lot, 1).flues);
+      const key = lot.type + tier;
+      if (!facilityFlues.has(key)) facilityFlues.set(key, facilityMesh({ type: lot.type, tier, stage: 0 }, 1).flues);
       for (const flue of facilityFlues.get(key)!) {
         const position = lotPoint(lot, flue.x, flue.z, flue.y);
         const shift = lot.scale * flue.y / Math.tan(BLOCK_PITCH);

@@ -133,6 +133,24 @@ describe('projected air operations', () => {
     expect(arrangeFlights([a,b],renderer)).toEqual(slots);
   });
 
+  it('keeps the existing runway during an upgrade and falls back to the factory only until the first strip opens',()=>{
+    const airfield = base(), factory = {...base(.96), type: 'aircraftFactory' as const};
+    const renderer={facilityLot:(_:number,type:string)=>type==='airbase'?airfield:factory,
+      provinceIdAtWorld:()=>6} as unknown as WorldRenderer;
+    const a={id:'a',contact:'visible',air:{homeProvinceId:6},composition:{airMode:'grounded',
+      groups:[{typeId:'light-fighter',count:1,health:1}]}} as unknown as ProjectedArmy;
+    const current=()=>arrangeFlights([a],renderer).get('a')?.lot;
+    for (const stage of [1,2,3] as const) {
+      Object.assign(airfield,{stage,tier:1});
+      Object.assign(factory,{stage,tier:1});
+      expect(current()).toBeUndefined();
+      factory.tier=2;
+      expect(current()).toBe(factory);
+      airfield.tier=2;
+      expect(current()).toBe(airfield);
+    }
+  });
+
   it('picks the real airborne model in front of a distant ground point and around the world seam',()=>{
     const picker=new ArmyPicker();
     picker.update([{id:'wing',x:998,z:53,y:17,targetX:1006,targetZ:47,targetY:23,remainingMs:400}],0);

@@ -25,13 +25,16 @@ it('uses the visible masonry surface and clears the entire transport', () => {
   expect(workingBerth(anchor, coast, [], gates, Uint8Array.of(1))).toBeNull();
 });
 
-it('opens a replacement gate only on a finished visible shipyard', () => {
+it('uses a disclosed working wharf through upgrades and waits for initial construction', () => {
   const gate = lotPoint(yard, WHARF_LANE, WHARF_EDGE, GRADE);
   const pier = workingBerth(anchor, coast, [], gates, Uint8Array.of(1), [yard])!;
   expect(pier.stage).toEqual({ x: gate.x, z: gate.z });
   expect(pier.height).toBeCloseTo(gate.y);
   for (const stage of [1, 2, 3] as const) {
-    expect(workingBerth(anchor, coast, [], gates, Uint8Array.of(1), [{ ...yard, stage }])).toBeNull();
+    const berth = (tier: number) => workingBerth(anchor, coast, [], gates, Uint8Array.of(1), [{ ...yard, stage, tier }]);
+    expect(berth(1)).toBeNull();
+    expect(berth(2)).toEqual(pier);
+    expect(berth(5)).toEqual(pier);
   }
   expect(workingBerth(anchor, { ...coast, fits: () => false }, [], gates, undefined, [yard])).toBeNull();
   expect(workingBerth({ x: 80, z: 36 }, { ...coast, land: (_, z) => z < 35 ? 6 : z < 40 ? 12 : -1 },

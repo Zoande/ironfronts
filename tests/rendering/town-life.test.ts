@@ -67,6 +67,8 @@ describe('life along the waterfront', () => {
     expect(draw()).toBe(0);
     districts.update({ 0: { industry: 1 } }, {});
     expect(draw()).toBe(0);
+    districts.update({ 0: { industry: 3 } }, { 0: [{ buildingId: 'industry', targetTier: 4, progressWork: 9, totalWork: 10 }] });
+    expect(draw()).toBe(one);
     districts.update({ 0: { industry: 5 } }, {});
     expect(draw()).toBe(one * 2);
     districts.update({}, {});
