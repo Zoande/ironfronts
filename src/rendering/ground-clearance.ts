@@ -23,6 +23,8 @@ interface ObstacleBatch {
   cells: Map<number, number[]>;
 }
 const BUCKET = 32;
+const crownHeights = [5.85,5.7,7.78,6.01,6.9,6.84,5.4,3.12,0,0,6.45,2,0,7.1,7.85,0];
+const crownRadii = [2.52,1.75,1.84,2.83,.91,1.73,2.65,1.58,0,0,2.03,1.36,0,1.25,3.78,0];
 export class GroundClearance {
   private batches: ObstacleBatch[] = [];
   private facilityBatch?: ObstacleBatch;
@@ -67,6 +69,69 @@ export class GroundClearance {
       if (this.world.wrapX && x + rx >= this.world.width) insert(i, x - this.world.width, z, rx, rz);
     }
     return batch;
+  }
+
+  /** Short segment from the subject to the eye. Stay above the roof
+   * nearest the actor, including its eaves, instead of steering sideways
+   * at every house. The buildings and masks are the same ones as clear(). */
+  sightline(actor: { x:number; y:number; z:number }, dx:number, dz:number, terrain:(x:number,z:number)=>number):number {
+    const length=Math.hypot(dx,dz);
+    if(length<.1)return 0;
+    const fx=dx/length, fz=dz/length;
+    const {width,wrapX}=this.world;
+    const x=wrapX ? (actor.x%width+width)%width : actor.x, z=actor.z;
+    // Allow room for the shoulders and a little anticipation at street corners.
+    const minX=x+Math.min(0,dx)-5,maxX=x+Math.max(0,dx)+5;
+    const top=Math.floor((z+Math.min(0,dz)-5)/BUCKET);
+    const bottom=Math.floor((z+Math.max(0,dz)+5)/BUCKET);
+    let pitch=0;
+    const shift=minX<0?width:maxX>width?-width:0;
+    for(let copy=0;copy<(wrapX&&shift?2:1);copy++){
+      const left=Math.max(0,Math.floor((minX+copy*shift)/BUCKET));
+      const right=Math.min(this.columns-1,Math.floor((maxX+copy*shift)/BUCKET));
+      for(let j=top;j<=bottom;j++)for(let i=left;i<=right;i++)for(const batch of this.batches){
+        const bucket=batch.cells.get(j*this.columns+i);
+        if(!bucket)continue;
+        const r=batch.records;
+        for(const n of bucket){
+          if(batch.hidden?.[n/8])continue;
+          const u=wrapX?wrappedDeltaX(x,r[n],width):r[n]-x,v=r[n+1]-z;
+          let d:number, roof:number;
+          if(batch.trees){
+            const species=r[n+3],size=r[n+2];
+            const radius=(crownRadii[species]??2)*size+.91;
+            const cross=u*fz-v*fx;
+            d=u*fx+v*fz;
+            if(d<1 || d>length+radius || Math.abs(cross)>radius)continue;
+            d-=.53*Math.sqrt(radius*radius-cross*cross);
+            roof=terrain(r[n],r[n+1])+(crownHeights[species]??6)*size*r[n+5];
+          } else {
+            const c=Math.cos(r[n+5]),s=Math.sin(r[n+5]);
+            const w=r[n+2]*.5;
+            let l=r[n+4]*.5;
+            const a=u*c+v*s;
+            let b=v*c-u*s;
+            // Both flight facilities share a 52-unit frontage. Only the
+            // strip behind the apron holds tall hangars and a tower.
+            if(batch===this.facilityBatch && w>2*l) {
+              b-=w*6.92/26;
+              l=w*4.29/26;
+            }
+            // Skip the current apron or harbor. Its occupied footprint also
+            // includes runways, empty yards and the gap between the cranes.
+            if(Math.abs(a)<=w && Math.abs(b)<=l)continue;
+            const f=fx*c+fz*s || .000001,g=fz*c-fx*s || .000001;
+            const nearX=a/f-(w+1.15)/Math.abs(f),nearZ=b/g-(l+1.15)/Math.abs(g);
+            const farX=a/f+(w+1.15)/Math.abs(f),farZ=b/g+(l+1.15)/Math.abs(g);
+            d=Math.max(nearX,nearZ);
+            if(Math.min(farX,farZ,length)<Math.max(.5,d))continue;
+            roof=r[n+7]+r[n+3]+1.78;
+          }
+          if(roof>actor.y) pitch=Math.max(pitch,Math.atan2(roof-actor.y+.84,Math.max(2.5,d)));
+        }
+      }
+    }
+    return Math.min(1.09,pitch);
   }
 
   clear(x:number,z:number,heading:number,kind:number,pad=0,design?: Design,parked=false):boolean{

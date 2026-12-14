@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { StrategyCamera } from '../../src/rendering/camera';
 import { cameraSubject } from '../../src/rendering/follow-camera';
+import { GroundClearance } from '../../src/rendering/ground-clearance';
 import { SUPPORT } from '../../src/shaders/actor-support';
 
 function makeCamera(flat=false) {
@@ -72,6 +73,78 @@ describe('Army follow camera',()=>{
       view.update(.1);
       expect(view.target[1]).toBeCloseTo(flat?0:3.65);
     } finally { view.detach();vi.unstubAllGlobals(); }
+  });
+
+  it('looks along the current interpolated leg and settles back when the column halts',()=>{
+    const view=makeCamera();
+    const records=Float32Array.from([1097,239,123,3,1,1,6,0,0,.129,0,0,1106,239,1,0]);
+    const subject=cameraSubject({records,at:0,synced:1},undefined,1.3,point,()=>2);
+    expect(subject.velocity).toEqual({x:9,z:0});
+    view.follow.start('road');
+    view.follow.observe(subject);
+    for(let i=0;i<150;i++)view.update(1/60);
+    expect(view.target[0]).toBeGreaterThan(2);
+    expect(view.target[0]).toBeLessThan(4);
+    view.follow.observe({...subject,velocity:{x:-9,z:0}});
+    const old=view.target[0];
+    view.update(1/60);
+    expect(view.target[0]).toBeGreaterThan(old-.25);
+    for(let i=0;i<120;i++)view.update(1/60);
+    expect(view.target[0]).toBeLessThan(1098);
+    view.follow.observe({...subject,velocity:undefined});
+    for(let i=0;i<120;i++)view.update(1/60);
+    expect(view.target[0]).toBeCloseTo(subject.x,2);
+  });
+
+  it('limits lead to the short screen dimension, suppresses it in reduced motion and respects an orbit',()=>{
+    const view=makeCamera();
+    view.resize(360,780);
+    view.follow.sightline=()=>1;
+    view.follow.start('wing');
+    view.follow.observe({...point,velocity:{x:330,z:0}});
+    for(let i=0;i<120;i++)view.update(1/60);
+    expect(view.target[0]-point.x).toBeLessThan(.12*view.distance*360/780);
+    expect(view.distance).toBeGreaterThan(point.distance*1.52);
+    expect(view.pitch).toBeCloseTo(1);
+    view.follow.orbit();
+    view.pitch=.46;
+    view.update(1/30);
+    expect(view.pitch).toBe(.46);
+    view.follow.setReduced(true);
+    view.update(1/30);
+    expect(view.target[0]).toBeCloseTo(point.x);
+  });
+
+  it('frames the full length of a late hull even when the broadside faces a narrow screen',()=>{
+    const view=makeCamera();
+    view.resize(390,844);
+    view.follow.start('fleet',true);
+    view.follow.observe({...point,distance:49,halfLength:17.35});
+    view.update(0);
+    const horizontalSpan=2*view.distance/view.projection[0];
+    expect(horizontalSpan).toBeGreaterThan(2*17.35*1.38);
+  });
+
+  it('raises the sightline across a wrapped roof, skips an occupied apron and respects cleared lots',()=>{
+    const trees=new Float32Array([1099,222,1,2,0,1.15,0,0]);
+    const buildings=new Float32Array([5,233,5,8,7,.7,.5,2]);
+    const hidden={trees:new Uint8Array(1), buildings:new Uint8Array(1)};
+    const clear=new GroundClearance({width:1100,height:588,wrapX:true},{width:1,height:1},new Uint8Array([255,0]),trees,buildings,hidden);
+    const origin={x:1099,z:233,y:3};
+    const height=()=>2;
+    expect(clear.sightline(origin,24,0,height)).toBeGreaterThan(.8);
+    expect(clear.sightline(origin,-24,0,height)).toBe(0);
+    expect(clear.sightline(origin,0,-24,height)).toBeGreaterThan(.45);
+    expect(clear.sightline({...origin,y:29},24,0,height)).toBe(0);
+    hidden.buildings[0]=hidden.trees[0]=1;
+    expect(clear.sightline(origin,24,0,height)).toBe(0);
+    expect(clear.sightline(origin,0,-24,height)).toBe(0);
+    clear.setFacilities(new Float32Array([1099,233,52,7,23,.81,0,2]));
+    // Looking down the strip, out of the apron, then back at the hangars.
+    const s=Math.sin(.81),c=Math.cos(.81);
+    expect(clear.sightline(origin,24*c,24*s,height)).toBe(0);
+    expect(clear.sightline(origin,-24*s,24*c,height)).toBe(0);
+    expect(clear.sightline(origin,24*s,-24*c,height)).toBeGreaterThan(.8);
   });
 
   it('locks onto a live runway leg and ignores stale actors or offscreen hold cargo',()=>{

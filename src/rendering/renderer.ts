@@ -588,6 +588,8 @@ export class WorldRenderer {
     }
     this.groundClearance = new GroundClearance(this.manifest.world, this.manifest.fields.coast,
       new Uint8Array(buffers.coastBuffer), new Float32Array(buffers.treeBuffer), this.buildingFoundations, this.districts?.hidden);
+    this.camera.follow.sightline = (subject,dx,dz) => this.showProps
+      ? this.groundClearance.sightline(subject,dx,dz,(x,z) => this.sampleHeight(x,z)) : 0;
     if (this.deviceReady) this.meadow = new Meadow(this.manifest.world,
       (x,z) => this.groundClearance.clear(x,z,0,0,-.21), (x,z) => this.sampleHeight(x,z));
     this.roadNetwork = network;

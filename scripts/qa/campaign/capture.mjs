@@ -10,6 +10,7 @@ const [out = 'artifacts/shots', map = 'world', quality = 'high', ...names] = pro
 const origin = process.env.IRONFRONTS_ORIGIN ?? 'http://127.0.0.1:5173';
 const canvas = process.env.IRONFRONTS_CANVAS === '1';
 const width = Number(process.env.IRONFRONTS_WIDTH ?? 1280);
+const height = Number(process.env.IRONFRONTS_HEIGHT ?? Math.round(width * 9 / 16));
 const samples = Number(process.env.IRONFRONTS_SAMPLES ?? 1);
 const url = origin + '/campaign-capture' + (canvas ? '?renderer=canvas2d' : '');
 const views = {
@@ -35,9 +36,9 @@ const browser = await chromium.launch({
     '--use-angle=swiftshader', '--enable-unsafe-swiftshader',
   ])],
 });
-const report = { map, quality, width, samples, errors: [], shots: {} };
+const report = { map, quality, width, height, samples, errors: [], shots: {} };
 try {
-  const page = await browser.newPage({ viewport: { width, height: Math.round(width * 9 / 16) }, deviceScaleFactor: 1 });
+  const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: 1 });
   page.on('pageerror', e => { console.error(e); report.errors.push(e.message); });
   page.on('console', m => {
     if (m.type() === 'error') report.errors.push(m.text());
@@ -123,6 +124,10 @@ try {
             r.camera.follow.start(id,true);
             presenter.renderFrame();
             r.camera.update(0);
+            if (scene.follow === 'lead') {
+              r.camera.follow.setReduced(false);
+              for (let i=0;i<60;i++) r.camera.update(1/60);
+            }
             if(!r.camera.follow.id)throw Error('Follow target lost');
           }
         } else {
@@ -211,7 +216,7 @@ try {
       }
       const models = r.armyOverlays?.landUnits.filter(u => u.layer.count)
         .map(u => ({ design: u.family, count: u.layer.count, detail: u.model?.lods.length ?? 0 }));
-      return { coords, ...(hits.length?{hits}:{}), ...(scene.follow?{aim:Array.from(r.camera.target)}:{}), zoom: r.camera.distance, ms, workload: r.frameWorkload, models, library: r.armyOverlays?.modelStatistics,
+      return { coords, ...(hits.length?{hits}:{}), ...(scene.follow?{aim:Array.from(r.camera.target),pitch:r.camera.pitch}:{}), zoom: r.camera.distance, ms, workload: r.frameWorkload, models, library: r.armyOverlays?.modelStatistics,
         ...(site ? { site } : {}), ...(lot ? { lot, yaw: r.camera.yaw } : {}) };
     };
     return { ms: performance.now() - start, backend: r.backend, showcases: r.manifest.showcases };
