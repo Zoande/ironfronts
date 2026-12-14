@@ -9,7 +9,7 @@ function read(name: string) {
 }
 
 describe('campaign material maps', () => {
-  it.each(['sward','scree','setts','strata'])('%s has decodable, unbiased surface normals', name => {
+  it.each(['sward','scree','setts','strata','alpine'])('%s has decodable, unbiased surface normals', name => {
     const data = read(name);
     let dx = 0, dy = 0, maximum = 0, slope = 0;
     for (let i=0; i<data.length; i+=4) {

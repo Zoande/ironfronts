@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { buildCampaignRoads } from '../../scripts/world/campaign-roads.mjs';
-import { sculptLandscape, shelfDistance } from '../../scripts/world/landscape.mjs';
+import { alpineSampler, sculptLandscape, shelfDistance } from '../../scripts/world/landscape.mjs';
 
 function fixture(dotted = false) {
   const size = 72;
@@ -56,4 +56,37 @@ it('pins the four terrain samples under every route and keeps the shelf periodic
   const d = shelfDistance(shore, 30, 24);
   expect(d[12 * 30 + 1]).toBeCloseTo(d[12 * 30 + 29]);
   expect(d[12 * 30 + 5]).toBeCloseTo(d[12 * 30 + 25]);
+});
+
+it('keeps the mountain mesh periodic and shares its profile with the high-frequency material', () => {
+  const width = 13562;
+  const h = alpineSampler(width);
+  const samples = [];
+  for (let x = -127; x < 820; x += 3.72) {
+    const z = 1633.82 + x * .225;
+    expect(h(x, z)).toBeCloseTo(h(x + width, z), 8);
+    samples.push(h(x, z));
+  }
+  expect(Math.max(...samples) - Math.min(...samples)).toBeGreaterThan(.45);
+});
+
+it('preserves water mesh samples and town footprints while breaking up the shape between parallel passes', () => {
+  const size = 160;
+  const make = () => {
+    const heights = new Float32Array(size * size).fill(32);
+    const surface = new Uint8Array(size * size * 4).fill(255);
+    for (let i = 0; i < heights.length; i++) surface[i*4] = i%size < 10 ? 4 : 2;
+    const roads = [];
+    for (const z of [38.5, 120.5]) for (let x=0; x<size; x++) roads.push(x+.5, z);
+    const water = [28.85, 32, 75.98, 0, 0, 0, 0, 0, 0, 0];
+    sculptLandscape({ heights, surface, width:size, height:size, worldWidth:size, worldHeight:size,
+      roads: new Float32Array(roads), waterways: new Float32Array(water) });
+    return heights;
+  };
+  const h = make(), other = make();
+  expect(h.every((n,i) => n === other[i] && n >= 32)).toBe(true);
+  expect(h.every((n,i) => i%size >= 10 || n === 32)).toBe(true);
+  for (const z of [75,76]) for (const x of [28,29]) expect(h[z*size+x]).toBe(32);
+  const pass = h.slice(80*size + 15, 81*size);
+  expect(Math.max(...pass) - Math.min(...pass)).toBeGreaterThan(6);
 });

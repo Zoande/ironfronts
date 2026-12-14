@@ -4,6 +4,7 @@
  */
 import { writeFile } from 'node:fs/promises';
 import { PNG } from 'pngjs';
+import { alpine } from './alpine.mjs';
 
 const size = 512;
 const tau = Math.PI * 2;
@@ -258,3 +259,5 @@ await generate('whitewater', (u,v,x,y) => {
     1-smooth(water.edge*5.64),
   ];
 });
+
+await generate('alpine', alpine(size, noise, fractal));

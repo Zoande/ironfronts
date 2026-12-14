@@ -4,6 +4,8 @@
  * route pins the four height texels underneath it. This keeps road beds,
  * river levels and coastal crossings at their exact input heights.
  */
+import { readFileSync } from 'node:fs';
+import { PNG } from 'pngjs';
 import { blurField, clamp, distanceToValue, wrap } from './raster.mjs';
 
 function hash(x, y) {
@@ -27,23 +29,18 @@ function smooth(x) {
 
 function mix(a, b, t) { return a + (b - a) * t; }
 
-// Domain-warped, octave-modulated ridges. Adjacent slopes share their
-// valley direction. Octaves die away in the flats and between mountains.
-function relief(x, y, period) {
-  const warpX = noise(x * 2, y * 2, period * 2) - 0.5;
-  const warpY = noise(x * 2 + 23.1, y * 2 + 7, period * 2) - 0.5;
-  let u = x + warpX * 0.43, v = y + warpY * 0.43;
-  let height = 0, weight = 1;
-  for (let i = 0; i < 4; i++) {
-    const ridge = 1 - Math.abs(2 * noise(u, v, period) - 1);
-    const signal = ridge * ridge;
-    height += signal * weight;
-    weight *= 0.52 * Math.min(1, signal * 2.4);
-    u = u * 2 + 17.7;
-    v = v * 2 + 24.7;
-    period *= 2;
-  }
-  return height * 0.54;
+// Sample the same eroded spurs as the alpine shader down to the
+// half-texel offset. Integer repeats around X keep the seam periodic.
+export function alpineSampler(worldWidth) {
+  const { width, height, data } = PNG.sync.read(readFileSync(new URL('../../public/textures/alpine.png', import.meta.url)));
+  const u = Math.max(1, Math.round(.92388 * worldWidth / 672)) / worldWidth;
+  const v = Math.round(.38268 * worldWidth / 672) / worldWidth;
+  const at = (x, y) => data[(wrap(x,width) + wrap(y,height)*width)*4 + 2] / 255;
+  return (x,z) => {
+    const a = (x*u + z*v)*width - .5, b = (z*u - x*v)*height - .5;
+    const i = Math.floor(a), j = Math.floor(b);
+    return mix(mix(at(i,j),at(i+1,j),a-i),mix(at(i,j+1),at(i+1,j+1),a-i),b-j);
+  };
 }
 
 export function sculptLandscape({ heights, surface, width, height, worldWidth, worldHeight, roads, waterways }) {
@@ -68,17 +65,23 @@ export function sculptLandscape({ heights, surface, width, height, worldWidth, w
   pinMesh(waterways, 10);
   const distance = distanceToValue(pins, width, height, 1);
   const smoothed = blurField(rugged, width, height, Math.max(2, Math.round(15 / step)), 2);
-  const period = Math.round(worldWidth / 86);
+  const alpine = alpineSampler(worldWidth);
+  const phase = Math.max(1,Math.round(worldWidth / 291));
+  const clearance = Float32Array.from(distance, d => smooth(d * step / 26));
+  const gate = blurField(clearance, width, height, Math.max(1, Math.round(7 / step)));
   for (let i = 0; i < heights.length; i++) {
     if (pins[i]) continue;
     const k = smoothed[i], altitude = heights[i];
-    const x = (i % width) / width * period, y = Math.floor(i / width) / width * period;
-    const ridge = relief(x, y, period);
-    const heightGain = (1.25 + 6 * k + 47 * k * k) * (0.32 + smooth((altitude - 3) / 21) * 0.68);
-    // Ease into valleys with a bounded gradient, even on a narrow pass.
-    const d = distance[i] * step;
-    const lift = heightGain * (0.06 + ridge * 1.20);
-    heights[i] += lift * Math.tanh(d / (8 + lift * 1.10));
+    const x = (i % width + .5) * step;
+    const z = (Math.floor(i / width) + .5) * worldHeight / height;
+    const ridge = alpine(x, z);
+    const uplift = noise(x / worldWidth * phase, z / worldWidth * phase, phase);
+    const heightGain = (1.38 + 4.5 * k + 42 * k * k) * (.35 + .65 * smooth((altitude - 3) / 18));
+    // Keep the road bed flat without turning the bisector between two
+    // routes into a straight ridge. Drainage determines the local profile.
+    const relief = Math.max(.038, ridge * 1.14 + uplift * .36 - .33);
+    const toe = smooth(distance[i] * step / 14);
+    heights[i] += heightGain * (.064 + relief * relief) * toe * (.19 + .81 * gate[i]);
   }
 }
 

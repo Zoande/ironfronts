@@ -4,9 +4,9 @@ import { foliageAtlas } from './scenery/foliage';
 // Keep data maps neutral on a failed transfer. RG is signed slope, B is
 // the intensity multiplier. Only the tree and farm palette contains colour.
 const MATERIAL_NAMES = ['sward', 'scree', 'tree-leaves-light', 'tree-leaves-dark', 'tree-bark',
-  'field-divisions', 'setts', 'strata', 'cropland', 'weathering', 'wind-waves', 'whitewater'];
+  'field-divisions', 'setts', 'strata', 'cropland', 'weathering', 'wind-waves', 'whitewater', 'alpine'];
 const FALLBACK_COLORS = ['#808080', '#808080', '#4f7d2f', '#183f2b', '#704523',
-  '#008040', '#808080', '#808080', '#979741', '#808080', '#808080', '#355b1a'];
+  '#008040', '#808080', '#808080', '#979741', '#808080', '#808080', '#355b1a', '#808066'];
 const clamp = (value: number, min: number, max: number): number => Math.max(min, Math.min(max, value));
 
 export async function createMaterialTexture(device: GPUDevice): Promise<GPUTexture> {

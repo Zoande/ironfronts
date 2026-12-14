@@ -130,6 +130,8 @@ fn terrainFragment(input: TerrainVertexOutput) -> @location(0) vec4f {
   let elevation = p.y;
   let distanceToCamera = distance(uniforms.camera.xyz, p);
   let slope = length(normal.xz);
+  let region = smoothstep(210.,1060.,distanceToCamera);
+  let overview = smoothstep(1750.,3700.,distanceToCamera);
   let surface = surfaceAt(input.mapUv);
   let biome = surface.g;
   let dry = biome == 1u || biome == 7u;
@@ -149,33 +151,53 @@ fn terrainFragment(input: TerrainVertexOutput) -> @location(0) vec4f {
   let field = input.mapUv * uniforms.map.xy;
   let coverage = coverAt(input.mapUv + (jitter + (cracks.rg - 0.5) * 1.7) / uniforms.map.xy);
   let town = clamp(pavingAmount(coverage) + (roughness.g - 0.5) * 0.21, 0.0, 1.0);
-  let canopy = smoothstep(0.06, 0.76, -coverage.z);
+  let canopy = smoothstep(mix(.06,.018,region), mix(.76,.54,region), -coverage.z);
   let closeTrees = 1.0 - smoothstep(930.0, 2750.0, distanceToCamera);
   let near = 1.0 - smoothstep(0.19, 1.11, radius);
   // Exposed ridges carry a broken, layered rock normal. A coarser scale
   // stays legible when individual boulders become subpixel. Keep talus
   // away from water, streets and the relatively flat cultivated foothills.
-  let stone = smoothstep(0.052, 0.32, slope + coverage.y * 0.19 + (roughness.b - 0.61) * 0.068)
-    * (1.0 - smoothstep(0.53, 0.94, bankField.g)) * (1.0 - roadData.g * 0.76);
+  let high = smoothstep(7.,23.,elevation) * (.41 + .59*coverage.y);
+  let stone = smoothstep(0.052, 0.32, slope + coverage.y * 0.195 + high*.103 + (roughness.b - 0.61) * 0.068)
+    * (1.0 - smoothstep(0.53, 0.94, bankField.g)) * (1.0 - roadData.g * (.76 - .58*region));
   let eroded = smoothstep(0.38, 0.82, roughness.b * 0.66 + cracks.b * 0.34);
   let micro = (roughness.xy - 0.5) * 0.71 + (cracks.rg - 0.5) * 0.54;
   var relief = normal.xz * (1.62 + stone * 0.92) + micro * (0.18 + stone * 0.74);
-  let crown = mix(vec3f(0.151,0.262,0.173), vec3f(0.46,0.50,0.211), cracks.g);
+  let leaf = mix(vec3f(.151,.262,.173), vec3f(.46,.50,.211), cracks.g);
+  let atlasCrown = mix(vec3f(.058,.142,.115),vec3f(.29,.391,.139),roughness.g*.65 + cracks.g*.35);
+  let crown = mix(leaf,atlasCrown,region);
   baseColor = mix(baseColor, crown * (0.77 + roughness.b * 0.32), canopy * (0.87 - 0.17 * closeTrees));
   baseColor *= vec3f(1.0,0.985,0.948);
   if (stone > 0.012) {
     let mass = field + vec2f(0.38,-0.79)*elevation + (broad.xy-0.5)*12.0;
     let face = detailMap(mass, 7, 113.0, radius) - 0.5;
     let ledge = detailMap(mass + (cracks.xy-0.5)*0.28, 7, 22.0, radius) - 0.5;
-    let sunward = normal.x * (-0.15) - normal.z * 0.48;
-    let pale = smoothstep(0.47, 0.73, baseColor.b + (eroded-0.5)*0.29 - slope*0.26 + sunward + face.b*0.52);
-    let cleft = face.b*1.21 + ledge.b*0.83 + (eroded-0.5)*0.186;
-    let ochre = select(vec3f(0.677,0.565,0.402),vec3f(0.758,0.585,0.386),dry);
-    let rock = mix(vec3f(0.253,0.27,0.307), ochre, smoothstep(0.13,0.91,roughness.g+cleft*0.5));
-    let scree = rock * clamp(1.0+cleft,0.46,1.55);
-    let snow = vec3f(0.838,0.86,0.895) * (0.979 + cleft * 0.21);
-    baseColor = mix(baseColor, mix(scree,snow,pale), stone * 0.89);
-    relief += (face.xy * 1.57 + ledge.xy * 1.04) * stone * (1.0 - pale * 0.74);
+    // The eroded ridge field is also the compiler's displacement map.
+    // Recover its sub-mesh spurs, then add a second, smaller set of cuts.
+    let axis = vec2f(.92388,.38268);
+    let rift = detailMap(marineUv(field,axis,672.),12,672.,radius);
+    let gullies = detailMap(marineUv(field + (broad.xy-.5)*8.,vec2f(.666,-.746),163.),12,163.,radius);
+    let small = (gullies.xy - .5) * vec2f(1.13,.91);
+    let spur = (rift.x-.5)*axis + (rift.y-.5)*vec2f(-axis.y,axis.x);
+    let valley = rift.z + (gullies.z-.5)*.49;
+    let cuts = spur * 2.67 + vec2f(.666*small.x+.746*small.y,-.746*small.x+.666*small.y)*1.24;
+    let cliff = smoothstep(.49,1.14,length(cuts)*.64 + slope*.51 + face.b*.38);
+    let coldness = select(select(0.,-.48,dry),.26,cold);
+    let snowline = .73 - coldness - smoothstep(19.,61.,elevation)*.38;
+    let deposit = valley + (cracks.b-.5)*.22 + (broad.b-.5)*.33 - cliff*.247 + face.b*.21;
+    let cap = smoothstep(snowline-.067,snowline+.096,deposit) * smoothstep(10.,31.,elevation);
+    let ice = smoothstep(.53,.81,baseColor.b + (eroded-.5)*.28 - slope*.145 + face.b*.35);
+    let pale = max(cap,ice*(.5+.44*rift.z)*(1.-cliff*.57));
+    let cleft = face.b*1.07 + ledge.b*.69 + (eroded-.5)*.144;
+    let ochre = select(vec3f(.677,.565,.402),vec3f(.758,.585,.386),dry);
+    let rock = mix(vec3f(.253,.27,.307), ochre, smoothstep(.13,.91,roughness.g+cleft*.5));
+    let slate = mix(vec3f(.169,.173,.205),vec3f(.642,.546,.435),
+      smoothstep(.1,.81,valley + face.b*.29 + (roughness.g-.5)*.41));
+    let scree = mix(rock,slate,high*.92)*clamp(1.0+cleft,.5,1.47);
+    let snow = mix(vec3f(.606,.661,.74), vec3f(.926,.94,.936), smoothstep(.15,.83,deposit));
+    baseColor = mix(baseColor, mix(scree,snow*(1.+cleft*.28),pale), stone * .91);
+    relief = mix(relief, relief*.486 + cuts*1.21, high*stone);
+    relief += (face.xy * 1.57 + ledge.xy * 1.04) * stone * (1.0 - pale * 0.47);
   }
   if (uniforms.interaction.y < 4200.0) {
     let uv = farmlandUv(field);
@@ -214,16 +236,25 @@ fn terrainFragment(input: TerrainVertexOutput) -> @location(0) vec4f {
     let patina = smoothstep(.16,.88,.48 + (roughness.g-.5)*.73 + (cracks.r-.5)*.53);
     let pavement = mix(vec3f(.355,.321,.28), vec3f(.684,.637,.542), patina) *
       (1.025 + blocks.b * .89 * near + (cracks.b-.55)*.101);
-    let atlasTile = mix(vec3f(0.49,0.351,0.28), vec3f(0.696,0.525,0.37), roughness.b);
-    baseColor = mix(baseColor, mix(atlasTile, pavement, closeTrees), town * 0.94);
+    let atlasTile = mix(vec3f(.351,.213,.15), vec3f(.73,.463,.29), roughness.b);
+    baseColor = mix(baseColor, mix(atlasTile, pavement, closeTrees * (1. - .42*region)), town * 0.94);
     relief += blocks.xy * 0.58 * near * town;
   }
   // The actual road ribbon owns the near view. Its wider bank and an
   // antialiased ground trace continue through the transition to the atlas.
-  let verge = max(roadData.g * 0.73, roadData.r) * (1.0 - smoothstep(2400.0, 4400.0, distanceToCamera));
+  let verge = max(roadData.g * 0.64, roadData.r) * (1.0 - overview);
   let worn = vec3f(0.725, 0.591, 0.393) * (0.85 + roughness.y * 0.31);
-  baseColor = mix(baseColor, worn, verge * (0.16 + 0.23 * smoothstep(880.0, 1850.0, distanceToCamera)));
-  baseColor *= 0.25 + 0.75 * bakedSurface.a;
+  baseColor = mix(baseColor, worn, verge * .145);
+  baseColor *= 1. - (1. - bakedSurface.a) * (.75 - .17*region);
+  // Exaggerate the *light* on long landforms as the view rises. Keep
+  // the mesh, shorelines, foundations and route samples exactly in place.
+  let azimuth = normalize(uniforms.sunTime.xz + vec2f(.0001));
+  let facet = dot(mix(normal.xz,relief*.31,high * stone * .79), azimuth);
+  let raised = smoothstep(3.,22.,elevation);
+  let engraving = clamp(facet*(1.68 + raised*.79), -.49, .32);
+  let faceTint = select(vec3f(.83,.82,.83),vec3f(1.,.959,.799),engraving>0.);
+  let penumbra = max(0., -engraving) * vec3f(.028,.07,.131);
+  baseColor = baseColor * (1. + region * (engraving*faceTint - .071)) + penumbra*region;
   baseColor *= mix(vec3f(1.0), vec3f(0.84, 0.86, 0.88), uniforms.weather.x);
   let shadeNormal = normalize(vec3f(relief.x, normal.y, relief.y));
   var lit = baseColor * lightAt(shadeNormal, p);
