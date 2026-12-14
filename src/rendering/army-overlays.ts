@@ -1,3 +1,4 @@
+import { MAX_TRACES } from './ground-traces';
 import { ROUTE_DETAIL_LIMIT, ROUTE_FACETS, ROUTE_FOLLOW_HIDE, ROUTE_NEAR } from '../shaders/order-style';
 import { WAKE_VERTICES } from '../shaders/land-shadows';
 import { hullSize } from '../../unit-art/collection/tonnage';
@@ -91,7 +92,7 @@ export class ArmyOverlays {
   private combatEffects?: InstanceLayer;
   private fieldworks?: SceneryBatch;
   private piers?: SceneryBatch;
-  private static readonly COMBAT_EFFECT_CAPACITY = 384;
+  private static readonly COMBAT_EFFECT_CAPACITY = 384 + MAX_TRACES;
   /** Own-army movement/attack routes (line mode 3), one LineRecord per segment. */
   private routeLines?: InstanceLayer;
   private static readonly ROUTE_SEGMENT_CAPACITY = 4_096;

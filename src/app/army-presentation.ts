@@ -1,3 +1,4 @@
+import { GroundTraces } from '../rendering/ground-traces';
 import { SeaTrails } from '../rendering/sea-trails';
 import { EFFECT_KIND } from '../rendering/combat-effects';
 import { airFacilityLevel } from '../game/air/bases';
@@ -54,6 +55,7 @@ export function createArmyPresentation(
   const flightTrails = new FlightTrails();
   const seaTrails = new SeaTrails();
   const fieldMotion=new GroundMotion();
+  const groundTraces=new GroundTraces();
   const columns=new Map<string,MarchingColumn>();
   const suspension=new Suspension();
 
@@ -198,7 +200,7 @@ export function createArmyPresentation(
     let count = 0;
     let modelCursor = 0;
     let modelCount = 0;
-    let trailBudget = 16;
+    groundTraces.begin();
     let routeCursor = 0;
     let routeCount = 0;
     let propCount=0;
@@ -868,21 +870,10 @@ export function createArmyPresentation(
           }
           const previousTravel = landTravel.get(modelKey) ?? 0;
           const travelled = previousTravel + (modelMarching ? Math.min(30, Math.hypot(x-previousX,z-previous.z)) : 0);
-          // Emission follows distance travelled, so paused or stationary columns leave no trail.
-          if(land && !handling && modelMarching && !isFoot(group.kind) && trailBudget>0 && renderer.camera.distance<420){
-            const retreatSmoke=army.status==='retreating' && group.kind!==3;
-            const spacing=retreatSmoke ? 2.8 : 6.5;
-            if(Math.floor(previousTravel/spacing+phase)!==Math.floor(travelled/spacing+phase)
-              && renderer.isWorldPointVisible(x,z,12)){
-              const rear=group.kind===6?4.4:group.kind===2?3.5:2.4;
-              const lateral=retreatSmoke ? .56 : Math.floor(travelled/spacing)%2===0 ? -1.05 : 1.05;
-              combatEffects.spawn(retreatSmoke?EFFECT_KIND.smoke:EFFECT_KIND.dust,
-                x-Math.sin(fromHeading)*rear+Math.cos(fromHeading)*lateral,z+Math.cos(fromHeading)*rear+Math.sin(fromHeading)*lateral,{
-                  height:retreatSmoke?1.65:.12,worldSize:retreatSmoke?1.25:.72,
-                  lifetimeMs:retreatSmoke?1350:620,intensity:retreatSmoke?.74:.46,
-                });
-              trailBudget--;
-            }
+          if (land && !handling && renderer.scene?.particles!==false && renderer.camera.distance<328 &&
+            renderer.isWorldPointVisible(x,z,38)) {
+            groundTraces.follow(modelKey,group.design,{ x,z,heading:fromHeading,at:renderer.unitAnimationTime,travelled },
+              modelMarching,army.status==='retreating',phase,routeWidth,renderer.getRainIntensity?.()??0);
           }
           if(isShipKind(group.kind)) {
             const firing=(armyModelScratch[modelCursor+6]&8)!==0 && group.kind!==5 && group.kind!==11;
@@ -973,6 +964,7 @@ export function createArmyPresentation(
       if (!activeModelKeys.has(key)) { previousArmyModelPositions.delete(key); landTravel.delete(key); }
     }
     suspension.retain(activeModelKeys);
+    groundTraces.end(renderer.unitAnimationTime);
     fieldMotion.retain(activeModelKeys);
     flightMotion.retain(activeModelKeys);
     flightTrails.retain(activeAirTrails);
@@ -1188,7 +1180,7 @@ export function createArmyPresentation(
     lastArmyLandModels.clear();
     landCombatVisuals.clear();
     scheduledLandShots.clear();
-    landTravel.clear();
+    landTravel.clear();groundTraces.clear();
     reactions.clear();turns.clear();
   }
 
@@ -1212,10 +1204,12 @@ export function createArmyPresentation(
     }
     if(renderer.manifest && effectDensityForDistance(renderer.camera.distance)>0)releaseShots();
     lastCombatCameraDistance = renderer.camera.distance;
-    const packed = combatEffects.collect(
+    const combat = combatEffects.collect(
       Date.now(), { x: renderer.camera.target[0], z: renderer.camera.target[2] },
       renderer.combatEffectMaxDistance, undefined, (x, z) => renderer.isWorldPointVisible(x, z, 160), renderer.manifest?.world.wrapX?renderer.manifest.world.width:0, renderer.scene,
     );
+    const packed=groundTraces.collect(combat, renderer.unitAnimationTime, renderer.camera.distance,
+      renderer.scene?.particles!==false);
     renderer.setCombatEffects(packed.floats, packed.count);
   }
 

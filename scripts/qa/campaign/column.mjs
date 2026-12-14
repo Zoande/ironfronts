@@ -71,6 +71,7 @@ export function sampleColumn(r, scene, center) {
           sampledAtEpochMs:Date.now(),route:points,generation:back?2:1}});
       presenter.syncArmyMarkers();
     }
+    presenter.renderFrame();
   } finally { r.elapsed=time; Date.now=now; }
   return { ...sample, presentation:presenter };
 }

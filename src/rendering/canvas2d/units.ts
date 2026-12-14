@@ -1,3 +1,4 @@
+import { TYRE, BELT, PRINT } from '../ground-traces';
 import type { ScenePlayback } from '../../graphics/scene-preferences';
 import { displayedHit, includeStackMates, type HitView } from '../army-hits';
 import { ActorTransitions } from '../land-animation';
@@ -137,6 +138,7 @@ export class UnitMap {
     if (beauty && distance < 7_200) this.drawArtilleryTargets(ctx, view, distance);
     if (distance >= ARMY_COUNTER_DISTANCE) return count;
     if (beauty) {
+      if (distance<205 && this.effects.length) this.drawTracks(ctx,view);
       if (distance < 700) count+=this.drawFormations(ctx,view,elapsed,distance,scene);
       this.drawCombat(ctx, view, elapsed, scene);
     }
@@ -309,6 +311,37 @@ export class UnitMap {
     ctx.restore();
   }
 
+  private drawTracks(ctx:CanvasRenderingContext2D,view:MapView) {
+    const data=this.effects;
+    for (const offset of view.extendedCopies(this.world,12)) {
+      ctx.save();
+      view.apply(ctx, offset);
+      for (let i=0;i<data.length;i+=EFFECT_STRIDE) {
+        const kind=data[i+2];
+        if (kind<TYRE || kind>PRINT) continue;
+        const x=normalizeX(data[i],this.world), z=data[i+1];
+        if (!view.visible(x+offset,z,6)) continue;
+        const dx=data[i+8], dz=data[i+9];
+        const radius=data[i+5];
+        const fade=Math.min(1,(1-data[i+3])/.79);
+        ctx.globalAlpha=data[i+6]*fade*fade*(3-2*fade);
+        ctx.strokeStyle=data[i+7]>.45?'#191613':'#4e331c';
+        ctx.lineWidth=radius*1.86;
+        const pads=kind===BELT && view.scale>5.8;
+        if (pads) {
+          ctx.setLineDash([.278,.069]);
+          ctx.lineDashOffset=data[i+4];
+        }
+        ctx.lineCap=kind===PRINT?'round':'butt';
+        ctx.beginPath();
+        ctx.moveTo(x,z);ctx.lineTo(x+dx,z+dz);
+        ctx.stroke();
+        if (pads)ctx.setLineDash([]);
+      }
+      ctx.restore();
+    }
+  }
+
   private drawFormations(ctx: CanvasRenderingContext2D, view: MapView, elapsed: number, distance:number, scene?: ScenePlayback) {
     if (!this.models.length && !this.fieldworks.length && !this.piers.length) return 0;
     const frame:ActorFrame={records:this.models,designs:this.designs,poses:this.poses,at:0,synced:this.markerTime};
@@ -407,6 +440,7 @@ export class UnitMap {
         breakUp(ctx,x,y,Math.min(76,6+view.scale*2.2),(elapsed-loss.time)/1.8,loss.x+loss.z,!!scene?.reduced || scene?.particles===false);
       }
       for (let i=0;i<this.effects.length;i+=EFFECT_STRIDE) {
+        if (this.effects[i+2]>=TYRE && this.effects[i+2]<=PRINT) continue;
         paintExchange(ctx,view,this.effects,i,normalizeX(this.effects[i],this.world)+offset,this.effects[i+1],scene?.ambient(elapsed) ?? elapsed);
       }
     }

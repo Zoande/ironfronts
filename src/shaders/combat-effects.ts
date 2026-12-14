@@ -11,7 +11,8 @@ import { commonWgsl } from './common';
  *
  * kind: 0 muzzle flash, 1 tracer, 2 projectile, 3 impact, 4 dust, 5 smoke,
  *       6 explosion, 7 target flash, 8 battle marker (age01 = pulse phase),
- *       9 debris, 10 spray, 11 wake, 12 falling store, 13 wing vapor, 14 ash, 15 quiet hit cue.
+ *       9 debris, 10 spray, 11 wake, 12 falling store, 13 wing vapor, 14 ash, 15 quiet hit cue,
+ *       16 tyre, 17 track pad, 18 boot impression.
  *
  * Alpha-blended (same as every other overlay pipeline) — "heat" comes from
  * bright cores and soft edges, not additive accumulation, so an effect over
@@ -70,6 +71,30 @@ fn combatEffectVertex(
   let kind = i32(effect.a.z + 0.5);
   let age = clamp(effect.a.w, 0.0, 1.0);
   let dir = effect.b.w;
+  if (kind>=16 && kind<=18) {
+    // Surface-aligned ribbons. Each pair of corners sits on the local
+    // wheel plane, including the raised approaches to a bridge.
+    let axis=effect.c.xy;
+    let lengthM=max(.001,length(axis));
+    let side=vec2f(-axis.y,axis.x)/lengthM;
+    let t=.5+.5*corner.x;
+    let p=effect.a.xy+axis*t+side*corner.y*effect.b.y;
+    let uv=p/uniforms.map.xy;
+    let h=roadSurfaceAt(uv)+.168;
+    let position=vec3f(p.x+copyOffset,h,p.y);
+    var mark:EffectOut;
+    mark.position=uniforms.viewProjection*vec4f(position,1.);
+    mark.position.z-=min(mark.position.w*.000026,.31/max(1.,mark.position.w));
+    mark.uv=vec2f(select(effect.b.x+t*lengthM,corner.x,kind==18),corner.y);
+    mark.kind=effect.a.z;
+    mark.age=age;
+    mark.seed=texelFootprint(position);
+    mark.intensity=effect.b.z;
+    mark.dir=effect.b.w;
+    mark.alpha=effect.b.z*(1.-smoothstep(.21,1.,age))*(1.-mapFog(position.xz));
+    return mark;
+  }
+
   let drop=kind==12;
   let moving=kind==1 || kind==2 || drop;
 
@@ -98,10 +123,11 @@ fn combatEffectVertex(
     if(drop){shotSlope*=.16+1.68*age;}
   }
   if(kind==10 || kind==11){ground=SEA_LEVEL;}
-  if(kind==15){ground=roadSurfaceAt(uvGround);}
+  if(kind==15 || kind==4){ground=roadSurfaceAt(uvGround);}
   var rise = select(0.0, age * select(26.0,effect.c.w*1.3,effect.c.w>0.0), kind == 4 || kind == 5); // dust / smoke drift up
   if (kind == 9) { rise = max(0.0, sin(age * 3.14159265) * 34.0 - age * 5.0); }
   if(kind==5){rise*=1.83;}
+  if(kind==4){rise*=.64;}
   if(kind==6){rise=age*effect.c.w*.74;}
   if(kind==10){rise=sin(age*3.14159)*effect.c.w*.71;}
   var height = effect.c.x;
@@ -239,6 +265,28 @@ fn combatEffectFragment(input: EffectOut) -> @location(0) vec4f {
   if (input.alpha < 0.01) { discard; }
   let uv = input.uv;
   let kind = i32(input.kind + 0.5);
+  if (kind>=16 && kind<=18) {
+    let v=abs(uv.y);
+    let sharp=1.-smoothstep(.032,.21,input.seed);
+    let grit=valueNoise(uv*vec2f(18.,4.))-.5;
+    var ink=1.-smoothstep(.66,1.,v+.31*grit*sharp);
+    if(kind==18) {
+      // Heel, arch and broad front of the sole are separate impressions.
+      let heel=length(vec2f((uv.x+.62)*2.87,v*1.21));
+      let toe=length(vec2f((uv.x-.393)*1.62,v*1.04));
+      ink=1.-smoothstep(.76,1.,min(heel,toe)+grit*.13);
+    } else {
+      let pads=abs(fract(uv.x*2.88+.232*v)-.5);
+      let grooves=smoothstep(.15,.43,abs(fract(v*2.84)-.5));
+      let tread=select(.68+.32*grooves,.33+.67*smoothstep(.044,.144,pads),kind==17);
+      ink*=mix(.897,tread+grit*.34,sharp);
+    }
+    let damp=clamp(input.dir,0.,1.);
+    let soil=mix(vec3f(.226,.131,.067),vec3f(.085,.075,.062),damp);
+    let wetEdge=smoothstep(.54,.91,v)*damp*.106;
+    let shade=mix(vec3f(.32,.43,.65),vec3f(1.),uniforms.lighting.x);
+    return vec4f((soil+wetEdge)*shade,ink*input.alpha);
+  }
   let r = length(uv);
   if (r > 1.02 && kind != 1 && kind != 13) { discard; }
 
@@ -370,13 +418,14 @@ fn combatEffectFragment(input: EffectOut) -> @location(0) vec4f {
       a=clamp(max(a,1.54*core*(1.-smoothstep(.09,.88,age)))+.32*mass,0.,1.);
     } else {
       let shade=clamp(.43*detail+.36*cloud+.23*uv.y+.1,0.,1.);
-      let dust=mix(vec3f(.24,.182,.123),vec3f(.81,.72,.56),shade);
+      let dustLight=mix(vec3f(.26,.32,.49),vec3f(1.),uniforms.lighting.x);
+      let dust=mix(vec3f(.427,.294,.158),vec3f(.988,.855,.636),shade)*dustLight;
       let smoke=mix(vec3f(.085,.085,.081),vec3f(.49,.49,.48),shade);
       rgb=select(smoke,dust,kind==4);
-      a*=smoothstep(.0,.15,age)*select(1.13,.77,kind==4);
+      a*=smoothstep(.0,.15,age)*select(1.13,.988,kind==4);
     }
   }
-  let opacity=select(0.7 + 0.3 * input.intensity,input.intensity,kind==13 || kind==11 || kind==14);
+  let opacity=select(0.7 + 0.3 * input.intensity,input.intensity,kind==13 || kind==11 || kind==14 || kind==4 || kind==5);
   let out = clamp(a * input.alpha * opacity, 0.0, 1.0);
   if (out < 0.01) { discard; }
   return vec4f(rgb, out);
